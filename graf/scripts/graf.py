@@ -1144,8 +1144,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     return R.run()
 
 
-if __name__ == "__main__":
-    a = sys.argv[1:]
+def main(a):
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
@@ -1187,3 +1186,7 @@ if __name__ == "__main__":
         if cmd == "resume" and R.aprobare:
             R.stare["aprobat"] = True
         sys.exit(R.run())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
