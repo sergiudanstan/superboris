@@ -542,6 +542,8 @@ class Rulare:
             rez, txt = self.asteapta(pane, agent, gata, baza, brief)
             if rez == "gata":
                 return sesiune
+            if rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:])):
+                rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
             if rez == "epuizat":
                 self.marcheaza_epuizat(agent, txt)
             exclude.add(agent)
@@ -732,7 +734,10 @@ class Rulare:
         cmd = n.get("verificare")
         if not cmd:
             return True, ""
-        r = subprocess.run(cmd, shell=True, cwd=self.dir, capture_output=True, text=True, timeout=900)
+        try:
+            r = subprocess.run(cmd, shell=True, cwd=self.dir, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            return False, f"Comanda: `{cmd}` a depășit 900 s și a fost oprită. Fă verificarea mai scurtă sau împarte lucrul."
         out = "\n".join((r.stdout + r.stderr).splitlines()[-60:])
         return r.returncode == 0, f"Comanda: `{cmd}` (exit {r.returncode})\n```\n{out}\n```"
 
@@ -868,6 +873,10 @@ class Rulare:
                 self.nod(nid)
             except Exception as e:
                 self.stare["noduri"][nid]["status"] = "esuat"
+                with self.lock:  # tabul de echipă ținut de nod (sau de criticul lui) redevine liber
+                    for tab in self.echipa.values():
+                        if tab["ocupat"] and tab["ocupat"].split("~")[0] == nid:
+                            tab["ocupat"] = None
                 self.log(nid, "eroare", err=repr(e)[:300])
                 self.salveaza()
 
@@ -969,6 +978,8 @@ class Rulare:
                         raise ValueError(f"{act}: nod inexistent {x}")
                     if act == "modifica" and st[x]["status"] not in ("asteapta", "blocat"):
                         raise ValueError(f"modifica: nodul {x} a pornit deja; folosește reia")
+                    if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                        raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
                 elif act in ("adauga", "imparte"):
@@ -982,6 +993,8 @@ class Rulare:
                     if act == "imparte":
                         if x not in tot:
                             raise ValueError(f"imparte: nod inexistent {x}")
+                        if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                            raise ValueError(f"imparte: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                         tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
                         tot[x].update(campuri)
                         resetate.add(x)
@@ -1004,6 +1017,7 @@ class Rulare:
                     raise ValueError(f"acțiune necunoscută {act}")
             self.verifica_graf(tot)
             # aplicare (doar după validarea întregului graf)
+            schimbat = bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
             self.noduri = tot
             extra = {n["id"]: n for n in self.stare["noduri_extra"]}
             for i in resetate | {n["id"] for n in noi}:
@@ -1024,7 +1038,7 @@ class Rulare:
                         f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
             if rutare:
                 self.sa.setdefault("_rutare_meta", {}).update(rutare)
-            return bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
+            return schimbat
 
     def deblocheaza(self):
         """Nodurile blocate de un eșec revin în așteptare dacă dependențele lor nu mai sunt eșuate."""
