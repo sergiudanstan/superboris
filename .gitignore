@@ -1,0 +1,14 @@
+# stare de rulare, scrisă de runner
+graf/stare_agenti.json
+graf/modele_descoperite.json
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# tipuri generate de motorul Claude Code pentru mod
+superboris/.claude-plugin/types/
+
+# macOS
+.DS_Store

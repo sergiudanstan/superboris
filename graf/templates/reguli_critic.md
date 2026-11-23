@@ -1,0 +1,1 @@
+- Când nodul produce imagini sau un film, extrage și privește cadre la momentele-cheie ale procesului, nu doar formatul, durata și faptul că nu sunt goale. Verifică două lucruri: subiectul acțiunii (unealta, piesa ținută, schimbul) e întreg în cadru, iar indicatorii desenați (lămpi, ecrane, etichete) spun același lucru cu ce se vede. _(meta, 2026-11-22, fanucur)_
