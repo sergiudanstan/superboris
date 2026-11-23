@@ -25,7 +25,7 @@ def test_mostra_fara_diacritice_trece():
 @pytest.mark.parametrize("fel,text,asteptat", [
     ("sinteza", SINTEZA.replace("- Criteriu: add(2, 3) == 5 și add(-1, 1) == 0\n", ""), "R1: lipsește câmpul „criteriu”"),
     ("sinteza", SINTEZA.replace("- Verificare: test dedicat în `test_calc.py`", "- Verificare: TBD"), "R2: lipsește câmpul „verificare”"),
-    ("sinteza", SINTEZA.replace("Numere reale, nu doar întregi.", "{{IPOTEZE}}"), "marcaje de completat"),
+    ("sinteza", SINTEZA.replace("Numere reale, nu doar întregi.", "Vezi {{SARCINA}}."), "marcaje de completat"),
     ("sinteza", SINTEZA.replace("- Verificare: test dedicat în `test_calc.py`", "- Verificare: -"), "R2: lipsește câmpul „verificare”"),
     ("sinteza", SINTEZA.replace("## Contracte și convenții\n`calc.py` expune `add(a, b)`; testele importă din `calc`.\n", ""),
      "lipsește secțiunea „contracte si conventii”"),
@@ -186,3 +186,50 @@ def test_planul_e_judecat_si_dupa_regulile_plannerului(m):
     assert m.cli("run", m.gfile) == 0
     assert "REGULA_PLANNER_DE_TEST" in m.brief("_plan.critic0.md")
     assert "își merită locul" in m.brief("_plan.critic0.md")    # regula de justificare a nodurilor
+
+
+# ====================== găsite la revizia adversarială a ramurii ======================
+
+@pytest.mark.parametrize("fel", ["cerinte", "tehnic", "risc", "sinteza"])
+def test_scheletul_necompletat_din_sablon_pica(fel):
+    import re
+    sablon = (GRAF / "templates" / f"analist_{fel}.md").read_text()
+    schelet = re.search(r"```\n(.*?)```", sablon, re.S)[1]
+    assert "## " in schelet
+    assert graf.probleme_analiza(schelet, fel), "un raport care e doar scheletul din brief a trecut"
+
+
+def test_raportul_cu_etichete_ingrosate_si_valori_pe_mai_multe_linii_trece():
+    text = (SINTEZA.replace("## Rezumat", "## **Rezumat**")
+            .replace("- Prioritate: obligatoriu", "- **Prioritate:** obligatoriu")
+            .replace("- Criteriu: add(2, 3) == 5 și add(-1, 1) == 0", "- **Criteriu**: add(2, 3) == 5 și add(-1, 1) == 0")
+            .replace("- Verificare: test dedicat în `test_calc.py`",
+                     "- Verificare:\n  ```\n  python3 -m pytest -q test_calc.py\n  ```")
+            .replace("### R1 — add întoarce suma", "### **R1 — add întoarce suma**"))
+    assert graf.probleme_analiza(text, "sinteza") == []
+
+
+def test_doar_marcajele_sablonului_sunt_marcaje_de_completat():
+    assert graf.probleme_analiza(SINTEZA.replace("Numere reale", "Șablon Jinja cu {{ nume }} și ${{ secrets.X }}; numere reale"),
+                                 "sinteza") == []
+    assert graf.probleme_analiza(SINTEZA.replace("Numere reale", "{{SARCINA}}"), "sinteza")
+
+
+def test_cli_verifica_analiza_citeste_optiunea_in_orice_pozitie(m, tmp_path):
+    f = tmp_path / "risc.md"
+    f.write_text(RISC)
+    assert m.cli("verifica_analiza", "--lentila", "risc", f) == 0
+    assert m.cli("verifica_analiza", f, "--lentila", "risc") == 0
+    assert m.cli("verifica_analiza", f, "--lentila") not in (0, None)   # valoare lipsă: eroare, nu „sinteză”
+    assert m.cli("verifica_analiza", f) not in (0, None)                # ca sinteză, raportul de risc nu e valid
+
+
+def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
+    assert _analiza(m) == 0
+    (m.gd / "analiza" / "decizii.md").write_text("răspunsuri vechi\n")
+    for nod in ("an_cerinte", "an_tehnic", "an_risc", "analiza"):
+        m.fals.builderi[nod] = lambda ctx: None            # a doua oară agenții nu scriu nimic
+    assert _analiza(m) == 2
+    ad = m.gd / "analiza"
+    assert not (ad / "ANALIZA.md").exists() and not (ad / "decizii.md").exists()
+    assert (ad / "arhiva-1" / "ANALIZA.md").exists() and (ad / "arhiva-1" / "decizii.md").exists()

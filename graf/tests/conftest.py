@@ -101,6 +101,8 @@ class HerdrFals:
         self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
         self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
         self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
+        self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
+        self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
 
     # ----- protocolul herdr -----
     def __call__(self, *a, raw=False, check=True):
@@ -132,7 +134,7 @@ class HerdrFals:
             p = self.panouri.get(a[2])
             if not p or not self.taburi[p["tab"]]["deschis"]:
                 raise RuntimeError("pane inexistent")
-            return {"pane": {"agent_status": "unknown"}}
+            return {"pane": {"agent_status": self.stare_agent.get(p["agent"], "unknown")}}
         if c == ("pane", "read"):
             return self.panouri[a[2]]["text"]
         if c == ("pane", "run"):
@@ -159,7 +161,8 @@ class HerdrFals:
     def _prompt(self, p, text):
         m = re.search(r"(?:sarcina din|execută integral) (\S+?\.md)", text)
         if not m:
-            return  # comandă de reset
+            self.comenzi.append((p["agent"], text))  # comandă de reset
+            return
         if p["agent"] in self.pierd_primul:
             self.pierd_primul.discard(p["agent"])
             return
@@ -280,6 +283,9 @@ def m(tmp_path, monkeypatch):
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
         self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
+    for cheie in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY",
+                  "MISTRAL_API_KEY"):
+        monkeypatch.delenv(cheie, raising=False)  # politica de cost exclude agenții cu cheie API în mediu
     monkeypatch.setenv("HOME", str(tmp_path / "acasa"))  # nimic din ~/.codex, ~/.gemini sau ~/.local nu e atins
     mediu = Mediu(tmp_path, fals, skill)
     mediu.ceas = ceas

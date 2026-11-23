@@ -253,9 +253,11 @@ def test_n_retro_are_durate_si_costul_meta(m):
     m.scrie([A, B], meta="mereu")
     assert m.run() == 0
     retro = (m.gd / "retro.md").read_text()
-    assert "durată" in retro
-    assert "## Meta-Agent" in retro and "nod_aprobat" in retro
-    assert "reguli_planner.md" in retro and "11" in retro
+    import re
+    assert re.search(r"\| a \| aprobat \| 1 \| \d+\.\d min \|", retro)                 # durata nodului, ca număr
+    assert re.search(r"\| nod_aprobat \| 1 \| continua 1 \| \d+\.\d \|", retro)         # Meta: intervenții, decizii, minute
+    assert re.search(r"Total: 1 intervenții, \d+\.\d min", retro)
+    assert "`reguli_planner.md`: 11 reguli" in retro
 
 
 # ---------- o, p. rutarea din agenti.yaml ----------
@@ -403,3 +405,124 @@ def test_primul_prompt_pierdut_se_retrimite_in_20_de_secunde(m):
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and not m.ev("predare")
     assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea
+
+
+# ====================== găsite la revizia adversarială a ramurii ======================
+
+# ---------- plan_efectiv.yaml există mereu și spune ce rulează acum ----------
+def test_plan_efectiv_exista_si_fara_meta(m):
+    m.scrie([dict(A, verificare="false", max_iter=1)])
+    assert m.run() == 2
+    assert "a" in yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())
+
+
+def test_plan_efectiv_urmeaza_rescrierea_meta_si_apoi_editarea_din_yaml(m):
+    _meta_strica_b(m)
+    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())["b"]["verificare"] == "grep -q META b.txt"
+    m.scrie([A, dict(B, max_iter=1, verificare="test -s b.txt")], meta="mereu")
+    assert m.run("resume") == 0
+    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())["b"]["verificare"] == "test -s b.txt"
+
+
+def test_nod_rescris_de_meta_si_apoi_scos_din_yaml_dispare(m):
+    _meta_strica_b(m)
+    m.scrie([A], meta="mereu")                             # b a fost scos din plan
+    assert m.run("resume") == 0
+    assert "b" not in m.stare()["noduri"] and "b" not in m.R.noduri
+
+
+def test_editarea_unui_nod_deja_aprobat_nu_e_anuntata_ca_preluata(m):
+    m.fals.meta = [{"decizie": "adapteaza", "motiv": "test", "actiuni": [
+        {"actiune": "modifica", "nod": "b", "verificare": "test -s b.txt"}]}]
+    m.scrie([A, B], meta="mereu")
+    assert m.run() == 0
+    m.scrie([A, dict(B, verificare="grep -q altceva b.txt")], meta="mereu")
+    assert m.run("resume") == 0                            # nodul aprobat nu se reia
+    assert m.ev("editare_yaml_nod_aprobat", nod="b") and not m.ev("editare_yaml_preluata")
+
+
+def test_numarul_pornirii_creste_si_la_un_run_nou(m):
+    m.scrie([A])
+    assert m.run() == 0 and m.stare()["porniri"] == 1
+    assert m.run() == 0 and m.stare()["porniri"] == 2      # `run` din nou: stare nouă, dar alt număr de pornire
+
+
+def test_i_imparte_refuza_nodul_care_ruleaza(m):
+    m.scrie([A, mecanic("c")])
+    R = graf.Rulare(m.gfile)
+    R.stare["noduri"]["c"]["status"] = "ruleaza"
+    with pytest.raises(ValueError):
+        R.aplica_meta([{"actiune": "imparte", "nod": "c", "noduri": [mecanic("c1")]}], "a")
+    assert "c1" not in R.noduri and R.stare["noduri"]["c"]["status"] == "ruleaza"
+
+
+def test_e_valideaza_si_arata_nu_schimba_starea(m):
+    m.scrie([dict(A, verificare="false", max_iter=1), B])
+    assert m.run() == 2
+    frag = m.gd / "graf_nou" / "a.yaml"
+    frag.write_text(yaml.safe_dump([mecanic("z")]))
+    inainte = (m.gd / "stare.json").read_text()
+    assert m.cli("valideaza", frag) == 0
+    assert m.cli("arata", m.gfile) == 0
+    assert (m.gd / "stare.json").read_text() == inainte
+
+
+def test_l_semnul_vechi_al_criticului_de_sistem_e_ignorat(m):
+    vechi = []
+    m.fals.tacuti = {"jude", "tare", "mediu"}              # pornirea 1: niciun critic de sistem nu răspunde
+    m.fals.dupa_prompt = lambda ctx: vechi.append(ctx.gata) if (ctx.fel, ctx.agent) == ("sistem", "jude") else None
+    m.scrie([mecanic("n1")], critic_final=True)
+    assert m.run() == 2
+
+    def orfan(ctx):                                       # pornirea 2: agentul vechi „termină” abia acum
+        if (ctx.fel, ctx.agent) == ("sistem", "jude"):
+            vechi[0].write_text("GATA\n")
+    m.fals.tacuti, m.fals.dupa_prompt = {"jude"}, orfan
+    assert m.run("resume") == 0
+    assert m.stare()["critic_sistem"] == {"agent": "tare", "aprobat": True}
+
+
+def test_l_doua_rulari_pot_salva_in_acelasi_timp(m):
+    m.scrie([A])
+    R1, R2 = graf.Rulare(m.gfile), graf.Rulare(m.gfile)
+    import threading
+    erori = []
+
+    def salveaza(R):
+        try:
+            for _ in range(300):
+                R.salveaza()
+        except Exception as e:
+            erori.append(repr(e))
+    fire = [threading.Thread(target=salveaza, args=(R,)) for R in (R1, R2)]
+    [f.start() for f in fire]
+    [f.join() for f in fire]
+    assert not erori
+    assert not [f.name for f in m.skill.iterdir() if f.name.endswith(".tmp")]
+
+
+def test_g_mesajul_vechi_de_cota_fara_ora_de_reset_ocoleste_agentul_doar_30_de_minute(m):
+    import datetime as dt
+    m.fals.banner["slab"] = "request was rate limited by server\n"
+    m.fals.tacuti = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    pana = dt.datetime.fromisoformat(json.loads((m.skill / "stare_agenti.json").read_text())["slab"]["epuizat_pana"])
+    assert dt.timedelta(minutes=20) < pana - dt.datetime.now() < dt.timedelta(minutes=40)
+
+
+# ---------- căi herdr pe care agenții de test simpli nu le ating ----------
+def test_tabul_de_echipa_e_refolosit_si_contextul_golit_intre_noduri(m):
+    m.agenti(agenti={"slab": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa", "reset": "/clear"}})
+    m.scrie([mecanic("n1"), mecanic("n2", "n1")], echipa=["slab"])
+    assert m.run() == 0
+    assert [t["label"] for t in m.fals.taburi.values()] == ["slab"]      # un singur tab, cel de echipă
+    assert ("slab", "/clear") in m.fals.comenzi and m.ev("context_golit", nod="n2")
+
+
+def test_agentul_blocat_e_predat_dupa_doua_minute(m):
+    m.fals.stare_agent["slab"] = "blocked"
+    m.fals.tacuti = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("predare", nod="a")[0]["motiv"] == "blocat"

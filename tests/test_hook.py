@@ -24,6 +24,9 @@ SCRISE = [
     ("superboris fă un dashboard cu auto-refresh la 5 s", DA),                  # „auto-refresh” nu e „auto”
     ("superboris trimite rezultatul direct în ~/Downloads/x", DA),
     ("superboris, fă un test automat pentru calc.py", DA),
+    ("superboris fix the --auto-fix flag in the CLI", DA),                      # alt flag care începe cu --auto
+    ("superboris adaugă opțiunea --auto-refresh și --analiza-rapida", DA),
+    ("superboris fă simularea unui conveior care merge fără oprire", DA),       # „fără oprire” ține de sarcină
     ("I'm testing superboris on a small task and don't want surprises", DA),    # apostrofurile nu sunt ghilimele
     ('superboris "fă un test automat" pentru calc.py', DA),
     ("superboris auto fă un dashboard", {"aprobare": False, "analiza": "auto"}),

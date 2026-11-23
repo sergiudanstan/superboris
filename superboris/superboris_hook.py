@@ -15,10 +15,12 @@ import unicodedata
 TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[])superboris(?![A-Za-z0-9_\-`'"“”’»)\]]|[./\\][A-Za-z0-9_])"""
 COD = r"```[\s\S]*?```|`[^`\n]*`"
 BLOCURI = r"task-notification|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
-FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto\b|--fara-aprobare\b|\bfara (aprobare|oprire)\b"
+# opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
+# descrierea unei mașini nu sunt opțiuni
+FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto(?![\w-])|--fara-aprobare(?![\w-])|\bfara aprobare\b"
                  r"|\b(no|without) approval\b")
-FARA_ANALIZA = r"--fara-analiza\b|\bfara analiza\b|\b(no|without|skip) analysis\b"
-CU_ANALIZA = r"--analiza\b|\bcu analiza\b|\bwith analysis\b"
+FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
+CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 
 
 def curata(p):
