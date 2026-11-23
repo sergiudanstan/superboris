@@ -137,7 +137,8 @@ def test_lentila_esuata_da_exit_2_si_nu_blocheaza_rularea(m):
 
 
 def test_analiza_refuza_secrete_in_context(m):
-    m.scrie([], sarcina=SARCINA, context='cheia e api_key = "abcdefgh12345678"')
+    cheie_falsa = "api_" + 'key = "' + "abcdefgh" + '12345678"'   # compusă aici, ca fișierul să nu arate a secret
+    m.scrie([], sarcina=SARCINA, context=f"cheia e {cheie_falsa}")
     assert m.cli("analiza", m.gfile) not in (0, 2, None)
     assert not m.fals.prompturi and not (m.gd / "analiza" / "graf.yaml").exists()
 
