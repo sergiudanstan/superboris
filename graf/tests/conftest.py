@@ -50,16 +50,19 @@ analiza:
 
 
 class Ceas:
-    """Timp virtual, comun tuturor firelor."""
+    """Timp virtual, comun tuturor firelor. Peste 6 ore virtuale ridică o eroare: un runner care
+    nu se mai oprește devine un test picat, nu un pytest agățat."""
 
     def __init__(self):
-        self.t = 1_000_000.0
+        self.t = self.t0 = 1_000_000.0
         self._l = threading.Lock()
 
     def sleep(self, s):
         with self._l:
             self.t += s
-        _time.sleep(0.001)
+            if self.t - self.t0 > 6 * 3600:
+                raise RuntimeError("ceas virtual: 6 ore fără sfârșit (buclă infinită?)")
+        _time.sleep(0.0005)
 
     def time(self):
         with self._l:
@@ -261,4 +264,5 @@ def m(tmp_path, monkeypatch):
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
         self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
+    monkeypatch.setenv("HOME", str(tmp_path / "acasa"))  # nimic din ~/.codex, ~/.gemini sau ~/.local nu e atins
     return Mediu(tmp_path, fals, skill)

@@ -55,6 +55,8 @@ def test_d_resume_rejudeca_dupa_critic_de_sistem_respins(m):
     assert m.run() == 2
     assert m.run("resume") == 2
     assert len(m.fals.brieful("sistem", "_sistem")) == 2
+    assert "tot lipsește x" in (m.gd / "raspunsuri" / "_sistem.md").read_text()
+    assert "lipsește x" in (m.gd / "raspunsuri" / "_sistem.1.md").read_text()   # primul verdict rămâne pe disc
 
 
 def test_d_resume_dupa_reparatie_ajunge_la_0(m):
@@ -85,15 +87,13 @@ def test_e_status_nu_schimba_starea_de_pe_disc(m):
 
 # ---------- f. verificarea care depășește timpul e o respingere obișnuită ----------
 def test_f_verificarea_cu_timeout_e_respingere(m, monkeypatch):
-    real = graf.subprocess.run
-
-    def run(cmd, *a, **k):
-        if k.get("shell") and cmd == "verificare_lenta":
-            raise graf.subprocess.TimeoutExpired(cmd, k.get("timeout"))
-        return real(cmd, *a, **k)
-    monkeypatch.setattr(graf.subprocess, "run", run)
-    m.scrie([dict(A, verificare="verificare_lenta", max_iter=2)])
+    import time
+    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.3)
+    # „sleep 30; true”: shell-ul pornește sleep ca proces-copil, care ține deschis pipe-ul de ieșire
+    m.scrie([dict(A, verificare="sleep 30; true", max_iter=2)])
+    t0 = time.monotonic()
     assert m.run() == 2
+    assert time.monotonic() - t0 < 10, "copiii verificării n-au fost opriți odată cu ea"
     assert not m.ev("eroare")
     assert len(m.ev("verificare_picata", nod="a")) == 2
     assert "depășit" in m.brief("a.2.md")
@@ -276,3 +276,92 @@ def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
             continue
         fel = [cfg["agenti"][a]["kind"] == "claude" for a in lant]
         assert fel == sorted(fel), f"lanțul {tip}: un agent claude stă înaintea altora: {lant}"
+
+
+# ====================== găsite la revizia de design ======================
+
+# ---------- un nod scos din graf.yaml nu mai ține runner-ul în buclă ----------
+def test_nod_scos_din_graf_nu_blocheaza_reluarea(m):
+    m.scrie([dict(A, verificare="false", max_iter=1), B])
+    assert m.run() == 2
+    m.scrie([A])                                          # b a fost scos din plan
+    assert m.run("resume") == 0
+    assert "b" not in m.stare()["noduri"]
+
+
+def test_run_fara_descoperirea_modelelor(m):
+    m.scrie([A])
+    assert graf.Rulare(m.gfile, descopera=False).run() == 0
+
+
+# ---------- Meta-Agentul fără niciun agent disponibil nu consumă din buget ----------
+def test_meta_fara_agent_nu_consuma_bugetul(m):
+    m.agenti(rutare={"meta": ["metaa"]})
+    m.fals.epuizati = {"metaa"}
+    m.scrie([A, B], meta="mereu")
+    assert m.run() == 0
+    assert m.ev("niciun_agent_disponibil")
+    assert m.stare().get("n_meta", 0) == 0
+
+
+# ---------- textul sarcinii nu e tratat ca șablon ----------
+def test_sablonul_nu_inlocuieste_in_textul_sarcinii(m):
+    m.scrie([dict(A, brief="Scrie a.txt. Lasă neatins marcajul {{REGULI}} și {{GATA}}.")])
+    assert m.run() == 0
+    assert "marcajul {{REGULI}} și {{GATA}}" in m.brief("a.1.md")
+
+
+def test_sarcina_din_yaml_castiga_la_reluare(m):
+    m.scrie([dict(A, verificare="false", max_iter=1)], sarcina="sarcina veche")
+    assert m.run() == 2
+    m.scrie([A], sarcina="sarcina nouă, după discuția cu utilizatorul")
+    assert m.run("resume") == 0
+    assert m.stare()["sarcina"].startswith("sarcina nouă")
+
+
+# ---------- aprobarea ține și dacă runner-ul moare între graful nou și oprire ----------
+def test_h_repornirea_dupa_graf_nou_tot_cere_aprobare(m):
+    m.scrie([dict(_planner(m), verificare="true")], aprobare=True)
+    assert m.run() == 3
+    plan = yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())
+    assert "x" in plan and plan["x"]["verificare"] == "test -f x.txt"   # utilizatorul vede planul care va rula
+    st = m.stare()
+    st.pop("oprire")                                      # ca și cum procesul ar fi murit înainte de oprire
+    (m.gd / "stare.json").write_text(json.dumps(st))
+    assert m.cli("resume", m.gfile) == 3
+    assert m.stare()["noduri"]["x"]["status"] == "asteapta"
+    assert m.cli("resume", m.gfile) == 0
+
+
+# ---------- fiecare încercare are numele ei: istoria nu se suprascrie la reluare ----------
+def test_l_istoria_criticilor_ramane_dupa_reluare(m):
+    m.fals.critici["a"] = ["MODIFICARI\n- prima obiecție\n"]
+    m.scrie([dict(A, max_iter=1)])
+    assert m.run() == 2
+    assert m.run("resume") == 0
+    r = m.gd / "raspunsuri"
+    assert (r / "a.critic0.1.md").read_text().startswith("MODIFICARI")
+    assert (r / "a.critic0.2.md").read_text().startswith("APROBAT")
+    assert (m.gd / "briefs" / "a.1.md").exists() and (m.gd / "briefs" / "a.2.md").exists()
+    assert m.stare()["noduri"]["a"]["iter"] == 1          # bugetul de iterații a repornit de la zero
+
+
+# ---------- după o modificare a Meta-Agentului, o editare în graf.yaml tot ajunge la runner ----------
+def _meta_strica_b(m):
+    m.fals.meta = [{"decizie": "adapteaza", "motiv": "test", "actiuni": [
+        {"actiune": "modifica", "nod": "b", "verificare": "grep -q META b.txt"}]}]
+    m.scrie([A, dict(B, max_iter=1)], meta="mereu")
+    assert m.run() == 2                                   # verificarea pusă de Meta nu poate trece
+
+
+def test_editarea_din_yaml_castiga_dupa_o_modificare_meta(m):
+    _meta_strica_b(m)
+    m.scrie([A, dict(B, max_iter=1, verificare="test -s b.txt")], meta="mereu")   # reparația făcută de mână
+    assert m.run("resume") == 0
+    assert m.ev("editare_yaml_preluata", nod="b")
+
+
+def test_modificarea_meta_ramane_cat_timp_yaml_ul_e_neschimbat(m):
+    _meta_strica_b(m)
+    assert m.run("resume") == 2
+    assert m.R.noduri["b"]["verificare"] == "grep -q META b.txt"
