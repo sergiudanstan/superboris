@@ -635,13 +635,16 @@ class Rulare:
 
     def asteapta(self, pane, agent, gata, baza, brief=None):
         t0 = ultima = time.time()
-        impins, prev = False, None
+        impins, devreme, activ, prev = False, False, False, None
+        ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
+                  + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
         while True:
             time.sleep(POLL)
             if gata.exists():
                 return "gata", ""
             txt = self.citeste(pane)
             if txt != prev:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
+                activ = activ or prev is not None
                 prev, ultima = txt, time.time()
             if len(QUOTA.findall(txt)) > baza:
                 return "epuizat", txt
@@ -649,15 +652,19 @@ class Rulare:
             if st == "inchis":
                 return "inchis", txt
             if st == "working":
-                ultima = time.time()
+                ultima, activ = time.time(), True
             elif st == "blocked" and time.time() - ultima > 120:
                 return "blocat", txt
             elif st != "blocked" and time.time() - ultima > 90:
                 if impins:
                     return "tacut", txt
-                self.trimite(pane, agent, (f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
-                             + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
+                self.trimite(pane, agent, ghiont)
                 impins, ultima = True, time.time()
+            elif st != "blocked" and not activ and not devreme and time.time() - t0 > 20:
+                # un prompt trimis imediat după pornirea agentului se poate pierde (ecranul lui de întâmpinare):
+                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s
+                self.trimite(pane, agent, ghiont)
+                devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
 
