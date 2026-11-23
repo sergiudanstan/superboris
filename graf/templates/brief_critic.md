@@ -17,6 +17,9 @@ Director: `{{DIR}}`. Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un mo
 ## Rezultatul verificării automate
 {{VERIFICARE}}
 
+## Ce au cerut criticii la iterațiile anterioare
+{{ISTORIC}}
+
 ## Cum lucrezi
 0. Verificarea automată de mai sus face parte din specificație, la fel ca sarcina. Nu cere nimic care ar face-o să pice (de exemplu, să fie scos ceva ce testele cer). Dacă verificarea ți se pare greșită, spune asta explicit, fără să ceri builderului s-o încalce.
 1. Citește ieșirile și rulează ce se poate rula. Nu judeca după nume sau după rezumatul builderului.
