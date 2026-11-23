@@ -2,12 +2,14 @@
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
+  graf.py analiza <graf.yaml>    echipa de analiști: scrie _graf/analiza/ANALIZA.md din rulare.sarcina (exit 0 / 2)
   graf.py auto   "<sarcina>" [dir] [--fara-aprobare]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
   graf.py status <graf.yaml>     starea curentă
   graf.py valideaza <fragment.yaml>   validează nodurile propuse de un planner
+  graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
 
 Automatizări:
@@ -20,25 +22,31 @@ Automatizări:
   Meta     statisticile din stare_agenti.json coboară în lanț modelele respinse des pe un tip;
            la final un critic de sistem judecă tot rezultatul.
 
-Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<iter>.md, gata/<nod>.<iter> (GATA | INTREABA),
-intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<iter>.md (APROBAT | MODIFICARI),
-graf_nou/<nod>.yaml.
+Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<nr>.md, gata/<nod>.<nr>.p<pornire> (GATA | INTREABA),
+intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<nr>.md (APROBAT | MODIFICARI),
+graf_nou/<nod>.yaml. <nr> = numărul încercării nodului (nu se resetează), <pornire> = a câta pornire a runner-ului.
 """
 import datetime as dt
 import fnmatch
+import hashlib
 import json
 import os
 import re
+import shlex
+import signal
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import yaml
 
-SKILL = Path(__file__).resolve().parent.parent
+SCRIPT = Path(__file__).resolve()
+SKILL = SCRIPT.parent.parent
 POLL = 5
+TIMEOUT_VERIFICARE = 900  # secunde pentru comanda `verificare` a unui nod
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
     r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session )?limit|limit (reached|exceeded)"
@@ -64,7 +72,7 @@ class _Quota:
 
 
 QUOTA = _Quota()
-ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta")
+ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta", "analiza")
 PENDING = ("asteapta", "ruleaza", "coordonare")
 PERSPECTIVE = {
     "corectitudine": "Verifici CORECTITUDINEA LOCALĂ: face lucrarea exact ce cere sarcina? Cerințe ratate, "
@@ -78,8 +86,20 @@ PERSPECTIVE = {
 def herdr(*a, raw=False, check=True):
     r = subprocess.run(["herdr", *a], capture_output=True, text=True)
     if check and r.returncode:
-        raise RuntimeError(f"herdr {' '.join(a)}: {(r.stderr or r.stdout).strip()[:300]}")
+        # motivul întâi: apelanții taie mesajul la 200 de caractere, iar comanda (cu flagurile agentului) e lungă
+        raise RuntimeError(f"herdr: {(r.stderr or r.stdout).strip()[:300]} [{' '.join(a)[:120]}]")
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
+
+
+def aprobat(text):
+    """Verdictul unui critic: prima linie nevidă începe cu APROBAT. Decorațiile markdown (#, **, >, `)
+    și o etichetă de tip „Verdict:” din fața cuvântului nu schimbă verdictul."""
+    for l in text.splitlines():
+        l = re.sub(r"^[\s#>*_`\-]+|[\s*_`]+$", "", l)
+        l = re.sub(r"^(verdict|decizie|r[ăa]spuns)\s*[:\-–]\s*", "", l, flags=re.I).lstrip("*_` ")
+        if l:
+            return l.upper().startswith("APROBAT")
+    return False
 
 
 def curata(text):
@@ -91,6 +111,157 @@ def acum():
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
+def sablon(nume, **v):
+    """Șablonul `nume` din templates/, cu marcajele {{X}} înlocuite într-o singură trecere: un marcaj
+    apărut în textul unei valori (sarcină, feedback) rămâne neatins."""
+    t = (SKILL / "templates" / nume).read_text()
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(v[m[1]]) if m[1] in v else m[0], t)
+
+
+def fara_diacritice(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
+
+
+# ---------- faza de analiză: forma rapoartelor ----------
+LENTILE = ("cerinte", "tehnic", "risc")
+SECTIUNI_ANALIZA = {  # titlurile H2 obligatorii, fără diacritice; un titlu se potrivește dacă începe cu cheia
+    "cerinte": ["scop", "livrabile", "cerinte", "nefunctionale", "in afara scopului", "spus si dedus", "intrebari deschise"],
+    "tehnic": ["existent", "optiuni", "recomandare", "contracte si conventii", "decizii care se pot schimba",
+               "pachete de lucru", "merita graf"],
+    "risc": ["pre-mortem", "puncte oarbe", "probe", "riscuri", "lectii aplicabile", "securitate si conformitate",
+             "strategia de verificare"],
+    "sinteza": ["rezumat", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
+                "contracte si conventii", "riscuri si probe", "intrebari deschise", "ipoteze"],
+}
+CAMPURI_BLOC = {  # blocuri „### R1 — titlu” urmate de linii „- Câmp: valoare”
+    "R": ("prioritate", "criteriu", "verificare", "sursa"),   # cerință
+    "Q": ("ipoteza implicita", "schimba"),                    # întrebare deschisă
+    "S": ("comanda", "rezultat"),                             # probă rulată
+    "K": ("impact", "prins de"),                              # risc
+}
+LINII_MAX = {"sinteza": 300}  # lentilele: 200
+INTREBARI_MAX = 5
+
+
+def probleme_analiza(text, fel="sinteza"):
+    """Verificarea deterministă a unui raport de analiză. Întoarce lista problemelor (goală = valid).
+    Blocurile sunt pe linii, nu în tabele: comenzile de verificare conțin des bara verticală."""
+    if not text.strip():
+        return ["fișier gol"]
+
+    def substanta(s):  # are text propriu, nu doar marcaje de tip <de completat> rămase din scheletul briefului
+        return bool(re.search(r"\w", re.sub(r"<[^<>\n]*>", "", s)))
+
+    P, linii = [], text.splitlines()
+    sectiuni, blocuri, crt, bloc, camp = {}, [], None, None, None
+    for l in linii:
+        simplu = re.sub(r"\*\*|__", "", l)  # etichete și titluri îngroșate: „- **Criteriu:** …”, „## **Scop**”
+        if simplu.startswith("## "):
+            crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", simplu)).strip(" *_`")
+            sectiuni[crt], bloc, camp = [], None, None
+            continue
+        if crt is None:
+            continue
+        if substanta(simplu):
+            sectiuni[crt].append(l)
+        m = re.match(r"###\s+([RQSK])(\d+)\b", simplu)
+        if m:
+            bloc, camp = {"id": m[1] + m[2], "fel": m[1], "campuri": {}}, None
+            blocuri.append(bloc)
+        elif simplu.startswith("#"):
+            bloc, camp = None, None
+        elif bloc is not None:
+            c = re.match(r"\s*[-*]\s*([^:]{2,40}):\s*(.*)", simplu)
+            if c:
+                camp = fara_diacritice(c[1]).strip(" *_`")
+                bloc["campuri"][camp] = c[2].strip()
+            elif camp and simplu.strip():  # valoarea continuă pe rândurile următoare (de exemplu un bloc de cod)
+                bloc["campuri"][camp] += " " + simplu.strip()
+    for cheie in SECTIUNI_ANALIZA[fel]:
+        gasita = [v for k, v in sectiuni.items() if k.startswith(cheie)]
+        if not gasita:
+            P.append(f"lipsește secțiunea „{cheie}”")
+        elif not any(gasita):
+            P.append(f"secțiunea „{cheie}” e goală")
+    for b in blocuri:
+        for c in CAMPURI_BLOC[b["fel"]]:
+            v = b["campuri"].get(c, "")
+            if not substanta(v) or fara_diacritice(v).strip(" .`*_") in ("n/a", "na", "tbd", "todo"):
+                P.append(f"{b['id']}: lipsește câmpul „{c}”")
+    n = {f: sum(b["fel"] == f for b in blocuri) for f in CAMPURI_BLOC}
+    if fel in ("cerinte", "sinteza"):
+        if not n["R"]:
+            P.append("nicio cerință (bloc „### R1 — …” cu Prioritate, Criteriu, Verificare, Sursă)")
+        if n["Q"] > INTREBARI_MAX:
+            P.append(f"{n['Q']} întrebări deschise (maximum {INTREBARI_MAX}): păstrează-le pe cele care schimbă planul")
+    if fel == "risc" and not n["S"]:
+        P.append("nicio probă rulată (bloc „### S1 — …” cu Comandă și Rezultat)")
+    lmax = LINII_MAX.get(fel, 200)
+    if len(linii) > lmax:
+        P.append(f"{len(linii)} linii (maximum {lmax}): scurtează")
+    if re.search(r"\{\{(SARCINA|CONTEXT|IESIRE|SABLOANE)\}\}", text):  # doar marcajele șabloanelor de analist
+        P.append("au rămas marcaje de completat ({{…}})")
+    return P
+
+
+def graf_analiza(gfile):
+    """Scrie `<_graf>/analiza/graf.yaml`: echipa de analiști pentru sarcina din `gfile` (rulare.sarcina și,
+    opțional, rulare.context). Trei lentile în paralel, fiecare pornind pe alt agent din lanțul `analiza`
+    (deci pe altă familie de model; dacă agentul ei n-are tokeni, lentila trece la rezervele din lanț, nu la
+    agentul altei lentile), apoi sinteza, pe cei mai puternici agenți dinaintea Claude-ului
+    utilizatorului. Rularea e consultativă: fără aprobare, fără Meta-Agent, fără critic de sistem."""
+    gfile = Path(gfile).expanduser().resolve()
+    r = (yaml.safe_load(gfile.read_text()) or {}).get("rulare") or {}
+    sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
+    if not sarcina:
+        sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
+    if Rulare.SECRET.search(sarcina + "\n" + context):
+        sys.exit("analiza: în sarcină sau în context apare ceva ce arată a cheie, parolă sau token. Textul ajunge la "
+                 "modele din afara mașinii: scoate secretul și pornește din nou.")
+    cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text())
+    lant = cfg["rutare"].get("analiza") or []
+    if not lant:
+        sys.exit("analiza: agenti.yaml nu are lanțul `rutare.analiza`")
+    d = Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve()
+    ad = gfile.parent / "analiza"
+    ad.mkdir(parents=True, exist_ok=True)
+    # o analiză refăcută nu are voie să treacă pe rapoartele celei vechi: acelea se mută întâi într-o arhivă
+    vechi = [ad / f for f in (*(f"{l}.md" for l in LENTILE), "ANALIZA.md", "decizii.md") if (ad / f).exists()]
+    if vechi:
+        arhiva = next(ad / f"arhiva-{k}" for k in range(1, 10_000) if not (ad / f"arhiva-{k}").exists())
+        arhiva.mkdir()
+        for f in vechi:
+            f.rename(arhiva / f.name)
+    rel = os.path.relpath(ad, d)
+
+    def nod(i, fisier, fel, agenti, **kw):
+        f = ad / fisier
+        return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
+                "verificare": f"python3 {shlex.quote(str(SCRIPT))} verifica_analiza {shlex.quote(str(f))}"
+                              + (f" --lentila {fel}" if fel != "sinteza" else ""),
+                "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
+                                IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
+    # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
+    prime = [lant[k % len(lant)] for k in range(len(LENTILE))]  # agentul de pornire al fiecărei lentile
+    rezerve = [a for a in lant if a not in prime]
+    noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
+                  max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
+    puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
+    noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
+                      depinde_de=[f"an_{l}" for l in LENTILE]))
+    rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
+              "revizie_plan": False, "critic_final": False, "meta": "niciodata",
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod") if c in r}}
+    g = ad / "graf.yaml"
+    g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False))
+    return g
+
+
+def amprenta(nod):
+    """Amprenta definiției unui nod din graf.yaml (ca să se vadă dacă a fost editat între timp)."""
+    return hashlib.sha1(json.dumps(nod, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+
+
 def model_din(args):
     for i, x in enumerate(args):
         if x in ("-m", "--model") and i + 1 < len(args):
@@ -98,7 +269,8 @@ def model_din(args):
 
 
 class Rulare:
-    def __init__(self, gfile, resume=False, descopera=True):
+    def __init__(self, gfile, resume=False, descopera=True, reia=True):
+        """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
         g = yaml.safe_load(self.gfile.read_text())
@@ -107,7 +279,7 @@ class Rulare:
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID", "w16")  # workspace-ul sesiunii Claude
-        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen"])
+        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.timeout_nod = r.get("timeout_nod", 3600)
         self.aprobare = r.get("aprobare", False)
@@ -115,34 +287,74 @@ class Rulare:
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
+        self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
         self.meta_lock = threading.Lock()
         self.sem = threading.Semaphore(r.get("max_taburi", 6))
         self.lock = threading.RLock()
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
         self.sf = self.gd / "stare.json"
-        self.stare = json.loads(self.sf.read_text()) if resume and self.sf.exists() else \
-            {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum()}
-        self.noduri = {n["id"]: n for n in g["noduri"] + self.stare["noduri_extra"]}
-        for s in self.stare["noduri"].values():
-            if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
-                s.update(status="asteapta", iter=0)
+        vechi = None
+        if self.sf.exists():
+            try:
+                vechi = json.loads(self.sf.read_text())
+            except ValueError:
+                if resume:
+                    raise
+        # la un `run` nou starea pornește de la zero, dar numărul pornirii continuă: fișierele „gata”
+        # ale agenților rămași de la rularea dinainte nu se potrivesc cu ale celei noi
+        self.stare = vechi if resume and vechi is not None else \
+            {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
+        self.din_yaml = {n["id"]: n for n in (g.get("noduri") or [])}
+        # noduri_extra = noduri adăugate la rulare și noduri din yaml rescrise de Meta-Agent. O rescriere ține
+        # minte amprenta nodului din yaml de atunci: dacă nodul a fost editat între timp în graf.yaml, editarea câștigă.
+        extra, editate = [], []
+        for n in self.stare["noduri_extra"]:
+            y = self.din_yaml.get(n.get("id"))
+            if "_yaml" in n and y is None:
+                continue  # nod din yaml rescris de Meta, apoi scos din graf.yaml: dispare și el
+            if "_yaml" in n and n["_yaml"] != amprenta(y):
+                editate.append(n["id"])
+            else:
+                extra.append(n)
+        self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
+        if reia:
+            self.stare["noduri_extra"] = extra
+            for i in editate:  # un nod deja aprobat nu se reia doar pentru că i s-a schimbat definiția
+                aprobat_deja = self.stare["noduri"].get(i, {}).get("status") == "aprobat"
+                self.log(i, "editare_yaml_nod_aprobat" if aprobat_deja else "editare_yaml_preluata")
+            for i in [i for i in self.stare["noduri"] if i not in self.noduri]:
+                self.stare["noduri"].pop(i)  # nod scos din graf: altfel ar rămâne „în așteptare” la nesfârșit
+            # numărul pornirii intră în numele fișierelor „gata”: un agent rămas de la o pornire
+            # anterioară nu poate încheia o sarcină a pornirii curente
+            self.stare["porniri"] = self.stare.get("porniri", 0) + 1
+            for s in self.stare["noduri"].values():
+                if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
+                    s.update(status="asteapta", iter=0)
         for i in self.noduri:
             self.stare["noduri"].setdefault(i, {"status": "asteapta", "iter": 0, "agenti": []})
         if r.get("sarcina"):
-            self.stare.setdefault("sarcina", r["sarcina"])
+            self.stare["sarcina"] = r["sarcina"]  # sarcina din yaml câștigă: poate fi precizată între porniri
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text()) if self.saf.exists() else {}
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api", False))
+        self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
             self.descopera()
 
     # ---------- stare și jurnal ----------
     def salveaza(self):
+        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală."""
         with self.lock:
-            self.sf.write_text(json.dumps(self.stare, indent=1, ensure_ascii=False))
-            self.saf.write_text(json.dumps(self.sa, indent=1, ensure_ascii=False))
+            for f, d in ((self.sf, self.stare), (self.saf, self.sa)):
+                tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+                tmp.replace(f)
+
+    def semn(self, nume):
+        """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
+        return self.gd / "gata" / f"{nume}.p{self.stare.get('porniri', 0)}"
 
     def log(self, nid, ev, **kw):
         with self.lock, open(self.gd / "log" / "evenimente.jsonl", "a") as f:
@@ -213,7 +425,7 @@ class Rulare:
     def familie(self, a):
         c = self.cfg["agenti"][a]
         return c.get("familie") or {"claude": "anthropic", "agy": "google", "gemini": "google",
-                                    "codex": "openai", "grok": "xai"}.get(c["kind"], c["kind"])
+                                    "codex": "openai", "grok": "xai", "vibe": "mistral"}.get(c["kind"], c["kind"])
 
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
@@ -228,7 +440,7 @@ class Rulare:
                                                         if c.get("plata", "abonament") not in ("abonament", "test")
                                                         and not c.get("permis_explicit")}
         chei = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY",
-                "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY"}
+                "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY", "vibe": "MISTRAL_API_KEY"}
         for kind, var in chei.items():
             if os.environ.get(var) and not permite_api:
                 self.interzis_cost |= {a for a, c in A.items() if c["kind"] == kind}
@@ -247,7 +459,7 @@ class Rulare:
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
     def lant(self, n, tip):
-        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"][tip]
+        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip != "critic" else None
         if pref and n.get("doar"):
             return list(pref)
@@ -262,12 +474,13 @@ class Rulare:
             if not fara_familii:
                 return None
 
-    def marcheaza_epuizat(self, agent, txt):
+    def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
+        """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
         m = [l for l in txt.splitlines() if QUOTA.search(l)]
         sec = 0
         for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
-        pana = dt.datetime.now() + dt.timedelta(seconds=sec or 5 * 3600)
+        pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
         ora = re.search(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
         if ora and not sec:
             h, mi = int(ora[1]) % 12 if ora[3] else int(ora[1]), int(ora[2])
@@ -309,24 +522,31 @@ class Rulare:
             else:
                 if a["kind"] == "codex":
                     self.incredere_codex()
-                try:
-                    # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
-                    # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
-                    _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
-                    _suf = _san(tab)
-                    _nume = f"{('a-' + _san(eticheta))[:31 - len(_suf)].rstrip('-')}-{_suf}"
-                    herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
-                          "--timeout", "120000", "--", *a.get("args", []))
-                except RuntimeError:
-                    # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
-                    # creat de runner; userul a autorizat explicit (22.11.2026).
-                    if "trust this folder" not in self.citeste(pane):
+                # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
+                # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
+                _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
+                _suf = _san(tab)
+                _nume = f"{('a-' + _san(eticheta))[:31 - len(_suf)].rstrip('-')}-{_suf}"
+                for incercare in range(3):
+                    try:
+                        herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
+                              "--timeout", "120000", "--", *a.get("args", []))
+                        break
+                    except RuntimeError as e:
+                        if "trust this folder" in self.citeste(pane):
+                            # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
+                            # creat de runner; userul a autorizat explicit (22.11.2026).
+                            herdr("pane", "send-keys", pane, "down", raw=True)
+                            time.sleep(0.5)
+                            herdr("pane", "send-keys", pane, "enter", raw=True)
+                            herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
+                            self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
+                            break
+                        # într-un tab abia creat, shell-ul poate să nu fi ajuns încă la prompt: mai încearcă
+                        if incercare < 2 and re.search(r"agent_pane_busy|agent_not_ready|not an available shell", str(e)):
+                            time.sleep(3)
+                            continue
                         raise
-                    herdr("pane", "send-keys", pane, "down", raw=True)
-                    time.sleep(0.5)
-                    herdr("pane", "send-keys", pane, "enter", raw=True)
-                    herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
-                    self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
                 time.sleep(2)
         except Exception:
             herdr("tab", "close", tab, check=False)
@@ -446,13 +666,16 @@ class Rulare:
 
     def asteapta(self, pane, agent, gata, baza, brief=None):
         t0 = ultima = time.time()
-        impins, prev = False, None
+        impins, devreme, activ, prev = False, False, False, None
+        ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
+                  + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
         while True:
             time.sleep(POLL)
             if gata.exists():
                 return "gata", ""
             txt = self.citeste(pane)
             if txt != prev:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
+                activ = activ or prev is not None
                 prev, ultima = txt, time.time()
             if len(QUOTA.findall(txt)) > baza:
                 return "epuizat", txt
@@ -460,15 +683,19 @@ class Rulare:
             if st == "inchis":
                 return "inchis", txt
             if st == "working":
-                ultima = time.time()
+                ultima, activ = time.time(), True
             elif st == "blocked" and time.time() - ultima > 120:
                 return "blocat", txt
             elif st != "blocked" and time.time() - ultima > 90:
                 if impins:
                     return "tacut", txt
-                self.trimite(pane, agent, (f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
-                             + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
+                self.trimite(pane, agent, ghiont)
                 impins, ultima = True, time.time()
+            elif st != "blocked" and not activ and not devreme and time.time() - t0 > 20:
+                # un prompt trimis imediat după pornirea agentului se poate pierde (ecranul lui de întâmpinare):
+                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s
+                self.trimite(pane, agent, ghiont)
+                devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
 
@@ -517,8 +744,13 @@ class Rulare:
             rez, txt = self.asteapta(pane, agent, gata, baza, brief)
             if rez == "gata":
                 return sesiune
+            pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
+            if pe_ecran:
+                rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
             if rez == "epuizat":
-                self.marcheaza_epuizat(agent, txt)
+                # un mesaj care era deja pe ecran poate fi și text al sarcinii (un test despre limite de rată):
+                # fără oră de reset în el, agentul e ocolit doar 30 de minute, nu 5 ore
+                self.marcheaza_epuizat(agent, txt, 1800 if pe_ecran else 5 * 3600)
             exclude.add(agent)
             preluare = self.scrie_preluare(nid, agent, txt, rez)
             with self.lock:
@@ -531,10 +763,32 @@ class Rulare:
 
     # ---------- briefuri ----------
     def sablon(self, nume, **v):
-        t = (SKILL / "templates" / nume).read_text()
-        for k, val in v.items():
-            t = t.replace("{{" + k + "}}", str(val))
-        return t
+        return sablon(nume, **v)
+
+    def ref_analiza(self, rol):
+        """Trimiterea la analiza inițială, pe rol; gol dacă rularea nu are analiză (`graf.py analiza` o scrie
+        în _graf/analiza/, lângă graf)."""
+        f, d = self.gd / "analiza" / "ANALIZA.md", self.gd / "analiza" / "decizii.md"
+        if not f.exists():
+            return ""
+        unde = f"`{f}`" + (f", cu răspunsurile și ipotezele adoptate în `{d}`" if d.exists() else "")
+        text = {
+            "builder": f"Cerințele (R1, R2…), criteriile de acceptare, contractele dintre părți și riscurile sunt în {unde}. "
+                       "Citește ce privește sarcina ta. Dacă brieful contrazice analiza, nu alege în tăcere: întreabă "
+                       "(vezi mai jos) sau scrie în rezultat ce ai ales și de ce.",
+            "critic": f"Cerințele și criteriile de acceptare sunt în {unde}. Judecă lucrarea față de cele care privesc "
+                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea.",
+            "plan": f"Planul a fost scris pornind de la {unde}. Verifică trasabilitatea: fiecare cerință obligatorie are "
+                    "cel puțin un nod care o livrează și o verificare care ar pica dacă cerința n-ar fi îndeplinită; "
+                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating; planul nu "
+                    "conține lucru din afara scopului.",
+            "sistem": f"Cerințele și criteriile de acceptare sunt în {unde}. Pentru fiecare cerință scrie în răspuns "
+                      "„îndeplinită” sau „neîndeplinită” și dovada (comanda rulată și ieșirea ei, fișierul, cadrul "
+                      "privit). O cerință obligatorie neîndeplinită înseamnă `MODIFICARI`.",
+            "meta": f"Cerințele sunt în {unde}. Adaptările tale rămân în ele; dacă schimbi sau lași deoparte o cerință, "
+                    "scrie asta explicit în `motiv`.",
+        }[rol]
+        return f"\n## Analiza inițială\n{text}\n"
 
     def text_brief(self, n):
         b = str(n.get("brief", ""))
@@ -546,6 +800,25 @@ class Rulare:
         f = SKILL / "templates" / f"reguli_{rol}.md"
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text()) if f.exists() else "")
 
+    CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
+                   "max_iter", "escaladare")
+
+    def plan_yaml(self, doar=None):
+        """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
+        return yaml.safe_dump({i: {c: n[c] for c in self.CAMPURI_NOD if c in n} for i, n in self.noduri.items()
+                               if doar is None or i in doar}, allow_unicode=True, sort_keys=False)
+
+    def scrie_plan_efectiv(self):
+        (self.gd / "plan_efectiv.yaml").write_text(
+            "# Planul efectiv: nodurile așa cum le rulează runner-ul acum (graf.yaml + rescrierile Meta-Agentului\n"
+            "# + nodurile adăugate la rulare). Ca să schimbi un nod, editează-l în graf.yaml și dă `resume`.\n"
+            + self.plan_yaml())
+
+    def reguli_planner(self):
+        """Regulile învățate pentru planificare: criticii planului judecă și după ele."""
+        f = SKILL / "templates" / "reguli_planner.md"
+        return ("\n## Reguli învățate pentru planuri (planul trebuie să le respecte)\n" + f.read_text()) if f.exists() else ""
+
     def context_graf(self, nid):
         dep = [d for d in self.noduri.get(nid, {}).get("depinde_de", [])]
         jos = [i for i, n in self.noduri.items() if nid in n.get("depinde_de", [])]
@@ -555,19 +828,20 @@ class Rulare:
         rel = f"Nodul tău primește de la: {', '.join(dep) or '-'}; nodurile care depind de el: {', '.join(jos) or '-'}.\n\n"
         return (rel if nid else "") + "\n".join(L)
 
-    def scrie_brief(self, nid, it, feedback):
+    def scrie_brief(self, nid, it, nr, feedback):
         n = self.noduri[nid]
         dep = "\n".join(f"- `{d}`: {', '.join(self.noduri[d].get('iesiri', [])) or '(vezi folderul)'}"
                         for d in n.get("depinde_de", [])) or "(niciuna)"
-        f = self.gd / "briefs" / f"{nid}.{it}.md"
+        f = self.gd / "briefs" / f"{nid}.{nr}.md"
         f.write_text(self.sablon(
             "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir, SARCINA=self.text_brief(n),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
-            REGULI=self.reguli("planner" if n.get("tip") == "planner" else "builder"),
-            GATA=self.gd / "gata" / f"{nid}.{it}", INTREBARE=self.gd / "intrebari" / f"{nid}.md",
+            ANALIZA=self.ref_analiza("builder"),
+            REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
+            GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"python3 {SKILL}/scripts/graf.py valideaza "
+                                      VALIDEAZA=f"python3 {SCRIPT} valideaza "
                                                 f"{self.gd / 'graf_nou' / (nid + '.yaml')}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -581,7 +855,7 @@ class Rulare:
         else:
             n2, tip = n, catre if catre in ROLURI else "critic"
         rasp = self.gd / "raspunsuri" / f"{nid}.q{k}.md"
-        gata = self.gd / "gata" / f"{nid}~q{k}"
+        gata = self.semn(f"{nid}~q{k}")
         b = self.gd / "briefs" / f"{nid}.q{k}.md"
         b.write_text(self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir, INTREBARE=curata(q),
                                  SARCINA=self.text_brief(n), RASPUNS=rasp, GATA=gata))
@@ -597,9 +871,20 @@ class Rulare:
         return rasp
 
     # ---------- critică încrucișată ----------
-    def critici(self, nid, n, builder, it, out):
+    @staticmethod
+    def text_istoric(istoric):
+        if not istoric:
+            return "(aceasta e prima critică)"
+        return curata("\n\n".join(istoric)) + (
+            "\n\nBuilderul a lucrat după cererile de mai sus. Verifică dacă au fost rezolvate și nu cere contrariul "
+            "lor: dacă o cerere anterioară era greșită, spune asta explicit și explică de ce. Altfel lucrarea "
+            "oscilează între doi critici.")
+
+    def critici(self, nid, n, builder, it, out, istoric=(), nr=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
-        Întoarce (aprobat, feedback)."""
+        `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
+        numele fișierelor. Întoarce (aprobat, feedback)."""
+        nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
@@ -608,13 +893,14 @@ class Rulare:
         familii, folositi, obs = {self.familie(builder)}, {builder}, []
         for k in range(k_crit):
             persp = ["corectitudine", "sistem"][k % 2]
-            gc = self.gd / "gata" / f"{nid}~critic{k}.{it}"
-            rc = self.gd / "raspunsuri" / f"{nid}.critic{k}.{it}.md"
-            bc = self.gd / "briefs" / f"{nid}.critic{k}.{it}.md"
+            gc = self.semn(f"{nid}~critic{k}.{nr}")
+            rc = self.gd / "raspunsuri" / f"{nid}.critic{k}.{nr}.md"
+            bc = self.gd / "briefs" / f"{nid}.critic{k}.{nr}.md"
             bc.write_text(self.sablon("brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder,
                                       PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                                       IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
                                       VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
+                                      ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
                                       REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii)
@@ -624,7 +910,7 @@ class Rulare:
             familii.add(self.familie(cs[0]))
             folositi.add(cs[0])
             r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
-            ok = r.strip().upper().startswith("APROBAT")
+            ok = aprobat(r)
             self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
             if not ok:
                 obs.append(f"## Criticul {cs[0]} ({persp}) cere modificări\n{r}")
@@ -650,6 +936,8 @@ class Rulare:
     # ---------- Graphs: graf dinamic ----------
     def verifica_graf(self, noduri):
         for i, n in noduri.items():
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", str(i)):  # id-ul intră în nume de fișiere și în `nod~critic0`
+                raise ValueError(f"id de nod invalid {i!r}: doar litere, cifre, _ și -")
             for d in n.get("depinde_de", []):
                 if d not in noduri:
                     raise ValueError(f"nodul {i} depinde de nodul inexistent {d}")
@@ -697,7 +985,10 @@ class Rulare:
                 self.stare["noduri_extra"].append(n)
                 self.stare["noduri"][n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
             if self.aprobare and not self.stare.get("aprobat"):
+                self.stare["de_aprobat"] = True  # pe disc: o repornire a runner-ului nu sare peste aprobare
                 self.pauza = True
+            self.scrie_plan_efectiv()
+            self.salveaza()
         self.log(nid, "graf_nou", noduri=[n["id"] for n in noi])
 
     # ---------- un nod ----------
@@ -705,9 +996,22 @@ class Rulare:
         cmd = n.get("verificare")
         if not cmd:
             return True, ""
-        r = subprocess.run(cmd, shell=True, cwd=self.dir, capture_output=True, text=True, timeout=900)
-        out = "\n".join((r.stdout + r.stderr).splitlines()[-60:])
-        return r.returncode == 0, f"Comanda: `{cmd}` (exit {r.returncode})\n```\n{out}\n```"
+        # grup de procese propriu: la depășirea timpului se oprește toată verificarea, nu doar shell-ul
+        # (un copil rămas în viață ține deschis pipe-ul de ieșire, iar runner-ul ar aștepta după el)
+        p = subprocess.Popen(cmd, shell=True, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace", start_new_session=True)
+        try:
+            iesire, _ = p.communicate(timeout=TIMEOUT_VERIFICARE)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.communicate()
+            return False, (f"Comanda: `{cmd}` a depășit {TIMEOUT_VERIFICARE} s și a fost oprită. "
+                           "Fă verificarea mai scurtă sau împarte lucrul.")
+        out = "\n".join(iesire.splitlines()[-60:])
+        return p.returncode == 0, f"Comanda: `{cmd}` (exit {p.returncode})\n```\n{out}\n```"
 
     SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-(ant-|proj-)?[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b"
                         r"|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[baprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{30,}"
@@ -755,14 +1059,15 @@ class Rulare:
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
-        feedback, ses, respinsi = "", None, set()
+        feedback, ses, respinsi, istoric = "", None, set(), []
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
-            s["iter"] += 1
-            it = s["iter"]
+            s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
+            s["nr"] = s.get("nr", 0) + 1   # numărul încercării: nu se resetează, deci numele fișierelor nu se repetă
+            it, nr = s["iter"], s["nr"]
             self.salveaza()
-            brief = self.scrie_brief(nid, it, feedback)
-            gata = self.gd / "gata" / f"{nid}.{it}"
+            brief = self.scrie_brief(nid, it, nr, feedback)
+            gata = self.semn(f"{nid}.{nr}")
             ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
             k = 0
             while ses and gata.read_text().strip().upper().startswith("INTREABA") and k < 3:
@@ -796,10 +1101,11 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
-                ok, obs = self.critici(nid, n, ses[0], it, out)
+                ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
                 if not ok:
                     self.stat(ses[0], tip, "respins_de_critic")
                     feedback = obs
+                    istoric.append(f"### Iterația {it}\n{obs}")
             if not ok:
                 ses = self.escaladeaza(nid, n, ses, respinsi)
                 if ses is None:
@@ -841,6 +1147,10 @@ class Rulare:
                 self.nod(nid)
             except Exception as e:
                 self.stare["noduri"][nid]["status"] = "esuat"
+                with self.lock:  # tabul de echipă ținut de nod (sau de criticul lui) redevine liber
+                    for tab in self.echipa.values():
+                        if tab["ocupat"] and tab["ocupat"].split("~")[0] == nid:
+                            tab["ocupat"] = None
                 self.log(nid, "eroare", err=repr(e)[:300])
                 self.salveaza()
 
@@ -849,22 +1159,24 @@ class Rulare:
         """Planul inițial (scris de Claude) e judecat de doi critici din alte familii decât Anthropic
         (corectitudine + sistem); Meta-Agentul aplică observațiile corecte, înainte de execuție."""
         sarcina = self.stare.get("sarcina", "(vezi nodurile)")
-        plan = yaml.safe_dump({i: {c: n[c] for c in ("tip", "brief", "agenti", "depinde_de", "iesiri", "verificare",
-                                                     "critic", "protejat") if c in n} for i, n in self.noduri.items()},
-                              allow_unicode=True, sort_keys=False)
+        plan = self.plan_yaml()
         fplan = self.gd / "plan_initial.yaml"
         fplan.write_text(plan)
         familii, folositi, obs = {"anthropic"}, set(), []
         for k, persp in enumerate(["corectitudine", "sistem"]):
-            rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.gd / "gata" / f"_plan~critic{k}",
+            rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
             bc.write_text(self.sablon(
                 "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
-                "ce lipsește ca rezultatul să rezolve sarcina.",
+                "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
+                "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
+                "niciuna se contopește cu vecinul.",
                 SARCINA=sarcina, IESIRI=str(fplan), GRAF=self.context_graf(""),
-                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc, REGULI=self.reguli("critic")))
+                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
+                ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
+                REGULI=self.reguli("critic") + self.reguli_planner()))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"_plan~critic{k}", {}, "critic", bc, gc, exclude=folositi, fara_familii=familii)
             if not cs:
@@ -873,7 +1185,7 @@ class Rulare:
             familii.add(self.familie(cs[0]))
             folositi.add(cs[0])
             r = rc.read_text() if rc.exists() else ""
-            ok = r.strip().upper().startswith("APROBAT")
+            ok = aprobat(r)
             self.log("_plan", "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp)
             if r.strip():
                 obs.append(f"## Criticul {cs[0]} ({persp}): {'APROBAT' if ok else 'MODIFICARI'}\n{r}")
@@ -881,6 +1193,8 @@ class Rulare:
             self.meta("plan_initial", None, "Planul scris de Claude a fost revizuit. Aplică observațiile corecte "
                                             "(nu pe cele de gust); păstrează ce e bun.\n\n" + "\n\n".join(obs))
         self.stare["plan_revizuit"] = True
+        if self.aprobare:
+            self.stare["de_aprobat"] = True
         self.salveaza()
 
     # ---------- Meta-Agentul ----------
@@ -890,11 +1204,14 @@ class Rulare:
         rutare). Întoarce True dacă a aplicat schimbări."""
         with self.meta_lock:
             k = self.stare.get("n_meta", 0) + 1
-            if k > self.max_meta:
-                self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta)
+            # verificările de rutină (după un nod aprobat) lasă `rezerva_meta` intervenții pentru eșecuri
+            # și pentru criticul de sistem; altfel bugetul se termină exact când e nevoie de el
+            limita = self.max_meta - (self.rezerva_meta if declansator == "nod_aprobat" else 0)
+            if k > limita:
+                self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta, declansator=declansator)
                 return False
             self.stare["n_meta"] = k
-            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.gd / "gata" / f"_meta.{k}",
+            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
                                  self.gd / "briefs" / f"_meta.{k}.md")
             rasp.unlink(missing_ok=True)
             st = self.stare["noduri"]
@@ -902,18 +1219,18 @@ class Rulare:
                               for i in self.noduri)
             ev = (self.gd / "log" / "evenimente.jsonl")
             ev = "\n".join(ev.read_text().splitlines()[-40:]) if ev.exists() else ""
-            noduri = yaml.safe_dump({i: {c: n[c] for c in ("tip", "brief", "agenti", "depinde_de", "iesiri", "verificare",
-                                                         "critic", "protejat", "max_iter") if c in n}
-                                     for i, n in self.noduri.items()}, allow_unicode=True, sort_keys=False)
+            noduri = self.plan_yaml()
             agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
                                for t in ROLURI if t != "meta")
             brief.write_text(self.sablon("brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
                                          DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
                                          DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
-                                         AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata))
+                                         AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
+                                         ANALIZA=self.ref_analiza("meta")))
             self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
             s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
             if not s:
+                self.stare["n_meta"] = k - 1  # niciun agent n-a răspuns: intervenția nu se scade din buget
                 return False
             self.elibereaza(s[2])
             try:
@@ -928,8 +1245,7 @@ class Rulare:
             return schimbat
 
     def aplica_meta(self, actiuni, nid):
-        CAMPURI = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare")
+        CAMPURI = self.CAMPURI_NOD
         with self.lock:
             tot = {i: dict(n) for i, n in self.noduri.items()}
             st = self.stare["noduri"]
@@ -942,6 +1258,8 @@ class Rulare:
                         raise ValueError(f"{act}: nod inexistent {x}")
                     if act == "modifica" and st[x]["status"] not in ("asteapta", "blocat"):
                         raise ValueError(f"modifica: nodul {x} a pornit deja; folosește reia")
+                    if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                        raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
                 elif act in ("adauga", "imparte"):
@@ -955,6 +1273,8 @@ class Rulare:
                     if act == "imparte":
                         if x not in tot:
                             raise ValueError(f"imparte: nod inexistent {x}")
+                        if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                            raise ValueError(f"imparte: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                         tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
                         tot[x].update(campuri)
                         resetate.add(x)
@@ -964,8 +1284,8 @@ class Rulare:
                         raise ValueError(f"sterge: {x} are dependenți sau a rulat")
                     tot.pop(x, None)
                 elif act == "sablon":
-                    if a.get("rol") not in ("builder", "critic", "planner"):
-                        raise ValueError("sablon: rol trebuie să fie builder/critic/planner")
+                    if a.get("rol") not in ("builder", "critic", "planner", "analist"):
+                        raise ValueError("sablon: rol trebuie să fie builder/critic/planner/analist")
                     sabloane.append((a["rol"], str(a.get("regula", "")).strip()))
                 elif act == "rutare":
                     if a.get("tip") not in ROLURI or any(g not in self.cfg["agenti"] for g in a.get("ordine", [])):
@@ -977,10 +1297,11 @@ class Rulare:
                     raise ValueError(f"acțiune necunoscută {act}")
             self.verifica_graf(tot)
             # aplicare (doar după validarea întregului graf)
+            schimbat = bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
             self.noduri = tot
             extra = {n["id"]: n for n in self.stare["noduri_extra"]}
             for i in resetate | {n["id"] for n in noi}:
-                extra[i] = tot[i]
+                extra[i] = {**tot[i], "_yaml": amprenta(self.din_yaml[i])} if i in self.din_yaml else tot[i]
             self.stare["noduri_extra"] = [n for i, n in extra.items() if i in tot]
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
@@ -997,7 +1318,9 @@ class Rulare:
                         f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
             if rutare:
                 self.sa.setdefault("_rutare_meta", {}).update(rutare)
-            return bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
+            if schimbat:
+                self.scrie_plan_efectiv()
+            return schimbat
 
     def deblocheaza(self):
         """Nodurile blocate de un eșec revin în așteptare dacă dependențele lor nu mai sunt eșuate."""
@@ -1014,27 +1337,44 @@ class Rulare:
     # ---------- critic final de sistem ----------
     def critic_sistem(self):
         n = {"id": "_sistem", "tip": "critic", "brief": "Întregul rezultat al grafului."}
-        rc, gc = self.gd / "raspunsuri" / "_sistem.md", self.gd / "gata" / "_sistem"
+        rc, gc = self.gd / "raspunsuri" / "_sistem.md", self.semn("_sistem")
         bc = self.gd / "briefs" / "_sistem.md"
+        if rc.exists():  # verdictul anterior rămâne pe disc sub alt nume
+            rc.rename(rc.with_name(f"_sistem.{len(list(rc.parent.glob('_sistem*')))}.md"))
         bc.write_text(self.sablon("brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
-                                  SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc))
-        cs = self.executa("_sistem", n, "judecata", bc, gc,
-                          fara_familii={self.familie(a) for s in self.stare["noduri"].values() for a in s["agenti"][-1:]})
+                                  SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
+                                  ANALIZA=self.ref_analiza("sistem")))
+        builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
+        cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
         if not cs:
             return None
         self.elibereaza(cs[2])
         r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul de sistem nu a scris răspunsul"
-        ok = r.strip().upper().startswith("APROBAT")
+        ok = aprobat(r)
         self.stare["critic_sistem"] = {"agent": cs[0], "aprobat": ok}
         self.log("_sistem", "aprobat" if ok else "modificari", agent=cs[0])
         return ok
 
     # ---------- planificatorul ----------
     def run(self):
+        self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
+        self.scrie_plan_efectiv()
         while True:
             cod = self.run_o_data()
             if cod != "reia":
                 return cod
+
+    def cere_aprobare(self):
+        """Un graf revizuit sau completat de un planner așteaptă aprobarea utilizatorului."""
+        return bool(self.aprobare and self.stare.get("de_aprobat") and not self.stare.get("aprobat"))
+
+    def opreste_pentru_aprobare(self):
+        self.stare["oprire"] = "aprobare"  # doar după această oprire `resume` înseamnă „aprob”
+        self.salveaza()
+        self.scrie_plan_efectiv()
+        (self.gd / "graf_propus.md").write_text(self.mermaid())
+        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
+        return 3
 
     def run_o_data(self):
         self.verifica_graf(self.noduri)
@@ -1042,11 +1382,8 @@ class Rulare:
             self.formeaza_echipa()
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
             self.revizuieste_planul()
-            if self.aprobare and not self.stare.get("aprobat"):
-                self.salveaza()
-                (self.gd / "graf_propus.md").write_text(self.mermaid())
-                self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
-                return 3
+        if self.cere_aprobare():
+            return self.opreste_pentru_aprobare()
         if self.interzis_cost:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
         if self.descoperite["adaugate"] or self.invalid:
@@ -1071,17 +1408,13 @@ class Rulare:
                 break
             time.sleep(2)
         if self.pauza:
-            self.salveaza()
-            (self.gd / "graf_propus.md").write_text(self.mermaid())
-            self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
-            return 3
+            return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
-        if toate and self.critic_final and "critic_sistem" not in self.stare:
+        if toate and self.critic_final and not self.stare.get("critic_sistem", {}).get("aprobat"):
             toate = bool(self.critic_sistem())
             rc = self.gd / "raspunsuri" / "_sistem.md"
             if not toate and self.mod_meta != "niciodata" and rc.exists():
                 if self.meta("critic_sistem", None, rc.read_text()[-4000:]):
-                    rc.rename(rc.with_name(f"_sistem.{len(list(rc.parent.glob('_sistem*')))}.md"))
                     self.stare.pop("critic_sistem", None)
                     self.salveaza()
                     return "reia"
@@ -1091,16 +1424,49 @@ class Rulare:
         return 0 if toate else 2
 
     def retro(self):
+        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text().splitlines()]
+
+        def minute(a, b):
+            return (dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60
+
+        def durata(i):  # de la primul start al nodului până la ultimul lui verdict
+            t0 = [e["t"] for e in ev if e["ev"] == "start" and e["nod"].split("~")[0] == i]
+            t1 = [e["t"] for e in ev if e["ev"] in ("aprobat", "esuat") and e["nod"] == i]
+            return f"{minute(min(t0), max(t1)):.1f} min" if t0 and t1 else "-"
+
         L = [f"# Retro — {self.nume}", f"\n{self.stare['start']} → {self.stare.get('final', '')}\n",
-             "| nod | status | iterații | agenți (builder, critici, preluări) |", "|---|---|---|---|"]
+             "| nod | status | iterații | durată | agenți (builder, critici, preluări) |", "|---|---|---|---|---|"]
         for i, s in self.stare["noduri"].items():
-            L.append(f"| {i} | {s['status']} | {s['iter']} | {' → '.join(s['agenti'])} |")
+            L.append(f"| {i} | {s['status']} | {s['iter']} | {durata(i)} | {' → '.join(s['agenti'])} |")
         cs = self.stare.get("critic_sistem")
         L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
                  if cs else "\nCritic de sistem: nu a rulat")
+        # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
+        meta, deschis = {}, None
+        for e in ev:
+            if e["ev"] == "meta_start":
+                deschis = e
+                meta.setdefault(e["declansator"], {"n": 0, "min": 0.0, "decizii": {}})["n"] += 1
+            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida") and deschis:
+                m = meta[deschis["declansator"]]
+                m["min"] += minute(deschis["t"], e["t"])
+                d = e.get("decizie") or "invalidă"
+                m["decizii"][d] = m["decizii"].get(d, 0) + 1
+                deschis = None
+        L.append("\n## Meta-Agent")
+        if meta:
+            L += ["| declanșator | intervenții | decizii | minute |", "|---|---|---|---|"]
+            L += [f"| {d} | {m['n']} | {', '.join(f'{k} {v}' for k, v in m['decizii'].items()) or '-'} | {m['min']:.1f} |"
+                  for d, m in meta.items()]
+            L.append(f"\nTotal: {sum(m['n'] for m in meta.values())} intervenții, "
+                     f"{sum(m['min'] for m in meta.values()):.1f} min")
+        else:
+            L.append("- nicio intervenție")
+        sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
+        if sarite:
+            L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
         L += ["\n## Predări (tokeni epuizați / blocaje)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
-        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text().splitlines()]
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
                                                  if e["ev"] == "escaladare"] or ["- niciuna"])
         L += ["\n## Agenți marcați epuizați"] + [
@@ -1108,6 +1474,13 @@ class Rulare:
             if v.get("epuizat_pana", "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
+        # regulile învățate intră în fiecare brief: peste ~10 pe rol se diluează
+        multe = [(f.name, sum(l.startswith("- ") for l in f.read_text().splitlines()))
+                 for f in sorted((SKILL / "templates").glob("reguli_*.md")) if f.name != "reguli_securitate.md"]
+        multe = [f"- `{nume}`: {n} reguli. Contopește-le pe cele înrudite și scoate ce nu se mai reproduce."
+                 for nume, n in multe if n > 10]
+        if multe:
+            L += ["\n## Reguli învățate de consolidat"] + multe
         (self.gd / "retro.md").write_text("\n".join(L) + "\n")
 
     def mermaid(self):
@@ -1124,7 +1497,7 @@ class Rulare:
         for i, n in self.noduri.items():
             tip = n.get("tip", "mecanic")
             print(f"{i:18} {tip:9} {st[i]['status']:9} iter={st[i]['iter']}  agent={self.alege(n, tip, set())}"
-                  f"  critic={n.get('critic', 'auto')}  verif={n.get('verificare', '-')}")
+                  f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
 def auto(sarcina, dir_=None, fara_aprobare=False):
@@ -1135,7 +1508,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"python3 {SKILL}/scripts/graf.py valideaza {gd}/graf_nou/plan.yaml",
+                     "verificare": f"python3 {SCRIPT} valideaza {gd}/graf_nou/plan.yaml",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False))
     R = Rulare(gd / "graf.yaml")
@@ -1144,8 +1517,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     return R.run()
 
 
-if __name__ == "__main__":
-    a = sys.argv[1:]
+def main(a):
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
@@ -1163,9 +1535,34 @@ if __name__ == "__main__":
         for t, l in R.cfg["rutare"].items():
             print(f"{t:9}", " → ".join(x for x in l if R.disponibil(x)))
         sys.exit(0)
+    if cmd == "analiza" and len(a) == 2:
+        g = graf_analiza(a[1])
+        print(f"analiza: {g}", flush=True)
+        cod = Rulare(g).run()
+        f = g.parent / "ANALIZA.md"
+        print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)
+        sys.exit(cod)
+    if cmd == "verifica_analiza" and len(a) >= 2:
+        arg, fel = a[1:], "sinteza"
+        if "--lentila" in arg:
+            k = arg.index("--lentila")
+            if k + 1 >= len(arg):
+                sys.exit("verifica_analiza: lipsește valoarea de după --lentila")
+            fel = arg[k + 1]
+            del arg[k:k + 2]
+        if len(arg) != 1:
+            sys.exit(__doc__)
+        f = Path(arg[0]).expanduser()
+        if fel not in SECTIUNI_ANALIZA:
+            sys.exit(f"lentilă necunoscută: {fel} (una dintre {', '.join(LENTILE)})")
+        probleme = probleme_analiza(f.read_text(), fel) if f.is_file() else [f"fișierul nu există: {f}"]
+        if probleme:
+            sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
+        print(f"OK: raport de analiză valid ({fel})")
+        sys.exit(0)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
-        R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False)
+        R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
         try:
             noi = R.fragment(f, f.stem)
             fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
@@ -1177,13 +1574,20 @@ if __name__ == "__main__":
         sys.exit(0)
     if cmd not in ("arata", "run", "resume", "status") or len(a) != 2:
         sys.exit(__doc__)
-    R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"))
+    R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"), reia=cmd in ("run", "resume"))
     if cmd == "arata":
         print(R.mermaid())
         R.tabel()
     elif cmd == "status":
         R.tabel()
     else:
-        if cmd == "resume" and R.aprobare:
+        # `resume` înseamnă „da, aprob” doar dacă runner-ul s-a oprit pentru aprobare (exit 3);
+        # după o întrerupere sau un eșec, graful încă neaprobat se oprește din nou la aprobare
+        if cmd == "resume" and R.aprobare and R.stare.get("oprire") == "aprobare":
             R.stare["aprobat"] = True
+        R.stare.pop("oprire", None)
         sys.exit(R.run())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

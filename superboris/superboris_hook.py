@@ -1,28 +1,74 @@
 #!/usr/bin/env python3
-"""Hook UserPromptSubmit: „superboris” oriunde în mesaj activează metodologia /graf."""
+"""Hook UserPromptSubmit: cuvântul magic „superboris”, scris de utilizator ca atare, activează metoda.
+
+Activează doar cuvântul gol. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale
+(/…/superboris_demo), o formă cu sufix (superboris-ul, superboris.py), un bloc de cod sau un text generat
+de sistem (notificări de sarcini în fundal, memento-uri, conținut lipit). Aceeași regulă colorează cuvântul
+în câmpul de scriere (hooks/register.ts): ce e colorat activează, ce nu e colorat nu activează.
+"""
 import json
 import re
 import sys
+import unicodedata
 
-try:
-    p = json.load(sys.stdin).get("prompt", "")
-except Exception:
-    sys.exit(0)
-if not re.search(r"superboris", p, re.I):
-    sys.exit(0)
-fara_aprobare = bool(re.search(r"\b(auto|fără aprobare|fara aprobare|direct)\b", p, re.I))
-ctx = (
-    "SUPERBORIS ACTIVAT. Utilizatorul a scris cuvântul magic „superboris”. Excepție: dacă mesajul nu cere o sarcină de "
-    "executat, ci doar discută sau configurează metoda/superboris însuși, nu porni graful și răspunde normal. Altfel: "
-    "invocă skill-ul `graf` (Skill tool) și urmează-l. TU (Claude) scrii planul inițial: `~/Downloads/<nume_scurt>/_graf/graf.yaml` "
-    "cu `rulare: {sarcina: <sarcina completă>, revizie_plan: true, aprobare: " + ("false" if fara_aprobare else "true") +
-    ", meta: mereu, critic_final: true}` și nodurile (fiecare cu verificare deterministă, teste de acceptare protejate, tipuri potrivite), "
-    "folosind tot contextul și regulile din memorie. Apoi rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`. "
-    "Runner-ul deschide singur echipa de taburi (codex, grok, agy, opencode, qwen) în workspace-ul herdr al utilizatorului; doi critici "
-    "din alte familii și Meta-Agentul (Opus 5.5 high) revizuiesc planul tău, apoi execuția are bucle builder → verificare → critici "
-    "încrucișați, escaladare, predare la tokeni epuizați și critic de sistem. Politică obligatorie: doar abonamente, fără credite API, "
-    "fără plăți, reguli de securitate NIS2. "
-    + ("Rulează fără oprire pentru aprobare." if fara_aprobare else
-       "La exit 3 arată graful revizuit utilizatorului și continuă cu `resume` după „da”.")
-)
-print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}, ensure_ascii=False))
+# același tipar ca în hooks/register.ts (tests/test_hook.py le compară pe aceleași mesaje)
+TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[])superboris(?![A-Za-z0-9_\-`'"“”’»)\]]|[./\\][A-Za-z0-9_])"""
+COD = r"```[\s\S]*?```|`[^`\n]*`"
+BLOCURI = r"task-notification|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
+# opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
+# descrierea unei mașini nu sunt opțiuni
+FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto(?![\w-])|--fara-aprobare(?![\w-])|\bfara aprobare\b"
+                 r"|\b(no|without) approval\b")
+FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
+CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
+
+
+def curata(p):
+    """Textul scris de utilizator: fără blocurile generate de sistem; codul e înlocuit cu spații."""
+    p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1>", " ", p, flags=re.S | re.I)
+    p = re.sub(r"<task-notification\b.*", " ", p, flags=re.S | re.I)  # bloc rămas neînchis: tot ce urmează
+    return re.sub(COD, lambda m: " " * len(m[0]), p)
+
+
+def fara_diacritice(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
+
+
+def citeste(p):
+    """None dacă mesajul nu activează metoda; altfel opțiunile citite din el, cu expresia care le-a dat."""
+    if "[SYSTEM NOTIFICATION - NOT USER INPUT]" in p:
+        return None
+    c = curata(p)
+    if not re.search(TIPAR, c, re.I):
+        return None
+    f = fara_diacritice(c)
+    auto = re.search(FARA_APROBARE, f, re.I)
+    nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
+    return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
+            "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None}
+
+
+def context(o):
+    aprobare = "da" if o["aprobare"] else f"nu (din „{o['din_aprobare']}”)"
+    analiza = {"auto": "proporțională (decizi tu după mărimea sarcinii)", "da": f"da (din „{o['din_analiza']}”)",
+               "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
+    return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "
+            f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}. "
+            "Dacă mesajul cere o sarcină de executat, invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu "
+            "pas, cu aceste opțiuni; verifică întâi că expresia din care a fost citită o opțiune chiar asta voia să "
+            "spună. Dacă mesajul doar discută sau configurează metoda, nu porni nimic și răspunde normal.")
+
+
+def main():
+    try:
+        p = json.load(sys.stdin).get("prompt", "")
+    except Exception:
+        return
+    o = citeste(p) if isinstance(p, str) else None
+    if o:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context(o)}},
+                         ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

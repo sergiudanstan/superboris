@@ -4,7 +4,7 @@ Director: `{{DIR}}`. Toate nodurile au trecut de verificări și de critici lua�
 
 ## Sarcina utilizatorului
 {{SARCINA}}
-
+{{ANALIZA}}
 ## Graful executat
 {{GRAF}}
 
