@@ -1,0 +1,264 @@
+"""Ham de test pentru graf.py: un herdr fals și agenți scriptați.
+
+Rulările întregi merg în secunde, fără taburi reale și fără cotă:
+- `HerdrFals` înlocuiește funcția `graf.herdr` (taburi, panouri, prompturi);
+- la fiecare prompt, „agentul” citește brieful și scrie pe loc ieșirile, răspunsul și fișierul gata;
+- `graf.SKILL` arată spre o copie temporară a șabloanelor, cu agenți de test din familii diferite;
+- timpul e virtual (`Ceas`): `sleep(s)` avansează ceasul cu `s`, deci tăcerile de 90 s durează milisecunde.
+"""
+import json
+import re
+import shutil
+import sys
+import threading
+import time as _time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+GRAF = Path(__file__).resolve().parent.parent  # folderul skill-ului graf
+sys.path.insert(0, str(GRAF / "scripts"))
+import graf  # noqa: E402
+
+HERDR_REAL = graf.herdr
+
+AGENTI = """
+agenti:
+  slab:  {kind: shell, plata: test, cmd: fals, familie: alfa}
+  slab2: {kind: shell, plata: test, cmd: fals, familie: alfa}
+  mediu: {kind: shell, plata: test, cmd: fals, familie: beta}
+  tare:  {kind: shell, plata: test, cmd: fals, familie: gama}
+  jude:  {kind: shell, plata: test, cmd: fals, familie: delta}
+  metaa: {kind: shell, plata: test, cmd: fals, familie: omega}
+rutare:
+  mecanic:  [slab, mediu, tare]
+  cod:      [slab, mediu, tare]
+  continut: [mediu, tare]
+  critic:   [slab, mediu, tare, jude]
+  planner:  [tare, mediu]
+  judecata: [jude, tare, mediu]
+  meta:     [metaa, tare]
+  analiza:  [slab, mediu, tare, jude]
+analiza:
+  cerinte: [slab]
+  tehnic:  [mediu]
+  risc:    [tare]
+  sinteza: [jude]
+"""
+
+
+class Ceas:
+    """Timp virtual, comun tuturor firelor."""
+
+    def __init__(self):
+        self.t = 1_000_000.0
+        self._l = threading.Lock()
+
+    def sleep(self, s):
+        with self._l:
+            self.t += s
+        _time.sleep(0.001)
+
+    def time(self):
+        with self._l:
+            return self.t
+
+
+def fel_brief(nume):
+    """(fel, nod, număr) după numele fișierului de brief."""
+    for tipar, fel in ((r"_meta\.(\d+)\.md", "meta"), (r"_plan\.critic(\d+)\.md", "critic_plan")):
+        m = re.fullmatch(tipar, nume)
+        if m:
+            return fel, "_meta" if fel == "meta" else "_plan", int(m[1])
+    if nume == "_sistem.md":
+        return "sistem", "_sistem", 0
+    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.q(\d+)\.md", "raspuns"),
+                       (r"(.+)\.(\d+)\.md", "builder")):
+        m = re.fullmatch(tipar, nume)
+        if m:
+            return fel, m[1], int(m[2])
+    raise AssertionError(f"brief necunoscut: {nume}")
+
+
+class HerdrFals:
+    """Înlocuitor pentru `graf.herdr(*a, raw=False, check=True)`."""
+
+    def __init__(self):
+        self.l = threading.RLock()
+        self.n = 0
+        self.taburi = {}      # tab_id -> {"label", "pane", "deschis"}
+        self.panouri = {}     # pane_id -> {"agent", "text", "tab", "pornit"}
+        self.prompturi = []   # (agent, fel, nod, numele briefului)
+        self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
+        self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
+        self.meta = []        # deciziile Meta-Agentului (dict sau text YAML); apoi „continua”
+        self.builderi = {}    # nod -> funcție(ctx); implicit: creează ieșirile declarate
+        self.epuizati = set()  # agenți care răspund cu un mesaj de cotă
+        self.tacuti = set()    # agenți care nu răspund deloc
+        self.banner = {}       # agent -> text deja pe ecran la deschiderea tabului
+        self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
+
+    # ----- protocolul herdr -----
+    def __call__(self, *a, raw=False, check=True):
+        with self.l:
+            r = self._apel(a)
+        return ("" if r is None else r) if raw else (r or {})
+
+    def _opt(self, a, nume):
+        return a[a.index(nume) + 1] if nume in a else None
+
+    def _apel(self, a):
+        c = a[:2]
+        if c == ("tab", "create"):
+            self.n += 1
+            tab, pane, label = f"wT:t{self.n}", f"wT:p{self.n}", self._opt(a, "--label")
+            agent = label.split(" · ")[0]
+            self.taburi[tab] = {"label": label, "pane": pane, "deschis": True}
+            self.panouri[pane] = {"agent": agent, "text": self.banner.get(agent, ""), "tab": tab, "pornit": False}
+            return {"root_pane": {"pane_id": pane}, "tab": {"tab_id": tab}}
+        if c == ("tab", "list"):
+            return {"tabs": [{"label": t["label"], "tab_id": i} for i, t in self.taburi.items() if t["deschis"]]}
+        if c == ("pane", "list"):
+            return {"panes": [{"tab_id": i, "pane_id": t["pane"]} for i, t in self.taburi.items() if t["deschis"]]}
+        if c == ("tab", "close"):
+            if a[2] in self.taburi:
+                self.taburi[a[2]]["deschis"] = False
+            return {}
+        if c == ("pane", "get"):
+            p = self.panouri.get(a[2])
+            if not p or not self.taburi[p["tab"]]["deschis"]:
+                raise RuntimeError("pane inexistent")
+            return {"pane": {"agent_status": "unknown"}}
+        if c == ("pane", "read"):
+            return self.panouri[a[2]]["text"]
+        if c == ("pane", "run"):
+            p = self.panouri[a[2]]
+            if not p["pornit"]:
+                p["pornit"] = True  # prima comandă e pornirea agentului
+            else:
+                self._prompt(p, a[3])
+            return ""
+        if c in (("agent", "prompt"), ("pane", "send-text")):
+            self._prompt(self.panouri[a[2]], a[3])
+            return ""
+        return {}  # agent start / agent wait / send-keys
+
+    # ----- agentul scriptat -----
+    def _prompt(self, p, text):
+        m = re.search(r"sarcina din (\S+?\.md)", text)
+        if not m:
+            return  # ghiont sau comandă de reset
+        bp = Path(m[1])
+        brief = bp.read_text()
+        fel, nod, nr = fel_brief(bp.name)
+        agent = p["agent"]
+        self.prompturi.append((agent, fel, nod, bp.name))
+        gata = Path(re.search(r"echo GATA > (\S+?)`", brief)[1])
+        dir_ = Path(re.search(r"Director(?: de lucru)?: `([^`]+)`", brief)[1])
+        ctx = SimpleNamespace(agent=agent, fel=fel, nod=nod, nr=nr, brief=brief, brief_path=bp, gata=gata, dir=dir_,
+                              gd=bp.parent.parent)
+        if self.dupa_prompt:
+            self.dupa_prompt(ctx)
+        if agent in self.tacuti:
+            return
+        if agent in self.epuizati:
+            p["text"] += "\nIndividual quota reached. Please upgrade. Resets in 0h2m.\n"
+            return
+        semn = "GATA"
+        if fel == "builder":
+            semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
+        else:
+            rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
+            rasp.write_text(self._raspuns(fel, nod, ctx))
+        gata.write_text(semn + "\n")
+        p["text"] += f"\n{semn} {nod}\n"
+
+    def _raspuns(self, fel, nod, ctx):
+        if fel in ("critic", "critic_plan"):
+            lista = self.critici.get(nod, [])
+            return lista.pop(0) if lista else "APROBAT\n"
+        if fel == "sistem":
+            return self.sistem.pop(0) if self.sistem else "APROBAT\n"
+        if fel == "meta":
+            d = self.meta.pop(0) if self.meta else {"decizie": "continua", "motiv": "ok", "actiuni": []}
+            d = d(ctx) if callable(d) else d
+            return d if isinstance(d, str) else yaml.safe_dump(d, allow_unicode=True, sort_keys=False)
+        return "Răspuns de test.\n"
+
+    @staticmethod
+    def construieste(ctx):
+        """Builderul implicit: creează fișierele din „Ieșiri așteptate”."""
+        linie = re.search(r"## Ieșiri așteptate\n(.*)", ctx.brief)[1]
+        for rel in (x.strip() for x in linie.split(",")):
+            if rel and not rel.startswith("("):
+                f = ctx.dir / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                if not f.exists():
+                    f.write_text("ok\n")
+
+    def brieful(self, fel, nod):
+        """Numele briefurilor trimise pentru (fel, nod), în ordine."""
+        return [b for _, f, n, b in self.prompturi if (f, n) == (fel, nod)]
+
+
+class Mediu:
+    def __init__(self, tmp, fals, skill):
+        self.fals, self.skill = fals, skill
+        self.dir = tmp / "lucru"
+        self.gd = self.dir / "_graf"
+        self.gd.mkdir(parents=True)
+        self.gfile = self.gd / "graf.yaml"
+        self.R = None
+
+    def scrie(self, noduri, **rulare):
+        r = {"nume": "t", "dir": str(self.dir), "echipa": [], "critic_final": False, "meta": "niciodata", **rulare}
+        self.gfile.write_text(yaml.safe_dump({"rulare": r, "noduri": noduri}, allow_unicode=True, sort_keys=False))
+        return self.gfile
+
+    def run(self, cmd="run"):
+        """Ca `graf.py run|resume`, fără linia de comandă."""
+        self.R = graf.Rulare(self.gfile, resume=cmd != "run")
+        return self.R.run()
+
+    def cli(self, *argv):
+        """Ca `graf.py <argv>`; întoarce codul de ieșire."""
+        try:
+            graf.main([str(x) for x in argv])
+        except SystemExit as e:
+            return e.code
+        return 0
+
+    def ev(self, nume=None, **filtru):
+        f = self.gd / "log" / "evenimente.jsonl"
+        ev = [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+        return [e for e in ev if (nume is None or e["ev"] == nume) and all(e.get(k) == v for k, v in filtru.items())]
+
+    def stare(self):
+        return json.loads((self.gd / "stare.json").read_text())
+
+    def brief(self, nume):
+        return (self.gd / "briefs" / nume).read_text()
+
+    def agenti(self, **schimbari):
+        """Rescrie agenti.yaml al skill-ului de test (ex.: rutare={'judecata': [...]})."""
+        cfg = yaml.safe_load((self.skill / "agenti.yaml").read_text())
+        for cheie, val in schimbari.items():
+            cfg[cheie].update(val)
+        (self.skill / "agenti.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+
+
+@pytest.fixture
+def m(tmp_path, monkeypatch):
+    skill = tmp_path / "skill"
+    shutil.copytree(GRAF / "templates", skill / "templates")
+    (skill / "agenti.yaml").write_text(AGENTI)
+    fals = HerdrFals()
+    monkeypatch.setattr(graf, "SKILL", skill)
+    monkeypatch.setattr(graf, "herdr", fals)
+    monkeypatch.setattr(graf, "time", Ceas())
+    monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
+        self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
+    return Mediu(tmp_path, fals, skill)
