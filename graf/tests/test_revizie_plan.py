@@ -27,6 +27,23 @@ def test_criticii_planului_lucreaza_in_acelasi_timp(m):
     assert verdicte(m) == {"corectitudine": "slab", "sistem": "mediu"}
 
 
+def test_agentii_sunt_impartiti_inainte_sa_porneasca_vreun_critic(m, monkeypatch):
+    """„Corectitudine” primește primul agent din lanț, oricare fir ar ajunge primul la alegere."""
+    vazut = []
+    executa = graf.Rulare.executa
+
+    def spion(self, nid, *a, **kw):
+        if kw.get("grup") is not None:
+            with self.lock:
+                vazut.append(dict(kw["grup"]))
+        return executa(self, nid, *a, **kw)
+
+    monkeypatch.setattr(graf.Rulare, "executa", spion)
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True)
+    assert m.run() == 0
+    assert vazut == [{"_plan~critic0": "slab", "_plan~critic1": "mediu"}] * 2
+
+
 def test_observatiile_ajung_la_meta_in_ordinea_perspectivelor(m):
     """Criticul „sistem” termină primul; Meta-Agentul le primește tot în ordinea corectitudine, sistem."""
     m.fals.plan = {0: "MODIFICARI\n- OBS_CORECTITUDINE\n", 1: "MODIFICARI\n- OBS_SISTEM\n"}
