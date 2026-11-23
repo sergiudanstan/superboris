@@ -1,0 +1,104 @@
+"""Cuvântul magic: când activează hook-ul metoda, ce opțiuni citește, și că modul colorează exact aceleași cazuri."""
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SUPERBORIS = Path(__file__).resolve().parent.parent / "superboris"
+HOOK = SUPERBORIS / "superboris_hook.py"
+spec = importlib.util.spec_from_file_location("superboris_hook", HOOK)
+hook = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hook)
+
+DA = {"aprobare": True, "analiza": "auto"}
+
+# (mesaj, opțiunile așteptate) — None = hook-ul tace
+SCRISE = [
+    ("superboris fă un dashboard pentru robotul delta", DA),
+    ("fa un dashboard html pentru un robot paralel superboris", DA),            # cuvântul la sfârșit
+    ("SuperBoris: fă un link direct către film", DA),                           # „direct” nu oprește aprobarea
+    ("superboris fă un dashboard cu auto-refresh la 5 s", DA),                  # „auto-refresh” nu e „auto”
+    ("superboris trimite rezultatul direct în ~/Downloads/x", DA),
+    ("superboris, fă un test automat pentru calc.py", DA),
+    ("I'm testing superboris on a small task and don't want surprises", DA),    # apostrofurile nu sunt ghilimele
+    ('superboris "fă un test automat" pentru calc.py', DA),
+    ("superboris auto fă un dashboard", {"aprobare": False, "analiza": "auto"}),
+    ("superboris, auto: fă un dashboard", {"aprobare": False, "analiza": "auto"}),
+    ("SuperBoris fără aprobare: fă X", {"aprobare": False, "analiza": "auto"}),
+    ("superboris fă X --auto", {"aprobare": False, "analiza": "auto"}),
+    ("superboris build a parser, no approval, with analysis", {"aprobare": False, "analiza": "da"}),
+    ("superboris, fără analiză, redenumește fișierele din folder", {"aprobare": True, "analiza": "nu"}),
+    ("superboris cu analiză: fă un script de 20 de linii", {"aprobare": True, "analiza": "da"}),
+    ("I made yesterday a new skill called 'superboris' search and improve it", None),
+    ("I made yesterday a new skill called 'superbori s' search and improve it", None),
+    ("cum funcționează skill-ul `superboris`?", None),
+    ("explică-mi cuvântul „superboris” și hook-ul lui", None),
+    ('ce face "superboris" când îl scriu?', None),
+    ("cuvântul magic (superboris) nu trebuie să pornească aici", None),
+    ("superboris-ul a mers bine ieri", None),
+    ("uită-te în folderul superboris-test și spune-mi ce e acolo", None),
+    ("deschide superboris.py și superboris_hook.py", None),
+    ("/superboris fă un dashboard", None),                                      # comanda slash ajunge direct la skill
+    ("Citește și execută integral sarcina din /Users/sara/Downloads/superboris_demo/_graf/briefs/cod.1.md.", None),
+    ("rulează ```\nsuperboris fă ceva\n``` doar ca exemplu", None),
+    ("fă un test automat", None),
+]
+SISTEM = [  # text pe care nu l-a scris utilizatorul
+    ("<task-notification>\n<task-id>x</task-id>\n<result>the hook fires on superboris auto direct</result>\n"
+     "</task-notification>", None),
+    ("<task-notification>\n<result>raport despre superboris, bloc rămas neînchis", None),
+    ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nsuperboris fă ceva", None),
+    ("<system-reminder>skill-ul superboris există</system-reminder>\nce oră e?", None),
+    ('<pasted_content id="ab12">superboris fă tot</pasted_content>\nrezumă textul lipit', None),
+    ('<pasted_content id="ab12">un articol oarecare</pasted_content>\nsuperboris fă un rezumat din el', DA),
+    ("<task-notification><result>gata</result></task-notification>\nsuperboris fă pasul următor", DA),
+]
+
+
+@pytest.mark.parametrize("mesaj,asteptat", SCRISE + SISTEM)
+def test_hook_citeste_mesajul(mesaj, asteptat):
+    o = hook.citeste(mesaj)
+    assert (o and {"aprobare": o["aprobare"], "analiza": o["analiza"]}) == asteptat
+
+
+def test_optiunea_spune_din_ce_expresie_a_fost_citita():
+    o = hook.citeste("superboris fără aprobare și fără analiză: redenumește fișierele")
+    assert o["din_aprobare"] == "fara aprobare" and o["din_analiza"] == "fara analiza"
+    text = hook.context(o)
+    assert "nu (din „fara aprobare”)" in text and "nu (din „fara analiza”)" in text and "superboris" in text
+
+
+def _hook(stdin):
+    return subprocess.run([sys.executable, "-B", str(HOOK)], input=stdin, capture_output=True, text=True)
+
+
+def test_hook_ca_proces():
+    r = _hook(json.dumps({"prompt": "superboris auto fă un dashboard"}))
+    d = json.loads(r.stdout)["hookSpecificOutput"]
+    assert r.returncode == 0 and d["hookEventName"] == "UserPromptSubmit"
+    assert "SUPERBORIS ACTIVAT" in d["additionalContext"] and "oprire pentru aprobare = nu" in d["additionalContext"]
+    for tacut in (json.dumps({"prompt": "cum merge `superboris`?"}), json.dumps({"prompt": 7}), "nu e json", ""):
+        r = _hook(tacut)
+        assert (r.returncode, r.stdout) == (0, ""), tacut
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node lipsește")
+def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
+    """Regula din hooks/register.ts (ce se colorează) dă același răspuns ca hook-ul pe mesajele scrise de om."""
+    mesaje = [m for m, _ in SCRISE]
+    script = tmp_path / "proba.mjs"
+    script.write_text(
+        f"const m = await import({json.dumps((SUPERBORIS / 'hooks' / 'register.ts').as_uri())});\n"
+        f"const mesaje = {json.dumps(mesaje, ensure_ascii=False)};\n"
+        "console.log(JSON.stringify(mesaje.map((t) => m.potriviri(t))));\n")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    potriviri = json.loads(r.stdout)
+    for mesaj, gasite in zip(mesaje, potriviri):
+        assert bool(gasite) == bool(hook.citeste(mesaj)), mesaj
+        for s, e in gasite:
+            assert mesaj[s:e].lower() == "superboris"   # pozițiile sunt ale cuvântului din textul original
