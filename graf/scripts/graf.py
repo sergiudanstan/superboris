@@ -110,7 +110,8 @@ def model_din(args):
 
 
 class Rulare:
-    def __init__(self, gfile, resume=False, descopera=True):
+    def __init__(self, gfile, resume=False, descopera=True, reia=True):
+        """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
         g = yaml.safe_load(self.gfile.read_text())
@@ -127,6 +128,7 @@ class Rulare:
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
+        self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
         self.meta_lock = threading.Lock()
         self.sem = threading.Semaphore(r.get("max_taburi", 6))
         self.lock = threading.RLock()
@@ -135,10 +137,14 @@ class Rulare:
         self.sf = self.gd / "stare.json"
         self.stare = json.loads(self.sf.read_text()) if resume and self.sf.exists() else \
             {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum()}
-        self.noduri = {n["id"]: n for n in g["noduri"] + self.stare["noduri_extra"]}
-        for s in self.stare["noduri"].values():
-            if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
-                s.update(status="asteapta", iter=0)
+        self.noduri = {n["id"]: n for n in (g.get("noduri") or []) + self.stare["noduri_extra"]}
+        if reia:
+            # numărul pornirii intră în numele fișierelor „gata”: un agent rămas de la o pornire
+            # anterioară nu poate încheia o sarcină a pornirii curente
+            self.stare["porniri"] = self.stare.get("porniri", 0) + 1
+            for s in self.stare["noduri"].values():
+                if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
+                    s.update(status="asteapta", iter=0)
         for i in self.noduri:
             self.stare["noduri"].setdefault(i, {"status": "asteapta", "iter": 0, "agenti": []})
         if r.get("sarcina"):
@@ -152,9 +158,16 @@ class Rulare:
 
     # ---------- stare și jurnal ----------
     def salveaza(self):
+        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală."""
         with self.lock:
-            self.sf.write_text(json.dumps(self.stare, indent=1, ensure_ascii=False))
-            self.saf.write_text(json.dumps(self.sa, indent=1, ensure_ascii=False))
+            for f, d in ((self.sf, self.stare), (self.saf, self.sa)):
+                tmp = f.with_name(f.name + ".tmp")
+                tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+                tmp.replace(f)
+
+    def semn(self, nume):
+        """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
+        return self.gd / "gata" / f"{nume}.p{self.stare.get('porniri', 0)}"
 
     def log(self, nid, ev, **kw):
         with self.lock, open(self.gd / "log" / "evenimente.jsonl", "a") as f:
@@ -577,7 +590,7 @@ class Rulare:
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
             REGULI=self.reguli("planner" if n.get("tip") == "planner" else "builder"),
-            GATA=self.gd / "gata" / f"{nid}.{it}", INTREBARE=self.gd / "intrebari" / f"{nid}.md",
+            GATA=self.semn(f"{nid}.{it}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
                                       VALIDEAZA=f"python3 {SKILL}/scripts/graf.py valideaza "
                                                 f"{self.gd / 'graf_nou' / (nid + '.yaml')}")
@@ -593,7 +606,7 @@ class Rulare:
         else:
             n2, tip = n, catre if catre in ROLURI else "critic"
         rasp = self.gd / "raspunsuri" / f"{nid}.q{k}.md"
-        gata = self.gd / "gata" / f"{nid}~q{k}"
+        gata = self.semn(f"{nid}~q{k}")
         b = self.gd / "briefs" / f"{nid}.q{k}.md"
         b.write_text(self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir, INTREBARE=curata(q),
                                  SARCINA=self.text_brief(n), RASPUNS=rasp, GATA=gata))
@@ -620,7 +633,7 @@ class Rulare:
         familii, folositi, obs = {self.familie(builder)}, {builder}, []
         for k in range(k_crit):
             persp = ["corectitudine", "sistem"][k % 2]
-            gc = self.gd / "gata" / f"{nid}~critic{k}.{it}"
+            gc = self.semn(f"{nid}~critic{k}.{it}")
             rc = self.gd / "raspunsuri" / f"{nid}.critic{k}.{it}.md"
             bc = self.gd / "briefs" / f"{nid}.critic{k}.{it}.md"
             bc.write_text(self.sablon("brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder,
@@ -662,6 +675,8 @@ class Rulare:
     # ---------- Graphs: graf dinamic ----------
     def verifica_graf(self, noduri):
         for i, n in noduri.items():
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", str(i)):  # id-ul intră în nume de fișiere și în `nod~critic0`
+                raise ValueError(f"id de nod invalid {i!r}: doar litere, cifre, _ și -")
             for d in n.get("depinde_de", []):
                 if d not in noduri:
                     raise ValueError(f"nodul {i} depinde de nodul inexistent {d}")
@@ -774,7 +789,7 @@ class Rulare:
             it = s["iter"]
             self.salveaza()
             brief = self.scrie_brief(nid, it, feedback)
-            gata = self.gd / "gata" / f"{nid}.{it}"
+            gata = self.semn(f"{nid}.{it}")
             ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
             k = 0
             while ses and gata.read_text().strip().upper().startswith("INTREABA") and k < 3:
@@ -868,7 +883,7 @@ class Rulare:
         fplan.write_text(plan)
         familii, folositi, obs = {"anthropic"}, set(), []
         for k, persp in enumerate(["corectitudine", "sistem"]):
-            rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.gd / "gata" / f"_plan~critic{k}",
+            rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
             bc.write_text(self.sablon(
                 "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
@@ -906,7 +921,7 @@ class Rulare:
                 self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta)
                 return False
             self.stare["n_meta"] = k
-            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.gd / "gata" / f"_meta.{k}",
+            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
                                  self.gd / "briefs" / f"_meta.{k}.md")
             rasp.unlink(missing_ok=True)
             st = self.stare["noduri"]
@@ -1026,12 +1041,12 @@ class Rulare:
     # ---------- critic final de sistem ----------
     def critic_sistem(self):
         n = {"id": "_sistem", "tip": "critic", "brief": "Întregul rezultat al grafului."}
-        rc, gc = self.gd / "raspunsuri" / "_sistem.md", self.gd / "gata" / "_sistem"
+        rc, gc = self.gd / "raspunsuri" / "_sistem.md", self.semn("_sistem")
         bc = self.gd / "briefs" / "_sistem.md"
         bc.write_text(self.sablon("brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
                                   SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc))
-        cs = self.executa("_sistem", n, "judecata", bc, gc,
-                          fara_familii={self.familie(a) for s in self.stare["noduri"].values() for a in s["agenti"][-1:]})
+        builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
+        cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
         if not cs:
             return None
         self.elibereaza(cs[2])
@@ -1043,10 +1058,18 @@ class Rulare:
 
     # ---------- planificatorul ----------
     def run(self):
+        self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         while True:
             cod = self.run_o_data()
             if cod != "reia":
                 return cod
+
+    def opreste_pentru_aprobare(self):
+        self.stare["oprire"] = "aprobare"  # doar după această oprire `resume` înseamnă „aprob”
+        self.salveaza()
+        (self.gd / "graf_propus.md").write_text(self.mermaid())
+        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
+        return 3
 
     def run_o_data(self):
         self.verifica_graf(self.noduri)
@@ -1055,10 +1078,7 @@ class Rulare:
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
             self.revizuieste_planul()
             if self.aprobare and not self.stare.get("aprobat"):
-                self.salveaza()
-                (self.gd / "graf_propus.md").write_text(self.mermaid())
-                self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
-                return 3
+                return self.opreste_pentru_aprobare()
         if self.interzis_cost:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
         if self.descoperite["adaugate"] or self.invalid:
@@ -1083,12 +1103,9 @@ class Rulare:
                 break
             time.sleep(2)
         if self.pauza:
-            self.salveaza()
-            (self.gd / "graf_propus.md").write_text(self.mermaid())
-            self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
-            return 3
+            return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
-        if toate and self.critic_final and "critic_sistem" not in self.stare:
+        if toate and self.critic_final and not self.stare.get("critic_sistem", {}).get("aprobat"):
             toate = bool(self.critic_sistem())
             rc = self.gd / "raspunsuri" / "_sistem.md"
             if not toate and self.mod_meta != "niciodata" and rc.exists():
@@ -1136,7 +1153,7 @@ class Rulare:
         for i, n in self.noduri.items():
             tip = n.get("tip", "mecanic")
             print(f"{i:18} {tip:9} {st[i]['status']:9} iter={st[i]['iter']}  agent={self.alege(n, tip, set())}"
-                  f"  critic={n.get('critic', 'auto')}  verif={n.get('verificare', '-')}")
+                  f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
 def auto(sarcina, dir_=None, fara_aprobare=False):
@@ -1176,7 +1193,7 @@ def main(a):
         sys.exit(0)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
-        R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False)
+        R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
         try:
             noi = R.fragment(f, f.stem)
             fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
@@ -1188,15 +1205,18 @@ def main(a):
         sys.exit(0)
     if cmd not in ("arata", "run", "resume", "status") or len(a) != 2:
         sys.exit(__doc__)
-    R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"))
+    R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"), reia=cmd in ("run", "resume"))
     if cmd == "arata":
         print(R.mermaid())
         R.tabel()
     elif cmd == "status":
         R.tabel()
     else:
-        if cmd == "resume" and R.aprobare:
+        # `resume` înseamnă „da, aprob” doar dacă runner-ul s-a oprit pentru aprobare (exit 3);
+        # după o întrerupere sau un eșec, graful încă neaprobat se oprește din nou la aprobare
+        if cmd == "resume" and R.aprobare and R.stare.get("oprire") == "aprobare":
             R.stare["aprobat"] = True
+        R.stare.pop("oprire", None)
         sys.exit(R.run())
 
 
