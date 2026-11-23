@@ -474,6 +474,19 @@ class Rulare:
             if not fara_familii:
                 return None
 
+    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=()):
+        """Ca `alege`, pentru sarcini care rulează în paralel și trebuie judecate de agenți diferiți.
+        `grup` = {sarcină: agentul ei}: `nid` nu primește niciodată agentul altei sarcini din grup și,
+        cât există alternativă, nici familia lui. Alegerea și notarea ei se fac împreună, sub lacăt;
+        altfel două fire ar alege același agent."""
+        with self.lock:
+            grup.pop(nid, None)
+            altii = set(grup.values())
+            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii})
+            if agent:
+                grup[nid] = agent
+            return agent
+
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
         m = [l for l in txt.splitlines() if QUOTA.search(l)]
@@ -712,14 +725,16 @@ class Rulare:
                      f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n")
         return f
 
-    def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=()):
+    def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
-        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None."""
+        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
+        `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent)."""
         exclude, preluare = set(exclude), None
         Path(gata).unlink(missing_ok=True)  # un „gata” rămas de la o încercare veche (nod reluat) ar păcăli așteptarea
         while True:
             if sesiune is None:
-                agent = self.alege(n, tip, exclude, fara_familii)
+                agent = (self.alege(n, tip, exclude, fara_familii) if grup is None
+                         else self.alege_in_grup(grup, nid, n, tip, exclude, fara_familii))
                 if not agent:
                     self.log(nid, "niciun_agent_disponibil", tip=tip)
                     return None
@@ -1157,12 +1172,33 @@ class Rulare:
     # ---------- revizia planului scris de Claude ----------
     def revizuieste_planul(self):
         """Planul inițial (scris de Claude) e judecat de doi critici din alte familii decât Anthropic
-        (corectitudine + sistem); Meta-Agentul aplică observațiile corecte, înainte de execuție."""
+        (corectitudine + sistem), în același timp; Meta-Agentul aplică observațiile corecte, înainte de execuție."""
         sarcina = self.stare.get("sarcina", "(vezi nodurile)")
         plan = self.plan_yaml()
         fplan = self.gd / "plan_initial.yaml"
         fplan.write_text(plan)
-        familii, folositi, obs = {"anthropic"}, set(), []
+        grup, obs = {}, {}  # grup: agentul fiecărui critic, ca cei doi să nu ajungă pe același agent sau aceeași familie
+
+        def critic(k, persp, bc, rc, gc):
+            nid = f"_plan~critic{k}"
+            try:
+                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup)
+                if not cs:
+                    return
+                self.elibereaza(cs[2])
+                r = rc.read_text() if rc.exists() else ""
+                ok = aprobat(r)
+                self.log("_plan", "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp)
+                if r.strip():
+                    obs[k] = f"## Criticul {cs[0]} ({persp}): {'APROBAT' if ok else 'MODIFICARI'}\n{r}"
+            except Exception as e:  # un critic căzut nu oprește rularea: rămâne observația celuilalt
+                with self.lock:     # tabul de echipă ținut de el redevine liber
+                    for tab in self.echipa.values():
+                        if tab["ocupat"] == nid:
+                            tab["ocupat"] = None
+                self.log(nid, "eroare", err=repr(e)[:300])
+
+        fire = []
         for k, persp in enumerate(["corectitudine", "sistem"]):
             rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
@@ -1178,17 +1214,14 @@ class Rulare:
                 ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
                 REGULI=self.reguli("critic") + self.reguli_planner()))
             rc.unlink(missing_ok=True)
-            cs = self.executa(f"_plan~critic{k}", {}, "critic", bc, gc, exclude=folositi, fara_familii=familii)
-            if not cs:
-                continue
-            self.elibereaza(cs[2])
-            familii.add(self.familie(cs[0]))
-            folositi.add(cs[0])
-            r = rc.read_text() if rc.exists() else ""
-            ok = aprobat(r)
-            self.log("_plan", "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp)
-            if r.strip():
-                obs.append(f"## Criticul {cs[0]} ({persp}): {'APROBAT' if ok else 'MODIFICARI'}\n{r}")
+            # agenții se împart aici, în ordinea perspectivelor: „corectitudine” primește primul agent din lanț
+            self.alege_in_grup(grup, f"_plan~critic{k}", {}, "critic", (), {"anthropic"})
+            fire.append(threading.Thread(target=critic, args=(k, persp, bc, rc, gc), daemon=True))
+        for f in fire:
+            f.start()
+        for f in fire:
+            f.join()
+        obs = [obs[k] for k in sorted(obs)]
         if obs and self.mod_meta != "niciodata":
             self.meta("plan_initial", None, "Planul scris de Claude a fost revizuit. Aplică observațiile corecte "
                                             "(nu pe cele de gust); păstrează ce e bun.\n\n" + "\n\n".join(obs))
