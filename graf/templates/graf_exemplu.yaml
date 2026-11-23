@@ -1,9 +1,9 @@
 # Exemplu: ~/Downloads/<sarcina>/_graf/graf.yaml
 rulare:
-  nume: exemplu            # prefixul taburilor din herdr
+  nume: exemplu            # numele rulării (retro, briefuri)
   dir: ~/Downloads/exemplu # unde lucrează agenții
-  workspace: w16           # spațiul boris
-  max_taburi: 6
+  sarcina: Un modul calc.py cu add și mul, cu teste și README.   # o citesc analiștii, criticii și Meta-Agentul
+  max_taburi: 6            # workspace-ul herdr e cel al sesiunii (HERDR_WORKSPACE_ID)
 noduri:
   - id: cod
     tip: cod               # rutare din agenti.yaml: codex → grok → ...
