@@ -15,6 +15,8 @@ Gândește sistemic:
 - paralelizează ce e independent; nu lega nodurile fără motiv;
 - dă munca mecanică nodurilor `mecanic`, cu pași exacți, ca să meargă la modelele ieftine;
 - fiecare nod are o verificare care chiar prinde eșecul, nu doar existența fișierului;
+- verificarea se potrivește domeniului: comandă sau suită de teste pentru cod și date, browser cu capturi pentru interfețe, cadre-cheie pentru film și imagini, pagini randate pentru documente;
+- un nod își merită locul doar prin specializare (alt model sau alte unelte), paralelism care se simte sau verificare independentă; altfel îl contopești cu vecinul;
 - **maker/checker**: testele de acceptare le scrie un nod separat, ÎNAINTE de implementare, cu tip `cod` și critic. Nodul de implementare depinde de el și le are în `protejat`, ca să nu poată relaxa aserțiunile ca să treacă;
 - pune la final un nod `integrare` care rulează totul de la cap la coadă.
 
