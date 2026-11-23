@@ -46,7 +46,7 @@ SCRISE = [
     ("uită-te în folderul superboris-test și spune-mi ce e acolo", None),
     ("deschide superboris.py și superboris_hook.py", None),
     ("/superboris fă un dashboard", None),                                      # comanda slash ajunge direct la skill
-    ("Citește și execută integral sarcina din /Users/sara/Downloads/superboris_demo/_graf/briefs/cod.1.md.", None),
+    ("Citește și execută integral sarcina din /Users/eu/Downloads/superboris_demo/_graf/briefs/cod.1.md.", None),
     ("rulează ```\nsuperboris fă ceva\n``` doar ca exemplu", None),
     ("fă un test automat", None),
 ]
