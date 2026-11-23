@@ -624,9 +624,18 @@ class Rulare:
         return rasp
 
     # ---------- critică încrucișată ----------
-    def critici(self, nid, n, builder, it, out):
+    @staticmethod
+    def text_istoric(istoric):
+        if not istoric:
+            return "(aceasta e prima critică)"
+        return curata("\n\n".join(istoric)) + (
+            "\n\nBuilderul a lucrat după cererile de mai sus. Verifică dacă au fost rezolvate și nu cere contrariul "
+            "lor: dacă o cerere anterioară era greșită, spune asta explicit și explică de ce. Altfel lucrarea "
+            "oscilează între doi critici.")
+
+    def critici(self, nid, n, builder, it, out, istoric=()):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
-        Întoarce (aprobat, feedback)."""
+        `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului. Întoarce (aprobat, feedback)."""
         tip = n.get("tip", "mecanic")
         k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
@@ -642,7 +651,7 @@ class Rulare:
                                       PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                                       IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
                                       VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
-                                      REGULI=self.reguli("critic")))
+                                      ISTORIC=self.text_istoric(istoric), REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii)
             if not cs:
@@ -787,7 +796,7 @@ class Rulare:
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
-        feedback, ses, respinsi = "", None, set()
+        feedback, ses, respinsi, istoric = "", None, set(), []
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1
@@ -828,10 +837,11 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
-                ok, obs = self.critici(nid, n, ses[0], it, out)
+                ok, obs = self.critici(nid, n, ses[0], it, out, istoric)
                 if not ok:
                     self.stat(ses[0], tip, "respins_de_critic")
                     feedback = obs
+                    istoric.append(f"### Iterația {it}\n{obs}")
             if not ok:
                 ses = self.escaladeaza(nid, n, ses, respinsi)
                 if ses is None:
@@ -900,7 +910,8 @@ class Rulare:
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
                 "ce lipsește ca rezultatul să rezolve sarcina.",
                 SARCINA=sarcina, IESIRI=str(fplan), GRAF=self.context_graf(""),
-                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc, REGULI=self.reguli("critic")))
+                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
+                ISTORIC=self.text_istoric(()), REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"_plan~critic{k}", {}, "critic", bc, gc, exclude=folositi, fara_familii=familii)
             if not cs:
@@ -926,8 +937,11 @@ class Rulare:
         rutare). Întoarce True dacă a aplicat schimbări."""
         with self.meta_lock:
             k = self.stare.get("n_meta", 0) + 1
-            if k > self.max_meta:
-                self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta)
+            # verificările de rutină (după un nod aprobat) lasă `rezerva_meta` intervenții pentru eșecuri
+            # și pentru criticul de sistem; altfel bugetul se termină exact când e nevoie de el
+            limita = self.max_meta - (self.rezerva_meta if declansator == "nod_aprobat" else 0)
+            if k > limita:
+                self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta, declansator=declansator)
                 return False
             self.stare["n_meta"] = k
             rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
