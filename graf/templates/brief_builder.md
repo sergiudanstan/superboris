@@ -4,7 +4,7 @@ Director de lucru: `{{DIR}}`. Lucrezi singur: nu întrebi utilizatorul nimic și
 
 ## Ce ai de făcut
 {{SARCINA}}
-
+{{ANALIZA}}
 ## Intrări (ieșirile nodurilor de care depinzi)
 {{DEPENDENTE}}
 

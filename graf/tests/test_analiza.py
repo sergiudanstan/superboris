@@ -1,0 +1,157 @@
+"""Faza de analiză: verificatorul rapoartelor, comanda `graf.py analiza` și trimiterea la analiză din briefuri."""
+import json
+
+import pytest
+
+import graf
+from mostre import CERINTE, FEL, MOSTRE, RISC, SINTEZA
+
+A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt (cerința R1).", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+SARCINA = "Fă un modul Python care adună două numere, cu teste."
+
+
+# ---------- verificatorul ----------
+@pytest.mark.parametrize("nume", sorted(MOSTRE))
+def test_mostrele_bune_trec(nume):
+    assert graf.probleme_analiza(MOSTRE[nume], FEL[nume]) == []
+
+
+def test_mostra_fara_diacritice_trece():
+    assert graf.probleme_analiza(graf.fara_diacritice(SINTEZA).replace("### r", "### R").replace("### q", "### Q"),
+                                 "sinteza") == []
+
+
+@pytest.mark.parametrize("fel,text,asteptat", [
+    ("sinteza", SINTEZA.replace("- Criteriu: add(2, 3) == 5 și add(-1, 1) == 0\n", ""), "R1: lipsește câmpul „criteriu”"),
+    ("sinteza", SINTEZA.replace("- Verificare: test dedicat în `test_calc.py`", "- Verificare: TBD"), "R2: lipsește câmpul „verificare”"),
+    ("sinteza", SINTEZA.replace("Numere reale, nu doar întregi.", "{{IPOTEZE}}"), "marcaje de completat"),
+    ("sinteza", SINTEZA.replace("- Verificare: test dedicat în `test_calc.py`", "- Verificare: -"), "R2: lipsește câmpul „verificare”"),
+    ("sinteza", SINTEZA.replace("## Contracte și convenții\n`calc.py` expune `add(a, b)`; testele importă din `calc`.\n", ""),
+     "lipsește secțiunea „contracte si conventii”"),
+    ("sinteza", SINTEZA.replace("## Ipoteze\nNumere reale, nu doar întregi.\n", "## Ipoteze\n"), "secțiunea „ipoteze” e goală"),
+    ("sinteza", SINTEZA.replace("- Ipoteză implicită: nu, doar int și float\n", ""), "Q1: lipsește câmpul „ipoteza implicita”"),
+    ("sinteza", SINTEZA.replace("### R1", "### X1").replace("### R2", "### X2"), "nicio cerință"),
+    ("sinteza", SINTEZA + "".join(f"### Q{k} — Încă o întrebare?\n- Ipoteză implicită: da\n- Schimbă: nimic\n" for k in range(2, 8)),
+     "întrebări deschise (maximum 5)"),
+    ("sinteza", SINTEZA + "rând\n" * 300, "linii (maximum 300)"),
+    ("cerinte", CERINTE + "rând\n" * 200, "linii (maximum 200)"),
+    ("risc", RISC.replace("### S1", "### Z1").replace("### S2", "### Z2"), "nicio probă rulată"),
+    ("risc", RISC.replace("- Rezultat: pytest 9.0.2\n", ""), "S2: lipsește câmpul „rezultat”"),
+    ("risc", RISC.replace("- Prins de: rularea testului pe o implementare greșită plauzibilă, care trebuie să pice\n", ""),
+     "K1: lipsește câmpul „prins de”"),
+    ("cerinte", "", "fișier gol"),
+])
+def test_mostrele_gresite_pica_cu_mesajul_potrivit(fel, text, asteptat):
+    probleme = graf.probleme_analiza(text, fel)
+    assert any(asteptat in p for p in probleme), probleme
+
+
+def test_cli_verifica_analiza(m, tmp_path, capsys):
+    bun, rau = tmp_path / "ANALIZA.md", tmp_path / "risc.md"
+    bun.write_text(SINTEZA)
+    rau.write_text(RISC.replace("### S1", "### Z1").replace("### S2", "### Z2"))
+    assert m.cli("verifica_analiza", bun) == 0
+    assert "OK" in capsys.readouterr().out
+    assert m.cli("verifica_analiza", rau, "--lentila", "risc") not in (0, None)
+    assert m.cli("verifica_analiza", tmp_path / "lipseste.md") not in (0, None)
+
+
+# ---------- comanda `analiza` ----------
+def _analiza(m, **rulare):
+    m.scrie([], sarcina=SARCINA, context="Proiectul stă în directorul de lucru.", revizie_plan=True, aprobare=True,
+            **rulare)
+    return m.cli("analiza", m.gfile)
+
+
+def _stare_analiza(m):
+    return json.loads((m.gd / "analiza" / "stare.json").read_text())
+
+
+def test_analiza_ruleaza_echipa_si_iese_cu_0(m):
+    assert _analiza(m) == 0
+    ad = m.gd / "analiza"
+    assert graf.probleme_analiza((ad / "ANALIZA.md").read_text(), "sinteza") == []
+    st = _stare_analiza(m)["noduri"]
+    assert all(s["status"] == "aprobat" for s in st.values()) and set(st) == {"an_cerinte", "an_tehnic", "an_risc", "analiza"}
+    lentile = [st[f"an_{l}"]["agent_final"] for l in ("cerinte", "tehnic", "risc")]
+    assert lentile == ["slab", "mediu", "tare"]                 # trei familii de model diferite
+    assert st["analiza"]["agent_final"] == "jude"               # sinteza: cel mai puternic agent din lanț
+    assert m.fals.brieful("critic", "analiza")                  # sinteza are un critic, din altă familie
+    assert not [p for p in m.fals.prompturi if p[1] == "meta"]  # Meta-Agentul nu e chemat la analiză
+    assert not (m.gd / "stare.json").exists()                   # rularea principală nu a început
+    brief = (ad / "briefs" / "an_cerinte.1.md").read_text()
+    assert SARCINA in brief and "Proiectul stă în directorul de lucru." in brief and "{{" not in brief
+
+
+def test_lentila_isi_repara_singura_formatul(m):
+    incercari = []
+
+    def risc(ctx):
+        incercari.append(ctx.agent)
+        (ctx.gd / "risc.md").write_text(RISC if len(incercari) > 1 else "# fără secțiuni\n")
+    m.fals.builderi["an_risc"] = risc
+    assert _analiza(m) == 0
+    assert incercari == ["tare", "tare"]                        # același agent, cu feedbackul verificatorului
+    assert "lipsește secțiunea" in (m.gd / "analiza" / "briefs" / "an_risc.2.md").read_text()
+
+
+def test_lentila_esuata_da_exit_2_si_nu_blocheaza_rularea(m):
+    m.fals.builderi["an_risc"] = lambda ctx: (ctx.gd / "risc.md").write_text("# fără secțiuni\n")
+    assert _analiza(m) == 2
+    assert _stare_analiza(m)["noduri"]["an_risc"]["status"] == "esuat"
+    assert not (m.gd / "analiza" / "ANALIZA.md").exists()
+    m.scrie([A], sarcina=SARCINA)                               # analiza e consultativă: rularea merge și fără ea
+    assert m.cli("run", m.gfile) == 0
+    assert "Analiza inițială" not in m.brief("a.1.md")
+
+
+def test_analiza_refuza_secrete_in_context(m):
+    m.scrie([], sarcina=SARCINA, context='cheia e api_key = "abcdefgh12345678"')
+    assert m.cli("analiza", m.gfile) not in (0, 2, None)
+    assert not m.fals.prompturi and not (m.gd / "analiza" / "graf.yaml").exists()
+
+
+def test_analiza_cere_sarcina(m):
+    m.scrie([])
+    assert m.cli("analiza", m.gfile) not in (0, 2, None)
+
+
+# ---------- după analiză: planul, briefurile și criticii trimit la ea ----------
+def test_dupa_analiza_rularea_trimite_peste_tot_la_ea(m):
+    assert _analiza(m) == 0
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True, aprobare=True, critic_final=True)
+    analiza = str(m.gd / "analiza" / "ANALIZA.md")
+    assert m.cli("run", m.gfile) == 3                           # planul revizuit așteaptă aprobarea
+    plan = m.brief("_plan.critic0.md")
+    assert analiza in plan and "trasabilitate" in plan.lower()
+    assert "an_cerinte" not in (m.gd / "plan_efectiv.yaml").read_text()   # nodurile analizei nu fac parte din plan
+    assert m.cli("resume", m.gfile) == 0
+    for brief in ("a.1.md", "a.critic0.1.md", "_sistem.md"):
+        assert analiza in m.brief(brief), brief
+    assert "îndeplinită" in m.brief("_sistem.md")               # criticul de sistem bifează fiecare cerință
+    for f in list((m.gd / "briefs").iterdir()) + list((m.gd / "analiza" / "briefs").iterdir()):
+        assert "{{" not in f.read_text(), f.name
+
+
+def test_deciziile_utilizatorului_apar_langa_analiza(m):
+    assert _analiza(m) == 0
+    (m.gd / "analiza" / "decizii.md").write_text("Q1: da, și șiruri numerice.\n")
+    m.scrie([A], sarcina=SARCINA)
+    assert m.cli("run", m.gfile) == 0
+    assert str(m.gd / "analiza" / "decizii.md") in m.brief("a.1.md")
+
+
+def test_fara_analiza_briefurile_raman_ca_inainte(m):
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True, critic_final=True, meta="mereu")
+    assert m.cli("run", m.gfile) == 0
+    for f in (m.gd / "briefs").iterdir():
+        text = f.read_text()
+        assert "Analiza inițială" not in text and "{{" not in text, f.name
+
+
+def test_planul_e_judecat_si_dupa_regulile_plannerului(m):
+    (m.skill / "templates" / "reguli_planner.md").write_text("- REGULA_PLANNER_DE_TEST\n")
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True)
+    assert m.cli("run", m.gfile) == 0
+    assert "REGULA_PLANNER_DE_TEST" in m.brief("_plan.critic0.md")
+    assert "își merită locul" in m.brief("_plan.critic0.md")    # regula de justificare a nodurilor

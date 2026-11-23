@@ -7,7 +7,7 @@ Director: `{{DIR}}`. Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un mo
 
 ## Sarcina originală
 {{SARCINA}}
-
+{{ANALIZA}}
 ## Ieșiri de verificat
 {{IESIRI}}
 

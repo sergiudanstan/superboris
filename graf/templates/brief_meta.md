@@ -4,7 +4,7 @@ Ești Meta-Agentul care coordonează un graf de agenți LLM. Graful nu e fix: tu
 
 ## Sarcina utilizatorului
 {{SARCINA}}
-
+{{ANALIZA}}
 Director de lucru: `{{DIR}}` (îl poți citi ca să judeci calitatea lucrului).
 
 ## Ce s-a întâmplat
@@ -55,7 +55,7 @@ actiuni:                                     # gol la continua
   - actiune: sterge        # un nod care n-a rulat și nu are dependenți
     nod: W
   - actiune: sablon        # ÎMBUNĂTĂȚEȘTE AGENȚII: regulă învățată, valabilă și în rulările viitoare
-    rol: builder | critic | planner
+    rol: builder | critic | planner | analist
     regula: "o regulă generală, nu specifică acestui proiect"
   - actiune: rutare        # schimbă ce modele primesc un tip de sarcină (ordine slab → puternic)
     tip: cod

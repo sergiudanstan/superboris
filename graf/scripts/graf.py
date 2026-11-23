@@ -2,12 +2,14 @@
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
+  graf.py analiza <graf.yaml>    echipa de analiști: scrie _graf/analiza/ANALIZA.md din rulare.sarcina (exit 0 / 2)
   graf.py auto   "<sarcina>" [dir] [--fara-aprobare]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
   graf.py status <graf.yaml>     starea curentă
   graf.py valideaza <fragment.yaml>   validează nodurile propuse de un planner
+  graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
 
 Automatizări:
@@ -30,16 +32,19 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import yaml
 
-SKILL = Path(__file__).resolve().parent.parent
+SCRIPT = Path(__file__).resolve()
+SKILL = SCRIPT.parent.parent
 POLL = 5
 TIMEOUT_VERIFICARE = 900  # secunde pentru comanda `verificare` a unui nod
 QUOTA_RE = re.compile(
@@ -67,7 +72,7 @@ class _Quota:
 
 
 QUOTA = _Quota()
-ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta")
+ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta", "analiza")
 PENDING = ("asteapta", "ruleaza", "coordonare")
 PERSPECTIVE = {
     "corectitudine": "Verifici CORECTITUDINEA LOCALĂ: face lucrarea exact ce cere sarcina? Cerințe ratate, "
@@ -104,6 +109,131 @@ def curata(text):
 
 def acum():
     return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def sablon(nume, **v):
+    """Șablonul `nume` din templates/, cu marcajele {{X}} înlocuite într-o singură trecere: un marcaj
+    apărut în textul unei valori (sarcină, feedback) rămâne neatins."""
+    t = (SKILL / "templates" / nume).read_text()
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(v[m[1]]) if m[1] in v else m[0], t)
+
+
+def fara_diacritice(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
+
+
+# ---------- faza de analiză: forma rapoartelor ----------
+LENTILE = ("cerinte", "tehnic", "risc")
+SECTIUNI_ANALIZA = {  # titlurile H2 obligatorii, fără diacritice; un titlu se potrivește dacă începe cu cheia
+    "cerinte": ["scop", "livrabile", "cerinte", "nefunctionale", "in afara scopului", "spus si dedus", "intrebari deschise"],
+    "tehnic": ["existent", "optiuni", "recomandare", "contracte si conventii", "decizii care se pot schimba",
+               "pachete de lucru", "merita graf"],
+    "risc": ["pre-mortem", "puncte oarbe", "probe", "riscuri", "lectii aplicabile", "securitate si conformitate",
+             "strategia de verificare"],
+    "sinteza": ["rezumat", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
+                "contracte si conventii", "riscuri si probe", "intrebari deschise", "ipoteze"],
+}
+CAMPURI_BLOC = {  # blocuri „### R1 — titlu” urmate de linii „- Câmp: valoare”
+    "R": ("prioritate", "criteriu", "verificare", "sursa"),   # cerință
+    "Q": ("ipoteza implicita", "schimba"),                    # întrebare deschisă
+    "S": ("comanda", "rezultat"),                             # probă rulată
+    "K": ("impact", "prins de"),                              # risc
+}
+LINII_MAX = {"sinteza": 300}  # lentilele: 200
+INTREBARI_MAX = 5
+
+
+def probleme_analiza(text, fel="sinteza"):
+    """Verificarea deterministă a unui raport de analiză. Întoarce lista problemelor (goală = valid).
+    Blocurile sunt pe linii, nu în tabele: comenzile de verificare conțin des bara verticală."""
+    if not text.strip():
+        return ["fișier gol"]
+    P, linii = [], text.splitlines()
+    sectiuni, blocuri, crt, bloc = {}, [], None, None
+    for l in linii:
+        if l.startswith("## "):
+            crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", l)).strip()
+            sectiuni[crt], bloc = [], None
+        elif crt is not None:
+            if l.strip():
+                sectiuni[crt].append(l)
+            m = re.match(r"###\s+([RQSK])(\d+)\b", l)
+            if m:
+                bloc = {"id": m[1] + m[2], "fel": m[1], "campuri": {}}
+                blocuri.append(bloc)
+            elif l.startswith("#"):
+                bloc = None
+            elif bloc:
+                c = re.match(r"\s*[-*]\s*([^:]{2,40}):\s*(.*)", l)
+                if c:
+                    bloc["campuri"][fara_diacritice(c[1]).strip()] = c[2].strip()
+    for cheie in SECTIUNI_ANALIZA[fel]:
+        gasita = [v for k, v in sectiuni.items() if k.startswith(cheie)]
+        if not gasita:
+            P.append(f"lipsește secțiunea „{cheie}”")
+        elif not any(gasita):
+            P.append(f"secțiunea „{cheie}” e goală")
+    for b in blocuri:
+        for camp in CAMPURI_BLOC[b["fel"]]:
+            if fara_diacritice(b["campuri"].get(camp, "")).strip(" .`") in ("", "-", "–", "?", "n/a", "na", "tbd", "todo"):
+                P.append(f"{b['id']}: lipsește câmpul „{camp}”")
+    n = {f: sum(b["fel"] == f for b in blocuri) for f in CAMPURI_BLOC}
+    if fel in ("cerinte", "sinteza"):
+        if not n["R"]:
+            P.append("nicio cerință (bloc „### R1 — …” cu Prioritate, Criteriu, Verificare, Sursă)")
+        if n["Q"] > INTREBARI_MAX:
+            P.append(f"{n['Q']} întrebări deschise (maximum {INTREBARI_MAX}): păstrează-le pe cele care schimbă planul")
+    if fel == "risc" and not n["S"]:
+        P.append("nicio probă rulată (bloc „### S1 — …” cu Comandă și Rezultat)")
+    lmax = LINII_MAX.get(fel, 200)
+    if len(linii) > lmax:
+        P.append(f"{len(linii)} linii (maximum {lmax}): scurtează")
+    if "{{" in text:
+        P.append("au rămas marcaje de completat ({{…}})")
+    return P
+
+
+def graf_analiza(gfile):
+    """Scrie `<_graf>/analiza/graf.yaml`: echipa de analiști pentru sarcina din `gfile` (rulare.sarcina și,
+    opțional, rulare.context). Trei lentile în paralel, fiecare pornind pe alt agent din lanțul `analiza`
+    (deci pe altă familie de model), apoi sinteza, pe cei mai puternici agenți dinaintea Claude-ului
+    utilizatorului. Rularea e consultativă: fără aprobare, fără Meta-Agent, fără critic de sistem."""
+    gfile = Path(gfile).expanduser().resolve()
+    r = (yaml.safe_load(gfile.read_text()) or {}).get("rulare") or {}
+    sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
+    if not sarcina:
+        sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
+    if Rulare.SECRET.search(sarcina + "\n" + context):
+        sys.exit("analiza: în sarcină sau în context apare ceva ce arată a cheie, parolă sau token. Textul ajunge la "
+                 "modele din afara mașinii: scoate secretul și pornește din nou.")
+    cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text())
+    lant = cfg["rutare"].get("analiza") or []
+    if not lant:
+        sys.exit("analiza: agenti.yaml nu are lanțul `rutare.analiza`")
+    d = Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve()
+    ad = gfile.parent / "analiza"
+    ad.mkdir(parents=True, exist_ok=True)
+    rel = os.path.relpath(ad, d)
+
+    def nod(i, fisier, fel, agenti, **kw):
+        f = ad / fisier
+        return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
+                "verificare": f"python3 {shlex.quote(str(SCRIPT))} verifica_analiza {shlex.quote(str(f))}"
+                              + (f" --lentila {fel}" if fel != "sinteza" else ""),
+                "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
+                                IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
+    # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
+    noduri = [nod(f"an_{l}", f"{l}.md", l, [lant[k % len(lant)]], critic=0, max_iter=3, escaladare=False)
+              for k, l in enumerate(LENTILE)]
+    puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
+    noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
+                      depinde_de=[f"an_{l}" for l in LENTILE]))
+    rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
+              "revizie_plan": False, "critic_final": False, "meta": "niciodata",
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod") if c in r}}
+    g = ad / "graf.yaml"
+    g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False))
+    return g
 
 
 def amprenta(nod):
@@ -296,7 +426,7 @@ class Rulare:
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
     def lant(self, n, tip):
-        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"][tip]
+        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip != "critic" else None
         if pref and n.get("doar"):
             return list(pref)
@@ -582,9 +712,32 @@ class Rulare:
 
     # ---------- briefuri ----------
     def sablon(self, nume, **v):
-        t = (SKILL / "templates" / nume).read_text()
-        # o singură trecere: un marcaj {{X}} apărut în textul unei valori (sarcină, feedback) rămâne neatins
-        return re.sub(r"\{\{(\w+)\}\}", lambda m: str(v[m[1]]) if m[1] in v else m[0], t)
+        return sablon(nume, **v)
+
+    def ref_analiza(self, rol):
+        """Trimiterea la analiza inițială, pe rol; gol dacă rularea nu are analiză (`graf.py analiza` o scrie
+        în _graf/analiza/, lângă graf)."""
+        f, d = self.gd / "analiza" / "ANALIZA.md", self.gd / "analiza" / "decizii.md"
+        if not f.exists():
+            return ""
+        unde = f"`{f}`" + (f", cu răspunsurile și ipotezele adoptate în `{d}`" if d.exists() else "")
+        text = {
+            "builder": f"Cerințele (R1, R2…), criteriile de acceptare, contractele dintre părți și riscurile sunt în {unde}. "
+                       "Citește ce privește sarcina ta. Dacă brieful contrazice analiza, nu alege în tăcere: întreabă "
+                       "(vezi mai jos) sau scrie în rezultat ce ai ales și de ce.",
+            "critic": f"Cerințele și criteriile de acceptare sunt în {unde}. Judecă lucrarea față de cele care privesc "
+                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea.",
+            "plan": f"Planul a fost scris pornind de la {unde}. Verifică trasabilitatea: fiecare cerință obligatorie are "
+                    "cel puțin un nod care o livrează și o verificare care ar pica dacă cerința n-ar fi îndeplinită; "
+                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating; planul nu "
+                    "conține lucru din afara scopului.",
+            "sistem": f"Cerințele și criteriile de acceptare sunt în {unde}. Pentru fiecare cerință scrie în răspuns "
+                      "„îndeplinită” sau „neîndeplinită” și dovada (comanda rulată și ieșirea ei, fișierul, cadrul "
+                      "privit). O cerință obligatorie neîndeplinită înseamnă `MODIFICARI`.",
+            "meta": f"Cerințele sunt în {unde}. Adaptările tale rămân în ele; dacă schimbi sau lași deoparte o cerință, "
+                    "scrie asta explicit în `motiv`.",
+        }[rol]
+        return f"\n## Analiza inițială\n{text}\n"
 
     def text_brief(self, n):
         b = str(n.get("brief", ""))
@@ -610,6 +763,11 @@ class Rulare:
             "# + nodurile adăugate la rulare). Ca să schimbi un nod, editează-l în graf.yaml și dă `resume`.\n"
             + self.plan_yaml())
 
+    def reguli_planner(self):
+        """Regulile învățate pentru planificare: criticii planului judecă și după ele."""
+        f = SKILL / "templates" / "reguli_planner.md"
+        return ("\n## Reguli învățate pentru planuri (planul trebuie să le respecte)\n" + f.read_text()) if f.exists() else ""
+
     def context_graf(self, nid):
         dep = [d for d in self.noduri.get(nid, {}).get("depinde_de", [])]
         jos = [i for i, n in self.noduri.items() if nid in n.get("depinde_de", [])]
@@ -628,10 +786,11 @@ class Rulare:
             "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir, SARCINA=self.text_brief(n),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
-            REGULI=self.reguli("planner" if n.get("tip") == "planner" else "builder"),
+            ANALIZA=self.ref_analiza("builder"),
+            REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"python3 {SKILL}/scripts/graf.py valideaza "
+                                      VALIDEAZA=f"python3 {SCRIPT} valideaza "
                                                 f"{self.gd / 'graf_nou' / (nid + '.yaml')}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -690,7 +849,8 @@ class Rulare:
                                       PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                                       IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
                                       VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
-                                      ISTORIC=self.text_istoric(istoric), REGULI=self.reguli("critic")))
+                                      ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
+                                      REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii)
             if not cs:
@@ -959,10 +1119,13 @@ class Rulare:
                 "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
-                "ce lipsește ca rezultatul să rezolve sarcina.",
+                "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
+                "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
+                "niciuna se contopește cu vecinul.",
                 SARCINA=sarcina, IESIRI=str(fplan), GRAF=self.context_graf(""),
                 VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
-                ISTORIC=self.text_istoric(()), REGULI=self.reguli("critic")))
+                ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
+                REGULI=self.reguli("critic") + self.reguli_planner()))
             rc.unlink(missing_ok=True)
             cs = self.executa(f"_plan~critic{k}", {}, "critic", bc, gc, exclude=folositi, fara_familii=familii)
             if not cs:
@@ -1011,7 +1174,8 @@ class Rulare:
             brief.write_text(self.sablon("brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
                                          DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
                                          DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
-                                         AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata))
+                                         AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
+                                         ANALIZA=self.ref_analiza("meta")))
             self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
             s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
             if not s:
@@ -1069,8 +1233,8 @@ class Rulare:
                         raise ValueError(f"sterge: {x} are dependenți sau a rulat")
                     tot.pop(x, None)
                 elif act == "sablon":
-                    if a.get("rol") not in ("builder", "critic", "planner"):
-                        raise ValueError("sablon: rol trebuie să fie builder/critic/planner")
+                    if a.get("rol") not in ("builder", "critic", "planner", "analist"):
+                        raise ValueError("sablon: rol trebuie să fie builder/critic/planner/analist")
                     sabloane.append((a["rol"], str(a.get("regula", "")).strip()))
                 elif act == "rutare":
                     if a.get("tip") not in ROLURI or any(g not in self.cfg["agenti"] for g in a.get("ordine", [])):
@@ -1127,7 +1291,8 @@ class Rulare:
         if rc.exists():  # verdictul anterior rămâne pe disc sub alt nume
             rc.rename(rc.with_name(f"_sistem.{len(list(rc.parent.glob('_sistem*')))}.md"))
         bc.write_text(self.sablon("brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
-                                  SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc))
+                                  SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
+                                  ANALIZA=self.ref_analiza("sistem")))
         builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
         cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
         if not cs:
@@ -1291,7 +1456,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"python3 {SKILL}/scripts/graf.py valideaza {gd}/graf_nou/plan.yaml",
+                     "verificare": f"python3 {SCRIPT} valideaza {gd}/graf_nou/plan.yaml",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False))
     R = Rulare(gd / "graf.yaml")
@@ -1317,6 +1482,23 @@ def main(a):
         print(json.dumps(R.descoperite, indent=1, ensure_ascii=False))
         for t, l in R.cfg["rutare"].items():
             print(f"{t:9}", " → ".join(x for x in l if R.disponibil(x)))
+        sys.exit(0)
+    if cmd == "analiza" and len(a) == 2:
+        g = graf_analiza(a[1])
+        print(f"analiza: {g}", flush=True)
+        cod = Rulare(g).run()
+        f = g.parent / "ANALIZA.md"
+        print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)
+        sys.exit(cod)
+    if cmd == "verifica_analiza" and len(a) >= 2:
+        fel = a[a.index("--lentila") + 1] if "--lentila" in a[:-1] else "sinteza"
+        f = Path(a[1]).expanduser()
+        if fel not in SECTIUNI_ANALIZA:
+            sys.exit(f"lentilă necunoscută: {fel} (una dintre {', '.join(LENTILE)})")
+        probleme = probleme_analiza(f.read_text(), fel) if f.is_file() else [f"fișierul nu există: {f}"]
+        if probleme:
+            sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
+        print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
