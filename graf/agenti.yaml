@@ -41,6 +41,9 @@ rutare:
   critic:   [codex, grok, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]   # niciodată același agent ca builderul; recenzenții puternici întâi
   planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
   judecata: [agy-opus, codex-astra, claude]
+  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți, câte unul pe
+  # familie de model; sinteza merge la cei mai puternici doi dinaintea Claude-ului tău.
+  analiza:  [grok, codex, agy-hydrogen, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
   # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
   meta:     [agy-opus, codex-astra, claude-opus-xhigh]

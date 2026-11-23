@@ -20,7 +20,9 @@ import yaml
 
 GRAF = Path(__file__).resolve().parent.parent  # folderul skill-ului graf
 sys.path.insert(0, str(GRAF / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import graf  # noqa: E402
+from mostre import MOSTRE  # noqa: E402
 
 HERDR_REAL = graf.herdr
 
@@ -41,11 +43,6 @@ rutare:
   judecata: [jude, tare, mediu]
   meta:     [metaa, tare]
   analiza:  [slab, mediu, tare, jude]
-analiza:
-  cerinte: [slab]
-  tehnic:  [mediu]
-  risc:    [tare]
-  sinteza: [jude]
 """
 
 
@@ -198,7 +195,9 @@ class HerdrFals:
             if rel and not rel.startswith("("):
                 f = ctx.dir / rel
                 f.parent.mkdir(parents=True, exist_ok=True)
-                if not f.exists():
+                if f.parent.name == "analiza" and f.name in MOSTRE:
+                    f.write_text(MOSTRE[f.name])  # raport de analiză valid
+                elif not f.exists():
                     f.write_text("ok\n")
 
     def brieful(self, fel, nod):
