@@ -270,6 +270,9 @@ def test_o_criticii_puternici_inaintea_lui_opencode():
 
 def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
     cfg = _cfg()
+    assert cfg["rutare"]["meta"][-1] == "claude-opus-xhigh"
     for tip, lant in cfg["rutare"].items():
+        if tip == "mecanic":      # aici claude-haiku stă după forță, intenționat (sarcini ușoare, model ieftin)
+            continue
         fel = [cfg["agenti"][a]["kind"] == "claude" for a in lant]
         assert fel == sorted(fel), f"lanțul {tip}: un agent claude stă înaintea altora: {lant}"

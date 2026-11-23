@@ -38,9 +38,9 @@ rutare:
   mecanic:  [opencode, agy-flash, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
   cod:      [codex, agy-argon, agy-sonnet, grok, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
   continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
-  critic:   [codex, opencode, agy-sonnet, grok, agy-argon, codex-astra, agy-opus, claude-sonnet, claude]   # niciodată același agent ca builderul
+  critic:   [codex, grok, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]   # niciodată același agent ca builderul; recenzenții puternici întâi
   planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
   judecata: [agy-opus, codex-astra, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
-  # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău doar ca rezervă.
-  meta:     [agy-opus, claude-opus-xhigh, codex-astra]
+  # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
+  meta:     [agy-opus, codex-astra, claude-opus-xhigh]

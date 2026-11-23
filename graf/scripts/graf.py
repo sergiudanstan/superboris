@@ -1148,16 +1148,49 @@ class Rulare:
         return 0 if toate else 2
 
     def retro(self):
+        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text().splitlines()]
+
+        def minute(a, b):
+            return (dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60
+
+        def durata(i):  # de la primul start al nodului până la ultimul lui verdict
+            t0 = [e["t"] for e in ev if e["ev"] == "start" and e["nod"].split("~")[0] == i]
+            t1 = [e["t"] for e in ev if e["ev"] in ("aprobat", "esuat") and e["nod"] == i]
+            return f"{minute(min(t0), max(t1)):.1f} min" if t0 and t1 else "-"
+
         L = [f"# Retro — {self.nume}", f"\n{self.stare['start']} → {self.stare.get('final', '')}\n",
-             "| nod | status | iterații | agenți (builder, critici, preluări) |", "|---|---|---|---|"]
+             "| nod | status | iterații | durată | agenți (builder, critici, preluări) |", "|---|---|---|---|---|"]
         for i, s in self.stare["noduri"].items():
-            L.append(f"| {i} | {s['status']} | {s['iter']} | {' → '.join(s['agenti'])} |")
+            L.append(f"| {i} | {s['status']} | {s['iter']} | {durata(i)} | {' → '.join(s['agenti'])} |")
         cs = self.stare.get("critic_sistem")
         L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
                  if cs else "\nCritic de sistem: nu a rulat")
+        # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
+        meta, deschis = {}, None
+        for e in ev:
+            if e["ev"] == "meta_start":
+                deschis = e
+                meta.setdefault(e["declansator"], {"n": 0, "min": 0.0, "decizii": {}})["n"] += 1
+            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida") and deschis:
+                m = meta[deschis["declansator"]]
+                m["min"] += minute(deschis["t"], e["t"])
+                d = e.get("decizie") or "invalidă"
+                m["decizii"][d] = m["decizii"].get(d, 0) + 1
+                deschis = None
+        L.append("\n## Meta-Agent")
+        if meta:
+            L += ["| declanșator | intervenții | decizii | minute |", "|---|---|---|---|"]
+            L += [f"| {d} | {m['n']} | {', '.join(f'{k} {v}' for k, v in m['decizii'].items()) or '-'} | {m['min']:.1f} |"
+                  for d, m in meta.items()]
+            L.append(f"\nTotal: {sum(m['n'] for m in meta.values())} intervenții, "
+                     f"{sum(m['min'] for m in meta.values()):.1f} min")
+        else:
+            L.append("- nicio intervenție")
+        sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
+        if sarite:
+            L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
         L += ["\n## Predări (tokeni epuizați / blocaje)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
-        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text().splitlines()]
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
                                                  if e["ev"] == "escaladare"] or ["- niciuna"])
         L += ["\n## Agenți marcați epuizați"] + [
@@ -1165,6 +1198,13 @@ class Rulare:
             if v.get("epuizat_pana", "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
+        # regulile învățate intră în fiecare brief: peste ~10 pe rol se diluează
+        multe = [(f.name, sum(l.startswith("- ") for l in f.read_text().splitlines()))
+                 for f in sorted((SKILL / "templates").glob("reguli_*.md")) if f.name != "reguli_securitate.md"]
+        multe = [f"- `{nume}`: {n} reguli. Contopește-le pe cele înrudite și scoate ce nu se mai reproduce."
+                 for nume, n in multe if n > 10]
+        if multe:
+            L += ["\n## Reguli învățate de consolidat"] + multe
         (self.gd / "retro.md").write_text("\n".join(L) + "\n")
 
     def mermaid(self):
