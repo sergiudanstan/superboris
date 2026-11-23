@@ -61,7 +61,7 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 
 ## Politică obligatorie: cost și securitate
 - **Fără credite API, fără plăți.**
-  - Agenții cu `plata` diferită de `abonament` în `agenti.yaml` sunt excluși. Exemple: opencode pe DeepSeek API, hermes.
+  - Agenții cu `plata` diferită de `abonament` în `agenti.yaml` sunt excluși (exemplu: hermes). Singura excepție e opencode pe creditele DeepSeek ale utilizatorului, permis explicit de el (`permis_explicit` în `agenti.yaml`).
   - Sunt excluși și agenții ale căror unelte ar folosi o cheie API din mediu (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`…), precum și codex dacă nu e logat cu ChatGPT. Excepția se dă doar explicit, cu `rulare.permite_api: true`.
   - Briefurile interzic `/upgrade`, `/connect`, datele de card și conturile plătite.
 - **NIS2 / GDPR.**

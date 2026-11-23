@@ -7,7 +7,22 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="$HOME/.claude"
+SETTINGS="$CLAUDE/settings.json"
 mkdir -p "$CLAUDE/skills"
+
+# settings.json se citește înainte de orice schimbare: dacă nu poate fi citit, nu se leagă nimic
+python3 - "$SETTINGS" <<'PY' || exit 1
+import json, os, sys
+f = sys.argv[1]
+if os.path.exists(f):
+    try:
+        d = json.load(open(f))
+        assert isinstance(d, dict) and isinstance(d.get("hooks") or {}, dict)
+        assert isinstance((d.get("hooks") or {}).get("UserPromptSubmit") or [], list)
+    except (ValueError, AssertionError):
+        sys.exit(f"refuz:  {f} nu e JSON simplu sau are altă formă decât cea așteptată (comentarii?). "
+                 "Nu am schimbat nimic. Repară fișierul sau adaugă hook-ul de mână, apoi rulează din nou.")
+PY
 
 for s in graf superboris; do
         tinta="$CLAUDE/skills/$s"
@@ -26,16 +41,21 @@ for s in graf superboris; do
         echo "legat:  $tinta -> $REPO/$s"
 done
 
-python3 - "$CLAUDE/settings.json" <<'PY'
+python3 - "$SETTINGS" <<'PY'
 import json, os, shutil, sys, time
-f = sys.argv[1]
+f = os.path.realpath(sys.argv[1])  # dacă settings.json e o legătură (dotfiles), se scrie în fișierul adevărat
 comanda = "python3 ~/.claude/skills/superboris/superboris_hook.py"
-d = json.load(open(f)) if os.path.exists(f) else {}
-intrari = d.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+exista = os.path.exists(f)
+d = json.load(open(f)) if exista else {}
+if not isinstance(d.get("hooks"), dict):
+    d["hooks"] = {}
+if not isinstance(d["hooks"].get("UserPromptSubmit"), list):
+    d["hooks"]["UserPromptSubmit"] = []
+intrari = d["hooks"]["UserPromptSubmit"]
 if any("superboris_hook.py" in h.get("command", "") for g in intrari for h in g.get("hooks", [])):
     print("ok:     hook-ul superboris e deja în", f)
 else:
-    if os.path.exists(f):
+    if exista:
         copie = f"{f}.bak-superboris-{time.strftime('%Y%m%d-%H%M%S')}"
         shutil.copy2(f, copie)
         print("copie: ", copie)
@@ -44,6 +64,8 @@ else:
     with open(tmp, "w") as g:
         json.dump(d, g, indent=2, ensure_ascii=False)
         g.write("\n")
+    if exista:
+        shutil.copymode(f, tmp)  # aceleași drepturi ca fișierul de dinainte
     os.replace(tmp, f)
     print("adăugat: hook-ul UserPromptSubmit în", f)
 PY

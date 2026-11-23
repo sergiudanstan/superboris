@@ -66,15 +66,24 @@ Fiecare are un test care pica înainte și trece acum (`graf/tests/test_reparati
 | Clauza de securitate a criticului bloca noduri pentru probleme ale altor noduri | fanuc: `integrare` |
 | Recenzentul implicit al lui codex era cel mai slab model; Claude-ul utilizatorului era prima rezervă a Meta-Agentului | Dashboard; limita săptămânală atinsă pe 22.11 |
 
-## 4. Ce a rămas
+## 4. Revizia ramurii
+
+Înainte de îmbinare, ramura a fost revăzută de cinci agenți independenți (mașina de stări, analiza, cuvântul magic, calitatea testelor, documentația). Fiecare constatare a trebuit reprodusă de un al doilea agent: 30 confirmate, 4 respinse. Cele confirmate au fost reparate, fiecare cu test, cu trei excepții trecute mai jos. Printre ele: antetul YAML al `superboris/SKILL.md` era invalid, un raport care era doar scheletul din brief trecea verificarea, iar `--auto-refresh` oprea aprobarea.
+
+Proba pe viu a fazei de analiză a mai scos două defecte pe care testele cu herdr fals nu le puteau vedea: un agent pornit imediat după crearea tabului putea fi pierdut pentru toată rularea, iar un agent care își pierdea primul prompt era trezit abia după 90 de secunde.
+
+## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
 - **Regulile învățate** (12 la planner după o zi) trebuie contopite; retro-ul avertizează, dar consolidarea e manuală.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
 - **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor și se rescrie întreagă: două rulări simultane își pot pierde una alteia marcajele de cotă.
+- **Opțiunile din mesaj** („fără analiză”, „no approval”) se citesc oriunde apar în text, nu doar lângă cuvântul magic. Hook-ul spune din ce expresie a citit fiecare opțiune, iar Claude verifică dacă asta voia să spună.
+- **Hook-ul și modul de culori** dau același răspuns pe mesajele scrise de om care au fost testate; pe intrări exotice (blocuri de sistem tastate de mână, litere Unicode rare) pot diferi.
+- **Un mesaj cu zeci de mii de taguri de sistem neînchise** face hook-ul lent; în cel mai rău caz expiră și nu activează nimic.
 
-## 5. Cum se vede dacă analiza ajută
+## 6. Cum se vede dacă analiza ajută
 
 Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele din `retro.md`:
 - obiecțiile criticilor de plan (erau 15 și 13);

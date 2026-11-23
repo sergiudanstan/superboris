@@ -59,3 +59,27 @@ def test_nu_suprascrie_un_folder_existent(tmp_path):
     r = instaleaza(tmp_path)
     assert r.returncode != 0 and "refuz" in r.stderr
     assert (real / "al_meu.txt").read_text() == "nu mă șterge" and not real.is_symlink()
+
+
+def test_settings_legat_simbolic_ramane_legatura_si_isi_pastreaza_drepturile(tmp_path):
+    c, dot = tmp_path / ".claude", tmp_path / "dotfiles"
+    c.mkdir()
+    dot.mkdir()
+    real = dot / "settings.json"
+    real.write_text(json.dumps({"model": "opus"}))
+    real.chmod(0o600)
+    (c / "settings.json").symlink_to(real)
+    assert instaleaza(tmp_path).returncode == 0
+    assert (c / "settings.json").is_symlink() and (c / "settings.json").resolve() == real.resolve()
+    assert json.loads(real.read_text())["model"] == "opus" and hookuri(tmp_path)
+    assert real.stat().st_mode & 0o777 == 0o600
+
+
+def test_settings_care_nu_e_json_opreste_instalarea_inainte_de_orice_schimbare(tmp_path):
+    c = tmp_path / ".claude"
+    c.mkdir()
+    (c / "settings.json").write_text('{ // comentariu\n  "model": "opus" }')
+    r = instaleaza(tmp_path)
+    assert r.returncode != 0 and "settings.json" in r.stderr and "Traceback" not in r.stderr
+    assert not (c / "skills" / "graf").exists() and not (c / "skills" / "superboris").exists()
+    assert (c / "settings.json").read_text().startswith("{ // comentariu")

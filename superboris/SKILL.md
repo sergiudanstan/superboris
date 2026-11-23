@@ -1,6 +1,6 @@
 ---
 name: superboris
-description: Cuvânt magic al utilizatorului. Când utilizatorul scrie „superboris” ca atare într-un mesaj care cere o sarcină, se activează metoda completă a skill-ului graf: o echipă de analiști scrie întâi analiza, Claude scrie planul din ea, apoi graful de agenți din herdr îl execută. Nu activează: cuvântul între ghilimele, backtick-uri sau paranteze, într-o cale ori cu sufix, în text generat de sistem (notificări de sarcini, conținut lipit) sau într-un mesaj care doar discută metoda. Hook-ul UserPromptSubmit trimite opțiunile citite din mesaj; skill-ul e și apelabil cu /superboris &lt;sarcina&gt;.
+description: Cuvânt magic al utilizatorului. Când utilizatorul scrie „superboris” ca atare într-un mesaj care cere o sarcină, se activează metoda completă a skill-ului graf, în care o echipă de analiști scrie întâi analiza, Claude scrie planul din ea, apoi graful de agenți din herdr îl execută. Hook-ul UserPromptSubmit reacționează doar la cuvântul gol (nu între ghilimele, backtick-uri sau paranteze, nu într-o cale ori cu sufix, nu în text generat de sistem) și trimite opțiunile citite din mesaj. Dacă mesajul doar discută metoda, Claude nu pornește nimic. Skill-ul e apelabil și cu /superboris &lt;sarcina&gt;.
 ---
 
 # superboris
@@ -13,14 +13,14 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 | În mesaj | Înseamnă |
 |---|---|
 | nimic | oprire pentru aprobarea grafului; analiză proporțională |
-| `superboris auto …`, `--auto`, „fără aprobare”, „fără oprire”, „no approval” | fără nicio oprire (`aprobare: false`) |
+| `superboris auto …`, `--auto`, „fără aprobare”, „no approval” | fără nicio oprire (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
 
 Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale sau pur mecanice.
 
 ## Pașii
-1. **Analiza.** Scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` cu `rulare: {sarcina, context, revizie_plan: true, aprobare: <true|false>, meta: mereu, critic_final: true}` și `noduri: []`. Rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>` și urmărește jurnalul.
+1. **Analiza**, dacă nu se sare (vezi tabelul și regula de mai sus; dacă se sare, treci la pasul 3 și scrie acolo `graf.yaml` întreg). Scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` cu `rulare: {sarcina, context, revizie_plan: true, aprobare: <true|false>, meta: mereu, critic_final: true}` și `noduri: []`. Rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>` și urmărește jurnalul.
    - `context` = ce știi doar tu și ține de sarcină (căi, constrângeri, preferințe). Ajunge la modele din afara mașinii: fără secrete, fără date personale, fără ce e marcat în memorie „nu se publică”.
    - Numele folderului nu conține cuvântul magic.
 2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`. În modul cu aprobare, pune utilizatorului doar întrebările al căror răspuns schimbă planul; restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.

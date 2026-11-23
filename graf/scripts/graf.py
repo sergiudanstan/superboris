@@ -22,9 +22,9 @@ Automatizări:
   Meta     statisticile din stare_agenti.json coboară în lanț modelele respinse des pe un tip;
            la final un critic de sistem judecă tot rezultatul.
 
-Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<iter>.md, gata/<nod>.<iter> (GATA | INTREABA),
-intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<iter>.md (APROBAT | MODIFICARI),
-graf_nou/<nod>.yaml.
+Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<nr>.md, gata/<nod>.<nr>.p<pornire> (GATA | INTREABA),
+intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<nr>.md (APROBAT | MODIFICARI),
+graf_nou/<nod>.yaml. <nr> = numărul încercării nodului (nu se resetează), <pornire> = a câta pornire a runner-ului.
 """
 import datetime as dt
 import fnmatch
@@ -148,25 +148,35 @@ def probleme_analiza(text, fel="sinteza"):
     Blocurile sunt pe linii, nu în tabele: comenzile de verificare conțin des bara verticală."""
     if not text.strip():
         return ["fișier gol"]
+
+    def substanta(s):  # are text propriu, nu doar marcaje de tip <de completat> rămase din scheletul briefului
+        return bool(re.search(r"\w", re.sub(r"<[^<>\n]*>", "", s)))
+
     P, linii = [], text.splitlines()
-    sectiuni, blocuri, crt, bloc = {}, [], None, None
+    sectiuni, blocuri, crt, bloc, camp = {}, [], None, None, None
     for l in linii:
-        if l.startswith("## "):
-            crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", l)).strip()
-            sectiuni[crt], bloc = [], None
-        elif crt is not None:
-            if l.strip():
-                sectiuni[crt].append(l)
-            m = re.match(r"###\s+([RQSK])(\d+)\b", l)
-            if m:
-                bloc = {"id": m[1] + m[2], "fel": m[1], "campuri": {}}
-                blocuri.append(bloc)
-            elif l.startswith("#"):
-                bloc = None
-            elif bloc:
-                c = re.match(r"\s*[-*]\s*([^:]{2,40}):\s*(.*)", l)
-                if c:
-                    bloc["campuri"][fara_diacritice(c[1]).strip()] = c[2].strip()
+        simplu = re.sub(r"\*\*|__", "", l)  # etichete și titluri îngroșate: „- **Criteriu:** …”, „## **Scop**”
+        if simplu.startswith("## "):
+            crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", simplu)).strip(" *_`")
+            sectiuni[crt], bloc, camp = [], None, None
+            continue
+        if crt is None:
+            continue
+        if substanta(simplu):
+            sectiuni[crt].append(l)
+        m = re.match(r"###\s+([RQSK])(\d+)\b", simplu)
+        if m:
+            bloc, camp = {"id": m[1] + m[2], "fel": m[1], "campuri": {}}, None
+            blocuri.append(bloc)
+        elif simplu.startswith("#"):
+            bloc, camp = None, None
+        elif bloc is not None:
+            c = re.match(r"\s*[-*]\s*([^:]{2,40}):\s*(.*)", simplu)
+            if c:
+                camp = fara_diacritice(c[1]).strip(" *_`")
+                bloc["campuri"][camp] = c[2].strip()
+            elif camp and simplu.strip():  # valoarea continuă pe rândurile următoare (de exemplu un bloc de cod)
+                bloc["campuri"][camp] += " " + simplu.strip()
     for cheie in SECTIUNI_ANALIZA[fel]:
         gasita = [v for k, v in sectiuni.items() if k.startswith(cheie)]
         if not gasita:
@@ -174,9 +184,10 @@ def probleme_analiza(text, fel="sinteza"):
         elif not any(gasita):
             P.append(f"secțiunea „{cheie}” e goală")
     for b in blocuri:
-        for camp in CAMPURI_BLOC[b["fel"]]:
-            if fara_diacritice(b["campuri"].get(camp, "")).strip(" .`") in ("", "-", "–", "?", "n/a", "na", "tbd", "todo"):
-                P.append(f"{b['id']}: lipsește câmpul „{camp}”")
+        for c in CAMPURI_BLOC[b["fel"]]:
+            v = b["campuri"].get(c, "")
+            if not substanta(v) or fara_diacritice(v).strip(" .`*_") in ("n/a", "na", "tbd", "todo"):
+                P.append(f"{b['id']}: lipsește câmpul „{c}”")
     n = {f: sum(b["fel"] == f for b in blocuri) for f in CAMPURI_BLOC}
     if fel in ("cerinte", "sinteza"):
         if not n["R"]:
@@ -188,7 +199,7 @@ def probleme_analiza(text, fel="sinteza"):
     lmax = LINII_MAX.get(fel, 200)
     if len(linii) > lmax:
         P.append(f"{len(linii)} linii (maximum {lmax}): scurtează")
-    if "{{" in text:
+    if re.search(r"\{\{(SARCINA|CONTEXT|IESIRE|SABLOANE)\}\}", text):  # doar marcajele șabloanelor de analist
         P.append("au rămas marcaje de completat ({{…}})")
     return P
 
@@ -214,6 +225,13 @@ def graf_analiza(gfile):
     d = Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve()
     ad = gfile.parent / "analiza"
     ad.mkdir(parents=True, exist_ok=True)
+    # o analiză refăcută nu are voie să treacă pe rapoartele celei vechi: acelea se mută întâi într-o arhivă
+    vechi = [ad / f for f in (*(f"{l}.md" for l in LENTILE), "ANALIZA.md", "decizii.md") if (ad / f).exists()]
+    if vechi:
+        arhiva = next(ad / f"arhiva-{k}" for k in range(1, 10_000) if not (ad / f"arhiva-{k}").exists())
+        arhiva.mkdir()
+        for f in vechi:
+            f.rename(arhiva / f.name)
     rel = os.path.relpath(ad, d)
 
     def nod(i, fisier, fel, agenti, **kw):
@@ -276,23 +294,35 @@ class Rulare:
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
         self.sf = self.gd / "stare.json"
-        self.stare = json.loads(self.sf.read_text()) if resume and self.sf.exists() else \
-            {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum()}
+        vechi = None
+        if self.sf.exists():
+            try:
+                vechi = json.loads(self.sf.read_text())
+            except ValueError:
+                if resume:
+                    raise
+        # la un `run` nou starea pornește de la zero, dar numărul pornirii continuă: fișierele „gata”
+        # ale agenților rămași de la rularea dinainte nu se potrivesc cu ale celei noi
+        self.stare = vechi if resume and vechi is not None else \
+            {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
         self.din_yaml = {n["id"]: n for n in (g.get("noduri") or [])}
         # noduri_extra = noduri adăugate la rulare și noduri din yaml rescrise de Meta-Agent. O rescriere ține
         # minte amprenta nodului din yaml de atunci: dacă nodul a fost editat între timp în graf.yaml, editarea câștigă.
         extra, editate = [], []
         for n in self.stare["noduri_extra"]:
             y = self.din_yaml.get(n.get("id"))
-            if y is not None and "_yaml" in n and n["_yaml"] != amprenta(y):
+            if "_yaml" in n and y is None:
+                continue  # nod din yaml rescris de Meta, apoi scos din graf.yaml: dispare și el
+            if "_yaml" in n and n["_yaml"] != amprenta(y):
                 editate.append(n["id"])
             else:
                 extra.append(n)
         self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
         if reia:
             self.stare["noduri_extra"] = extra
-            for i in editate:
-                self.log(i, "editare_yaml_preluata")
+            for i in editate:  # un nod deja aprobat nu se reia doar pentru că i s-a schimbat definiția
+                aprobat_deja = self.stare["noduri"].get(i, {}).get("status") == "aprobat"
+                self.log(i, "editare_yaml_nod_aprobat" if aprobat_deja else "editare_yaml_preluata")
             for i in [i for i in self.stare["noduri"] if i not in self.noduri]:
                 self.stare["noduri"].pop(i)  # nod scos din graf: altfel ar rămâne „în așteptare” la nesfârșit
             # numărul pornirii intră în numele fișierelor „gata”: un agent rămas de la o pornire
@@ -318,7 +348,7 @@ class Rulare:
         """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală."""
         with self.lock:
             for f, d in ((self.sf, self.stare), (self.saf, self.sa)):
-                tmp = f.with_name(f.name + ".tmp")
+                tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
                 tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
                 tmp.replace(f)
 
@@ -444,12 +474,13 @@ class Rulare:
             if not fara_familii:
                 return None
 
-    def marcheaza_epuizat(self, agent, txt):
+    def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
+        """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
         m = [l for l in txt.splitlines() if QUOTA.search(l)]
         sec = 0
         for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
-        pana = dt.datetime.now() + dt.timedelta(seconds=sec or 5 * 3600)
+        pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
         ora = re.search(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
         if ora and not sec:
             h, mi = int(ora[1]) % 12 if ora[3] else int(ora[1]), int(ora[2])
@@ -713,10 +744,13 @@ class Rulare:
             rez, txt = self.asteapta(pane, agent, gata, baza, brief)
             if rez == "gata":
                 return sesiune
-            if rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:])):
+            pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
+            if pe_ecran:
                 rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
             if rez == "epuizat":
-                self.marcheaza_epuizat(agent, txt)
+                # un mesaj care era deja pe ecran poate fi și text al sarcinii (un test despre limite de rată):
+                # fără oră de reset în el, agentul e ocolit doar 30 de minute, nu 5 ore
+                self.marcheaza_epuizat(agent, txt, 1800 if pe_ecran else 5 * 3600)
             exclude.add(agent)
             preluare = self.scrie_preluare(nid, agent, txt, rez)
             with self.lock:
@@ -1324,6 +1358,7 @@ class Rulare:
     # ---------- planificatorul ----------
     def run(self):
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
+        self.scrie_plan_efectiv()
         while True:
             cod = self.run_o_data()
             if cod != "reia":
@@ -1508,8 +1543,16 @@ def main(a):
         print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)
         sys.exit(cod)
     if cmd == "verifica_analiza" and len(a) >= 2:
-        fel = a[a.index("--lentila") + 1] if "--lentila" in a[:-1] else "sinteza"
-        f = Path(a[1]).expanduser()
+        arg, fel = a[1:], "sinteza"
+        if "--lentila" in arg:
+            k = arg.index("--lentila")
+            if k + 1 >= len(arg):
+                sys.exit("verifica_analiza: lipsește valoarea de după --lentila")
+            fel = arg[k + 1]
+            del arg[k:k + 2]
+        if len(arg) != 1:
+            sys.exit(__doc__)
+        f = Path(arg[0]).expanduser()
         if fel not in SECTIUNI_ANALIZA:
             sys.exit(f"lentilă necunoscută: {fel} (una dintre {', '.join(LENTILE)})")
         probleme = probleme_analiza(f.read_text(), fel) if f.is_file() else [f"fișierul nu există: {f}"]
