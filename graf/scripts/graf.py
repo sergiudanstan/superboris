@@ -196,7 +196,8 @@ def probleme_analiza(text, fel="sinteza"):
 def graf_analiza(gfile):
     """Scrie `<_graf>/analiza/graf.yaml`: echipa de analiști pentru sarcina din `gfile` (rulare.sarcina și,
     opțional, rulare.context). Trei lentile în paralel, fiecare pornind pe alt agent din lanțul `analiza`
-    (deci pe altă familie de model), apoi sinteza, pe cei mai puternici agenți dinaintea Claude-ului
+    (deci pe altă familie de model; dacă agentul ei n-are tokeni, lentila trece la rezervele din lanț, nu la
+    agentul altei lentile), apoi sinteza, pe cei mai puternici agenți dinaintea Claude-ului
     utilizatorului. Rularea e consultativă: fără aprobare, fără Meta-Agent, fără critic de sistem."""
     gfile = Path(gfile).expanduser().resolve()
     r = (yaml.safe_load(gfile.read_text()) or {}).get("rulare") or {}
@@ -223,8 +224,10 @@ def graf_analiza(gfile):
                 "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
-    noduri = [nod(f"an_{l}", f"{l}.md", l, lant[k % len(lant):] + lant[:k % len(lant)], critic=0, max_iter=3,
-                  escaladare=False) for k, l in enumerate(LENTILE)]
+    prime = [lant[k % len(lant)] for k in range(len(LENTILE))]  # agentul de pornire al fiecărei lentile
+    rezerve = [a for a in lant if a not in prime]
+    noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
+                  max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
     puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE]))
@@ -488,24 +491,31 @@ class Rulare:
             else:
                 if a["kind"] == "codex":
                     self.incredere_codex()
-                try:
-                    # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
-                    # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
-                    _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
-                    _suf = _san(tab)
-                    _nume = f"{('a-' + _san(eticheta))[:31 - len(_suf)].rstrip('-')}-{_suf}"
-                    herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
-                          "--timeout", "120000", "--", *a.get("args", []))
-                except RuntimeError:
-                    # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
-                    # creat de runner; userul a autorizat explicit (22.11.2026).
-                    if "trust this folder" not in self.citeste(pane):
+                # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
+                # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
+                _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
+                _suf = _san(tab)
+                _nume = f"{('a-' + _san(eticheta))[:31 - len(_suf)].rstrip('-')}-{_suf}"
+                for incercare in range(3):
+                    try:
+                        herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
+                              "--timeout", "120000", "--", *a.get("args", []))
+                        break
+                    except RuntimeError as e:
+                        if "trust this folder" in self.citeste(pane):
+                            # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
+                            # creat de runner; userul a autorizat explicit (22.11.2026).
+                            herdr("pane", "send-keys", pane, "down", raw=True)
+                            time.sleep(0.5)
+                            herdr("pane", "send-keys", pane, "enter", raw=True)
+                            herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
+                            self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
+                            break
+                        # într-un tab abia creat, shell-ul poate să nu fi ajuns încă la prompt: mai încearcă
+                        if incercare < 2 and re.search(r"agent_pane_busy|agent_not_ready|not an available shell", str(e)):
+                            time.sleep(3)
+                            continue
                         raise
-                    herdr("pane", "send-keys", pane, "down", raw=True)
-                    time.sleep(0.5)
-                    herdr("pane", "send-keys", pane, "enter", raw=True)
-                    herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
-                    self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
                 time.sleep(2)
         except Exception:
             herdr("tab", "close", tab, check=False)

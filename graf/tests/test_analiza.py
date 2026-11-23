@@ -91,6 +91,14 @@ def test_lentila_fara_tokeni_trece_la_urmatorul_din_lant_nu_la_agentul_altei_len
     assert [st[f"an_{l}"]["agent_final"] for l in ("cerinte", "tehnic", "risc")] == ["slab", "mediu", "jude"]
 
 
+def test_lentila_fara_agentul_ei_nu_ajunge_pe_agentul_alteia(m):
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"mediu": {"epuizat_pana": "2999-01-01T00:00:00"}}))
+    assert _analiza(m) == 0
+    st = _stare_analiza(m)["noduri"]
+    # an_tehnic nu-l are pe `mediu`: ia rezerva `jude`, nu pe `tare`, care e al lentilei de risc
+    assert [st[f"an_{l}"]["agent_final"] for l in ("cerinte", "tehnic", "risc")] == ["slab", "jude", "tare"]
+
+
 def test_agenti_yaml_real_vibe_e_a_cincea_familie(m, monkeypatch):
     import shutil
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")

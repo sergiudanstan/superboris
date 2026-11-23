@@ -365,3 +365,31 @@ def test_modificarea_meta_ramane_cat_timp_yaml_ul_e_neschimbat(m):
     _meta_strica_b(m)
     assert m.run("resume") == 2
     assert m.R.noduri["b"]["verificare"] == "grep -q META b.txt"
+
+
+# ====================== găsite la proba pe viu ======================
+
+# ---------- un tab abia creat poate să nu fie încă la prompt: pornirea agentului se reîncearcă ----------
+def _agent_cu_pornire_herdr(m, monkeypatch, erori):
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    m.agenti(agenti={"lent": {"kind": "grok", "plata": "test", "familie": "zeta", "args": []}},
+             rutare={"cod": ["lent", "slab"]})
+    m.fals.erori_start["lent"] = erori
+    m.scrie([A])
+    return m.run()
+
+
+def test_pornirea_agentului_se_reincearca_cand_shell_ul_nu_e_gata(m, monkeypatch):
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_pane_busy", "agent_not_ready"]) == 0
+    assert not m.ev("pornire_esuata")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
+
+
+def test_pornirea_care_tot_esueaza_trece_la_agentul_urmator(m, monkeypatch):
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_pane_busy"] * 3) == 0
+    assert m.ev("pornire_esuata", nod="a") and m.stare()["noduri"]["a"]["agent_final"] == "slab"
+
+
+def test_alta_eroare_de_pornire_nu_se_reincearca(m, monkeypatch):
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["invalid_agent_name"]) == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and m.fals.erori_start["lent"] == []

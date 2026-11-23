@@ -99,6 +99,7 @@ class HerdrFals:
         self.tacuti = set()    # agenți care nu răspund deloc
         self.banner = {}       # agent -> text deja pe ecran la deschiderea tabului
         self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
+        self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
 
     # ----- protocolul herdr -----
     def __call__(self, *a, raw=False, check=True):
@@ -143,7 +144,15 @@ class HerdrFals:
         if c in (("agent", "prompt"), ("pane", "send-text")):
             self._prompt(self.panouri[a[2]], a[3])
             return ""
-        return {}  # agent start / agent wait / send-keys
+        if c == ("agent", "start"):
+            p = self.panouri[self._opt(a, "--pane")]
+            erori = self.erori_start.get(p["agent"], [])
+            if erori:
+                cod = erori.pop(0)
+                mesaj = "agent target pane is not an available shell" if cod == "agent_pane_busy" else f"eroare {cod}"
+                raise RuntimeError(f'herdr: {{"error":{{"code":"{cod}","message":"{mesaj}"}}}}')
+            p["pornit"] = True
+        return {}  # agent wait / send-keys
 
     # ----- agentul scriptat -----
     def _prompt(self, p, text):
