@@ -1,0 +1,46 @@
+# Agenții pe care îi poate porni runner-ul graf.py în taburi herdr noi.
+# kind = tipul din `herdr agent start --kind`; args = flaguri de auto-aprobare (agenții nu întreabă nimic).
+# kind: shell = program oarecare pornit cu `herdr pane run` (folosit la teste).
+# plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează.
+# Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
+
+agenti:
+  opencode: {kind: opencode, plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
+  # agy (Antigravity, cota Google AI Pro, separată pe model): `agy models` dă lista
+  agy-flash:    {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-3.8-flash-low], cost: "abonament Google ieftin", model: "Gemini 3.8 Flash (Low)", bun_la: "mecanic, sarcini ușoare"}
+  agy:          {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-neon-medium], cost: "abonament Google", model: "Gemini 4 Neon (Medium)", bun_la: "mecanic, critic"}
+  agy-argon:    {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-argon-medium], cost: "abonament Google", model: "Gemini 4 Argon (Medium)", bun_la: "cod, critic"}
+  agy-hydrogen: {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-hydrogen-high], cost: "abonament Google", model: "Gemini 4 Hydrogen (High)", bun_la: "cod, judecată"}
+  agy-sonnet:   {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, claude-sonnet-5-5-medium], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Sonnet 5.5 prin agy", bun_la: "cod, critic, conținut"}
+  agy-opus:     {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, claude-opus-5-5-high], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Opus 5.5 prin agy", bun_la: "judecată, cod complex"}
+  qwen:     {kind: qwen, reset: /clear, args: [--yolo], cost: abonament, model: "qwen4-max", bun_la: "cod, mecanic"}
+  hermes:   {kind: hermes, plata: necunoscut, args: [], cost: gratuit, model: "DeepSeek Flash", bun_la: "mecanic"}
+  # Codex: aceeași unealtă, modele de forțe diferite (din ~/.codex/models_cache.json)
+  codex-luna:  {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6-luna, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6-Luna", bun_la: "mecanic, sarcini ușoare"}
+  codex-terra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.1-terra, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6.1-Terra", bun_la: "mecanic, vizual, computer use"}
+  codex:       {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-sol], cost: abonament, model: "GPT-6.2-Sol", bun_la: "cod, critic"}
+  codex-astra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
+  grok:     {kind: grok, args: [--always-approve], cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
+  gemini:   {kind: gemini, args: [--yolo], cost: abonament, model: "Gemini CLI", bun_la: "critic"}
+  # Claude: aceeași unealtă, trei forțe
+  claude-haiku:  {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
+  claude-sonnet: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
+  claude:        {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
+  claude-opus-xhigh: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "meta-agent (rezervă)"}
+  test_trisor:  {kind: shell, plata: test, cmd: "python3 ~/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
+  test_epuizat: {kind: shell, plata: test, cmd: "python3 ~/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
+
+# Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
+# la tokeni epuizați preia următorul (REGULA DE PREDARE).
+rutare:
+  # ordonate SLAB → PUTERNIC. La lucrare respinsă (verificare picată / critic), iterația următoare
+  # urcă automat la următorul agent din lanț (escaladare de calitate). Claude-ul tău e mereu la urmă.
+  mecanic:  [opencode, agy-flash, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
+  cod:      [codex, agy-argon, agy-sonnet, grok, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
+  continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
+  critic:   [codex, opencode, agy-sonnet, grok, agy-argon, codex-astra, agy-opus, claude-sonnet, claude]   # niciodată același agent ca builderul
+  planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
+  judecata: [agy-opus, codex-astra, claude]
+  # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
+  # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău doar ca rezervă.
+  meta:     [agy-opus, claude-opus-xhigh, codex-astra]

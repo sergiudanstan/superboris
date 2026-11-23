@@ -1,0 +1,23 @@
+# Exemplu: ~/Downloads/<sarcina>/_graf/graf.yaml
+rulare:
+  nume: exemplu            # prefixul taburilor din herdr
+  dir: ~/Downloads/exemplu # unde lucrează agenții
+  workspace: w16           # spațiul boris
+  max_taburi: 6
+noduri:
+  - id: cod
+    tip: cod               # rutare din agenti.yaml: codex → grok → ...
+    brief: |
+      Scrie calc.py cu funcțiile add/mul și test_calc.py cu pytest.
+    iesiri: [calc.py, test_calc.py]
+    verificare: python3 -m pytest -q
+    critic: true           # după verificare, alt model judecă lucrarea
+    max_iter: 3
+  - id: readme
+    tip: mecanic
+    depinde_de: [cod]
+    brief: Scrie README.md care descrie funcțiile din calc.py, cu un exemplu.
+    iesiri: [README.md]
+    verificare: grep -q add README.md
+  # nod cu lanț de agenți impus: agenti: [opencode, agy]
+  # nod planner: tip: planner — poate scrie noduri noi în _graf/graf_nou/<id>.yaml
