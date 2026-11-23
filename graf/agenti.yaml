@@ -21,6 +21,10 @@ agenti:
   codex:       {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-sol], cost: abonament, model: "GPT-6.2-Sol", bun_la: "cod, critic"}
   codex-astra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
   grok:     {kind: grok, args: [--always-approve], cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
+  # Mistral Vibe, pe contul Le Chat (plan FREE: fără plăți). Rulează modelul activ din ~/.vibe/config.toml
+  # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, ca agy;
+  # `--trust` acceptă folderul rulării doar pentru sesiunea aceea.
+  vibe:     {kind: vibe, lansare: tui, exe: ~/.local/bin/vibe, reset: /clear, args: [--auto-approve, --trust], familie: mistral, cost: "gratuit (plan FREE Mistral)", model: "modelul activ din Vibe", bun_la: "mecanic, cod, critic, analiză"}
   gemini:   {kind: gemini, args: [--yolo], cost: abonament, model: "Gemini CLI", bun_la: "critic"}
   # Claude: aceeași unealtă, trei forțe
   claude-haiku:  {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
@@ -35,15 +39,16 @@ agenti:
 rutare:
   # ordonate SLAB → PUTERNIC. La lucrare respinsă (verificare picată / critic), iterația următoare
   # urcă automat la următorul agent din lanț (escaladare de calitate). Claude-ul tău e mereu la urmă.
-  mecanic:  [opencode, agy-flash, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
-  cod:      [codex, agy-argon, agy-sonnet, grok, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
+  mecanic:  [opencode, agy-flash, vibe, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
+  cod:      [codex, agy-argon, agy-sonnet, grok, vibe, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
   continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
-  critic:   [codex, grok, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]   # niciodată același agent ca builderul; recenzenții puternici întâi
+  critic:   [codex, grok, vibe, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]   # niciodată același agent ca builderul; recenzenții puternici întâi
   planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
   judecata: [agy-opus, codex-astra, claude]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți, câte unul pe
-  # familie de model; sinteza merge la cei mai puternici doi dinaintea Claude-ului tău.
-  analiza:  [grok, codex, agy-hydrogen, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
+  # familie de model. Dacă unul n-are tokeni, lentila lui trece la următorul din lanț (vibe), nu la agentul
+  # altei lentile. Sinteza merge la cei mai puternici doi dinaintea Claude-ului tău.
+  analiza:  [grok, codex, agy-hydrogen, vibe, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
   # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
   meta:     [agy-opus, codex-astra, claude-opus-xhigh]

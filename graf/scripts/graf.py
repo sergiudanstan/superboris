@@ -223,8 +223,8 @@ def graf_analiza(gfile):
                 "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
-    noduri = [nod(f"an_{l}", f"{l}.md", l, [lant[k % len(lant)]], critic=0, max_iter=3, escaladare=False)
-              for k, l in enumerate(LENTILE)]
+    noduri = [nod(f"an_{l}", f"{l}.md", l, lant[k % len(lant):] + lant[:k % len(lant)], critic=0, max_iter=3,
+                  escaladare=False) for k, l in enumerate(LENTILE)]
     puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE]))
@@ -258,7 +258,7 @@ class Rulare:
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID", "w16")  # workspace-ul sesiunii Claude
-        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen"])
+        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.timeout_nod = r.get("timeout_nod", 3600)
         self.aprobare = r.get("aprobare", False)
@@ -392,7 +392,7 @@ class Rulare:
     def familie(self, a):
         c = self.cfg["agenti"][a]
         return c.get("familie") or {"claude": "anthropic", "agy": "google", "gemini": "google",
-                                    "codex": "openai", "grok": "xai"}.get(c["kind"], c["kind"])
+                                    "codex": "openai", "grok": "xai", "vibe": "mistral"}.get(c["kind"], c["kind"])
 
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
@@ -407,7 +407,7 @@ class Rulare:
                                                         if c.get("plata", "abonament") not in ("abonament", "test")
                                                         and not c.get("permis_explicit")}
         chei = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY",
-                "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY"}
+                "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY", "vibe": "MISTRAL_API_KEY"}
         for kind, var in chei.items():
             if os.environ.get(var) and not permite_api:
                 self.interzis_cost |= {a for a, c in A.items() if c["kind"] == kind}
