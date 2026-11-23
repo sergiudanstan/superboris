@@ -393,3 +393,13 @@ def test_pornirea_care_tot_esueaza_trece_la_agentul_urmator(m, monkeypatch):
 def test_alta_eroare_de_pornire_nu_se_reincearca(m, monkeypatch):
     assert _agent_cu_pornire_herdr(m, monkeypatch, ["invalid_agent_name"]) == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and m.fals.erori_start["lent"] == []
+
+
+# ---------- primul prompt pierdut de un agent abia pornit se retrimite repede ----------
+def test_primul_prompt_pierdut_se_retrimite_in_20_de_secunde(m):
+    m.fals.pierd_primul = {"slab"}
+    m.scrie([dict(A, critic=0)])
+    t0 = m.ceas.time()
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and not m.ev("predare")
+    assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea

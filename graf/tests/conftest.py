@@ -100,6 +100,7 @@ class HerdrFals:
         self.banner = {}       # agent -> text deja pe ecran la deschiderea tabului
         self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
         self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
+        self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
 
     # ----- protocolul herdr -----
     def __call__(self, *a, raw=False, check=True):
@@ -156,9 +157,15 @@ class HerdrFals:
 
     # ----- agentul scriptat -----
     def _prompt(self, p, text):
-        m = re.search(r"sarcina din (\S+?\.md)", text)
+        m = re.search(r"(?:sarcina din|execută integral) (\S+?\.md)", text)
         if not m:
-            return  # ghiont sau comandă de reset
+            return  # comandă de reset
+        if p["agent"] in self.pierd_primul:
+            self.pierd_primul.discard(p["agent"])
+            return
+        if "Dacă nu ai primit încă sarcina" in text and p.get("primit"):
+            return  # ghiont către un agent care are deja sarcina
+        p["primit"] = True
         bp = Path(m[1])
         brief = bp.read_text()
         fel, nod, nr = fel_brief(bp.name)
@@ -268,9 +275,12 @@ def m(tmp_path, monkeypatch):
     fals = HerdrFals()
     monkeypatch.setattr(graf, "SKILL", skill)
     monkeypatch.setattr(graf, "herdr", fals)
-    monkeypatch.setattr(graf, "time", Ceas())
+    ceas = Ceas()
+    monkeypatch.setattr(graf, "time", ceas)
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
         self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
     monkeypatch.setenv("HOME", str(tmp_path / "acasa"))  # nimic din ~/.codex, ~/.gemini sau ~/.local nu e atins
-    return Mediu(tmp_path, fals, skill)
+    mediu = Mediu(tmp_path, fals, skill)
+    mediu.ceas = ceas
+    return mediu
