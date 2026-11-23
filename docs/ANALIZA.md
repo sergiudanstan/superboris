@@ -1,0 +1,84 @@
+# Analiza skill-ului și ce s-a schimbat în v0.2
+
+Audit făcut pe 23.11.2026, la o zi după ce skill-ul a fost construit. Dovezile: cele două rulări reale din 22.11 (`~/Downloads/fanuc-ur-cell/_graf`, `~/Downloads/Dashboard_Robot_Paralel/_graf`), transcrierile sesiunilor de construcție, citirea integrală a codului și reproducerea fiecărui defect într-un test. Designul a fost revăzut apoi de un agent independent, care a mai găsit două defecte.
+
+## 1. Ce au arătat rulările reale
+
+| | fanuc-ur-cell | Dashboard robot paralel |
+|---|---|---|
+| Noduri / durată | 10 / 6 h 24 min | 3 / 1 h 22 min |
+| Rezultat | nodul `integrare` eșuat; criticul de sistem n-a rulat | aprobat |
+| Timp în Meta-Agent | 81 min (21 %), 12 intervenții din 12 | 18 min (22 %), 4 intervenții |
+| Nodul cel mai scump | `film` 119 min, `interfata` 116 min, `roboti` 87 min | `teste` 40 min (48 % din rulare) |
+
+Unde s-a dus timpul:
+1. **Criterii de acceptare vizuale lipsă.** Filmul a fost înregistrat cu panoul arătând „HOLD” pe toată durata și cu o vedere care tăia robotul. Nicio verificare n-a prins asta. Aproximativ 70 de minute de refăcut.
+2. **Convenții nepotrivite între noduri.** Originea pieselor la bază în loc de centru, piese cu susul în jos, coliziuni. Testele verificau doar numere. 87 de minute, 4 iterații.
+3. **O țintă de performanță aflată pe parcurs.** Ciclul de 353 s a dus la o revizie a specificației în mijlocul rulării. Aproximativ 35 de minute, plus refaceri în aval.
+4. **Fezabilitate aflată târziu.** Discul plin 97 % a fost descoperit după 4 h 17 min. La fel limitele de timp ale comenzilor, browserul lipsă pentru teste și modulele ES blocate pe `file://`.
+5. **Contracte de test greșite sau slabe.** Nodul testelor de acceptare a fost gâtuirea în ambele rulări.
+6. **Critici care se contrazic sau cer lucruri din afara sarcinii.** `integrare` a picat de două ori pe o cerere pe care nodul n-o putea rezolva.
+
+Toate cele 28 de obiecții ale criticilor de plan au fost despre cerințe, contracte, verificare sau fezabilitate: muncă de analiză, făcută după ce planul exista deja. De aici faza de analiză de dinaintea planului.
+
+## 2. Faza de analiză
+
+`graf.py analiza <graf.yaml>` rulează o echipă de trei analiști în paralel, pe trei familii de model, apoi o sinteză cu critic. Fiecare lentilă răspunde la una dintre problemele de mai sus:
+
+| Lentilă | Răspunde la |
+|---|---|
+| cerințe | 1 și 3: fiecare cerință are criteriu măsurabil și verificare potrivită domeniului (pentru vizual: ce se vede în care cadru); țintele numerice lipsă devin întrebări |
+| tehnic | 2: contractele și convențiile dintre părți, un proprietar pe fișier, pachete de lucru cu verificare care nu trece pe ieșire veche |
+| risc | 4 și 5: probe rulate acum pe mașină, pre-mortem, riscuri legate de verificarea care le prinde, lecțiile aplicabile din regulile învățate |
+| sinteză | 6: „în afara scopului” și cerințele numerotate dau criticilor o măsură comună |
+
+Analiza e consultativă (nu blochează rularea), proporțională (se sare la sarcinile mici) și verificată determinist ca formă (`graf.py verifica_analiza`). Șabloanele analiștilor au fost scrise de un panou: trei seturi din unghiuri diferite, trei judecători, o sinteză.
+
+## 3. Defecte găsite și reparate
+
+Fiecare are un test care pica înainte și trece acum (`graf/tests/test_reparatii.py`, `tests/test_hook.py`).
+
+**Cuvântul magic**
+| Defect | Dovadă |
+|---|---|
+| Activa la orice apariție: între ghilimele, într-o cale, într-o notificare de sarcină în fundal | reprodus pe 11 mesaje; a pornit de două ori în timpul auditului, pe rapoartele unor subagenți |
+| Cuvinte obișnuite („auto-refresh”, „direct”) opreau aprobarea | reprodus |
+| Trei descrieri diferite ale metodei (hook, două SKILL.md) | `superboris/SKILL.md` cerea `graf.py auto`, hook-ul cerea altceva |
+
+**Runner**
+| Defect | Dovadă |
+|---|---|
+| `status` arăta nodurile eșuate ca „asteapta iter=0” | fanuc: `integrare` era `esuat iter=2` pe disc |
+| `resume` după un verdict de sistem respins ieșea cu 0 | cod + test |
+| Criticul de sistem venea din familia builderului | Dashboard: codex a construit toate nodurile, codex-astra a dat verdictul |
+| Bugetul Meta se termina înaintea eșecurilor | fanuc: 11 din 12 intervenții pe verificări de rutină |
+| Criticii nu vedeau cererile criticilor dinainte | oscilație în ambele rulări |
+| Un agent deja fără cotă era „tăcut”, nu „epuizat” | fanuc: 2 × 3,5 min și o revizie Meta pierdută |
+| Verificarea care depășea timpul omora nodul și lăsa tabul ocupat | cod + test cu proces real |
+| `resume` aproba graful și când runner-ul nu se oprise pentru aprobare | cod + test |
+| Editările din `graf.yaml` erau ignorate după o rescriere Meta | fanuc: 8 din 8 noduri rescrise |
+| Un nod scos din `graf.yaml` lăsa runner-ul în buclă | test |
+| Meta-Agentul putea relua un nod care rula în alt fir | cod + test |
+| Un „gata” scris de un agent rămas de la altă pornire încheia sarcina curentă | fanuc: 4 reporniri, un verdict suprascris |
+| Istoria criticilor se suprascria la reluare | Dashboard |
+| Erorile herdr își pierdeau motivul | fanuc: 9 porniri eșuate fără cauză în jurnal |
+| Verdictul cu decorații markdown era respingere | test |
+| Clauza de securitate a criticului bloca noduri pentru probleme ale altor noduri | fanuc: `integrare` |
+| Recenzentul implicit al lui codex era cel mai slab model; Claude-ul utilizatorului era prima rezervă a Meta-Agentului | Dashboard; limita săptămânală atinsă pe 22.11 |
+
+## 4. Ce a rămas
+
+- **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
+- **Regulile învățate** (12 la planner după o zi) trebuie contopite; retro-ul avertizează, dar consolidarea e manuală.
+- **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
+- **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
+- **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor și se rescrie întreagă: două rulări simultane își pot pierde una alteia marcajele de cotă.
+
+## 5. Cum se vede dacă analiza ajută
+
+Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele din `retro.md`:
+- obiecțiile criticilor de plan (erau 15 și 13);
+- intervențiile Meta de tip „adaptează” după noduri aprobate (erau 8 din 10 la fanuc);
+- iterațiile nodului de teste (3 și 4);
+- reporniri neplanificate ale runner-ului (4 la fanuc);
+- minutele analizei față de minutele câștigate.

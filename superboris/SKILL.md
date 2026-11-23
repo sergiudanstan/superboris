@@ -1,15 +1,36 @@
 ---
 name: superboris
-description: Cuvânt magic al utilizatorului. Când un mesaj conține „superboris” (oriunde, orice majuscule), se activează metodologia completă de orchestrare dinamică a skill-ului graf (Prompts → Agents → Loops → Graphs → Agents That Build Agents), pe sarcina din mesaj. Hook-ul UserPromptSubmit injectează automat instrucțiunea; skill-ul acesta e și apelabil cu /superboris <sarcina>.
+description: Cuvânt magic al utilizatorului. Când utilizatorul scrie „superboris” ca atare într-un mesaj care cere o sarcină, se activează metoda completă a skill-ului graf: o echipă de analiști scrie întâi analiza, Claude scrie planul din ea, apoi graful de agenți din herdr îl execută. Nu activează: cuvântul între ghilimele, backtick-uri sau paranteze, într-o cale ori cu sufix, în text generat de sistem (notificări de sarcini, conținut lipit) sau într-un mesaj care doar discută metoda. Hook-ul UserPromptSubmit trimite opțiunile citite din mesaj; skill-ul e și apelabil cu /superboris &lt;sarcina&gt;.
 ---
 
 # superboris
 
-Mesajul conține „superboris”, deci sarcina din mesaj (fără cuvântul magic) se rulează cu metodologia **graf**:
-1. Invocă skill-ul `graf` și urmează-l întocmai.
-2. Rulează `graf.py auto "<sarcina, completă, cu contextul știut>" ~/Downloads/<nume_scurt>`, în fundal.
-   Se adaugă `--fara-aprobare` dacă mesajul spune „auto”, „fără aprobare” sau „direct”.
-3. Graful e dinamic: plannerul îl construiește, Meta-Agentul (Opus 5.5 high) îl adaptează în fiecare etapă, criticii sunt încrucișați, iar predarea și escaladarea sunt automate.
-4. La exit 3 arăți graful pentru aprobare. La exit 0 verifici rezultatul și raportezi. La exit 2 intervii.
+Mesajul cere o sarcină și conține cuvântul magic. Sarcina (mesajul fără cuvântul magic și fără opțiuni) se rulează cu metoda **graf**. Invocă skill-ul `graf` și urmează-l; pașii de mai jos sunt aceiași, pe scurt.
 
-Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`).
+## Opțiunile din mesaj
+Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. Verifică dacă expresia chiar asta voia să spună. La `/superboris <sarcina>` hook-ul nu rulează: citește tu opțiunile din argumente, după aceleași reguli.
+
+| În mesaj | Înseamnă |
+|---|---|
+| nimic | oprire pentru aprobarea grafului; analiză proporțională |
+| `superboris auto …`, `--auto`, „fără aprobare”, „fără oprire”, „no approval” | fără nicio oprire (`aprobare: false`) |
+| „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
+| „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
+
+Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale sau pur mecanice.
+
+## Pașii
+1. **Analiza.** Scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` cu `rulare: {sarcina, context, revizie_plan: true, aprobare: <true|false>, meta: mereu, critic_final: true}` și `noduri: []`. Rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>` și urmărește jurnalul.
+   - `context` = ce știi doar tu și ține de sarcină (căi, constrângeri, preferințe). Ajunge la modele din afara mașinii: fără secrete, fără date personale, fără ce e marcat în memorie „nu se publică”.
+   - Numele folderului nu conține cuvântul magic.
+2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`. În modul cu aprobare, pune utilizatorului doar întrebările al căror răspuns schimbă planul; restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
+3. **Planul.** Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml`: briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
+4. **Rularea.** `python3 -u ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi (codex, grok, agy, opencode, qwen, vibe) în workspace-ul herdr al sesiunii. Doi critici din alte familii și Meta-Agentul revizuiesc planul.
+5. **Codurile de ieșire.**
+   - 3: arată `_graf/plan_efectiv.yaml` și `_graf/graf_propus.md`; după „da”, `graf.py resume <graf.yaml>`.
+   - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
+   - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
+
+Politică obligatorie: doar abonamente, fără credite API și fără plăți; regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
+
+Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.

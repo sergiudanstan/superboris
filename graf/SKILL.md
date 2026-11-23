@@ -1,6 +1,6 @@
 ---
 name: graf
-description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr cu modele codex, agy (Gemini/Claude), grok, opencode, qwen și claude. Pentru fiecare nod rulează bucla builder → verificare → critici încrucișați din altă familie de model. Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
+description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr cu modele codex, agy (Gemini/Claude), grok, opencode, qwen, vibe (Mistral) și claude. Pentru fiecare nod rulează bucla builder → verificare → critici încrucișați din altă familie de model. Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
 ---
 
 # /graf: sarcina ca graf automat de agenți în herdr
@@ -72,9 +72,9 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 
 ## Echipa: pornești doar Claude, restul se deschide singur
 - Runner-ul lucrează în workspace-ul herdr al sesiunii Claude (`HERDR_WORKSPACE_ID`), nu într-unul fix.
-- La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen` (`rulare.echipa`). Un tab cu același nume care există deja e preluat, iar un agent fără tokeni e sărit.
+- La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen`, `vibe` (`rulare.echipa`). Un tab cu același nume care există deja e preluat, iar un agent fără tokeni e sărit.
 - Nodurile se dau taburilor echipei. Dacă tabul e ocupat (noduri paralele) sau nodul cere o variantă de model (Opus, Haiku, Luna, Flash…), se deschide un tab suplimentar `<agent> · <nod>`, închis la final. Taburile echipei rămân deschise.
-- La nod nou în același tab de echipă, runner-ul golește contextul agenților care au `reset` în `agenti.yaml` (codex `/new`, claude și qwen `/clear`), după ce agentul e idle. Reluările aceluiași nod păstrează conversația. grok, agy și opencode nu au `reset`, deci își păstrează contextul; fiecare brief e oricum autonom.
+- La nod nou în același tab de echipă, runner-ul golește contextul agenților care au `reset` în `agenti.yaml` (codex `/new`; claude, qwen și vibe `/clear`), după ce agentul e idle. Reluările aceluiași nod păstrează conversația. grok, agy și opencode nu au `reset`, deci își păstrează contextul; fiecare brief e oricum autonom.
 
 ## Cuvântul magic „superboris”
 Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `UserPromptSubmit` (`~/.claude/skills/superboris/superboris_hook.py`) citește opțiunile din mesaj, iar modul din același folder îl colorează în curcubeu. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale, o formă cu sufix sau un text generat de sistem. Procedura e în skill-ul `superboris`.
@@ -122,7 +122,7 @@ flowchart LR
 - **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
-- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / opencode…). Al doilea critic e din a treia familie. Recenzenții puternici sunt primii în lanțul `critic`.
+- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Recenzenții puternici sunt primii în lanțul `critic`.
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
@@ -144,6 +144,7 @@ flowchart LR
   - claude-haiku / claude-sonnet / claude (opus);
   - codex-luna / codex-terra / codex (sol) / codex-astra;
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
+  - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, ca agy.
 - `stare_agenti.json`, `modele_descoperite.json`: scrise de runner (nu intră în git).
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
 - O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
