@@ -1,20 +1,63 @@
 ---
 name: graf
-description: Rulează automat o sarcină ca graf de agenți LLM în herdr, după metoda lui Boris Cherny (Prompts → Agents → Loops → Graphs → Agents That Build Agents). Un agent planner construiește graful, iar runner-ul graf.py deschide singur taburi herdr cu modele codex, agy (Gemini/Claude), grok, opencode, qwen și claude. Pentru fiecare nod rulează bucla builder → verificare → critici încrucișați din altă familie de model, cu perspectivele corectitudine și sistem. Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf <sarcina>”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
+description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr cu modele codex, agy (Gemini/Claude), grok, opencode, qwen și claude. Pentru fiecare nod rulează bucla builder → verificare → critici încrucișați din altă familie de model. Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
 ---
 
 # /graf: sarcina ca graf automat de agenți în herdr
 
 Apelare:
-- `/graf <sarcina>`, treapta 1: plannerul face graful, Claude îl arată, iar rularea continuă după „da”.
-- `/graf --auto <sarcina>`, treapta 2: totul merge fără oprire; Claude raportează doar rezultatul.
+- `/graf <sarcina>`: analiză (dacă sarcina o merită) → planul lui Claude → revizia planului → aprobarea ta → execuție.
+- `/graf --auto <sarcina>`: la fel, fără nicio oprire; Claude raportează doar rezultatul.
 - `/graf resume <folder>`: reia o rulare oprită (după aprobare, întrerupere sau reset de cotă).
 
-## Planul inițial îl face Claude
-Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci scrie el `graf.yaml`. Planul are `rulare.sarcina`, `revizie_plan: true`, `aprobare` și `meta: mereu`, plus noduri cu verificări deterministe și teste protejate.
-- La pornire, doi critici din **alte familii decât Anthropic** (corectitudine + sistem) judecă planul.
-- Meta-Agentul aplică observațiile corecte, apoi urmează aprobarea (exit 3) și execuția. Pe parcurs, Meta-Agentul poate îmbunătăți planul în continuare.
-- `graf.py auto` (planner agent) rămâne ca alternativă.
+## De unde vine metoda
+Boris Cherny, care conduce Claude Code: „I don't prompt Claude anymore. I have loops that are running. […] My job is to write loops.” Scara „Prompts → Agents → Loops → Graphs → Agents That Build Agents” și citatele cu „graph” care circulă sub numele lui sunt formulări ale comunității, nu ale lui. Ce a spus, ce nu a spus și ce practici ale echipei Claude Code stau la baza metodei: `docs/REFERINTE.md` din repo.
+
+Principiile pe care se sprijină restul:
+- **Verificarea întâi.** Fiecare cerință și fiecare nod au o verificare potrivită domeniului: comandă, suită de teste, browser cu capturi, cadre-cheie, pagini randate. „Gata” se scrie ca poartă înainte de lucru, nu se judecă la sfârșit după impresie.
+- **Cine verifică nu e autorul.** Criticii vin din altă familie de model decât builderul.
+- **Un nod își merită locul** doar prin specializare, paralelism care se simte sau verificare independentă. Sarcina mică rămâne un nod sau două.
+- **Fiecare greșeală devine regulă scrisă** (`templates/reguli_*.md`), iar regulile se consolidează când se înmulțesc.
+
+## Pasul 0: analiza inițială (echipa de analiști)
+**Când.** Proporțional: la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră). Se sare la sarcinile banale sau pur mecanice. Utilizatorul o poate forța în ambele sensuri: „cu analiză”, „fără analiză”.
+
+**Cum.** Claude scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` doar cu secțiunea `rulare` și `noduri: []`, apoi rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>`.
+```yaml
+rulare:
+  sarcina: |      # cuvintele utilizatorului, complete
+  context: |      # ce știe doar Claude: căi, constrângeri, preferințe, proiecte de refolosit
+  revizie_plan: true
+  aprobare: true  # false la --auto
+  meta: mereu
+  critic_final: true
+noduri: []
+```
+`context` ajunge la modele din afara mașinii: doar ce ține de sarcină, fără secrete, fără date personale și fără ce e marcat în memorie „nu se publică”. Runner-ul refuză să pornească dacă vede ceva ce arată a cheie sau parolă.
+
+| Nod | Rol | Scrie în `_graf/analiza/` |
+|---|---|---|
+| `an_cerinte` | ce și de ce | `cerinte.md`: cerințe R1…, fiecare cu criteriu măsurabil și verificare; în afara scopului; spus și dedus; cel mult 5 întrebări, fiecare cu ipoteză implicită |
+| `an_tehnic` | partea de proiect | `tehnic.md`: ce există deja, opțiuni și recomandare, contracte și convenții, pachete de lucru, „merită graf?” |
+| `an_risc` | mașina și eșecul | `risc.md`: pre-mortem, puncte oarbe, probe rulate acum (disc, unelte, browser), riscuri legate de verificarea care le prinde, lecțiile aplicabile |
+| `analiza` | sinteza + un critic | `ANALIZA.md`: specificația din care se scrie planul |
+
+Lentilele rulează în paralel, fiecare pe altă familie de model (lanțul `rutare.analiza` din `agenti.yaml`). Forma rapoartelor o verifică `graf.py verifica_analiza`.
+
+**După.** Exit 0 = `ANALIZA.md` e gata. Exit 2 = analiza e incompletă: Claude citește ce există (`graf.py status _graf/analiza/graf.yaml`, rapoartele lentilelor) și fie o reia (`graf.py resume _graf/analiza/graf.yaml`), fie merge mai departe fără ea. Analiza e consultativă: nu blochează rularea.
+1. Claude citește `ANALIZA.md` critic. El are memoria utilizatorului, analiștii nu: ce e greșit corectează în `_graf/analiza/decizii.md`.
+2. Întrebările deschise (Q1…): în modul cu aprobare, Claude îi pune utilizatorului doar pe cele al căror răspuns schimbă planul. Restul devin ipoteze. În `--auto` nu întreabă nimic.
+3. Răspunsurile, ipotezele adoptate și corecturile se scriu în `_graf/analiza/decizii.md`. Briefurile trimit la ambele fișiere.
+
+## Pasul 1: planul îl scrie Claude, din analiză
+Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci scrie el nodurile în `graf.yaml`.
+- Înainte citește `templates/planner_extra.md` și `templates/reguli_planner.md` (regulile învățate din rulările anterioare).
+- Briefurile citează cerințele pe care le livrează (R1, R2…). Testele de acceptare se scriu din criteriile analizei, de un nod separat, înaintea implementării.
+- Contractele și convențiile din analiză (formate, unități, origini, nume) se copiază în brieful fiecărui nod care le atinge. Un fișier are un singur proprietar.
+- Fiecare verificare se rulează înainte să intre în plan: pe un exemplu corect iese 0, pe unul greșit plauzibil iese nenul.
+- Apoi `graf.py run <graf.yaml>`. Doi critici din **alte familii decât Anthropic** (corectitudine + sistem) judecă planul: trasabilitatea cerință → nod → verificare, regulile plannerului și dacă fiecare nod își merită locul. Meta-Agentul aplică observațiile corecte.
+- **Exit 3** = planul așteaptă aprobarea. Claude arată `_graf/plan_efectiv.yaml` (nodurile așa cum vor rula, cu rescrierile Meta-Agentului) și `_graf/graf_propus.md`. După „da”: `graf.py resume <graf.yaml>`.
+- `graf.py auto "<sarcina>"` (un agent planner construiește graful) rămâne ca alternativă; dacă există `_graf/analiza/ANALIZA.md`, plannerul o primește în brief.
 
 ## Politică obligatorie: cost și securitate
 - **Fără credite API, fără plăți.**
@@ -23,7 +66,7 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
   - Briefurile interzic `/upgrade`, `/connect`, datele de card și conturile plătite.
 - **NIS2 / GDPR.**
   - `templates/reguli_securitate.md` intră în toate briefurile: secrete, date, lanț de aprovizionare, privilegiu minim, cod sigur, trasabilitate.
-  - Criticii verifică obligatoriu securitatea, iar criticul de sistem verifică și conformitatea.
+  - Criticii verifică obligatoriu securitatea. Ce a introdus nodul judecat blochează aprobarea; ce vine din alte noduri sau din mediu se scrie la observații și ajunge la criticul de sistem, care verifică și conformitatea întregului.
   - Runner-ul scanează fișierele modificate după secrete (chei, tokenuri, chei private) și respinge lucrarea.
   - Jurnalul `log/evenimente.jsonl` e pista de audit.
 
@@ -34,51 +77,56 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 - La nod nou în același tab de echipă, runner-ul golește contextul agenților care au `reset` în `agenti.yaml` (codex `/new`, claude și qwen `/clear`), după ce agentul e idle. Reluările aceluiași nod păstrează conversația. grok, agy și opencode nu au `reset`, deci își păstrează contextul; fiecare brief e oricum autonom.
 
 ## Cuvântul magic „superboris”
-Scris oriunde într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `UserPromptSubmit` (`~/.claude/skills/superboris/superboris_hook.py`) injectează instrucțiunea, iar modul din același folder îl colorează în curcubeu. Un mesaj care doar discută metoda nu pornește graful.
+Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `UserPromptSubmit` (`~/.claude/skills/superboris/superboris_hook.py`) citește opțiunile din mesaj, iar modul din același folder îl colorează în curcubeu. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale, o formă cu sufix sau un text generat de sistem. Procedura e în skill-ul `superboris`.
 
 ## Ce face Claude
-1. Rulează în fundal (`run_in_background`), fără polling: `python3 -u ~/.claude/skills/graf/scripts/graf.py auto "<sarcina>" ~/Downloads/<sarcina_scurta> [--fara-aprobare] > ~/Downloads/<sarcina_scurta>/runner.out 2>&1`
-   - Sarcina se dă completă, în cuvintele utilizatorului plus contextul pe care îl știe Claude: căi, reguli din memorie, constrângeri.
-   - Regulile de proiect din memorie (de exemplu „doar claude/codex/grok” la Adam) se transmit prin `agenti: [...]` plus `doar: true`. Pentru asta Claude scrie el `graf.yaml` și rulează `graf.py run`.
-2. **Exit 3** = plannerul a terminat și graful așteaptă aprobare. Claude arată `_graf/graf_propus.md` (mermaid) plus `graf.py status`. După „da” rulează `graf.py resume _graf/graf.yaml`, tot în fundal.
-3. **Exit 0** = toate nodurile sunt aprobate și criticul de sistem a dat APROBAT. Claude verifică după CLAUDE.md: rulează testele, se uită la rezultat și abia apoi raportează.
-4. **Exit 2** = un nod a epuizat `max_iter`, sau criticul de sistem a cerut modificări. Claude citește `graf.py status`, `_graf/log/evenimente.jsonl`, `_graf/raspunsuri/` și tabul rămas deschis. Repară sau rescrie nodul și dă `resume`. Escaladarea la Claude are loc doar aici.
-5. Claude raportează `_graf/retro.md` în 3–5 rânduri. Dacă retro-ul arată o regulă care lipsește din șabloane sau din lanțuri, o adaugă în `templates/` sau `agenti.yaml`.
+1. **Analiza** (pasul 0), dacă sarcina o merită. Rulează în fundal (`run_in_background`) și e urmărită pe jurnal, nu doar la ieșire.
+2. **Planul** (pasul 1) și `graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1`, tot în fundal.
+   - Regulile de proiect din memorie (de exemplu „doar claude/codex/grok” la Adam) se transmit prin `agenti: [...]` plus `doar: true` pe noduri.
+3. **Exit 3** = aprobare (vezi pasul 1). După „da”: `resume`.
+4. **Exit 0** = toate nodurile sunt aprobate și criticul de sistem a dat APROBAT. Claude verifică el însuși, după domeniu, și abia apoi raportează: rulează testele; un livrabil web îl deschide în Chrome (extensia) și îi folosește interfața; la film și imagini privește cadre-cheie; la documente privește paginile randate.
+5. **Exit 2** = un nod a epuizat `max_iter`, sau criticul de sistem a cerut modificări. Claude citește `graf.py status` (arată starea reală), `_graf/log/evenimente.jsonl`, `_graf/raspunsuri/` și tabul rămas deschis.
+   - Definiția după care rulează acum fiecare nod e în `_graf/plan_efectiv.yaml`. Ca să repare un nod, Claude îl editează în `graf.yaml` (pornind de la varianta din `plan_efectiv.yaml`) și dă `resume`: editarea din `graf.yaml` câștigă peste rescrierea Meta-Agentului.
+   - Escaladarea la Claude are loc doar aici.
+6. **Retro.** Claude raportează `_graf/retro.md` în 3–5 rânduri, cu costul Meta-Agentului. Dacă retro-ul arată o regulă care lipsește, o adaugă în `templates/`; când retro-ul avertizează că un fișier `reguli_<rol>.md` a trecut de 10 reguli, le contopește pe cele înrudite. Schimbările din `templates/` și `agenti.yaml` se comit în repo (`~/code/superboris`).
 
 ## Ce face sistemul singur
 | Treaptă | Automatizare |
 |---|---|
-| **Prompts** | briefuri generate din `templates/`. Fiecare agent își vede locul în graf: de la cine primește și cine depinde de el. |
-| **Agents** | La fiecare pornire, modelele se descoperă cu `agy models`, din `~/.codex/models_cache.json` și din aliasurile claude. Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar. Vezi `graf.py modele`. Fiecare nod primește un tab herdr nou. |
-| **Loops** | builder → `verificare` (exit 0) → critici încrucișați → aprobat. Dacă verificarea sau criticii resping lucrarea, aceasta trece automat la **următorul model, mai puternic**, din lanț, cu feedbackul primit și pornind de la fișierele existente. |
+| **Analiză** | trei analiști în paralel pe familii diferite, sinteză cu critic, forma rapoartelor verificată determinist. |
+| **Prompts** | briefuri generate din `templates/`. Fiecare agent își vede locul în graf și, dacă există, analiza. |
+| **Agents** | La fiecare pornire, modelele se descoperă cu `agy models`, din `~/.codex/models_cache.json` și din aliasurile claude. Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar. Vezi `graf.py modele`. |
+| **Loops** | builder → `verificare` (exit 0) → critici încrucișați → aprobat. Dacă verificarea sau criticii resping lucrarea, aceasta trece automat la **următorul model, mai puternic**, din lanț, cu feedbackul primit și pornind de la fișierele existente. Criticul următor vede ce au cerut criticii dinainte. |
 | **Graphs** | Nodurile independente rulează în paralel, în taburi separate, cel mult `max_taburi`. Agenții își pun întrebări între ei prin runner (`CATRE: <rol/agent>`). |
-| **Agents That Build Agents** | Plannerul construiește graful (`GRAF_NOU`, validat cu `graf.py valideaza`). Statisticile din `stare_agenti.json` coboară automat în lanț modelele respinse în peste 50% din cazuri pe un tip. La final, un critic de sistem judecă întregul rezultat. |
+| **Agents That Build Agents** | Meta-Agentul adaptează graful și scrie reguli. Statisticile din `stare_agenti.json` coboară automat în lanț modelele respinse în peste 50% din cazuri pe un tip. La final, un critic de sistem judecă întregul rezultat. |
 
 ## Meta-Agentul: graful e dinamic, nu prestabilit
 ```mermaid
 flowchart LR
-    P[Prompt] --> A[Planner] --> G[Graf de sarcini]
+    P[Sarcină] --> N[Analiști] --> A[Planul lui Claude] --> G[Graf de sarcini]
     G --> B[Builder] --> V[Verificare deterministă]
     V -->|pică| B
     V -->|trece| C[Critici încrucișați]
     C -->|modificări| B2[model mai puternic]
     C -->|aprobat| O[Ieșire] --> S[Critic de sistem]
-    M[Meta-Agent<br/>Opus 5.5 high] -. adaptează graful / reasignează .-> G
-    M -. reguli învățate .-> A & B & C
+    M[Meta-Agent] -. adaptează graful / reasignează .-> G
+    M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 High prin agy, pe cota Google. Rezervele sunt `claude-opus-xhigh` (Claude-ul tău, effort xhigh), apoi codex-astra (lanțul `meta` din `agenti.yaml`).
+- **Cine e:** Opus 5.5 High prin agy, pe cota Google. Rezervele sunt codex-astra, apoi `claude-opus-xhigh` (Claude-ul tău e ultimul, ca în toate lanțurile).
 - **Când intervine** (`rulare.meta`):
-  - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval (care așteaptă verdictul lui), la orice nod eșuat și când criticul de sistem cere modificări;
+  - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
   - `niciodata`: nu intervine.
-- **Ce poate face:** scrie în `_graf/meta/<k>.yaml` acțiunile `reia`, `modifica`, `adauga`, `imparte`, `sterge` (pe noduri), `sablon` (regulă învățată pentru builder, critic sau planner, scrisă în `templates/reguli_<rol>.md` și inclusă în toate briefurile viitoare) și `rutare` (reordonează modelele pe un tip; persistent, în `stare_agenti.json`, la `_rutare_meta`).
-- **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Cel mult `max_meta` intervenții pe rulare (implicit 12). Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
+- **Buget:** cel mult `max_meta` intervenții pe rulare (implicit 12). Verificările de rutină de după un nod aprobat pot folosi cel mult `max_meta − rezerva_meta` (implicit 3), ca eșecurile și criticul de sistem să aibă mereu buget. O intervenție la care n-a răspuns niciun agent nu se scade.
+- **Ce poate face:** scrie în `_graf/meta/<k>.yaml` acțiunile `reia`, `modifica`, `adauga`, `imparte`, `sterge` (pe noduri), `sablon` (regulă învățată pentru builder, critic, planner sau analist, scrisă în `templates/reguli_<rol>.md` și inclusă în toate briefurile viitoare) și `rutare` (reordonează modelele pe un tip; persistent, în `stare_agenti.json`, la `_rutare_meta`).
+- **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
-- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / opencode…). Al doilea critic e din a treia familie.
+- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / opencode…). Al doilea critic e din a treia familie. Recenzenții puternici sunt primii în lanțul `critic`.
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
-- **Criticul de sistem** de la final (lanțul `judecata`, altă familie decât builderii) verifică întregul: rezolvă sarcina, interfețele se potrivesc, nu există goluri.
+- Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
+- **Criticul de sistem** de la final (lanțul `judecata`, altă familie decât builderii) verifică întregul și, dacă există analiză, bifează fiecare cerință: îndeplinită sau neîndeplinită, cu dovadă.
 
 ## Maker / checker: testele nu se relaxează
 - Testele de acceptare le scrie un nod separat, înainte de implementare. Nodul de implementare le are în `protejat: [glob]`.
@@ -86,7 +134,7 @@ flowchart LR
 - Criticii respectă **proporționalitatea**: blochează aprobarea doar pentru ce ar da un rezultat greșit la folosirea reală. Restul trece la observații, după APROBAT. Fără regula asta, plannerul intră în spirală de supra-inginerie: observat pe 22.11, 20+ min pentru un script de 50 de linii.
 
 ## REGULA DE PREDARE (tokeni epuizați), obligatorie
-- Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut” (idle fără fișierul gata, după un ghiont).
+- Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut” (idle fără fișierul gata, după un ghiont). Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
 - Agentul e marcat epuizat în `stare_agenti.json` până la ora de reset citită din mesaj (implicit 5 h). Primul agent disponibil din lanț preia sarcina într-un tab nou, cu `log/<nod>.preluare.N.md` (fișierele modificate, ultimele 80 de linii, „continuă, nu reîncepe”).
 - Predarea nu consumă din `max_iter`. Când tot lanțul e epuizat, nodul ajunge la Claude (mereu ultimul). Dacă nici Claude nu poate, rularea se oprește curat și se reia cu `resume`.
 - Regula se aplică și când Claude dispecerizează manual: verifică `stare_agenti.json` înainte și predă imediat, cu context.
@@ -96,12 +144,15 @@ flowchart LR
   - claude-haiku / claude-sonnet / claude (opus);
   - codex-luna / codex-terra / codex (sol) / codex-astra;
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
-- `stare_agenti.json`, `modele_descoperite.json`: scrise de runner.
-- `templates/`: `brief_builder`, `brief_critic` (cu perspectivă), `brief_sistem`, `brief_raspuns`, `planner_extra` (reguli de gândire sistemică pentru planner) și `graf_exemplu.yaml`.
-- O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
+- `stare_agenti.json`, `modele_descoperite.json`: scrise de runner (nu intră în git).
+- `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
+- O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
+- Fiecare încercare a unui nod are numărul ei în numele fișierelor (`teste.3.md`, `teste.critic0.3.md`): istoria nu se suprascrie la reluare.
+- `tests/` (în repo): rulări întregi cu herdr fals, fără cotă. `python3 -m pytest -q` din `~/code/superboris`. Orice schimbare în `graf.py` vine cu testul ei.
 
 ## Capcane
-- Textul dat unui agent nu are voie să conțină mesaje de cotă: runner-ul îl curăță cu `curata()`, altfel apare o predare falsă.
+- Textul dat unui agent nu are voie să conțină mesaje de cotă: runner-ul îl curăță cu `curata()`, altfel apare o predare falsă. Din același motiv, un agent nu se pune să afișeze `stare_agenti.json`.
 - Nu se folosește `herdr agent prompt --wait --until idle`: opencode trece în `done`. Runner-ul așteaptă fișierul gata.
 - Fără flagurile de auto-aprobare, agenții stau `blocked` și sunt predați după 2 min.
 - Runner-ul folosește herdr CLI, nu spațiile din herdr.app. Workspace-ul e `rulare.workspace` din `graf.yaml`, altfel `HERDR_WORKSPACE_ID` al sesiunii, altfel `w16` (boris).
+- `resume` înseamnă „aprob” doar după o oprire cu exit 3. După un eșec sau o întrerupere, un graf încă neaprobat se oprește din nou la aprobare.

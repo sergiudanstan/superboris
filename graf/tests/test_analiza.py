@@ -4,6 +4,7 @@ import json
 import pytest
 
 import graf
+from conftest import GRAF
 from mostre import CERINTE, FEL, MOSTRE, RISC, SINTEZA
 
 A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt (cerința R1).", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
@@ -81,6 +82,28 @@ def test_analiza_ruleaza_echipa_si_iese_cu_0(m):
     assert not (m.gd / "stare.json").exists()                   # rularea principală nu a început
     brief = (ad / "briefs" / "an_cerinte.1.md").read_text()
     assert SARCINA in brief and "Proiectul stă în directorul de lucru." in brief and "{{" not in brief
+
+
+def test_lentila_fara_tokeni_trece_la_urmatorul_din_lant_nu_la_agentul_altei_lentile(m):
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"tare": {"epuizat_pana": "2999-01-01T00:00:00"}}))
+    assert _analiza(m) == 0
+    st = _stare_analiza(m)["noduri"]
+    assert [st[f"an_{l}"]["agent_final"] for l in ("cerinte", "tehnic", "risc")] == ["slab", "mediu", "jude"]
+
+
+def test_agenti_yaml_real_vibe_e_a_cincea_familie(m, monkeypatch):
+    import shutil
+    shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
+    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', critic_final: false, meta: niciodata}}\nnoduri: []\n")
+    R = graf.Rulare(m.gfile)                          # fără `echipa` în yaml: echipa implicită
+    assert R.familie("vibe") == "mistral" and "vibe" in R.echipa_cfg
+    for tip in ("mecanic", "cod", "critic", "analiza"):
+        assert "vibe" in R.cfg["rutare"][tip], tip
+    assert R.disponibil("vibe")                       # plan gratuit: nu e exclus de politica de cost
+    lentile = R.cfg["rutare"]["analiza"][:3]
+    assert len({R.familie(a) for a in lentile}) == 3  # cele trei lentile pornesc pe trei familii
+    monkeypatch.setenv("MISTRAL_API_KEY", "x")        # cu o cheie API în mediu ar plăti pe token: exclus
+    assert not graf.Rulare(m.gfile).disponibil("vibe")
 
 
 def test_lentila_isi_repara_singura_formatul(m):
