@@ -78,8 +78,20 @@ PERSPECTIVE = {
 def herdr(*a, raw=False, check=True):
     r = subprocess.run(["herdr", *a], capture_output=True, text=True)
     if check and r.returncode:
-        raise RuntimeError(f"herdr {' '.join(a)}: {(r.stderr or r.stdout).strip()[:300]}")
+        # motivul întâi: apelanții taie mesajul la 200 de caractere, iar comanda (cu flagurile agentului) e lungă
+        raise RuntimeError(f"herdr: {(r.stderr or r.stdout).strip()[:300]} [{' '.join(a)[:120]}]")
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
+
+
+def aprobat(text):
+    """Verdictul unui critic: prima linie nevidă începe cu APROBAT. Decorațiile markdown (#, **, >, `)
+    și o etichetă de tip „Verdict:” din fața cuvântului nu schimbă verdictul."""
+    for l in text.splitlines():
+        l = re.sub(r"^[\s#>*_`\-]+|[\s*_`]+$", "", l)
+        l = re.sub(r"^(verdict|decizie|r[ăa]spuns)\s*[:\-–]\s*", "", l, flags=re.I).lstrip("*_` ")
+        if l:
+            return l.upper().startswith("APROBAT")
+    return False
 
 
 def curata(text):
@@ -624,7 +636,7 @@ class Rulare:
             familii.add(self.familie(cs[0]))
             folositi.add(cs[0])
             r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
-            ok = r.strip().upper().startswith("APROBAT")
+            ok = aprobat(r)
             self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
             if not ok:
                 obs.append(f"## Criticul {cs[0]} ({persp}) cere modificări\n{r}")
@@ -873,7 +885,7 @@ class Rulare:
             familii.add(self.familie(cs[0]))
             folositi.add(cs[0])
             r = rc.read_text() if rc.exists() else ""
-            ok = r.strip().upper().startswith("APROBAT")
+            ok = aprobat(r)
             self.log("_plan", "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp)
             if r.strip():
                 obs.append(f"## Criticul {cs[0]} ({persp}): {'APROBAT' if ok else 'MODIFICARI'}\n{r}")
@@ -1024,7 +1036,7 @@ class Rulare:
             return None
         self.elibereaza(cs[2])
         r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul de sistem nu a scris răspunsul"
-        ok = r.strip().upper().startswith("APROBAT")
+        ok = aprobat(r)
         self.stare["critic_sistem"] = {"agent": cs[0], "aprobat": ok}
         self.log("_sistem", "aprobat" if ok else "modificari", agent=cs[0])
         return ok
