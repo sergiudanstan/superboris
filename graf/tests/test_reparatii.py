@@ -1,0 +1,275 @@
+"""Câte un test pentru fiecare reparație din runda v0.2. Fiecare pică pe codul de dinainte."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+import graf
+from conftest import GRAF, HERDR_REAL
+
+A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+B = {"id": "b", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"],
+     "verificare": "test -f b.txt"}
+
+
+def mecanic(i, dep=None, **kw):
+    return {"id": i, "tip": "mecanic", "brief": f"Scrie {i}.txt.", "iesiri": [f"{i}.txt"],
+            "verificare": f"test -f {i}.txt", "depinde_de": [dep] if dep else [], **kw}
+
+
+# ---------- a. Meta-Agentul păstrează buget pentru eșecuri ----------
+def test_a_meta_pastreaza_rezerva_pentru_esecuri(m):
+    lant = [mecanic("n1"), mecanic("n2", "n1"), mecanic("n3", "n2"), mecanic("n4", "n3"),
+            mecanic("n5", "n4", verificare="false", max_iter=1)]
+    m.scrie(lant, meta="mereu", max_meta=4)
+    assert m.run() == 2
+    # patru noduri aprobate cu noduri în aval, apoi un eșec: eșecul trebuie să ajungă la Meta-Agent
+    assert m.ev("meta_start", declansator="nod_esuat"), "bugetul s-a dus pe verificările de rutină"
+    assert len(m.ev("meta_start", declansator="nod_aprobat")) == 1  # max_meta 4 − rezerva 3
+
+
+# ---------- b. criticul vede ce au cerut criticii dinainte ----------
+def test_b_criticul_vede_cererile_anterioare(m):
+    m.fals.critici["a"] = ["MODIFICARI\n- adaugă antetul XYZ în a.txt\n"]
+    m.scrie([A])
+    assert m.run() == 0
+    assert "adaugă antetul XYZ" in m.brief("a.critic0.2.md")
+    assert "adaugă antetul XYZ" not in m.brief("a.critic0.1.md")
+
+
+# ---------- c. criticul de sistem e din altă familie decât builderii ----------
+def test_c_criticul_de_sistem_din_alta_familie_decat_builderii(m):
+    m.agenti(rutare={"judecata": ["slab2", "jude"]})   # slab2 e din familia builderului (alfa)
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
+    assert m.stare()["critic_sistem"]["agent"] == "jude"
+
+
+# ---------- d. resume nu transformă un verdict de sistem respins în succes ----------
+def test_d_resume_rejudeca_dupa_critic_de_sistem_respins(m):
+    m.fals.sistem = ["MODIFICARI\n- lipsește x\n", "MODIFICARI\n- tot lipsește x\n"]
+    m.scrie([A], critic_final=True)
+    assert m.run() == 2
+    assert m.run("resume") == 2
+    assert len(m.fals.brieful("sistem", "_sistem")) == 2
+
+
+def test_d_resume_dupa_reparatie_ajunge_la_0(m):
+    m.fals.sistem = ["MODIFICARI\n- lipsește x\n"]     # a doua oară: APROBAT
+    m.scrie([A], critic_final=True)
+    assert m.run() == 2
+    assert m.run("resume") == 0
+
+
+# ---------- e. status arată starea reală ----------
+def test_e_status_arata_nodul_esuat(m, capsys):
+    m.scrie([dict(A, verificare="false", max_iter=1), B])
+    assert m.run() == 2
+    capsys.readouterr()
+    assert m.cli("status", m.gfile) == 0
+    linii = {l.split()[0]: l for l in capsys.readouterr().out.splitlines() if l.strip()}
+    assert "esuat" in linii["a"] and "iter=1" in linii["a"]
+    assert "blocat" in linii["b"]
+
+
+def test_e_status_nu_schimba_starea_de_pe_disc(m):
+    m.scrie([dict(A, verificare="false", max_iter=1)])
+    assert m.run() == 2
+    inainte = (m.gd / "stare.json").read_text()
+    m.cli("status", m.gfile)
+    assert (m.gd / "stare.json").read_text() == inainte
+
+
+# ---------- f. verificarea care depășește timpul e o respingere obișnuită ----------
+def test_f_verificarea_cu_timeout_e_respingere(m, monkeypatch):
+    real = graf.subprocess.run
+
+    def run(cmd, *a, **k):
+        if k.get("shell") and cmd == "verificare_lenta":
+            raise graf.subprocess.TimeoutExpired(cmd, k.get("timeout"))
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(graf.subprocess, "run", run)
+    m.scrie([dict(A, verificare="verificare_lenta", max_iter=2)])
+    assert m.run() == 2
+    assert not m.ev("eroare")
+    assert len(m.ev("verificare_picata", nod="a")) == 2
+    assert "depășit" in m.brief("a.2.md")
+
+
+def test_f_tabul_de_echipa_se_elibereaza_si_la_exceptie(m, monkeypatch):
+    def bum(self, n):
+        raise RuntimeError("bum")
+    monkeypatch.setattr(graf.Rulare, "verifica", bum)
+    m.scrie([A], echipa=["slab"])
+    assert m.run() == 2
+    assert m.ev("eroare", nod="a")
+    assert m.R.echipa["slab"]["ocupat"] is None
+
+
+# ---------- g. agentul deja fără cotă la pornire e „epuizat”, nu „tăcut” ----------
+def test_g_agent_deja_epuizat_la_pornire(m):
+    m.fals.banner["slab"] = "⎿  You've hit your weekly limit · resets Nov 25 at 12pm (Europe/Bucharest)\n"
+    m.fals.tacuti = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("predare", nod="a")[0]["motiv"] == "epuizat"
+    assert json.loads((m.skill / "stare_agenti.json").read_text())["slab"].get("epuizat_pana")
+
+
+def test_g_mesaj_vechi_de_cota_nu_inseamna_epuizat(m):
+    m.fals.banner["slab"] = "Individual quota reached. Resets in 0h2m.\n" + "".join(f"linie {i}\n" for i in range(40))
+    m.fals.tacuti = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("predare", nod="a")[0]["motiv"] == "tacut"
+
+
+# ---------- h. resume aprobă graful doar după o oprire pentru aprobare ----------
+def _planner(m):
+    def scrie_plan(ctx):
+        (ctx.gd / "graf_nou" / "plan.yaml").write_text(yaml.safe_dump([mecanic("x")], allow_unicode=True))
+    m.fals.builderi["plan"] = scrie_plan
+    return {"id": "plan", "tip": "planner", "brief": "Construiește graful.", "iesiri": ["_graf/graf_nou/plan.yaml"],
+            "max_iter": 1}
+
+
+def test_h_resume_dupa_esec_nu_sare_peste_aprobare(m):
+    plan = _planner(m)
+    m.scrie([dict(plan, verificare="false")], aprobare=True)
+    assert m.run() == 2                                   # plannerul a eșuat: nimic de aprobat încă
+    m.scrie([dict(plan, verificare="true")], aprobare=True)
+    assert m.cli("resume", m.gfile) == 3                  # graful nou așteaptă aprobarea
+    assert m.stare()["noduri"]["x"]["status"] == "asteapta"
+    assert m.cli("resume", m.gfile) == 0                  # abia acum e aprobat
+    assert m.stare()["noduri"]["x"]["status"] == "aprobat"
+
+
+# ---------- i. Meta-Agentul nu poate relua un nod care rulează în alt fir ----------
+def test_i_reia_refuza_nodul_care_ruleaza(m):
+    m.scrie([A, mecanic("c")])
+    R = graf.Rulare(m.gfile)
+    R.stare["noduri"]["c"]["status"] = "ruleaza"
+    with pytest.raises(ValueError):
+        R.aplica_meta([{"actiune": "reia", "nod": "c"}], "a")
+    assert R.stare["noduri"]["c"]["status"] == "ruleaza"
+
+
+def test_i_reia_pe_nodul_care_a_declansat_ramane_permis(m):
+    m.scrie([A, B])
+    R = graf.Rulare(m.gfile)
+    R.stare["noduri"]["a"]["status"] = "coordonare"
+    assert R.aplica_meta([{"actiune": "reia", "nod": "a"}], "a") is True
+    assert R.stare["noduri"]["a"]["status"] == "asteapta"
+
+
+def test_i_stergerea_unui_nod_e_raportata_ca_schimbare(m):
+    m.scrie([A, mecanic("c")])
+    R = graf.Rulare(m.gfile)
+    assert R.aplica_meta([{"actiune": "sterge", "nod": "c"}], None) is True
+    assert "c" not in R.noduri
+
+
+# ---------- j. eroarea herdr păstrează motivul ----------
+def test_j_eroarea_herdr_pastreaza_motivul(monkeypatch):
+    monkeypatch.setattr(graf.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=1, stdout="", stderr="invalid_agent_name: numele începe cu literă mică"))
+    args = ["agent", "start", "a-codex-astra-teste-critic1-w19-t11", "--kind", "codex", "--pane", "w19:p11",
+            "--timeout", "120000", "--", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.2-astra",
+            "-c", "model_reasoning_effort=high"] + ["--un-flag-foarte-lung-de-umplutura"] * 6
+    with pytest.raises(RuntimeError) as e:
+        HERDR_REAL(*args)
+    assert "invalid_agent_name" in str(e.value)[:200]   # apelanții taie mesajul la 200 de caractere
+
+
+# ---------- k. verdictul criticului: tolerant la decorații markdown ----------
+@pytest.mark.parametrize("text,asteptat", [
+    ("APROBAT", True), ("APROBAT\n- observație", True), ("# APROBAT", True), ("**APROBAT**", True),
+    ("Verdict: APROBAT cu observații", True), ("\n\n> APROBAT", True), ("`APROBAT`", True),
+    ("MODIFICARI\n- x", False), ("**MODIFICĂRI**", False), ("Nu pot aproba: APROBAT ar fi greșit", False),
+    ("", False), ("Lucrarea e bună.\nAPROBAT", False)])
+def test_k_verdict(text, asteptat):
+    assert graf.aprobat(text) is asteptat
+
+
+def test_k_aprobarea_cu_markdown_nu_e_respingere(m):
+    m.fals.critici["a"] = ["**APROBAT**\n- o observație minoră\n"]
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["iter"] == 1
+
+
+# ---------- l. un „gata” scris de un agent rămas de la altă pornire nu păcălește runner-ul ----------
+def test_l_gata_de_la_o_pornire_veche_e_ignorat(m):
+    vechi = []
+    m.fals.tacuti = {"slab", "mediu", "tare"}
+    m.fals.dupa_prompt = lambda ctx: vechi.append(ctx.gata) if ctx.agent == "slab" else None
+    m.scrie([A])
+    assert m.run() == 2                                   # pornirea 1: toți agenții tac
+
+    def orfan(ctx):                                       # pornirea 2: agentul vechi „termină” acum
+        if ctx.agent == "slab":
+            vechi[0].write_text("GATA\n")
+    m.fals.tacuti = {"slab"}
+    m.fals.dupa_prompt = orfan
+    assert m.run("resume") == 0
+    assert not m.ev("verificare_picata")                  # runner-ul nu a luat semnul vechi drept al lui
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu"
+
+
+def test_l_starea_se_scrie_atomic(m, monkeypatch):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    direct, orig = [], Path.write_text
+
+    def spion(self, *a, **k):
+        direct.append(self.name)
+        return orig(self, *a, **k)
+    monkeypatch.setattr(Path, "write_text", spion)
+    R.salveaza()
+    assert "stare.json" not in direct and "stare_agenti.json" not in direct
+    assert json.loads((m.gd / "stare.json").read_text())["noduri"]["a"]["status"] == "asteapta"
+
+
+# ---------- m. id-uri de nod valide; `noduri` gol e acceptat ----------
+@pytest.mark.parametrize("rau", ["a b", "a~b", "a/b", "a.1", ""])
+def test_m_id_de_nod_invalid(m, rau):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    with pytest.raises(ValueError):
+        R.verifica_graf({**R.noduri, rau: dict(A, id=rau)})
+
+
+def test_m_noduri_gol_e_acceptat(m):
+    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', echipa: [], critic_final: false, meta: niciodata}}\nnoduri:\n")
+    assert graf.Rulare(m.gfile).noduri == {}
+
+
+# ---------- n. retro: durate, costul Meta-Agentului, avertisment la prea multe reguli ----------
+def test_n_retro_are_durate_si_costul_meta(m):
+    (m.skill / "templates" / "reguli_planner.md").write_text("".join(f"- regula {i}\n" for i in range(11)))
+    m.scrie([A, B], meta="mereu")
+    assert m.run() == 0
+    retro = (m.gd / "retro.md").read_text()
+    assert "durată" in retro
+    assert "## Meta-Agent" in retro and "nod_aprobat" in retro
+    assert "reguli_planner.md" in retro and "11" in retro
+
+
+# ---------- o, p. rutarea din agenti.yaml ----------
+def _cfg():
+    return yaml.safe_load((GRAF / "agenti.yaml").read_text())
+
+
+def test_o_criticii_puternici_inaintea_lui_opencode():
+    lant = _cfg()["rutare"]["critic"]
+    assert lant.index("opencode") > max(lant.index(x) for x in ("grok", "agy-sonnet", "agy-argon"))
+
+
+def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
+    cfg = _cfg()
+    for tip, lant in cfg["rutare"].items():
+        fel = [cfg["agenti"][a]["kind"] == "claude" for a in lant]
+        assert fel == sorted(fel), f"lanțul {tip}: un agent claude stă înaintea altora: {lant}"
