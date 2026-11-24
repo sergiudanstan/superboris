@@ -66,4 +66,15 @@ docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat în v0.2
 
 ## Politică
 
-Doar abonamente: fără credite API și fără plăți. Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`). Contextul trimis analiștilor ajunge la modele din afara mașinii: fără secrete și fără date personale.
+Abonamente, fără plăți noi. Agenții care plătesc pe token și cei care ar folosi o cheie API din mediu sunt excluși. **O excepție e activă în configurația din acest repo:** opencode rulează pe credite DeepSeek plătite (`permis_explicit` în `graf/agenti.yaml`) și e primul în lanțul sarcinilor mecanice. Ca să n-o ai, scrie `permite_api: false` în `rulare` sau șterge `permis_explicit` din `agenti.yaml`.
+
+Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`). Contextul trimis analiștilor ajunge la modele din afara mașinii: fără secrete și fără date personale.
+
+## De știut înainte de folosire
+
+- **Agenții lucrează fără sandbox și fără confirmări.** Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
+- **Nodurile paralele scriu în același director.** O modificare greșită a unui agent poate atinge munca altuia; de aceea fiecare fișier are un singur nod proprietar, iar testele de acceptare stau în `protejat`.
+- **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic.
+- **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu.
+
+Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare eșuează intenționat: nodul trebuie respins, iar nodurile care depind de el trebuie blocate. Rezultatul unei rulări se citește de un om înainte de a fi folosit.

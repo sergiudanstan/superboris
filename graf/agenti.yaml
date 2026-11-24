@@ -1,7 +1,9 @@
 # Agenții pe care îi poate porni runner-ul graf.py în taburi herdr noi.
 # kind = tipul din `herdr agent start --kind`; args = flaguri de auto-aprobare (agenții nu întreabă nimic).
 # kind: shell = program oarecare pornit cu `herdr pane run` (folosit la teste).
-# plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează.
+# plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează,
+# iar `permite_api: false` scris explicit în rulare exclude și agenții cu `permis_explicit` (azi: opencode).
+# intrerupe = tasta care oprește tura în curs a agentului (implicit esc); verificat pe viu la codex, vibe (esc) și grok (ctrl+c).
 # Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
 
 agenti:
@@ -20,7 +22,7 @@ agenti:
   codex-terra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.1-terra, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6.1-Terra", bun_la: "mecanic, vizual, computer use"}
   codex:       {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-sol], cost: abonament, model: "GPT-6.2-Sol", bun_la: "cod, critic"}
   codex-astra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
-  grok:     {kind: grok, args: [--always-approve], cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
+  grok:     {kind: grok, args: [--always-approve], intrerupe: ctrl+c, cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
   # Mistral Vibe, pe contul Le Chat (plan FREE: fără plăți). Rulează modelul activ din ~/.vibe/config.toml
   # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, ca agy;
   # `--trust` acceptă folderul rulării doar pentru sesiunea aceea.
@@ -49,6 +51,10 @@ rutare:
   # familie de model. Dacă unul n-are tokeni, lentila lui trece la următorul din lanț (vibe), nu la agentul
   # altei lentile. Sinteza merge la cei mai puternici doi dinaintea Claude-ului tău.
   analiza:  [grok, codex, agy-hydrogen, vibe, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
+  # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300): codex sau
+  # claude, cerut de utilizator pe 24.11.2026. În rulările reale grok a stat 10–19 minute pe o critică, iar
+  # codex, Gemini și Claude sub 3,5. Regulile de familie rămân: la un nod construit de codex preia claude.
+  rapid:    [codex, codex-astra, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
   # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
   meta:     [agy-opus, codex-astra, claude-opus-xhigh]

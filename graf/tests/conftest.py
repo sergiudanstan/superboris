@@ -43,6 +43,7 @@ rutare:
   judecata: [jude, tare, mediu]
   meta:     [metaa, tare]
   analiza:  [slab, mediu, tare, jude]
+  rapid:    [tare, jude]
 """
 
 
@@ -92,6 +93,7 @@ class HerdrFals:
         self.panouri = {}     # pane_id -> {"agent", "text", "tab", "pornit"}
         self.prompturi = []   # (agent, fel, nod, numele briefului)
         self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
+        self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
         self.meta = []        # deciziile Meta-Agentului (dict sau text YAML); apoi „continua”
         self.builderi = {}    # nod -> funcție(ctx); implicit: creează ieșirile declarate
@@ -103,11 +105,17 @@ class HerdrFals:
         self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
+        self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
+        self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
+        self._retinute = []      # (ctx, răspunde) pentru răspunsurile ținute; se dau la primul apel herdr de după
 
     # ----- protocolul herdr -----
     def __call__(self, *a, raw=False, check=True):
         with self.l:
             r = self._apel(a)
+            for x in [x for x in self._retinute if not self.retine(x[0])]:
+                self._retinute.remove(x)
+                x[1]()
         return ("" if r is None else r) if raw else (r or {})
 
     def _opt(self, a, nume):
@@ -147,6 +155,9 @@ class HerdrFals:
         if c in (("agent", "prompt"), ("pane", "send-text")):
             self._prompt(self.panouri[a[2]], a[3])
             return ""
+        if c == ("pane", "send-keys"):
+            self.taste.append((self.panouri[a[2]]["agent"], a[3]))
+            return {}
         if c == ("agent", "start"):
             p = self.panouri[self._opt(a, "--pane")]
             erori = self.erori_start.get(p["agent"], [])
@@ -182,19 +193,28 @@ class HerdrFals:
             self.dupa_prompt(ctx)
         if agent in self.tacuti:
             return
-        if agent in self.epuizati:
-            p["text"] += "\nIndividual quota reached. Please upgrade. Resets in 0h2m.\n"
-            return
-        semn = "GATA"
-        if fel == "builder":
-            semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
+
+        def raspunde():
+            if agent in self.epuizati:
+                p["text"] += "\nIndividual quota reached. Please upgrade. Resets in 0h2m.\n"
+                return
+            semn = "GATA"
+            if fel == "builder":
+                semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
+            else:
+                rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
+                rasp.write_text(self._raspuns(fel, nod, ctx))
+            gata.write_text(semn + "\n")
+            p["text"] += f"\n{semn} {nod}\n"
+
+        if self.retine and self.retine(ctx):
+            self._retinute.append((ctx, raspunde))
         else:
-            rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
-            rasp.write_text(self._raspuns(fel, nod, ctx))
-        gata.write_text(semn + "\n")
-        p["text"] += f"\n{semn} {nod}\n"
+            raspunde()
 
     def _raspuns(self, fel, nod, ctx):
+        if fel == "critic_plan" and ctx.nr in self.plan:
+            return self.plan[ctx.nr]
         if fel in ("critic", "critic_plan"):
             lista = self.critici.get(nod, [])
             return lista.pop(0) if lista else "APROBAT\n"
