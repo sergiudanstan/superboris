@@ -6,6 +6,7 @@
 # intrerupe = tasta care oprește tura în curs a agentului (implicit esc), sau o listă de taste trimise împreună;
 # verificat pe viu la codex și vibe (esc), grok (ctrl+c) și opencode (esc de două ori: la primul doar se „armează”).
 # Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
+# cota = numele grupului de agenți cu aceeași cotă (același abonament): epuizarea unuia îi marchează epuizați pe toți.
 
 agenti:
   opencode: {kind: opencode, intrerupe: [esc, esc], plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
@@ -19,10 +20,10 @@ agenti:
   qwen:     {kind: qwen, reset: /clear, args: [--yolo], cost: abonament, model: "qwen4-max", bun_la: "cod, mecanic"}
   hermes:   {kind: hermes, plata: necunoscut, args: [], cost: gratuit, model: "DeepSeek Flash", bun_la: "mecanic"}
   # Codex: aceeași unealtă, modele de forțe diferite (din ~/.codex/models_cache.json)
-  codex-luna:  {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6-luna, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6-Luna", bun_la: "mecanic, sarcini ușoare"}
-  codex-terra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.1-terra, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6.1-Terra", bun_la: "mecanic, vizual, computer use"}
-  codex:       {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-sol], cost: abonament, model: "GPT-6.2-Sol", bun_la: "cod, critic"}
-  codex-astra: {kind: codex, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
+  codex-luna:  {kind: codex, cota: chatgpt, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6-luna, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6-Luna", bun_la: "mecanic, sarcini ușoare"}
+  codex-terra: {kind: codex, cota: chatgpt, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.1-terra, -c, model_reasoning_effort=low], cost: "abonament ieftin", model: "GPT-6.1-Terra", bun_la: "mecanic, vizual, computer use"}
+  codex:       {kind: codex, cota: chatgpt, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-sol], cost: abonament, model: "GPT-6.2-Sol", bun_la: "cod, critic"}
+  codex-astra: {kind: codex, cota: chatgpt, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
   grok:     {kind: grok, args: [--always-approve], intrerupe: ctrl+c, cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
   # Mistral Vibe, pe contul Le Chat (plan FREE: fără plăți). Rulează modelul activ din ~/.vibe/config.toml
   # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, ca agy;
