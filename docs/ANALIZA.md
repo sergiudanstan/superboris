@@ -153,6 +153,25 @@ Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci n
 | Scanerul de secrete a oprit o rulare din cauza unui fișier `.pyc`. | Scanerul sare peste cache și binare. |
 | Agentul care prelua un nod nu știa ce făcuse deja cel dinainte. | Nota de predare arată ce a produs nodul. |
 
+**v0.2.10+4 (24.11.2026), trei goluri față de practicile echipei Claude Code.**
+
+| Gol | Ce există acum |
+|---|---|
+| Livrarea skill-ului se făcea de mână (de vreo 12 ori într-o zi). | `livrare.py`: verificări, merge, instalare, etichetă, arhivă, curățenie. |
+| Schimbările la skill erau revizuite doar de autorul lor. | Comanda `/livrare` cere un revizor care primește doar diff-ul; `livrare.py` refuză un PR al cărui raport de revizie nu poartă sha-ul ultimului commit (că revizorul e alt agent ține de procedură, scriptul nu o poate dovedi). |
+| Curățarea regulilor învățate era manuală, iar retro-ul număra doar regulile. | `graf.py reguli` arată numărul, mărimea în tokeni și perechile care par înrudite; retro-ul le arată când un fișier trece de 10 reguli sau de ~1500 de tokeni; `/curata-reguli` cere inventarul cerințelor și o verificare independentă, cerință cu cerință. |
+
+Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli de dinaintea contopirii din 24.11 (commit `86edc45`), primele trei perechi după scor au fost dintre cele contopite apoi de mână, dar scorurile sunt mici (0,11–0,12): e un indiciu pentru cine curăță, nu o decizie.
+
+**v0.2.10+5 (24.11.2026): sandbox pentru agenți.** `rulare.sandbox: true | strict`. Flagurile au fost probate pe viu, câte o comandă pe agent, cu un folder de lucru și unul vecin, ambele sub `~/Downloads`:
+
+| Agent | Flaguri | Scriere în folderul de lucru | Scriere în folderul vecin |
+|---|---|---|---|
+| codex | `--sandbox workspace-write -a never` | reușește | refuzată (`operation not permitted`) |
+| agy | `--sandbox` (cu auto-aprobarea păstrată) | reușește | refuzată (`operation not permitted`) |
+
+Prima probă a pus folderul vecin sub `/tmp` și ambele scrieri au reușit: la codex, `/tmp` rămâne permis în `workspace-write`. Un codex în sandbox nu a putut face `git add` (`.git/index.lock`), deci nodurile care comit nu merg în sandbox pe codex. Rețeaua rămâne deschisă în ambele (`curl` spre un site public a răspuns 200). qwen nu a putut fi probat (cotă săptămânală epuizată), gemini nu a răspuns în 170 s; au rămas neacoperite. Designul (secțiunea `sandbox` pe kind, `scoate`/`adauga`, anunțul agenților neacoperiți) vine din contractul scris de sesiunea v0.2.11, a cărei rulare s-a oprit înainte de execuție; modul `strict` e în plus. Revizia independentă a găsit că `strict` excludea agenții o singură dată, la pornire: un agent numit direct într-un nod, pus în lanț de Meta-Agent sau cu cota revenită pornea totuși fără sandbox. Acum excluderea e în `disponibil()`, cu o a doua poartă chiar la lansare. A doua rundă de revizie a găsit că `graf.py analiza` și `auto` nu duceau opțiunea mai departe și că un tab izolat al unui folder putea fi refolosit în altul; ambele sunt reparate. Tot atunci s-a probat că la agy `--add-dir` nu lărgește zona de scriere, deci cu sandbox `_graf` trebuie să stea în folderul rulării.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 **v0.2.10+3 (24.11.2026): Windows.** Instalat pe un Windows 11 cu herdr 0.9.5 (panouri PowerShell), Git Bash și Python 3.14. Pe macOS comportamentul rămâne același.
@@ -167,7 +186,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | O verificare oprită la timeout lăsa în viață procesele MSYS (`sleep`), care țineau runner-ul în așteptare. | Verificarea rulează în Git Bash, într-un Job Object: la timeout se oprește tot. |
 | `ln -s` din Git Bash, fără Developer Mode, copiază folderul în loc să-l lege. | `install.sh` face o legătură simbolică dacă poate, altfel o joncțiune; niciodată o copie. |
 
-**v0.2.10+4 (24.11.2026): prima rulare pe viu pe Windows.** O probă mică (`proba_windows`: un nod care trebuie aprobat, unul cu verificarea greșită intenționat, unul dependent de el) a rulat cu agenți reali în panouri PowerShell. Echipa s-a deschis, iar codex și Gemini (agy) au judecat planul în același timp, în 1–2 minute. După aprobare: `numara` aprobat în 2,9 minute (opencode, verificare în Git Bash, critic codex în 40 s), `cade` respins exact la comparația greșită intenționat, `raport` blocat, exit 2. Builderul și-a rulat singur verificarea cu `graf.py verifica`.
+**v0.2.10+6 (24.11.2026): prima rulare pe viu pe Windows.** O probă mică (`proba_windows`: un nod care trebuie aprobat, unul cu verificarea greșită intenționat, unul dependent de el) a rulat cu agenți reali în panouri PowerShell. Echipa s-a deschis, iar codex și Gemini (agy) au judecat planul în același timp, în 1–2 minute. După aprobare: `numara` aprobat în 2,9 minute (opencode, verificare în Git Bash, critic codex în 40 s), `cade` respins exact la comparația greșită intenționat, `raport` blocat, exit 2. Builderul și-a rulat singur verificarea cu `graf.py verifica`.
 
 | Ce s-a văzut | Ce face acum |
 |---|---|
@@ -187,8 +206,8 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 - **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
 - **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
-- **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
-- **Consolidarea regulilor învățate e manuală**: retro-ul doar avertizează când un fișier trece de 10 reguli. Regulile plannerului au fost contopite pe 24.11.2026 (12 → 7). O verificare independentă, cerință cu cerință, a găsit două cerințe slăbite la contopire; au fost repuse.
+- **Sandbox-ul acoperă doar codex și agy** (`rulare.sandbox`, din 0.2.10+5); e oprit implicit. qwen, gemini și grok au flag de sandbox, dar neprobat; claude, vibe și opencode nu au. Rețeaua rămâne deschisă. Nicio rulare întreagă cu sandbox nu a fost făcută încă pe viu: probate sunt doar flagurile, pe câte o comandă.
+- **Consolidarea regulilor învățate** o face tot un om sau Claude, după `/curata-reguli`; runner-ul doar arată ce e de făcut. Nu se știe automat care regulă „nu se mai reproduce”.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
 - **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor și se rescrie întreagă: două rulări simultane își pot pierde una alteia marcajele de cotă.

@@ -3,7 +3,7 @@
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
   graf.py analiza <graf.yaml>    echipa de analiști: scrie _graf/analiza/ANALIZA.md din rulare.sarcina (exit 0 / 2)
-  graf.py auto   "<sarcina>" [dir] [--fara-aprobare]   un planner construiește graful, apoi rulează
+  graf.py auto   "<sarcina>" [dir] [--fara-aprobare] [--sandbox | --sandbox=strict]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
@@ -13,6 +13,7 @@
                                  în Git Bash: așa o poate rula și un agent al cărui shell e PowerShell
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
+  graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -474,7 +475,8 @@ def graf_analiza(gfile):
                       depinde_de=[f"an_{l}" for l in LENTILE]))
     rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
               "revizie_plan": False, "critic_final": False, "meta": "niciodata",
-              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic") if c in r}}
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox")
+                 if c in r}}
     g = ad / "graf.yaml"
     g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return g
@@ -492,6 +494,8 @@ def model_din(args):
 
 
 class Rulare:
+    sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
+
     def __init__(self, gfile, resume=False, descopera=True, reia=True):
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
@@ -508,6 +512,15 @@ class Rulare:
         self.timeout_nod = r.get("timeout_nod", 3600)
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
+        # false | true (agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; ceilalți rămân, anunțați în
+        # jurnal) | strict (ceilalți nu mai pornesc deloc)
+        self.sandbox = r.get("sandbox", False)
+        self.sandbox_anuntat, self.strict_anuntat = set(), False
+        if not (isinstance(self.sandbox, bool) or self.sandbox == "strict"):
+            raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
+        if self.sandbox and self.dir not in self.gd.resolve().parents:
+            # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
+            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
@@ -678,7 +691,12 @@ class Rulare:
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
         return (agent in self.cfg["agenti"] and agent not in self.invalid and agent not in self.nu_pornesc
-                and agent not in self.interzis_cost and not (p and p > acum()))
+                and agent not in self.interzis_cost and not (p and p > acum())
+                and not (self.sandbox == "strict" and self.fara_sandbox(agent)))
+
+    def fara_sandbox(self, agent):
+        """Rularea cere sandbox, iar kind-ul agentului nu are intrare în secțiunea `sandbox` din agenti.yaml."""
+        return bool(self.sandbox) and self.cfg["agenti"][agent]["kind"] not in self.cfg.get("sandbox", {})
 
     def politica_cost(self, permite_api=None):
         """Fără credite API și fără plăți: se exclud agenții care plătesc pe token (`plata` ≠ abonament)
@@ -780,8 +798,35 @@ class Rulare:
         return self.cfg["agenti"][agent]["kind"]
 
     # ---------- taburi herdr ----------
+    def args_agent(self, agent):
+        """Argumentele cu care pornește agentul. Cu `rulare.sandbox`, flagurile de ocolire ale kind-ului sunt scoase,
+        iar cele de izolare, adăugate (secțiunea `sandbox` din agenti.yaml); fără, sunt exact cele din agenti.yaml."""
+        a = self.cfg["agenti"][agent]
+        args, s = list(a.get("args", [])), self.cfg.get("sandbox", {}).get(a["kind"])
+        if not (self.sandbox and s):
+            return args
+        return [x for x in args if x not in s.get("scoate", [])] + [str(x) for x in s.get("adauga", [])]
+
+    def anunta_sandbox(self):
+        """Modul strict, o dată pe pornire: care agenți din lanțuri și din echipă rămân pe dinafară. Excluderea
+        însăși o face `disponibil`, deci ține și pentru agenții numiți într-un nod sau puși în lanț de Meta-Agent."""
+        if self.sandbox != "strict" or self.strict_anuntat:
+            return
+        self.strict_anuntat = True
+        nume = dict.fromkeys(a for l in [*self.cfg["rutare"].values(), self.echipa_cfg] for a in l if a in self.cfg["agenti"])
+        self.sandbox_anuntat.update(a for a in nume if self.fara_sandbox(a))
+        self.log("_sandbox", "sandbox_strict", exclusi=sorted(self.sandbox_anuntat))
+
     def porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
+        if self.fara_sandbox(agent):
+            if self.sandbox == "strict":  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
+                raise RuntimeError(f"sandbox strict: {agent} ({a['kind']}) nu are sandbox și nu pornește")
+            with self.lock:
+                nou = agent not in self.sandbox_anuntat
+                self.sandbox_anuntat.add(agent)
+            if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
+                self.log("_sandbox", "sandbox_neacoperit", agent=agent)
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir))
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
@@ -791,7 +836,7 @@ class Rulare:
             elif a.get("lansare") == "tui":  # herdr nu-i detectează starea (ex. agy): pornit direct în shell
                 if a["kind"] == "agy":
                     self.incredere_agy()
-                herdr("pane", "run", pane, linie_tui(a["exe"], a.get("args", [])), raw=True)
+                herdr("pane", "run", pane, linie_tui(a["exe"], self.args_agent(agent)), raw=True)
                 time.sleep(a.get("asteapta_pornire", 12))
             else:
                 if a["kind"] == "codex":
@@ -804,7 +849,7 @@ class Rulare:
                 for incercare in range(3):
                     try:
                         herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
-                              "--timeout", "120000", "--", *a.get("args", []))
+                              "--timeout", "120000", "--", *self.args_agent(agent))
                         break
                     except RuntimeError as e:
                         if "trust this folder" in self.citeste(pane):
@@ -850,9 +895,11 @@ class Rulare:
             for a in self.echipa_cfg:
                 if a in self.echipa or a in luate or not self.disponibil(a):
                     continue
-                ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri]
+                ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri
+                           and bool(e.get("sandbox")) == bool(self.sandbox)]
+                # un tab izolat e legat de folderul în care a pornit: nu se refolosește pentru alt folder
                 bune = ([t for t in ale_lui if reg[t].get("dir") == eu]
-                        or [t for t in ale_lui if not proces_viu(reg[t].get("pid"))])
+                        or [t for t in ale_lui if not self.sandbox and not proces_viu(reg[t].get("pid"))])
                 if bune:
                     luate[a] = bune[0]
                     reg[bune[0]].update(dir=eu, pid=os.getpid())
@@ -886,7 +933,8 @@ class Rulare:
 
         def deschide(a):
             try:  # numele simplu e luat (de om sau de altă rulare): tabul poartă și numele rulării
-                rezultat[a] = self.porneste(a, a if a not in etichete else f"{a} · {self.nume}")
+                simplu = f"{a} · sandbox" if self.sandbox else a
+                rezultat[a] = self.porneste(a, simplu if simplu not in etichete else f"{simplu} · {self.nume}")
             except Exception as e:
                 rezultat[a] = e
 
@@ -905,7 +953,8 @@ class Rulare:
             elif a in rezultat:
                 pane, tab = rezultat[a]
                 self.echipa[a] = {"pane": pane, "tab": tab, "ocupat": None}
-                registru_echipe(lambda reg: reg.update({tab: {"agent": a, "ws": self.ws, "dir": eu, "pid": os.getpid()}}))
+                registru_echipe(lambda reg: reg.update({tab: {"agent": a, "ws": self.ws, "dir": eu, "pid": os.getpid(),
+                                                              "sandbox": bool(self.sandbox)}}))
                 self.log("_echipa", "deschis", agent=a, tab=tab)
 
     def scoate_din_echipa(self, agent, nid, e):
@@ -1141,7 +1190,8 @@ class Rulare:
                     lant = tip
                     agent = alege(lant, exclude)
                 if not agent:
-                    self.log(nid, "niciun_agent_disponibil", tip=tip)
+                    self.log(nid, "niciun_agent_disponibil", tip=tip, **(
+                        {"motiv": "sandbox strict: candidații fără sandbox nu pornesc"} if self.sandbox == "strict" else {}))
                     return None
                 try:
                     ses = self.ia_tab_echipa(agent, nid)
@@ -1949,6 +1999,7 @@ class Rulare:
 
     def run_o_data(self):
         self.verifica_graf(self.noduri)
+        self.anunta_sandbox()
         if not self.echipa:
             self.formeaza_echipa()
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
@@ -2041,6 +2092,11 @@ class Rulare:
         sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
         if sarite:
             L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
+        if self.sandbox:
+            fara = sorted({e["agent"] for e in ev if e["ev"] == "sandbox_neacoperit"}
+                          | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
+            L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
+                  f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
@@ -2050,13 +2106,12 @@ class Rulare:
             if v.get("epuizat_pana", "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
-        # regulile învățate intră în fiecare brief: peste ~10 pe rol se diluează
-        multe = [(f.name, sum(l.startswith("- ") for l in f.read_text(encoding="utf-8").splitlines()))
-                 for f in sorted((SKILL / "templates").glob("reguli_*.md")) if f.name != "reguli_securitate.md"]
-        multe = [f"- `{nume}`: {n} reguli. Contopește-le pe cele înrudite și scoate ce nu se mai reproduce."
-                 for nume, n in multe if n > 10]
-        if multe:
-            L += ["\n## Reguli învățate de consolidat"] + multe
+        # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează
+        randuri, de_facut = raport_reguli()
+        if de_facut:
+            L += ["\n## Reguli învățate de consolidat"] + randuri + [
+                "\nContopește-le pe cele înrudite și scoate ce nu se mai reproduce (procedura: comanda `/curata-reguli` "
+                "din repo; fiecare cerință veche se regăsește în cele noi sau e scoasă cu motiv)."]
         (self.gd / "retro.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
     def mermaid(self):
@@ -2076,13 +2131,13 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
-                    "aprobare": not fara_aprobare, "critic_final": True},
+                    "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"python3 {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
@@ -2093,13 +2148,39 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     return R.run()
 
 
+REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.10
+
+
+def raport_reguli(folder=None):
+    """Starea regulilor învățate, pe fișier: câte sunt, cât ocupă în fiecare brief (tokeni, aproximat la 4 caractere)
+    și perechile care împart cele mai multe cuvinte (candidate de contopit; e un indiciu, nu o judecată: două reguli
+    înrudite pot folosi cuvinte diferite). Întoarce (rânduri de raport, fișiere de consolidat)."""
+    L, de_facut = [], []
+    for f in sorted(Path(folder or SKILL / "templates").glob("reguli_*.md")):
+        if f.name == "reguli_securitate.md":  # scrise de mână, nu învățate
+            continue
+        R = [l[2:] for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("- ")]
+        tokeni = sum(len(r) for r in R) // 4
+        mult = len(R) > REGULI_MAX or tokeni > TOKENI_MAX
+        L.append(f"- `{f.name}`: {len(R)} {'regulă' if len(R) == 1 else 'reguli'}, ~{tokeni} tokeni" + (" — de consolidat" if mult else ""))
+        if mult:
+            de_facut.append(f.name)
+        W = [set(re.findall(r"[^\W\d_]{5,}", re.sub(r"_\([^)]*\)_\s*$", "", r).lower())) for r in R]
+        perechi = sorted(((len(W[i] & W[j]) / max(1, len(W[i] | W[j])), i, j)
+                          for i in range(len(R)) for j in range(i + 1, len(R))), reverse=True)
+        L += [f"  - înrudite ({s:.2f}): regula {i + 1} „{R[i][:60]}…” și regula {j + 1} „{R[j][:60]}…”"
+              for s, i, j in perechi[:5] if s >= INRUDITE]
+    return L, de_facut
+
+
 def main(a):
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
-        sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a))
+        sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
+                      "strict" if "--sandbox=strict" in a else "--sandbox" in a))
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
@@ -2136,6 +2217,12 @@ def main(a):
             sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
         print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
+    if cmd == "reguli":
+        if len(a) != 1:
+            sys.exit(__doc__)
+        randuri, de_facut = raport_reguli()
+        print("\n".join(randuri))
+        sys.exit(2 if de_facut else 0)
     if cmd == "verifica" and len(a) == 3:
         R = Rulare(a[1], resume=True, descopera=False, reia=False)
         if a[2] not in R.noduri:
