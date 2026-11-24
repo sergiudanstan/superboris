@@ -55,13 +55,13 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 - Briefurile citează cerințele pe care le livrează (R1, R2…). Testele de acceptare se scriu din criteriile analizei, de un nod separat, înaintea implementării.
 - Contractele și convențiile din analiză (formate, unități, origini, nume) se copiază în brieful fiecărui nod care le atinge. Un fișier are un singur proprietar.
 - Fiecare verificare se rulează înainte să intre în plan: pe un exemplu corect iese 0, pe unul greșit plauzibil iese nenul.
-- Apoi `graf.py run <graf.yaml>`. Doi critici din **alte familii decât Anthropic** (corectitudine + sistem) judecă planul: trasabilitatea cerință → nod → verificare, regulile plannerului și dacă fiecare nod își merită locul. Meta-Agentul aplică observațiile corecte.
+- Apoi `graf.py run <graf.yaml>`. Doi critici din **alte familii decât Anthropic** (corectitudine + sistem) judecă planul în același timp: trasabilitatea cerință → nod → verificare, regulile plannerului și dacă fiecare nod își merită locul. Meta-Agentul aplică observațiile corecte.
 - **Exit 3** = planul așteaptă aprobarea. Claude arată `_graf/plan_efectiv.yaml` (nodurile așa cum vor rula, cu rescrierile Meta-Agentului) și `_graf/graf_propus.md`. După „da”: `graf.py resume <graf.yaml>`.
 - `graf.py auto "<sarcina>"` (un agent planner construiește graful) rămâne ca alternativă; dacă există `_graf/analiza/ANALIZA.md`, plannerul o primește în brief.
 
 ## Politică obligatorie: cost și securitate
 - **Fără credite API, fără plăți.**
-  - Agenții cu `plata` diferită de `abonament` în `agenti.yaml` sunt excluși (exemplu: hermes). Singura excepție e opencode pe creditele DeepSeek ale utilizatorului, permis explicit de el (`permis_explicit` în `agenti.yaml`).
+  - Agenții cu `plata` diferită de `abonament` în `agenti.yaml` sunt excluși (exemplu: hermes). Singura excepție e opencode pe creditele DeepSeek ale utilizatorului, permis explicit de el (`permis_explicit` în `agenti.yaml`). `permite_api: false` scris în `rulare` o oprește și pe ea.
   - Sunt excluși și agenții ale căror unelte ar folosi o cheie API din mediu (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`…), precum și codex dacă nu e logat cu ChatGPT. Excepția se dă doar explicit, cu `rulare.permite_api: true`.
   - Briefurile interzic `/upgrade`, `/connect`, datele de card și conturile plătite.
 - **NIS2 / GDPR.**
@@ -126,7 +126,8 @@ flowchart LR
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
-- **Criticul de sistem** de la final (lanțul `judecata`, altă familie decât builderii) verifică întregul și, dacă există analiză, bifează fiecare cerință: îndeplinită sau neîndeplinită, cu dovadă.
+- **Criticul de sistem** de la final (lanțul `judecata`, altă familie decât builderii) verifică întregul și, dacă există analiză, bifează fiecare cerință: îndeplinită sau neîndeplinită, cu dovadă. Verdictul lui ține doar pentru graful judecat: un nod adăugat, editat, scos sau refăcut după aceea îl anulează, iar `resume` îl cere din nou.
+- **Un critic prea lent e înlocuit.** Dacă un critic (de nod, de plan sau al analizei) lucrează de peste `timp_critic` secunde (implicit 300; `0` în `rulare` oprește regula), runner-ul îi oprește tura și dă critica primului agent liber din lanțul `rapid` (codex, apoi claude), cu aceleași reguli de familie. Agentul oprit nu mai primește critici în rularea aceea, cât există altul. Dacă niciun agent rapid nu e liber, criticul lent e lăsat să termine. Builderii nu au această limită.
 
 ## Maker / checker: testele nu se relaxează
 - Testele de acceptare le scrie un nod separat, înainte de implementare. Nodul de implementare le are în `protejat: [glob]`.
@@ -136,6 +137,7 @@ flowchart LR
 ## REGULA DE PREDARE (tokeni epuizați), obligatorie
 - Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut” (idle fără fișierul gata, după un ghiont). Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
 - Agentul e marcat epuizat în `stare_agenti.json` până la ora de reset citită din mesaj (implicit 5 h). Primul agent disponibil din lanț preia sarcina într-un tab nou, cu `log/<nod>.preluare.N.md` (fișierele modificate, ultimele 80 de linii, „continuă, nu reîncepe”).
+- Tot predare e și înlocuirea unui critic prea lent (motivul `lent`, vezi „Verificarea încrucișată”); în `retro.md` apare la „Predări”.
 - Predarea nu consumă din `max_iter`. Când tot lanțul e epuizat, nodul ajunge la Claude (mereu ultimul). Dacă nici Claude nu poate, rularea se oprește curat și se reia cu `resume`.
 - Regula se aplică și când Claude dispecerizează manual: verifică `stare_agenti.json` înainte și predă imediat, cu context.
 

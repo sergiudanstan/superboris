@@ -1,7 +1,9 @@
 # Agenții pe care îi poate porni runner-ul graf.py în taburi herdr noi.
 # kind = tipul din `herdr agent start --kind`; args = flaguri de auto-aprobare (agenții nu întreabă nimic).
 # kind: shell = program oarecare pornit cu `herdr pane run` (folosit la teste).
-# plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează.
+# plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează,
+# iar `permite_api: false` scris explicit în rulare exclude și agenții cu `permis_explicit` (azi: opencode).
+# intrerupe = tasta care oprește tura în curs a agentului (implicit esc); verificat pe viu la codex, vibe (esc) și grok (ctrl+c).
 # Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
 
 agenti:

@@ -31,6 +31,6 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
    - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 
-Politică obligatorie: doar abonamente, fără credite API și fără plăți; regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
+Politică obligatorie: doar abonamente, fără credite API și fără plăți (singura excepție e cea pusă explicit de utilizator în `agenti.yaml`: opencode pe creditele lui DeepSeek); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
 
 Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.
