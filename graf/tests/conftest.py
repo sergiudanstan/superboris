@@ -113,6 +113,7 @@ class HerdrFals:
         self.iesiti = set()      # panouri din care agentul a ieșit: a rămas shell-ul, care ar executa orice text primit
         self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
         self.shell = "zsh"       # argv0 al shell-ului rămas (pe Windows herdr dă calea întreagă, cu .exe)
+        self.codare = "utf-8"    # codarea în care agenții scriu gata și răspunsurile („utf-16”: `>` din Windows PowerShell)
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
@@ -247,8 +248,8 @@ class HerdrFals:
                 semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
             else:
                 rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
-                rasp.write_text(self._raspuns(fel, nod, ctx), encoding="utf-8")
-            gata.write_text(semn + "\n", encoding="utf-8")
+                rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
+            gata.write_text(semn + "\n", encoding=self.codare)
             p["text"] += f"\n{semn} {nod}\n"
 
         if self.retine and self.retine(ctx):

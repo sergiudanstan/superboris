@@ -15,7 +15,7 @@ Director de lucru: `{{DIR}}`. Lucrezi singur: nu întrebi utilizatorul nimic și
 {{IESIRI}}
 
 ## Cum se verifică
-Runner-ul rulează automat: `{{VERIFICARE}}`. Rulează și tu verificarea înainte să declari că ai terminat. Verificarea face parte din specificație: dacă un critic cere ceva ce o contrazice, verificarea are prioritate.
+Runner-ul rulează automat: `{{VERIFICARE}}`. Rulează și tu verificarea înainte să declari că ai terminat.{{PE_WINDOWS}} Verificarea face parte din specificație: dacă un critic cere ceva ce o contrazice, verificarea are prioritate.
 
 ## Observații de la iterația anterioară
 {{FEEDBACK}}

@@ -2,6 +2,7 @@
 Testele rulează pe orice sistem; cele care ating doar API-uri Windows sunt marcate. Găsite la portarea din 24.11.2026:
 os.kill(pid, 0) oprea procesul, cheia codex scrisă cu `\\U` strica config.toml, panoul rămas doar cu powershell.exe
 nu era recunoscut ca shell, iar căile cu `\\` din briefuri nu ajungeau întregi la un agent care lucrează în Git Bash."""
+import codecs
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import textwrap
 
 import pytest
+import yaml
 
 import graf
 from conftest import GRAF
@@ -138,3 +140,147 @@ def test_verificarea_ruleaza_in_git_bash_nu_in_wsl(m):
     assert "system32" not in bash.lower()
     m.scrie([dict(A, verificare="echo ț | grep -q ț && test -f a.txt && [ \"$(echo a | tail -1)\" = a ]")])
     assert m.run() == 0                                   # o comandă POSIX, cu pipe și diacritice, trece
+
+
+# ---------- din prima rulare pe viu pe Windows (24.11.2026): agenți reali în panouri PowerShell ----------
+SECRET = "api_" + 'key = "' + "abcdefgh" + '12345678"'   # compus aici, ca fișierul de test să nu arate a secret
+
+
+def test_git_bash_nu_e_niciodata_un_lansator_wsl(monkeypatch, tmp_path):
+    """Pe viu: un critic a rulat `bash` din PowerShell și a nimerit în WSL, unde `python3 -m pytest` e alt Python.
+    Lansatorul stătea în Microsoft\\WindowsApps, nu în System32."""
+    wsl = [tmp_path / "Microsoft" / "WindowsApps" / "bash.exe", tmp_path / "Windows" / "System32" / "bash.exe"]
+    git = tmp_path / "pf" / "Git" / "bin" / "bash.exe"
+    for f in (*wsl, git):
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"")
+    for v in ("CLAUDE_CODE_GIT_BASH_PATH", "ProgramFiles(x86)", "LocalAppData"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "pf"))
+    for lansator in wsl:
+        monkeypatch.setattr(graf.shutil, "which", lambda nume, l=lansator: str(l) if nume == "bash" else None)
+        assert graf.Path(graf.bash_windows()) == git           # `bash` din PATH e WSL: se ia Git Bash din locul lui
+        monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", str(lansator))
+        assert graf.Path(graf.bash_windows()) == git           # nici cerut explicit nu se folosește
+        monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "gol"))
+    with pytest.raises(RuntimeError, match="Git Bash"):
+        graf.bash_windows()                                     # doar lansatoare WSL: eroare limpede, nu WSL
+
+
+@pytest.mark.parametrize("octeti,text", [
+    (codecs.BOM_UTF16_LE + "GATA\r\n".encode("utf-16-le"), "GATA\n"),                        # `echo GATA > f`, Windows PowerShell
+    (b"GATA \r\n", "GATA \n"),                                                               # la fel, în cmd
+    (codecs.BOM_UTF8 + "APROBAT\r\n- în regulă\r\n".encode(), "APROBAT\n- în regulă\n"),     # UTF-8 cu BOM
+    ("MODIFICARI\n- lipsește ieșirea\n".encode(), "MODIFICARI\n- lipsește ieșirea\n"),       # UTF-8 simplu
+])
+def test_fisierele_scrise_de_agenti_din_powershell_se_citesc(tmp_path, octeti, text):
+    f = tmp_path / "f"
+    f.write_bytes(octeti)
+    assert graf.citeste_text(f) == text
+
+
+def test_un_fisier_in_pagina_de_cod_a_sistemului_nu_opreste_runnerul(tmp_path):
+    f = tmp_path / "raspuns.md"
+    f.write_bytes("MODIFICARI\r\n- în afară de rând".encode("cp1250"))   # Set-Content pe un Windows românesc
+    text = graf.citeste_text(f)                                          # nu e UTF-8 valid: nu ridică eroare
+    assert text.startswith("MODIFICARI\n- ") and graf.aprobat(text) is False
+
+
+def test_agentii_care_scriu_utf16_duc_nodul_la_capat(m):
+    """Builderul și criticul scriu fișierul gata și răspunsul cu `>` din Windows PowerShell: UTF-16 cu BOM.
+    Citite ca UTF-8, opreau nodul cu UnicodeDecodeError."""
+    m.fals.codare = "utf-16"
+    m.fals.critici = {"a": ["MODIFICARI\n- lipsește ceva"]}
+    m.scrie([dict(A, tip="cod")])
+    assert m.run() == 0
+    assert not m.ev("eroare") and len(m.ev("critic_modificari")) == 1 and len(m.ev("critic_aprobat")) == 1
+
+
+def test_scanerul_de_secrete_citeste_si_utf16(m):
+    """Un fișier UTF-16 e plin de octeți nuli: trecea drept binar, cu tot cu secretul din el."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "cfg.ps1").write_bytes(SECRET.encode("utf-16"))             # scris cu `>` din Windows PowerShell
+    (m.dir / "date.bin").write_bytes(b"\x00\x01" + SECRET.encode())      # binar adevărat: rămâne nescanat
+    assert R.scaneaza_secrete("2000-01-01T00:00:00") == ["cfg.ps1"]
+
+
+def test_scanerul_de_secrete_citeste_si_utf16_trunchiat(m):
+    """Un agent oprit la jumătatea unui `>` lasă un număr impar de octeți: secretul trebuie găsit oricum."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "cfg.ps1").write_bytes(SECRET.encode("utf-16") + b"x")
+    assert R.scaneaza_secrete("2000-01-01T00:00:00") == ["cfg.ps1"]
+
+
+def test_scanerul_de_secrete_citeste_pe_windows_si_pagina_de_cod(m, monkeypatch):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "cfg.py").write_bytes(b"# cl\xe9 priv\xe9e\n" + SECRET.encode())   # Set-Content: nu e UTF-8 valid
+    monkeypatch.setattr(graf, "WINDOWS", True)
+    assert R.scaneaza_secrete("2000-01-01T00:00:00") == ["cfg.py"]
+    monkeypatch.setattr(graf, "WINDOWS", False)                          # pe macOS și Linux rămâne ca înainte
+    assert R.scaneaza_secrete("2000-01-01T00:00:00") == []
+
+
+def test_agentul_tui_instalat_intr_o_cale_cu_spatii_porneste_din_powershell(monkeypatch):
+    monkeypatch.setattr(graf, "WINDOWS", True)
+    monkeypatch.setattr(graf, "cale_exe", lambda exe: r"C:\Users\Nume Prenume\AppData\Local\agy\bin\agy.EXE")
+    assert graf.linie_tui("~/.local/bin/agy", ["--model", "x"]) == \
+        r'& "C:\Users\Nume Prenume\AppData\Local\agy\bin\agy.EXE" --model x'
+    monkeypatch.setattr(graf, "cale_exe", lambda exe: r"C:\Users\Dan\AppData\Local\agy\bin\agy.EXE")
+    assert graf.linie_tui("~/.local/bin/agy", ["--model", "x"]) == r"C:\Users\Dan\AppData\Local\agy\bin\agy.EXE --model x"
+    monkeypatch.setattr(graf, "WINDOWS", False)
+    monkeypatch.setattr(graf, "cale_exe", lambda exe: exe)
+    assert graf.linie_tui("~/.local/bin/agy", []) == "~/.local/bin/agy"
+
+
+def test_verificarea_unui_nod_se_poate_rula_din_linia_de_comanda(m, capsys):
+    """`graf.py verifica` o rulează ca runner-ul (pe Windows, în Git Bash): calea unui agent al cărui shell e PowerShell."""
+    m.scrie([A, {"id": "b", "tip": "mecanic", "brief": "Scrie b.txt."}])
+    assert m.cli("verifica", m.gfile, "a") == 1 and "test -f a.txt" in capsys.readouterr().out
+    (m.dir / "a.txt").write_text("ok\n", encoding="utf-8")
+    assert m.cli("verifica", m.gfile, "a") == 0 and "(exit 0)" in capsys.readouterr().out
+    assert m.cli("verifica", m.gfile, "b") == 0 and "nu are verificare" in capsys.readouterr().out
+    assert "nod necunoscut" in m.cli("verifica", m.gfile, "x")
+    assert not (m.gd / "stare.json").exists()                  # doar citește: nu pornește și nu schimbă nimic
+
+
+def test_brieful_spune_pe_windows_unde_ruleaza_verificarea_si_are_bom(m, monkeypatch):
+    """Pe viu: un critic din PowerShell a judecat verificările ca stricate (`test` nu există acolo, `bash` era WSL),
+    iar Get-Content din Windows PowerShell citește un brief fără BOM cu diacriticele stricate."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    monkeypatch.setattr(graf, "WINDOWS", False)
+    unix = R.scrie_brief("a", 1, 1, "").read_bytes()
+    assert b"Pe Windows" not in unix and b"{{" not in unix and not unix.startswith(codecs.BOM_UTF8)
+    monkeypatch.setattr(graf, "WINDOWS", True)
+    monkeypatch.setattr(graf, "bash_windows", lambda: r"C:\Program Files\Git\bin\bash.exe")
+    f = R.scrie_brief("a", 1, 2, "")
+    assert f.read_bytes().startswith(codecs.BOM_UTF8)
+    text = graf.citeste_text(f)
+    assert "Git Bash (`C:/Program Files/Git/bin/bash.exe`)" in text
+    assert f'verifica "{graf.cale(m.gfile)}" a`' in text and "Get-Content -Encoding UTF8" in text and "{{" not in text
+
+
+def test_niciun_brief_nu_ramane_cu_marcaje_necompletate(m):
+    """Marcajul {{PE_WINDOWS}} e în patru șabloane: builder, critic (și al planului), sistem și meta."""
+    b = {"id": "b", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"],
+         "verificare": "test -f b.txt"}
+    m.scrie([dict(A, tip="cod"), b], sarcina="două fișiere", revizie_plan=True, critic_final=True, meta="mereu")
+    assert m.run() == 0
+    briefuri = {f.name: graf.citeste_text(f) for f in (m.gd / "briefs").iterdir()}
+    assert {"a.1.md", "a.critic0.1.md", "_plan.critic0.md", "_sistem.md", "_meta.1.md"} <= set(briefuri)
+    for nume, text in briefuri.items():
+        assert "{{" not in text, nume
+
+
+def test_comenzile_generate_tin_caile_cu_spatii_intre_ghilimele(m, tmp_path):
+    """C:\\Users\\Nume Prenume\\…: fără ghilimele, comanda de validare dată plannerului se rupe la spațiu."""
+    gd = tmp_path / "cu spatiu" / "_graf"
+    gd.mkdir(parents=True)
+    (gd / "graf.yaml").write_text(yaml.safe_dump({"rulare": {"nume": "t", "echipa": []}, "noduri": [
+        {"id": "plan", "tip": "planner", "brief": "Construiește graful."}]}), encoding="utf-8")
+    text = graf.citeste_text(graf.Rulare(gd / "graf.yaml").scrie_brief("plan", 1, 1, ""))
+    assert f"valideaza '{graf.cale(gd)}/graf_nou/plan.yaml'" in text

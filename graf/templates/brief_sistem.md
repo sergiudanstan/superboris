@@ -13,7 +13,7 @@ Director: `{{DIR}}`. Toate nodurile au trecut de verificări și de critici lua�
 2. Interfețele dintre noduri se potrivesc (formate, nume, unități, presupuneri)?
 3. Există goluri pe care niciun nod nu le-a acoperit?
 4. Ce se strică la utilizarea reală: moduri de defectare, efecte de ordinul doi?
-5. Rulează tu ce se poate rula de la cap la coadă.
+5. Rulează tu ce se poate rula de la cap la coadă.{{PE_WINDOWS}}
 6. **Securitate și conformitate NIS2:** fără secrete în fișiere, dependențe fixate și din registre oficiale, validarea intrărilor, privilegiu minim, date personale minimizate (GDPR), jurnalizarea evenimentelor relevante, nicio plată și niciun credit API folosit.
 
 ## Proporționalitate

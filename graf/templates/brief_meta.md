@@ -5,7 +5,7 @@ Ești Meta-Agentul care coordonează un graf de agenți LLM. Graful nu e fix: tu
 ## Sarcina utilizatorului
 {{SARCINA}}
 {{ANALIZA}}
-Director de lucru: `{{DIR}}` (îl poți citi ca să judeci calitatea lucrului).
+Director de lucru: `{{DIR}}` (îl poți citi ca să judeci calitatea lucrului).{{PE_WINDOWS}}
 
 ## Ce s-a întâmplat
 {{DETALII}}
