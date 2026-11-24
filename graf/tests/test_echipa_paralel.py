@@ -55,6 +55,7 @@ def test_un_agent_care_nu_porneste_nu_opreste_ceilalti(m, monkeypatch):
 
 
 def test_preluat_si_sarit_ca_inainte(m, monkeypatch):
+    m.agenti(agenti={"mediu": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "beta", "reset": "/clear"}})  # refolosit doar cu reset
     tab, _ = m.tab_echipa("mediu")                          # deschis de o pornire dinainte a aceleiași rulări
     deschise = []
     real = graf.Rulare.porneste
