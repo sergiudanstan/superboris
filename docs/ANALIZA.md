@@ -172,6 +172,15 @@ Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli de dinain
 
 Prima probă a pus folderul vecin sub `/tmp` și ambele scrieri au reușit: la codex, `/tmp` rămâne permis în `workspace-write`. Un codex în sandbox nu a putut face `git add` (`.git/index.lock`), deci nodurile care comit nu merg în sandbox pe codex. Rețeaua rămâne deschisă în ambele (`curl` spre un site public a răspuns 200). qwen nu a putut fi probat (cotă săptămânală epuizată), gemini nu a răspuns în 170 s; au rămas neacoperite. Designul (secțiunea `sandbox` pe kind, `scoate`/`adauga`, anunțul agenților neacoperiți) vine din contractul scris de sesiunea v0.2.11, a cărei rulare s-a oprit înainte de execuție; modul `strict` e în plus. Revizia independentă a găsit că `strict` excludea agenții o singură dată, la pornire: un agent numit direct într-un nod, pus în lanț de Meta-Agent sau cu cota revenită pornea totuși fără sandbox. Acum excluderea e în `disponibil()`, cu o a doua poartă chiar la lansare. A doua rundă de revizie a găsit că `graf.py analiza` și `auto` nu duceau opțiunea mai departe și că un tab izolat al unui folder putea fi refolosit în altul; ambele sunt reparate. Tot atunci s-a probat că la agy `--add-dir` nu lărgește zona de scriere, deci cu sandbox `_graf` trebuie să stea în folderul rulării.
 
+**v0.2.10+6 (24.11.2026), din prima rulare întreagă cu sandbox.** Rularea `proba-sandbox` (`sandbox: strict`, echipa codex + agy, trei noduri plus revizia planului și criticul de sistem) a arătat un defect care nu ținea de sandbox: `codex-astra` și `codex-luna` nu au pornit, cu eroarea herdr `agent_name_taken`. Cauza, reprodusă pe viu: codex pornise în dialogul „Update available” (Update now / Skip / Skip until next version) și rămăsese blocat; herdr a răspuns `agent_not_ready`, runner-ul a repornit agentul cu același nume, iar numele era deja al agentului blocat. A doua eroare o ascundea pe prima.
+
+| Ce s-a văzut | Ce face runner-ul acum |
+|---|---|
+| Dialogul de actualizare al lui codex bloca pornirea. | Îl sare cu Esc (`actualizare_sarita` în jurnal). Nu alege niciodată „Update now”: ar rula un script descărcat din rețea. |
+| Agentul blocat la pornire era repornit peste el însuși. | După `agent_not_ready` nu mai urmează o a doua pornire: runner-ul așteaptă ca agentul să ajungă la prompt, iar dacă nu ajunge, eroarea spune ce e pe ecran. |
+
+Calea cu Esc nu a putut fi probată pe viu după reparație: la încercările următoare dialogul nu a mai apărut. Tasta vine din textul dialogului („esc skip”).
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 **v0.2.10+3 (24.11.2026): Windows.** Instalat pe un Windows 11 cu herdr 0.9.5 (panouri PowerShell), Git Bash și Python 3.14. Pe macOS comportamentul rămâne același.
