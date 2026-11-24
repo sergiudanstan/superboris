@@ -90,3 +90,21 @@ def test_ordinea_echipei_urmeaza_rulare_echipa(m, monkeypatch):
     R = echipa(m, ["slab", "mediu", "tare", "jude"])
     R.formeaza_echipa()
     assert list(R.echipa) == ["slab", "mediu", "tare", "jude"]
+
+
+def test_un_agent_scris_de_doua_ori_in_echipa_primeste_un_singur_tab(m):
+    m.scrie([], echipa=["slab", "mediu", "slab"])
+    R = graf.Rulare(m.gfile)
+    R.formeaza_echipa()
+    assert list(R.echipa) == ["slab", "mediu"]
+    assert sorted(t["label"] for t in m.fals.taburi.values()) == ["mediu", "slab"]
+
+
+def test_tabul_preluat_de_la_alta_rulare_e_golit_inainte_de_prima_sarcina(m):
+    """Pe viu (24.11.2026): codex a intrat în primul nod cu conversația criticii de plan din rularea de dinainte."""
+    m.agenti(agenti={"slab": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa", "reset": "/clear"}})
+    nod = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+    m.scrie([nod], echipa=["slab"])
+    assert m.run() == 0 and m.fals.comenzi == []            # tab deschis acum: nu e nimic de golit
+    assert m.run() == 0                                     # altă pornire: tabul există deja și e preluat
+    assert m.ev("preluat", agent="slab") and m.fals.comenzi == [("slab", "/clear")]

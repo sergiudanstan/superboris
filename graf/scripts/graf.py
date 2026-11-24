@@ -585,7 +585,7 @@ class Rulare:
             existente, panouri = {}, {}
         preluati, de_pornit = {}, []
         for a in self.echipa_cfg:
-            if a in self.echipa:
+            if a in self.echipa or a in preluati or a in de_pornit:
                 continue
             if not self.disponibil(a):
                 v = self.sa.get(a, {})
@@ -593,7 +593,9 @@ class Rulare:
                          if v.get("epuizat_pana") else "indisponibil")
                 continue
             if a in existente and existente[a] in panouri:
-                preluati[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None}
+                # are conversația unei rulări de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
+                preluati[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None,
+                               "ultimul": "(altă pornire)"}
                 self.log("_echipa", "preluat", agent=a, tab=existente[a])
                 continue
             de_pornit.append(a)
@@ -780,11 +782,11 @@ class Rulare:
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
         (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
-        Un critic care lucrează de peste `timp_critic` secunde e oprit și predat primului agent liber din
-        lanțul `rapid` (codex sau claude); dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu
-        mai primește critici în rularea aceea, cât timp există altul."""
+        Un critic sau un analist care lucrează de peste `timp_critic` secunde e oprit și predat primului agent
+        liber din lanțul `rapid`; dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu mai primește
+        critici în rularea aceea, cât timp există altul."""
         exclude, preluare, doar_asteapta = set(exclude), None, False
-        lant, limita = tip, self.timp_critic if tip == "critic" else 0
+        lant, limita = tip, self.timp_critic if tip in ("critic", "analiza") else 0
 
         def alege(lant, exclude, noteaza=True):
             def unul(exclude):
