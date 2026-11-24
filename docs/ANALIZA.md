@@ -88,7 +88,7 @@ Rezultatul a fost verificat separat: 46 de teste trec, ancorele din analiză dau
 
 | Schimbare | De ce | Cum s-a verificat |
 |---|---|---|
-| Cei doi critici ai planului rulează în același timp, pe agenți și familii diferite | revizia planului dura cât amândoi la rând | teste; pe viu au pornit în aceeași secundă (codex și grok) |
+| Cei doi critici ai planului rulează în același timp, pe agenți diferiți și, cât există alternativă, din familii diferite | revizia planului dura cât amândoi la rând | teste; pe viu au pornit în aceeași secundă (codex și grok) |
 | Un critic care lucrează de peste 5 minute e oprit și înlocuit cu codex sau claude (`timp_critic`, lanțul `rapid`) | cerut de utilizator; vezi duratele de mai jos | teste; tastele de oprire probate pe viu la grok (Ctrl+C), codex și vibe (Esc) |
 | Verdictul criticului de sistem ține doar pentru graful judecat | recenzent extern: după un nod adăugat, `resume` ieșea cu succes pe aprobarea veche | test care reproduce cazul |
 | `permite_api: false` scris în rulare exclude și excepția opencode | recenzenți externi: excepția rămânea activă | test |
@@ -105,6 +105,8 @@ Cât a durat o critică, pe agent, în rulările reale din 22–24.11:
 | Gemini (agy) | 0,8 – 1,3 |
 
 Pilot pe integrarea reală, într-un repo de probă, cu codex pornit în sandbox (`workspace-write`, fără flagul de ocolire): un nod cu verificare care eșuează intenționat a fost respins, nodul care depinde de el a rămas blocat și n-a pornit, nodul independent a fost aprobat, iar rularea a ieșit cu 2. Scrierea în afara repo-ului a fost refuzată de sandbox.
+
+**v0.2.2 (24.11.2026)**, după o a doua recenzie independentă: verdictul criticului de sistem ține acum și de textul sarcinii; `retro.md` nu mai arată ca valabil un verdict care nu mai acoperă graful; un critic lent a cărui tură nu se oprește la tastă rămâne pe sarcină, iar un verdict scris chiar în timpul opririi rămâne al lui. La înlocuire, un agent rapid din aceeași familie cu builderul e acceptat doar când niciunul din altă familie nu e liber.
 
 Înlocuirea unui critic lent n-a fost încă văzută într-o rulare întreagă pe viu: sunt probate pe viu pornirea în paralel și oprirea turei, iar restul e acoperit de teste pe herdr fals.
 

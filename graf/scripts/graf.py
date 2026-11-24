@@ -677,9 +677,16 @@ class Rulare:
 
     def intrerupe(self, pane, agent):
         """Oprește tura în curs a agentului, fără să-i închidă sesiunea: Esc, sau tasta `intrerupe` din
-        agenti.yaml (grok: Ctrl+C)."""
-        herdr("pane", "send-keys", pane, self.cfg["agenti"][agent].get("intrerupe", "esc"), raw=True, check=False)
-        time.sleep(3)
+        agenti.yaml (grok: Ctrl+C). Întoarce False dacă agentul lucrează în continuare și după a doua apăsare.
+        La agenții fără stare în herdr (agy, vibe) nu se poate ști: se consideră opriți."""
+        tasta = self.cfg["agenti"][agent].get("intrerupe", "esc")
+        for _ in range(2):
+            herdr("pane", "send-keys", pane, tasta, raw=True, check=False)
+            for _ in range(4):
+                time.sleep(2)
+                if self.status_pane(pane) != "working":
+                    return True
+        return False
 
     def citeste(self, pane):
         return herdr("pane", "read", pane, "--source", "recent", "--lines", "300", raw=True, check=False)
@@ -748,7 +755,7 @@ class Rulare:
         Un critic care lucrează de peste `timp_critic` secunde e oprit și predat primului agent liber din
         lanțul `rapid` (codex sau claude); dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu
         mai primește critici în rularea aceea, cât timp există altul."""
-        exclude, preluare = set(exclude), None
+        exclude, preluare, doar_asteapta = set(exclude), None, False
         lant, limita = tip, self.timp_critic if tip == "critic" else 0
 
         def alege(lant, exclude, noteaza=True):
@@ -785,16 +792,25 @@ class Rulare:
             else:
                 text = mesaj or f"Citește și execută integral sarcina din {brief}."
             agent, pane, tab = sesiune
-            baza = len(QUOTA.findall(self.citeste(pane)))
-            self.trimite(pane, agent, text)
+            if not doar_asteapta:
+                baza = len(QUOTA.findall(self.citeste(pane)))
+                self.trimite(pane, agent, text)
+            doar_asteapta = False
             rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
                 lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))
             if rez == "gata":
                 return sesiune
             if rez == "lent":  # îi oprim tura, ca să nu lucreze în gol; înlocuitorul nu mai are limită
-                self.intrerupe(pane, agent)
                 self.lenti.add(agent)
-                lant, limita = "rapid", 0
+                oprit = self.intrerupe(pane, agent)
+                if Path(gata).exists():  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
+                    return sesiune
+                limita = 0
+                if not oprit:  # tura nu s-a oprit: predarea ar lăsa doi agenți pe aceeași critică, deci rămâne el
+                    self.log(nid, "oprire_esuata", agent=agent)
+                    doar_asteapta = True
+                    continue
+                lant = "rapid"
             pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
             if pe_ecran:
                 rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
@@ -1408,9 +1424,11 @@ class Rulare:
 
     # ---------- critic final de sistem ----------
     def judecat(self):
-        """Amprenta a ceea ce judecă criticul de sistem: definițiile nodurilor și numărul de încercări al fiecăruia.
-        Verdictul lui ține doar cât amprenta rămâne aceeași: un nod adăugat, editat, scos sau refăcut îl anulează."""
-        return amprenta({i: [n, self.stare["noduri"][i].get("nr")] for i, n in self.noduri.items()})
+        """Amprenta a ceea ce judecă criticul de sistem: sarcina, definițiile nodurilor și numărul de încercări al
+        fiecăruia. Verdictul lui ține doar cât amprenta rămâne aceeași: o sarcină rescrisă ori un nod adăugat,
+        editat, scos sau refăcut îl anulează."""
+        return amprenta({"sarcina": self.stare.get("sarcina"),
+                         "noduri": {i: [n, self.stare["noduri"][i].get("nr")] for i, n in self.noduri.items()}})
 
     def critic_sistem(self):
         n = {"id": "_sistem", "tip": "critic", "brief": "Întregul rezultat al grafului."}
@@ -1517,8 +1535,12 @@ class Rulare:
         for i, s in self.stare["noduri"].items():
             L.append(f"| {i} | {s['status']} | {s['iter']} | {durata(i)} | {' → '.join(s['agenti'])} |")
         cs = self.stare.get("critic_sistem")
-        L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
-                 if cs else "\nCritic de sistem: nu a rulat")
+        if cs and cs.get("graf") != self.judecat():
+            L.append(f"\nCritic de sistem: verdictul dat de {cs['agent']} nu mai acoperă graful de acum (nod adăugat, "
+                     "editat, scos sau refăcut după el)")
+        else:
+            L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
+                     if cs else "\nCritic de sistem: nu a rulat")
         # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
         meta, deschis = {}, None
         for e in ev:
@@ -1543,7 +1565,7 @@ class Rulare:
         sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
         if sarite:
             L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
-        L += ["\n## Predări (tokeni epuizați / blocaje)"] + ([
+        L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
                                                  if e["ev"] == "escaladare"] or ["- niciuna"])

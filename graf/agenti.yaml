@@ -53,7 +53,8 @@ rutare:
   analiza:  [grok, codex, agy-hydrogen, vibe, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
   # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300): codex sau
   # claude, cerut de utilizator pe 24.11.2026. În rulările reale grok a stat 10–19 minute pe o critică, iar
-  # codex, Gemini și Claude sub 3,5. Regulile de familie rămân: la un nod construit de codex preia claude.
+  # codex, Gemini și Claude sub 3,5. Întâi preia unul din altă familie decât builderul (la un nod construit de
+  # codex: claude); dacă niciunul nu e liber, unul din aceeași familie.
   rapid:    [codex, codex-astra, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
   # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
