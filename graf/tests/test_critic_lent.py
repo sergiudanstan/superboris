@@ -177,6 +177,20 @@ def test_agentul_care_nu_se_opreste_la_tasta_ramane_pe_sarcina(m):
     assert m.fals.taste.count(("mediu", "esc")) == 2 and m.ev("oprire_esuata", nod="a~critic0")
 
 
+def test_agentul_care_cere_tasta_de_doua_ori_e_oprit_cu_amandoua_trimise_impreuna(m):
+    """Pe viu (24.11.2026): la un singur Esc opencode scrie „esc again to interrupt” și lucrează mai departe."""
+    m.fals.dublu = {"mediu"}
+    m.agenti(agenti={"mediu": dict(BETA, intrerupe=["esc", "esc"])})
+    tine(m, "mediu", "critic")
+    assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["tare"])
+    assert m.fals.taste.count(("mediu", "esc")) == 2 and not m.ev("oprire_esuata")
+
+
+def test_opencode_se_opreste_cu_esc_de_doua_ori():
+    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text())
+    assert cfg["agenti"]["opencode"]["intrerupe"] == ["esc", "esc"]
+
+
 def test_verdictul_scris_in_timpul_opririi_ramane_al_agentului_oprit(m):
     m.fals.termina_la_oprire = {"mediu"}
     tine(m, "mediu", "critic")
