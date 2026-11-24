@@ -78,3 +78,50 @@ def test_tabul_de_echipa_ramas_fara_agent_e_inlocuit(m, cu_reset):
     assert not m.ev("eroare") and "slab" not in m.R.nu_pornesc      # nodul nu cade, agentul nu e scos din joc
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and m.ev("tab_fara_agent", agent="slab")
     assert tab not in [e["tab"] for e in m.R.echipa.values()]
+
+
+# ---------- agentul a ieșit din tab: a rămas shell-ul (văzut pe viu, 24.11.2026, la agy) ----------
+TUI = {"kind": "vibe", "lansare": "tui", "exe": "fals", "plata": "test", "familie": "zeta", "asteapta_pornire": 1}
+
+
+def test_agentul_iesit_in_timpul_sarcinii_e_predat_pe_loc_si_nimic_nu_ajunge_in_shell(m):
+    """Pe viu: agy a ieșit în timpul analizei; runner-ul i-a scris mai departe, iar shell-ul a executat ghiontul
+    („zsh: command not found: Dacă”). Predarea a venit abia după 4–8 minute de tăcere."""
+    m.agenti(agenti={"tui1": TUI}, rutare={"mecanic": ["tui1", "slab"]})
+    m.fals.tacuti = {"tui1"}
+
+    def iese(ctx):                                          # primește sarcina și cade imediat
+        if ctx.agent == "tui1":
+            m.fals.iesiti.add(next(p for p, v in m.fals.panouri.items() if v is ctx.pane))
+
+    m.fals.dupa_prompt = iese
+    t0 = m.ceas.time()
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    pane, tab = R.porneste("tui1", "tui1 · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "tui1", f"Citește și execută integral sarcina din {brief}.")
+    assert R.asteapta(pane, "tui1", gata, 0, brief)[0] == "inchis"
+    assert m.ceas.time() - t0 < 30 and m.fals.in_shell == []
+
+
+def test_nodul_trece_la_alt_agent_cand_agentul_iese(m):
+    m.agenti(agenti={"tui1": TUI}, rutare={"mecanic": ["tui1", "slab"]})
+    m.fals.tacuti = {"tui1"}
+    m.fals.dupa_prompt = lambda ctx: ctx.agent == "tui1" and m.fals.iesiti.add(
+        next(p for p, v in m.fals.panouri.items() if v is ctx.pane))
+    m.scrie([A])
+    assert m.run() == 0
+    assert [(e["de_la"], e["motiv"]) for e in m.ev("predare")] == [("tui1", "inchis")]
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and m.fals.in_shell == []
+
+
+def test_tabul_de_echipa_din_care_agentul_a_iesit_nu_primeste_nimic(m):
+    """Pe viu: taburile `agy` și `codex` preluate la o reluare aveau doar shell-ul în ele."""
+    m.agenti(agenti={"tui1": TUI}, rutare={"mecanic": ["tui1", "slab"]})
+    tab, pane = m.tab_echipa("tui1")
+    m.fals.iesiti = {pane}
+    m.scrie([A], echipa=["tui1"])
+    assert m.run() == 0
+    assert m.fals.in_shell == [] and m.ev("tab_fara_agent", agent="tui1")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tui1"            # agentul lucrează într-un tab nou

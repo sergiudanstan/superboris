@@ -92,6 +92,13 @@ def herdr(*a, raw=False, check=True):
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
 
 
+SHELLURI = ("zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "login")
+
+
+class AgentIesit(RuntimeError):
+    """În panou a rămas doar shell-ul: agentul a ieșit. Un mesaj trimis acolo ar fi executat ca o comandă."""
+
+
 def registru_echipe(schimba):
     """Registrul taburilor de echipă deschise de runner (`echipe.json`, lângă stare_agenti.json): pentru fiecare
     tab, agentul, spațiul herdr, rularea și procesul care îl ține. Se citește și se rescrie sub zăvor de fișier,
@@ -687,11 +694,16 @@ class Rulare:
     def ia_tab_echipa(self, agent, nid):
         with self.lock:
             e = self.echipa.get(agent)
-            if not (e and e["ocupat"] is None and self.status_pane(e["pane"]) != "inchis"):
+            if not (e and e["ocupat"] is None):
                 return None
-            e["ocupat"] = nid
-            baza = nid.split("~")[0]
-            vechi, e["ultimul"] = e.get("ultimul"), baza
+            iesit = self.status_pane(e["pane"], agent) == "inchis"
+            if not iesit:
+                e["ocupat"] = nid
+                baza = nid.split("~")[0]
+                vechi, e["ultimul"] = e.get("ultimul"), baza
+        if iesit:
+            self.scoate_din_echipa(agent, nid, "agentul a ieșit din tab")
+            return None
         cmd = self.cfg["agenti"][agent].get("reset")
         if cmd and vechi and vechi != baza:
             # nod nou în același tab: conversația veche se golește (reluările aceluiași nod o păstrează).
@@ -746,7 +758,20 @@ class Rulare:
             tmp.write_text(txt.rstrip("\n") + f'\n\n{cheie}\ntrust_level = "trusted"\n')
             tmp.replace(f)
 
+    def agent_iesit(self, pane, agent):
+        """True dacă agentul a ieșit din panou și a rămas doar shell-ul (văzut pe viu la agy și codex): tot ce i
+        s-ar trimite ar fi executat de shell ca o comandă. Nu se aplică agenților de tip `shell` (teste)."""
+        if self.kind(agent) == "shell":
+            return False
+        try:
+            fg = herdr("pane", "process-info", "--pane", pane)["process_info"]["foreground_processes"]
+        except Exception:
+            return False  # nu se poate ști: rămâne comportamentul de până acum
+        return bool(fg) and all(os.path.basename(p.get("argv0") or "").lstrip("-") in SHELLURI for p in fg)
+
     def trimite(self, pane, agent, text):
+        if self.agent_iesit(pane, agent):
+            raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})")
         if self.kind(agent) == "shell":
             herdr("pane", "run", pane, text, raw=True)
         elif self.cfg["agenti"][agent].get("lansare") == "tui":
@@ -774,11 +799,13 @@ class Rulare:
     def citeste(self, pane):
         return herdr("pane", "read", pane, "--source", "recent", "--lines", "300", raw=True, check=False)
 
-    def status_pane(self, pane):
+    def status_pane(self, pane, agent=None):
+        """Starea agentului din panou, după herdr. „inchis” și când panoul există, dar agentul a ieșit din el."""
         try:
-            return herdr("pane", "get", pane)["pane"].get("agent_status", "unknown")
+            st = herdr("pane", "get", pane)["pane"].get("agent_status", "unknown")
         except Exception:
             return "inchis"
+        return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
     def asteapta(self, pane, agent, gata, baza, brief=None, lent=None):
         t0 = ultima = time.time()
@@ -797,7 +824,7 @@ class Rulare:
                 prev, ultima = txt, time.time()
             if len(QUOTA.findall(txt)) > baza:
                 return "epuizat", txt
-            st = self.status_pane(pane)
+            st = self.status_pane(pane, agent)
             if st == "inchis":
                 return "inchis", txt
             if st == "working":
@@ -807,7 +834,10 @@ class Rulare:
             elif st != "blocked" and time.time() - ultima > 90:
                 if impins:
                     return "tacut", txt
-                self.trimite(pane, agent, ghiont)
+                try:
+                    self.trimite(pane, agent, ghiont)
+                except AgentIesit:
+                    return "inchis", txt
                 impins, ultima = True, time.time()
             elif (st != "blocked" and not devreme and time.time() - t0 > 20
                   and not (a_lucrat if st in ("idle", "done") else activ)):
@@ -815,7 +845,10 @@ class Rulare:
                 # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s.
                 # Când herdr îi știe starea, contează dacă a fost văzut lucrând: ecranul de pornire se mai
                 # mișcă și fără să fi primit sarcina (văzut la grok, 24.11.2026).
-                self.trimite(pane, agent, ghiont)
+                try:
+                    self.trimite(pane, agent, ghiont)
+                except AgentIesit:
+                    return "inchis", txt
                 devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
@@ -888,19 +921,23 @@ class Rulare:
             else:
                 text = mesaj or f"Citește și execută integral sarcina din {brief}."
             agent, pane, tab = sesiune
+            rez = None
             if not doar_asteapta:
                 baza = len(QUOTA.findall(self.citeste(pane)))
                 try:
                     self.trimite(pane, agent, text)
                 except RuntimeError as e:
-                    if self.echipa.get(agent, {}).get("tab") != tab:
+                    if self.echipa.get(agent, {}).get("tab") == tab:
+                        self.scoate_din_echipa(agent, nid, e)
+                        sesiune = None
+                        continue
+                    if not isinstance(e, AgentIesit):
                         raise
-                    self.scoate_din_echipa(agent, nid, e)
-                    sesiune = None
-                    continue
+                    rez, txt = "inchis", ""  # agentul a ieșit din tabul lui: sarcina se predă, nimic nu ajunge în shell
             doar_asteapta = False
-            rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
-                lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))
+            if rez is None:
+                rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
+                    lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))
             if rez == "gata":
                 return sesiune
             if rez == "lent":  # îi oprim tura, ca să nu lucreze în gol; înlocuitorul nu mai are limită
