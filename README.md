@@ -57,6 +57,10 @@ cd ~/code/superboris && python3 -m pytest -q
 
 Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu deschid taburi și nu consumă cotă. Orice schimbare în `graf.py` sau în hook vine cu testul ei.
 
+## Livrare
+
+Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `python3 livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie independentă a exact ultimului commit); `python3 livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
+
 ## Structură
 
 ```

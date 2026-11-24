@@ -153,6 +153,16 @@ Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci n
 | Scanerul de secrete a oprit o rulare din cauza unui fișier `.pyc`. | Scanerul sare peste cache și binare. |
 | Agentul care prelua un nod nu știa ce făcuse deja cel dinainte. | Nota de predare arată ce a produs nodul. |
 
+**v0.2.10+4 (24.11.2026), trei goluri față de practicile echipei Claude Code.**
+
+| Gol | Ce există acum |
+|---|---|
+| Livrarea skill-ului se făcea de mână (de vreo 12 ori într-o zi). | `livrare.py`: verificări, merge, instalare, etichetă, arhivă, curățenie. |
+| Schimbările la skill erau revizuite doar de autorul lor. | Comanda `/livrare` cere un revizor care primește doar diff-ul; `livrare.py` refuză un PR al cărui raport de revizie nu poartă sha-ul ultimului commit (că revizorul e alt agent ține de procedură, scriptul nu o poate dovedi). |
+| Curățarea regulilor învățate era manuală, iar retro-ul număra doar regulile. | `graf.py reguli` arată numărul, mărimea în tokeni și perechile care par înrudite; retro-ul le arată când un fișier trece de 10 reguli sau de ~1500 de tokeni; `/curata-reguli` cere inventarul cerințelor și o verificare independentă, cerință cu cerință. |
+
+Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli de dinaintea contopirii din 24.11 (commit `86edc45`), primele trei perechi după scor au fost dintre cele contopite apoi de mână, dar scorurile sunt mici (0,11–0,12): e un indiciu pentru cine curăță, nu o decizie.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 **v0.2.10+3 (24.11.2026): Windows.** Instalat pe un Windows 11 cu herdr 0.9.5 (panouri PowerShell), Git Bash și Python 3.14. Pe macOS comportamentul rămâne același.
@@ -176,7 +186,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
 - **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
 - **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
-- **Consolidarea regulilor învățate e manuală**: retro-ul doar avertizează când un fișier trece de 10 reguli. Regulile plannerului au fost contopite pe 24.11.2026 (12 → 7). O verificare independentă, cerință cu cerință, a găsit două cerințe slăbite la contopire; au fost repuse.
+- **Consolidarea regulilor învățate** o face tot un om sau Claude, după `/curata-reguli`; runner-ul doar arată ce e de făcut. Nu se știe automat care regulă „nu se mai reproduce”.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
 - **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor și se rescrie întreagă: două rulări simultane își pot pierde una alteia marcajele de cotă.
