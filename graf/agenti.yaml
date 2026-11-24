@@ -35,8 +35,8 @@ agenti:
   claude-sonnet: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
   claude:        {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
   claude-opus-xhigh: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "meta-agent (rezervă)"}
-  test_trisor:  {kind: shell, plata: test, cmd: "python3 ~/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
-  test_epuizat: {kind: shell, plata: test, cmd: "python3 ~/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
+  test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
+  test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
 # Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
 # la tokeni epuizați preia următorul (REGULA DE PREDARE).

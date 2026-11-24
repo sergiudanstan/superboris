@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
 # Instalează skill-urile `graf` și `superboris` din acest repo pentru Claude Code:
-#   1. leagă cele două foldere în ~/.claude/skills (legături simbolice spre repo);
+#   1. leagă cele două foldere în ~/.claude/skills (legături simbolice spre repo; pe Windows, joncțiuni
+#      când Windows nu permite legături simbolice);
 #   2. înregistrează hook-ul cuvântului magic în ~/.claude/settings.json (cu o copie de siguranță).
 # Se poate rula de oricâte ori: a doua oară nu mai schimbă nimic. Nu șterge și nu suprascrie nimic.
 set -euo pipefail
+# fișierele și mesajele sunt UTF-8; pe Windows Python ar folosi altfel cp1252 (diacriticele din settings.json, „adăugat”)
+export PYTHONUTF8=1
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Pe Windows (Git Bash), `ln -s` fără Developer Mode copiază folderul în loc să-l lege: copia n-ar mai primi
+# schimbările din repo. Se încearcă o legătură simbolică adevărată, apoi o joncțiune (nu cere drepturi de admin).
+leaga() {
+        case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*)
+                MSYS=winsymlinks:nativestrict ln -s "$1" "$2" 2>/dev/null ||
+                        T="$(cygpath -w "$2")" R="$(cygpath -w "$1")" powershell.exe -NoProfile -NonInteractive \
+                                -Command 'New-Item -ItemType Junction -Path $env:T -Target $env:R | Out-Null'
+                [ -L "$2" ] || { echo "refuz:  nu am putut lega $2 (nici legătură simbolică, nici joncțiune)." >&2; exit 1; }
+                ;;
+        *) ln -s "$1" "$2" ;;
+        esac
+}
 CLAUDE="$HOME/.claude"
 SETTINGS="$CLAUDE/settings.json"
 mkdir -p "$CLAUDE/skills"
@@ -37,7 +54,7 @@ for s in graf superboris; do
                 echo "refuz:  $tinta există și nu e o legătură. Mută-l (de exemplu în $tinta.vechi) și rulează din nou." >&2
                 exit 1
         fi
-        ln -s "$REPO/$s" "$tinta"
+        leaga "$REPO/$s" "$tinta"
         echo "legat:  $tinta -> $REPO/$s"
 done
 

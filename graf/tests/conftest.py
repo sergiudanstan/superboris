@@ -112,6 +112,7 @@ class HerdrFals:
         self.morti = set()       # panouri în care agentul nu mai există: orice mesaj trimis acolo dă agent_not_found
         self.iesiti = set()      # panouri din care agentul a ieșit: a rămas shell-ul, care ar executa orice text primit
         self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
+        self.shell = "zsh"       # argv0 al shell-ului rămas (pe Windows herdr dă calea întreagă, cu .exe)
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
@@ -160,7 +161,7 @@ class HerdrFals:
             return p["text"]
         if c == ("pane", "process-info"):
             pane = self._opt(a, "--pane")
-            return {"process_info": {"foreground_processes": [{"argv0": "zsh" if pane in self.iesiti
+            return {"process_info": {"foreground_processes": [{"argv0": self.shell if pane in self.iesiti
                                                                else self.panouri[pane]["agent"]}]}}
         if c in (("pane", "run"), ("agent", "prompt"), ("pane", "send-text")) and a[2] in self.iesiti:
             self.in_shell.append((a[2], a[3]))
@@ -213,7 +214,7 @@ class HerdrFals:
         p["primit"] = True
         p.pop("stare", None)     # o sarcină nouă: agentul lucrează din nou
         bp = Path(m[1])
-        brief = bp.read_text()
+        brief = bp.read_text(encoding="utf-8")
         fel, nod, nr = fel_brief(bp.name)
         agent = p["agent"]
         self.prompturi.append((agent, fel, nod, bp.name))
@@ -235,8 +236,8 @@ class HerdrFals:
                 semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
             else:
                 rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
-                rasp.write_text(self._raspuns(fel, nod, ctx))
-            gata.write_text(semn + "\n")
+                rasp.write_text(self._raspuns(fel, nod, ctx), encoding="utf-8")
+            gata.write_text(semn + "\n", encoding="utf-8")
             p["text"] += f"\n{semn} {nod}\n"
 
         if self.retine and self.retine(ctx):
@@ -267,9 +268,9 @@ class HerdrFals:
                 f = ctx.dir / rel
                 f.parent.mkdir(parents=True, exist_ok=True)
                 if f.parent.name == "analiza" and f.name in MOSTRE:
-                    f.write_text(MOSTRE[f.name])  # raport de analiză valid
+                    f.write_text(MOSTRE[f.name], encoding="utf-8")  # raport de analiză valid
                 elif not f.exists():
-                    f.write_text("ok\n")
+                    f.write_text("ok\n", encoding="utf-8")
 
     def brieful(self, fel, nod):
         """Numele briefurilor trimise pentru (fel, nod), în ordine."""
@@ -287,7 +288,7 @@ class Mediu:
 
     def scrie(self, noduri, **rulare):
         r = {"nume": "t", "dir": str(self.dir), "echipa": [], "critic_final": False, "meta": "niciodata", **rulare}
-        self.gfile.write_text(yaml.safe_dump({"rulare": r, "noduri": noduri}, allow_unicode=True, sort_keys=False))
+        self.gfile.write_text(yaml.safe_dump({"rulare": r, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
         return self.gfile
 
     def run(self, cmd="run"):
@@ -310,35 +311,35 @@ class Mediu:
         tab, pane = t["tab"]["tab_id"], t["root_pane"]["pane_id"]
         self.fals.panouri[pane]["pornit"] = True
         f = self.skill / "echipe.json"
-        reg = json.loads(f.read_text()) if f.exists() else {}
+        reg = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
         reg[tab] = {"agent": agent, "ws": "wT", "dir": str(dir_ or self.dir), "pid": pid or os.getpid()}
-        f.write_text(json.dumps(reg))
+        f.write_text(json.dumps(reg), encoding="utf-8")
         return tab, pane
 
     def ev(self, nume=None, **filtru):
         f = self.gd / "log" / "evenimente.jsonl"
-        ev = [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+        ev = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
         return [e for e in ev if (nume is None or e["ev"] == nume) and all(e.get(k) == v for k, v in filtru.items())]
 
     def stare(self):
-        return json.loads((self.gd / "stare.json").read_text())
+        return json.loads((self.gd / "stare.json").read_text(encoding="utf-8"))
 
     def brief(self, nume):
-        return (self.gd / "briefs" / nume).read_text()
+        return (self.gd / "briefs" / nume).read_text(encoding="utf-8")
 
     def agenti(self, **schimbari):
         """Rescrie agenti.yaml al skill-ului de test (ex.: rutare={'judecata': [...]})."""
-        cfg = yaml.safe_load((self.skill / "agenti.yaml").read_text())
+        cfg = yaml.safe_load((self.skill / "agenti.yaml").read_text(encoding="utf-8"))
         for cheie, val in schimbari.items():
             cfg[cheie].update(val)
-        (self.skill / "agenti.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+        (self.skill / "agenti.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
 @pytest.fixture
 def m(tmp_path, monkeypatch):
     skill = tmp_path / "skill"
     shutil.copytree(GRAF / "templates", skill / "templates")
-    (skill / "agenti.yaml").write_text(AGENTI)
+    (skill / "agenti.yaml").write_text(AGENTI, encoding="utf-8")
     fals = HerdrFals()
     monkeypatch.setattr(graf, "SKILL", skill)
     monkeypatch.setattr(graf, "herdr", fals)
@@ -351,6 +352,7 @@ def m(tmp_path, monkeypatch):
                   "MISTRAL_API_KEY"):
         monkeypatch.delenv(cheie, raising=False)  # politica de cost exclude agenții cu cheie API în mediu
     monkeypatch.setenv("HOME", str(tmp_path / "acasa"))  # nimic din ~/.codex, ~/.gemini sau ~/.local nu e atins
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "acasa"))  # pe Windows `~` vine din USERPROFILE, nu din HOME
     mediu = Mediu(tmp_path, fals, skill)
     mediu.ceas = ceas
     return mediu
