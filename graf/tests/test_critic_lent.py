@@ -8,16 +8,20 @@ A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "ver
 BETA = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "beta"}
 
 
-def tine(m, agent, fel, pana_la=None):
-    """Agentul lucrează la sarcinile de felul `fel` fără să răspundă: mereu, sau până la secunda virtuală `pana_la`."""
+B = {"id": "b", "tip": "cod", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"], "verificare": "test -f b.txt"}
+
+
+def tine(m, agent, fel, pana_la=None, nod=None):
+    """Agentul lucrează la sarcinile de felul `fel` (ale nodului `nod`, dacă e dat) fără să răspundă:
+    mereu, sau până la secunda virtuală `pana_la`."""
     m.fals.stare_agent[agent] = "working"
     vechi = m.fals.retine or (lambda ctx: False)
-    m.fals.retine = lambda ctx: vechi(ctx) or (ctx.fel == fel and ctx.agent == agent and (
+    m.fals.retine = lambda ctx: vechi(ctx) or (ctx.fel == fel and ctx.agent == agent and nod in (None, ctx.nod) and (
         pana_la is None or m.ceas.time() - m.ceas.t0 < pana_la))
 
 
-def ruleaza(m, nod=A, **rulare):
-    m.scrie([nod], **rulare)
+def ruleaza(m, *noduri, **rulare):
+    m.scrie(list(noduri) or [A], **rulare)
     assert m.run() == 0
     return [(e["nod"], e["de_la"], e["motiv"]) for e in m.ev("predare")], [e["critic"] for e in m.ev("critic_aprobat")]
 
@@ -39,6 +43,16 @@ def test_si_criticul_de_plan_prea_lent_e_inlocuit_fara_sa_ia_agentul_celuilalt(m
     assert predari == [("_plan~critic1", "mediu", "lent")]
     assert {e["perspectiva"]: e["critic"] for e in m.ev("critic_aprobat", nod="_plan")} == {
         "corectitudine": "slab", "sistem": "tare"}
+
+
+def test_criticul_lent_ramas_pe_sarcina_isi_pastreaza_agentul_fata_de_celalalt_critic(m):
+    m.agenti(rutare={"rapid": []})                          # nimeni nu poate prelua: „mediu” lucrează 20 de minute
+    tine(m, "mediu", "critic_plan", 1200)
+    m.fals.epuizati = {"slab"}                              # celălalt critic rămâne fără tokeni abia în minutul 10
+    tine(m, "slab", "critic_plan", 600)
+    ruleaza(m, sarcina="Fă un modul care adună două numere.", revizie_plan=True)
+    assert {e["perspectiva"]: e["critic"] for e in m.ev("critic_aprobat", nod="_plan")} == {
+        "corectitudine": "tare", "sistem": "mediu"}        # la predare, „slab” n-a primit agentul încă ocupat
 
 
 @pytest.mark.parametrize("rapid", [[], ["slab"], ["mediu"]])  # lanț gol; doar builderul; doar agentul lent însuși
@@ -84,6 +98,38 @@ def test_tasta_de_oprire_vine_din_agenti_yaml(m):
     tine(m, "mediu", "critic")
     ruleaza(m)
     assert ("mediu", "ctrl+c") in m.fals.taste and ("mediu", "esc") not in m.fals.taste
+
+
+# ---------- după prima oprire, rularea ține minte cine e lent ----------
+def test_agentul_oprit_nu_mai_primeste_critici_in_rularea_aceea(m):
+    tine(m, "mediu", "critic")                              # ar fi lent și la al doilea nod, dar nu mai e întrebat
+    assert ruleaza(m, A, B) == ([("a~critic0", "mediu", "lent")], ["tare", "tare"])
+
+
+def test_agentul_oprit_mai_e_folosit_cand_nu_e_alt_critic(m):
+    m.agenti(rutare={"critic": ["slab", "mediu", "tare"], "rapid": ["tare"]})
+    tine(m, "mediu", "critic", nod="a")
+
+    def tare_ramane_fara_tokeni(ctx):                       # după primul nod, singurul critic rămas e cel lent
+        if (ctx.fel, ctx.nod) == ("builder", "b"):
+            m.fals.epuizati.add("tare")
+
+    m.fals.dupa_prompt = tare_ramane_fara_tokeni
+    assert ruleaza(m, A, B) == ([("a~critic0", "mediu", "lent"), ("b~critic0", "tare", "epuizat")], ["tare", "mediu"])
+
+
+def test_agentul_oprit_nu_e_socotit_inlocuitor_rapid(m):
+    m.agenti(rutare={"rapid": ["mediu", "tare"]})
+    tine(m, "mediu", "critic", nod="a")
+    tine(m, "tare", "critic", 1500, nod="b")                # lent și el la al doilea nod; singurul „rapid” liber e
+    assert ruleaza(m, A, B) == ([("a~critic0", "mediu", "lent")], ["tare", "tare"])   # cel oprit: rămâne pe sarcină
+
+
+def test_cand_agentii_rapizi_se_termina_critica_revine_la_lantul_obisnuit(m):
+    m.agenti(rutare={"rapid": ["tare"]})
+    tine(m, "mediu", "critic")
+    m.fals.epuizati = {"tare"}                              # înlocuitorul n-are tokeni: preia „jude”, din lanțul `critic`
+    assert ruleaza(m) == ([("a~critic0", "mediu", "lent"), ("a~critic0", "tare", "epuizat")], ["jude"])
 
 
 def test_limita_ajunge_si_la_criticul_analizei(m):

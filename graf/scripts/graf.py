@@ -251,7 +251,7 @@ def graf_analiza(gfile):
                       depinde_de=[f"an_{l}" for l in LENTILE]))
     rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
               "revizie_plan": False, "critic_final": False, "meta": "niciodata",
-              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod") if c in r}}
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic") if c in r}}
     g = ad / "graf.yaml"
     g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False))
     return g
@@ -283,6 +283,8 @@ class Rulare:
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
+        self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
+        self.lenti = set()  # agenții opriți pentru lentoare în această rulare
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
@@ -461,7 +463,7 @@ class Rulare:
 
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
-        pref = n.get("agenti") if tip != "critic" else None
+        pref = n.get("agenti") if tip not in ("critic", "rapid") else None
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
@@ -475,17 +477,18 @@ class Rulare:
             if not fara_familii:
                 return None
 
-    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=()):
+    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True):
         """Ca `alege`, pentru sarcini care rulează în paralel și trebuie judecate de agenți diferiți.
         `grup` = {sarcină: agentul ei}: `nid` nu primește niciodată agentul altei sarcini din grup și,
         cât există alternativă, nici familia lui. Alegerea și notarea ei se fac împreună, sub lacăt;
-        altfel două fire ar alege același agent."""
+        altfel două fire ar alege același agent. `noteaza=False` doar întreabă cine ar fi ales."""
         with self.lock:
-            grup.pop(nid, None)
-            altii = set(grup.values())
+            altii = {a for i, a in grup.items() if i != nid}
             agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii})
-            if agent:
-                grup[nid] = agent
+            if noteaza:
+                grup.pop(nid, None)
+                if agent:
+                    grup[nid] = agent
             return agent
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
@@ -670,6 +673,12 @@ class Rulare:
         else:
             herdr("agent", "prompt", pane, text, raw=True)
 
+    def intrerupe(self, pane, agent):
+        """Oprește tura în curs a agentului, fără să-i închidă sesiunea: Esc, sau tasta `intrerupe` din
+        agenti.yaml (grok: Ctrl+C)."""
+        herdr("pane", "send-keys", pane, self.cfg["agenti"][agent].get("intrerupe", "esc"), raw=True, check=False)
+        time.sleep(3)
+
     def citeste(self, pane):
         return herdr("pane", "read", pane, "--source", "recent", "--lines", "300", raw=True, check=False)
 
@@ -679,7 +688,7 @@ class Rulare:
         except Exception:
             return "inchis"
 
-    def asteapta(self, pane, agent, gata, baza, brief=None):
+    def asteapta(self, pane, agent, gata, baza, brief=None, lent=None):
         t0 = ultima = time.time()
         impins, devreme, activ, prev = False, False, False, None
         ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
@@ -689,7 +698,8 @@ class Rulare:
             if gata.exists():
                 return "gata", ""
             txt = self.citeste(pane)
-            if txt != prev:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
+            misca = txt != prev
+            if misca:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
                 activ = activ or prev is not None
                 prev, ultima = txt, time.time()
             if len(QUOTA.findall(txt)) > baza:
@@ -713,6 +723,8 @@ class Rulare:
                 devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
+            if lent and (misca or st == "working") and lent(time.time() - t0):
+                return "lent", txt  # lucrează, dar a rămas mult în urmă (un agent tăcut ține de regula de mai sus)
 
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
@@ -730,13 +742,28 @@ class Rulare:
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
         (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
-        `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent)."""
+        `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
+        Un critic care lucrează de peste `timp_critic` secunde e oprit și predat primului agent liber din
+        lanțul `rapid` (codex sau claude); dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu
+        mai primește critici în rularea aceea, cât timp există altul."""
         exclude, preluare = set(exclude), None
+        lant, limita = tip, self.timp_critic if tip == "critic" else 0
+
+        def alege(lant, exclude, noteaza=True):
+            def unul(exclude):
+                return (self.alege(n, lant, exclude, fara_familii) if grup is None
+                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza))
+            if tip != "critic":
+                return unul(exclude)
+            # cei opriți pentru lentoare: niciodată ca înlocuitori rapizi; critici doar dacă nu mai e altul
+            return unul(exclude | self.lenti) or (unul(exclude) if lant != "rapid" else None)
         Path(gata).unlink(missing_ok=True)  # un „gata” rămas de la o încercare veche (nod reluat) ar păcăli așteptarea
         while True:
             if sesiune is None:
-                agent = (self.alege(n, tip, exclude, fara_familii) if grup is None
-                         else self.alege_in_grup(grup, nid, n, tip, exclude, fara_familii))
+                agent = alege(lant, exclude)
+                if not agent and lant != tip:  # agenții rapizi s-au terminat: înapoi la lanțul obișnuit
+                    lant = tip
+                    agent = alege(lant, exclude)
                 if not agent:
                     self.log(nid, "niciun_agent_disponibil", tip=tip)
                     return None
@@ -758,9 +785,14 @@ class Rulare:
             agent, pane, tab = sesiune
             baza = len(QUOTA.findall(self.citeste(pane)))
             self.trimite(pane, agent, text)
-            rez, txt = self.asteapta(pane, agent, gata, baza, brief)
+            rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
+                lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))
             if rez == "gata":
                 return sesiune
+            if rez == "lent":  # îi oprim tura, ca să nu lucreze în gol; înlocuitorul nu mai are limită
+                self.intrerupe(pane, agent)
+                self.lenti.add(agent)
+                lant, limita = "rapid", 0
             pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
             if pe_ecran:
                 rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
