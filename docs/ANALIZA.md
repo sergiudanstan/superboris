@@ -110,6 +110,8 @@ Pilot pe integrarea reală, într-un repo de probă, cu codex pornit în sandbox
 
 **v0.2.3 (24.11.2026):** Gemini (`agy-hydrogen`) a intrat în lanțul `rapid`, înaintea Claude-ului: a fost cel mai rapid critic din rulările reale, iar la un nod construit de codex și la cei doi critici ai planului păstrează critica într-o altă familie de model.
 
+**v0.2.4 (24.11.2026):** lentilele analizei pornesc pe codex (cerințe), Gemini (tehnic) și vibe (risc); grok a trecut rezervă. În proba cu robotul five-bar, grok a stat peste 5 minute pe lentila de cerințe, iar claude a scris-o apoi în 1 min 12 s. vibe, gratuit, n-a mai fost încercat ca analist: forma raportului e verificată automat, iar sinteza are critic.
+
 Înlocuirea unui critic lent n-a fost încă văzută într-o rulare întreagă pe viu: sunt probate pe viu pornirea în paralel și oprirea turei, iar restul e acoperit de teste pe herdr fals.
 
 ## 5. Ce a rămas
