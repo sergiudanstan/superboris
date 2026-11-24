@@ -1,4 +1,4 @@
-"""Un critic prea lent e oprit, iar sarcina lui trece la un agent rapid (lanțul `rapid`: codex sau claude)."""
+"""Un critic prea lent e oprit, iar sarcina lui trece la un agent rapid (lanțul `rapid`: codex, Gemini sau claude)."""
 import json
 
 import pytest
@@ -186,7 +186,11 @@ def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
     assert [e["critic"] for e in ev if e["ev"] == "critic_aprobat"] == ["tare"]
 
 
-def test_lantul_rapid_are_doar_codex_si_claude_iar_grok_se_opreste_cu_ctrl_c():
+def test_lantul_rapid_are_codex_gemini_si_claude_iar_grok_se_opreste_cu_ctrl_c():
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text())
-    assert {cfg["agenti"][a]["kind"] for a in cfg["rutare"]["rapid"]} == {"codex", "claude"}
+    rapid = cfg["rutare"]["rapid"]
+    assert [cfg["agenti"][a]["kind"] for a in rapid] == ["codex", "codex", "agy", "claude", "claude"]
+    # la un nod construit de codex preia Gemini, înaintea Claude-ului utilizatorului
+    assert next(a for a in rapid if cfg["agenti"][a]["kind"] != "codex") == "agy-hydrogen"
+    assert "gemini" in cfg["agenti"]["agy-hydrogen"]["args"][-1]
     assert cfg["agenti"]["grok"]["intrerupe"] == "ctrl+c"

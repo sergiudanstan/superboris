@@ -108,6 +108,8 @@ Pilot pe integrarea reală, într-un repo de probă, cu codex pornit în sandbox
 
 **v0.2.2 (24.11.2026)**, după o a doua recenzie independentă: verdictul criticului de sistem ține acum și de textul sarcinii; `retro.md` nu mai arată ca valabil un verdict care nu mai acoperă graful; un critic lent a cărui tură nu se oprește la tastă rămâne pe sarcină, iar un verdict scris chiar în timpul opririi rămâne al lui. La înlocuire, un agent rapid din aceeași familie cu builderul e acceptat doar când niciunul din altă familie nu e liber.
 
+**v0.2.3 (24.11.2026):** Gemini (`agy-hydrogen`) a intrat în lanțul `rapid`, înaintea Claude-ului: a fost cel mai rapid critic din rulările reale, iar la un nod construit de codex și la cei doi critici ai planului păstrează critica într-o altă familie de model.
+
 Înlocuirea unui critic lent n-a fost încă văzută într-o rulare întreagă pe viu: sunt probate pe viu pornirea în paralel și oprirea turei, iar restul e acoperit de teste pe herdr fals.
 
 ## 5. Ce a rămas
