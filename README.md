@@ -59,7 +59,7 @@ Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu de
 
 ## Livrare
 
-Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `python3 livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie mai nouă decât ultimul commit); `python3 livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
+Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `python3 livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie independentă a exact ultimului commit); `python3 livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
 
 ## Structură
 

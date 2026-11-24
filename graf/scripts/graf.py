@@ -2093,7 +2093,9 @@ def main(a):
             sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
         print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
-    if cmd == "reguli" and len(a) == 1:
+    if cmd == "reguli":
+        if len(a) != 1:
+            sys.exit(__doc__)
         randuri, de_facut = raport_reguli()
         print("\n".join(randuri))
         sys.exit(2 if de_facut else 0)

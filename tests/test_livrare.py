@@ -7,21 +7,31 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import livrare  # noqa: E402
 
-COMMIT = "2026-11-24T08:00:00Z"
+SHA = "a" * 40
 
 
-def test_revizia_trebuie_sa_fie_dupa_ultimul_commit():
-    veche = {"body": "## Revizie independentă\nfără probleme", "createdAt": "2026-11-24T07:59:59Z"}
-    noua = {**veche, "createdAt": "2026-11-24T08:05:00Z"}
-    alta = {"body": "arată bine", "createdAt": "2026-11-24T09:00:00Z"}
-    assert not livrare.revizie_proaspata([], COMMIT)
-    assert not livrare.revizie_proaspata([veche, alta], COMMIT)
-    assert livrare.revizie_proaspata([veche, alta, noua], COMMIT)
+def com(text):
+    return {"body": text, "createdAt": "2026-11-24T09:00:00Z"}
 
 
-def test_o_mentiune_a_reviziei_in_text_nu_tine_loc_de_revizie():
-    c = {"body": "urmează ## Revizie independentă", "createdAt": "2026-11-24T09:00:00Z"}
-    assert not livrare.revizie_proaspata([c], COMMIT)
+def test_revizia_trebuie_sa_fie_a_exact_acestui_commit():
+    alt = com(f"## Revizie independentă\nRevizuit: {'b' * 40}\nfără probleme")
+    bun = com(f"## Revizie independentă\n\nRevizuit: {SHA}\n\nfără probleme")
+    assert not livrare.revizuit([], SHA)
+    assert not livrare.revizuit([alt, com("arată bine")], SHA)
+    assert livrare.revizuit([alt, bun], SHA)
+
+
+def test_o_mentiune_in_text_nu_tine_loc_de_revizie():
+    assert not livrare.revizuit([com(f"urmează ## Revizie independentă\nRevizuit: {SHA}")], SHA)
+    assert not livrare.revizuit([com(f"## Revizie independentă\nnu am Revizuit: {SHA}")], SHA)
+    assert not livrare.revizuit([com(f"## Revizie independentă\nRevizuit: {SHA}0")], SHA)
+
+
+def test_versiunea_trebuie_sa_creasca_nu_doar_sa_difere():
+    assert livrare.ordine("0.2.10+4") > livrare.ordine("0.2.10+3")
+    assert livrare.ordine("0.2.11") > livrare.ordine("0.2.10+4")
+    assert not livrare.ordine("0.2.9") > livrare.ordine("0.2.10")
 
 
 def test_secretul_se_cauta_doar_in_randurile_adaugate():
@@ -29,6 +39,7 @@ def test_secretul_se_cauta_doar_in_randurile_adaugate():
     diff = f"--- a/x.py\n+++ b/x.py\n-vechi = '{cheie}'\n context\n+nou = 1\n"
     assert livrare.secrete(diff) == []
     assert len(livrare.secrete(diff + f"+cheie = '{cheie}'\n")) == 1
+    assert len(livrare.secrete(f"+++cheie = '{cheie}'\n")) == 1  # un rând adăugat care începe cu ++, nu un antet
 
 
 def test_fisierele_mari_urmarite_de_git_sunt_gasite(tmp_path):
