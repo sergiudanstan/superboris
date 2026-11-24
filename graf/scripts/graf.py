@@ -11,6 +11,7 @@
   graf.py valideaza <fragment.yaml>   validează nodurile propuse de un planner
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
+  graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -1982,13 +1983,12 @@ class Rulare:
             if v.get("epuizat_pana", "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
-        # regulile învățate intră în fiecare brief: peste ~10 pe rol se diluează
-        multe = [(f.name, sum(l.startswith("- ") for l in f.read_text(encoding="utf-8").splitlines()))
-                 for f in sorted((SKILL / "templates").glob("reguli_*.md")) if f.name != "reguli_securitate.md"]
-        multe = [f"- `{nume}`: {n} reguli. Contopește-le pe cele înrudite și scoate ce nu se mai reproduce."
-                 for nume, n in multe if n > 10]
-        if multe:
-            L += ["\n## Reguli învățate de consolidat"] + multe
+        # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează
+        randuri, de_facut = raport_reguli()
+        if de_facut:
+            L += ["\n## Reguli învățate de consolidat"] + randuri + [
+                "\nContopește-le pe cele înrudite și scoate ce nu se mai reproduce (procedura: comanda `/curata-reguli` "
+                "din repo; fiecare cerință veche se regăsește în cele noi sau e scoasă cu motiv)."]
         (self.gd / "retro.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
     def mermaid(self):
@@ -2023,6 +2023,31 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     R.stare["sarcina"] = sarcina
     print(f"graf: {gd / 'graf.yaml'}", flush=True)
     return R.run()
+
+
+REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.10
+
+
+def raport_reguli(folder=None):
+    """Starea regulilor învățate, pe fișier: câte sunt, cât ocupă în fiecare brief (tokeni, aproximat la 4 caractere)
+    și perechile care împart cele mai multe cuvinte (candidate de contopit; e un indiciu, nu o judecată: două reguli
+    înrudite pot folosi cuvinte diferite). Întoarce (rânduri de raport, fișiere de consolidat)."""
+    L, de_facut = [], []
+    for f in sorted(Path(folder or SKILL / "templates").glob("reguli_*.md")):
+        if f.name == "reguli_securitate.md":  # scrise de mână, nu învățate
+            continue
+        R = [l[2:] for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("- ")]
+        tokeni = sum(len(r) for r in R) // 4
+        mult = len(R) > REGULI_MAX or tokeni > TOKENI_MAX
+        L.append(f"- `{f.name}`: {len(R)} reguli, ~{tokeni} tokeni" + (" — de consolidat" if mult else ""))
+        if mult:
+            de_facut.append(f.name)
+        W = [set(re.findall(r"[^\W\d_]{5,}", re.sub(r"_\([^)]*\)_\s*$", "", r).lower())) for r in R]
+        perechi = sorted(((len(W[i] & W[j]) / max(1, len(W[i] | W[j])), i, j)
+                          for i in range(len(R)) for j in range(i + 1, len(R))), reverse=True)
+        L += [f"  - înrudite ({s:.2f}): regula {i + 1} „{R[i][:60]}…” și regula {j + 1} „{R[j][:60]}…”"
+              for s, i, j in perechi[:5] if s >= INRUDITE]
+    return L, de_facut
 
 
 def main(a):
@@ -2068,6 +2093,10 @@ def main(a):
             sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
         print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
+    if cmd == "reguli" and len(a) == 1:
+        randuri, de_facut = raport_reguli()
+        print("\n".join(randuri))
+        sys.exit(2 if de_facut else 0)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
         R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
