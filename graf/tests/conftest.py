@@ -183,6 +183,8 @@ class HerdrFals:
         if c == ("pane", "send-keys"):
             p = self.panouri[a[2]]
             self.taste += [(p["agent"], k) for k in a[3:]]
+            if p.get("blocat") and "esc" in a[3:] and "esc skip" in p["text"]:  # dialogul se închide cu Esc
+                p["blocat"], p["text"] = False, ""
             opriri = [k for k in a[3:] if k in ("esc", "ctrl+c")]
             if len(opriri) >= (2 if p["agent"] in self.dublu else 1) and p["agent"] not in self.surzi:  # tura se oprește
                 ale_lui = [x for x in self._retinute if x[0].pane is p]
@@ -194,13 +196,20 @@ class HerdrFals:
             return {}
         if c == ("agent", "start"):
             p = self.panouri[self._opt(a, "--pane")]
+            if p["pornit"]:  # ca herdr: numele e deja al agentului pornit în panou, chiar dacă stă într-un dialog
+                raise RuntimeError('herdr: {"error":{"code":"agent_name_taken","message":"agent name is already used; '
+                                   'candidates: pane_id=%s status=Blocked"}}' % a[a.index("--pane") + 1])
             erori = self.erori_start.get(p["agent"], [])
             if erori:
                 cod = erori.pop(0)
+                if cod == "agent_not_ready":  # agentul a pornit, dar e blocat într-un dialog de pornire
+                    p["pornit"] = p["blocat"] = True
                 mesaj = "agent target pane is not an available shell" if cod == "agent_pane_busy" else f"eroare {cod}"
                 raise RuntimeError(f'herdr: {{"error":{{"code":"{cod}","message":"{mesaj}"}}}}')
             p["pornit"] = True
             p["comanda"] = " ".join(a[a.index("--") + 1:])
+        if c == ("agent", "wait") and self.panouri.get(a[2], {}).get("blocat"):
+            raise RuntimeError('herdr: {"error":{"code":"timeout","message":"timed out waiting for agent state"}}')
         return {}  # agent wait / send-keys
 
     # ----- agentul scriptat -----
