@@ -821,8 +821,22 @@ class Rulare:
                             herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
                             self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
                             break
+                        if "agent_not_ready" in str(e):
+                            # Agentul a pornit, dar stă într-un dialog. O a doua pornire ar da `agent_name_taken`
+                            # (numele e deja al lui) și ar ascunde cauza: se închide dialogul cunoscut, apoi se așteaptă.
+                            ecran = self.citeste(pane)
+                            if re.search(r"Update available", ecran) and re.search(r"esc\W+skip", ecran, re.I):
+                                # codex propune o actualizare: se sare (Esc). „Update now” ar rula un script din rețea.
+                                herdr("pane", "send-keys", pane, "esc", raw=True)
+                                self.log(eticheta, "actualizare_sarita", agent=agent)
+                            try:
+                                herdr("agent", "wait", pane, "--until", "idle", "--timeout", "60000")
+                            except RuntimeError:
+                                coada = " | ".join(l.strip() for l in self.citeste(pane).splitlines() if l.strip())[-200:]
+                                raise RuntimeError(f"{agent} a rămas blocat la pornire; pe ecran: {coada}") from e
+                            break
                         # într-un tab abia creat, shell-ul poate să nu fi ajuns încă la prompt: mai încearcă
-                        if incercare < 2 and re.search(r"agent_pane_busy|agent_not_ready|not an available shell", str(e)):
+                        if incercare < 2 and re.search(r"agent_pane_busy|not an available shell", str(e)):
                             time.sleep(3)
                             continue
                         raise
