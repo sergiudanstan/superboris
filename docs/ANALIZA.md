@@ -142,12 +142,24 @@ Tot în v0.2.5, din ce au măsurat și scris patru agenți Claude: taburile echi
 
 Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci nu mai sunt refolosite: rămân deschise până le închide cineva.
 
+**v0.2.10+2 (24.11.2026), tot din rulările de pe viu.** Șapte rulări au fost urmărite, fără nicio intervenție în ele.
+
+| Ce s-a văzut | Ce face runner-ul acum |
+|---|---|
+| Agenții nu au aceeași viteză: vibe, ca analist de risc, a fost oprit ca „lent” în patru rulări din patru; o dată era aproape gata, la 312 s. | Limita se adaptează: runner-ul ține minte duratele pe agent, limita e cel puțin de trei ori mediana celui mai rapid agent, iar un agent care a scris deja fișierul cerut nu mai e oprit. Agenții măsurați ca lenți trec la coada lanțurilor `critic`, `analiza` și `rapid`. |
+| TUI-ul agy a ieșit, iar îndemnurile runner-ului au fost executate de zsh. | Agentul ieșit din tab e recunoscut pe loc; într-un shell nu mai ajunge nimic. |
+| codex și-a atins limita de 5 ore, iar fiecare rulare a redescoperit-o pe fiecare variantă de model. | Cheia `cota` leagă agenții de pe același abonament: unul epuizat îi marchează pe toți. |
+| opencode a pornit un nod pe o conversație veche, de 682 de mii de tokeni. | Tabul de echipă al unui agent fără comandă de golire e închis și înlocuit, nu refolosit. |
+| Scanerul de secrete a oprit o rulare din cauza unui fișier `.pyc`. | Scanerul sare peste cache și binare. |
+| Agentul care prelua un nod nu știa ce făcuse deja cel dinainte. | Nota de predare arată ce a produs nodul. |
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 ## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
-- **grok, agy și opencode nu au comandă de golire a contextului**: un tab de echipă al lor, preluat de la altă pornire, își păstrează conversația. La codex, claude, qwen și vibe tabul preluat e golit.
+- **grok, agy și opencode nu au comandă de golire a contextului**: în aceeași rulare, tabul lor de echipă își păstrează conversația de la un nod la altul. De la altă pornire, tabul e înlocuit (din 0.2.10+2).
+- **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
 - **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
 - **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
