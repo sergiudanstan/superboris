@@ -110,6 +110,8 @@ class HerdrFals:
         self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
         self.dublu = set()       # agenți care se opresc doar la două taste de oprire trimise împreună (ca opencode)
         self.morti = set()       # panouri în care agentul nu mai există: orice mesaj trimis acolo dă agent_not_found
+        self.iesiti = set()      # panouri din care agentul a ieșit: a rămas shell-ul, care ar executa orice text primit
+        self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
@@ -156,6 +158,13 @@ class HerdrFals:
             if p["agent"] in self.ecran_miscator and not p.get("primit"):
                 p["text"] += "."
             return p["text"]
+        if c == ("pane", "process-info"):
+            pane = self._opt(a, "--pane")
+            return {"process_info": {"foreground_processes": [{"argv0": "zsh" if pane in self.iesiti
+                                                               else self.panouri[pane]["agent"]}]}}
+        if c in (("pane", "run"), ("agent", "prompt"), ("pane", "send-text")) and a[2] in self.iesiti:
+            self.in_shell.append((a[2], a[3]))
+            return ""
         if c in (("pane", "run"), ("agent", "prompt"), ("pane", "send-text")) and a[2] in self.morti:
             raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
         if c == ("pane", "run"):
