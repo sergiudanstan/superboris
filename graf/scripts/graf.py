@@ -583,6 +583,7 @@ class Rulare:
         except Exception as e:
             self.log("_echipa", "eroare_listare", err=str(e)[:200])
             existente, panouri = {}, {}
+        preluati, de_pornit = {}, []
         for a in self.echipa_cfg:
             if a in self.echipa:
                 continue
@@ -592,16 +593,35 @@ class Rulare:
                          if v.get("epuizat_pana") else "indisponibil")
                 continue
             if a in existente and existente[a] in panouri:
-                self.echipa[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None}
+                preluati[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None}
                 self.log("_echipa", "preluat", agent=a, tab=existente[a])
                 continue
+            de_pornit.append(a)
+        # taburile noi se deschid în același timp: pornirea fiecăruia are așteptări fixe (agy, vibe ~12 s)
+        rezultat = {}
+
+        def deschide(a):
             try:
-                pane, tab = self.porneste(a, a)
+                rezultat[a] = self.porneste(a, a)
+            except Exception as e:
+                rezultat[a] = e
+
+        fire = [threading.Thread(target=deschide, args=(a,), daemon=True) for a in de_pornit]
+        for f in fire:
+            f.start()
+        for f in fire:
+            f.join()
+        # înregistrarea se face în ordinea din rulare.echipa, oricare ar fi ordinea în care au terminat firele
+        for a in self.echipa_cfg:
+            if a in preluati:
+                self.echipa[a] = preluati[a]
+            elif isinstance(rezultat.get(a), Exception):
+                self.nu_pornesc.add(a)
+                self.log("_echipa", "pornire_esuata", agent=a, err=str(rezultat[a])[:200])
+            elif a in rezultat:
+                pane, tab = rezultat[a]
                 self.echipa[a] = {"pane": pane, "tab": tab, "ocupat": None}
                 self.log("_echipa", "deschis", agent=a, tab=tab)
-            except Exception as e:
-                self.nu_pornesc.add(a)
-                self.log("_echipa", "pornire_esuata", agent=a, err=str(e)[:200])
 
     def ia_tab_echipa(self, agent, nid):
         with self.lock:
