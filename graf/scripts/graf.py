@@ -826,10 +826,22 @@ class Rulare:
             if lent and lucreaza and lent(lucrat):
                 return "lent", txt
 
+    def cache_sau_log(self, p, doar_cache=False):
+        """Fișiere care nu sunt munca cuiva: cache compilat sau de unelte și (fără `doar_cache`) logurile de consolă
+        din folderul rulării."""
+        r = p.relative_to(self.dir)
+        return (bool({"__pycache__", ".pytest_cache", "node_modules", ".git"} & set(r.parts))
+                or r.suffix in (".pyc", ".pyo")
+                or (not doar_cache and len(r.parts) == 1 and (r.suffix == ".log" or r.name in ("analiza.out", "runner.out"))))
+
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
+        # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
+        # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
+        iesiri = {self.dir / i for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
         mod = [str(p.relative_to(self.dir)) for p in self.dir.rglob("*")
-               if p.is_file() and self.gd not in p.parents and ".git" not in p.parts and p.stat().st_mtime >= start]
+               if p.is_file() and p.stat().st_mtime >= start and (p in iesiri or (
+                   self.gd not in p.parents and not self.cache_sau_log(p)))]
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
@@ -1231,10 +1243,13 @@ class Rulare:
         start = dt.datetime.fromisoformat(start_iso).timestamp()
         gasite = []
         for p in self.dir.rglob("*"):
-            if (p.is_file() and self.gd not in p.parents and ".git" not in p.parts and p.stat().st_mtime >= start
-                    and p.stat().st_size < 2_000_000):
+            if (p.is_file() and self.gd not in p.parents and not self.cache_sau_log(p, doar_cache=True)
+                    and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
-                    if self.SECRET.search(p.read_text(errors="ignore")):
+                    octeti = p.read_bytes()
+                    if b"\0" in octeti[:8192]:
+                        continue   # binar: nu e text scris de cineva în livrabil
+                    if self.SECRET.search(octeti.decode()):
                         gasite.append(str(p.relative_to(self.dir)))
                 except Exception:
                     pass
