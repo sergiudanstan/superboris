@@ -331,7 +331,7 @@ class Mediu:
         """Rescrie agenti.yaml al skill-ului de test (ex.: rutare={'judecata': [...]})."""
         cfg = yaml.safe_load((self.skill / "agenti.yaml").read_text(encoding="utf-8"))
         for cheie, val in schimbari.items():
-            cfg[cheie].update(val)
+            cfg.setdefault(cheie, {}).update(val)
         (self.skill / "agenti.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
