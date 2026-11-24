@@ -3,11 +3,12 @@
 # kind: shell = program oarecare pornit cu `herdr pane run` (folosit la teste).
 # plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează,
 # iar `permite_api: false` scris explicit în rulare exclude și agenții cu `permis_explicit` (azi: opencode).
-# intrerupe = tasta care oprește tura în curs a agentului (implicit esc); verificat pe viu la codex, vibe (esc) și grok (ctrl+c).
+# intrerupe = tasta care oprește tura în curs a agentului (implicit esc), sau o listă de taste trimise împreună;
+# verificat pe viu la codex și vibe (esc), grok (ctrl+c) și opencode (esc de două ori: la primul doar se „armează”).
 # Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
 
 agenti:
-  opencode: {kind: opencode, plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
+  opencode: {kind: opencode, intrerupe: [esc, esc], plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
   # agy (Antigravity, cota Google AI Pro, separată pe model): `agy models` dă lista
   agy-flash:    {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-3.8-flash-low], cost: "abonament Google ieftin", model: "Gemini 3.8 Flash (Low)", bun_la: "mecanic, sarcini ușoare"}
   agy:          {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-neon-medium], cost: "abonament Google", model: "Gemini 4 Neon (Medium)", bun_la: "mecanic, critic"}

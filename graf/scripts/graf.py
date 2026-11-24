@@ -699,11 +699,13 @@ class Rulare:
 
     def intrerupe(self, pane, agent):
         """Oprește tura în curs a agentului, fără să-i închidă sesiunea: Esc, sau tasta `intrerupe` din
-        agenti.yaml (grok: Ctrl+C). Întoarce False dacă agentul lucrează în continuare și după a doua apăsare.
-        La agenții fără stare în herdr (agy, vibe) nu se poate ști: se consideră opriți."""
-        tasta = self.cfg["agenti"][agent].get("intrerupe", "esc")
+        agenti.yaml (grok: Ctrl+C; opencode: Esc de două ori, trimise împreună). Întoarce False dacă agentul
+        lucrează în continuare și după a doua încercare. La agenții fără stare în herdr (agy, vibe) nu se
+        poate ști: se consideră opriți."""
+        taste = self.cfg["agenti"][agent].get("intrerupe", "esc")
+        taste = [taste] if isinstance(taste, str) else list(taste)
         for _ in range(2):
-            herdr("pane", "send-keys", pane, tasta, raw=True, check=False)
+            herdr("pane", "send-keys", pane, *taste, raw=True, check=False)
             for _ in range(4):
                 time.sleep(2)
                 if self.status_pane(pane) != "working":
