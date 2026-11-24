@@ -53,12 +53,13 @@ def test_in_modul_strict_agentul_fara_sandbox_nu_mai_porneste(m):
     assert "slab" in m.ev("sandbox_strict")[0]["exclusi"] and "izo" not in m.ev("sandbox_strict")[0]["exclusi"]
     assert not m.ev("sandbox_neacoperit")
     retro = (m.gd / "retro.md").read_text(encoding="utf-8")
-    assert "- mod: strict" in retro and "- excluși din lanțuri și din echipă: " in retro
+    assert "- mod: strict" in retro and "- excluși din lanțuri și din echipă: jude, mediu, metaa, slab, tare\n" in retro
 
 
 def test_anuntul_se_face_o_singura_data_pe_agent(m):
     pregateste(m, sandbox=True)
     assert m.run() == 0
+    m.R.porneste("slab", "slab · unul")
     m.R.porneste("slab", "slab · încă unul")
     assert len(m.ev("sandbox_neacoperit", agent="slab")) == 1
 
