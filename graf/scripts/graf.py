@@ -48,6 +48,7 @@ SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parent.parent
 POLL = 5
 TIMEOUT_VERIFICARE = 900  # secunde pentru comanda `verificare` a unui nod
+LENT_FACTOR = 3  # un agent e „mult mai lent” când îi ia de atâtea ori mai mult decât celui mai rapid coleg
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
     r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session )?limit|limit (reached|exceeded)"
@@ -406,6 +407,27 @@ class Rulare:
             s[cheie] = s.get(cheie, 0) + 1
 
     # ---------- Agents: descoperire automată a modelelor ----------
+    def tine_minte_durata(self, agent, tip, secunde):
+        """Câte secunde de lucru i-a luat agentului o sarcină de felul `tip` (ultimele 8 se păstrează)."""
+        with self.lock:
+            d = self.sa.setdefault(agent, {}).setdefault("durate", {}).setdefault(tip, [])
+            d.append(max(1, round(secunde)))
+            del d[:-8]
+
+    def durata(self, agent, tip):
+        """Durata obișnuită (mediana) a agentului pe felul acesta de sarcină, sau None fără cel puțin trei măsurători."""
+        d = sorted(self.sa.get(agent, {}).get("durate", {}).get(tip, []))
+        return d[len(d) // 2] if len(d) >= 3 else None
+
+    def limita_timp(self, agent, tip):
+        """Câte secunde de lucru are un critic sau un analist până e socotit prea lent. Nu e fixă, fiindcă modelele
+        nu lucrează la fel de repede, iar sarcinile nu sunt la fel de mari: e de LENT_FACTOR ori durata obișnuită a
+        celui mai rapid agent care l-ar putea înlocui (lanțul `rapid`), dar cel puțin `timp_critic` (la analiști,
+        de două ori atât: un raport cere mai mult decât o critică)."""
+        jos = self.timp_critic * (2 if tip == "analiza" else 1)
+        rapide = [d for d in (self.durata(a, tip) for a in self.cfg["rutare"].get("rapid", []) if a != agent) if d]
+        return max(jos, LENT_FACTOR * min(rapide)) if rapide else jos
+
     def descopera(self):
         disp = {"claude": {"haiku", "sonnet", "opus"}}
         try:
@@ -505,7 +527,14 @@ class Rulare:
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
-        return sorted(baza, key=lambda a: self.penalizare(a, tip))
+        if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
+            return sorted(baza, key=lambda a: self.penalizare(a, tip))
+        # modelele nu lucrează la fel de repede: cine e măsurat mult mai lent decât cel mai rapid coleg trece la urmă
+        rol = "critic" if tip == "rapid" else tip
+        durate = {a: self.durata(a, rol) for a in baza}
+        cel_mai_bun = min((d for d in durate.values() if d), default=None)
+        incet = {a for a, d in durate.items() if d and d >= self.timp_critic and d > LENT_FACTOR * cel_mai_bun}
+        return sorted(baza, key=lambda a: (self.penalizare(a, tip), a in incet))
 
     def alege(self, n, tip, exclude, fara_familii=()):
         for strict in (True, False):
@@ -816,7 +845,7 @@ class Rulare:
         while True:
             time.sleep(POLL)
             if gata.exists():
-                return "gata", ""
+                return "gata", lucrat
             txt = self.citeste(pane)
             misca = txt != prev
             if misca:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
@@ -872,15 +901,18 @@ class Rulare:
                      f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n")
         return f
 
-    def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None):
+    def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,
+                produs=()):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
         (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
-        Un critic sau un analist care lucrează de peste `timp_critic` secunde e oprit și predat primului agent
-        liber din lanțul `rapid`; dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu mai primește
-        critici în rularea aceea, cât timp există altul."""
+        Un critic sau un analist care lucrează mai mult decât limita lui (`limita_timp`: se adaptează la viteza
+        agenților rapizi) e oprit și predat primului agent liber din lanțul `rapid`; dacă nu e niciunul liber sau
+        dacă și-a scris deja rezultatul (`produs`: fișierele pe care trebuie să le lase), e lăsat să termine.
+        Agentul oprit nu mai primește critici în rularea aceea, cât timp există altul."""
         exclude, preluare, doar_asteapta = set(exclude), None, False
-        lant, limita = tip, self.timp_critic if tip in ("critic", "analiza") else 0
+        lant, cu_limita = tip, bool(self.timp_critic) and tip in ("critic", "analiza")
+        produs = [Path(p) for p in produs] or ([self.dir / x for x in n.get("iesiri", [])] if tip == "analiza" else [])
 
         def alege(lant, exclude, noteaza=True):
             def unul(exclude):
@@ -923,6 +955,7 @@ class Rulare:
             agent, pane, tab = sesiune
             rez = None
             if not doar_asteapta:
+                pornit = dt.datetime.now().timestamp()  # ceas real, ca mtime-ul fișierelor
                 baza = len(QUOTA.findall(self.citeste(pane)))
                 try:
                     self.trimite(pane, agent, text)
@@ -935,17 +968,27 @@ class Rulare:
                         raise
                     rez, txt = "inchis", ""  # agentul a ieșit din tabul lui: sarcina se predă, nimic nu ajunge în shell
             doar_asteapta = False
+            limita = self.limita_timp(agent, tip) if cu_limita else 0
+
+            def scris():  # și-a scris deja rezultatul în această încercare: mai are doar de încheiat
+                try:
+                    return bool(produs) and all(p.stat().st_size and p.stat().st_mtime >= pornit for p in produs)
+                except OSError:
+                    return False
+
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
-                    lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))
+                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)))
             if rez == "gata":
+                self.tine_minte_durata(agent, tip, txt)
                 return sesiune
             if rez == "lent":  # îi oprim tura, ca să nu lucreze în gol; înlocuitorul nu mai are limită
+                self.tine_minte_durata(agent, tip, limita)  # a lucrat cel puțin atât: istoricul îl arată lent
                 self.lenti.add(agent)
                 oprit = self.intrerupe(pane, agent)
                 if Path(gata).exists():  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
                     return sesiune
-                limita = 0
+                cu_limita = False
                 if not oprit:  # tura nu s-a oprit: predarea ar lăsa doi agenți pe aceeași critică, deci rămâne el
                     self.log(nid, "oprire_esuata", agent=agent)
                     doar_asteapta = True
@@ -1109,7 +1152,8 @@ class Rulare:
         cai = []
 
         def critic(k, persp, bc, rc, gc):
-            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup)
+            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup,
+                              produs=[rc])
             if not cs:
                 rez[k] = None
                 return
@@ -1413,7 +1457,7 @@ class Rulare:
         def critic(k, persp, bc, rc, gc):
             nid = f"_plan~critic{k}"
             try:
-                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup)
+                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup, produs=[rc])
                 if not cs:
                     return
                 self.elibereaza(cs[2])
