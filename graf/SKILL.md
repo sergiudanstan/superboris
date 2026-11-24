@@ -122,7 +122,7 @@ flowchart LR
 - **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
-- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Recenzenții puternici sunt primii în lanțul `critic`.
+- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Lanțul `critic` începe cu recenzenții care s-au dovedit și rapizi, și buni: codex, Gemini, vibe; grok vine după ei.
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.

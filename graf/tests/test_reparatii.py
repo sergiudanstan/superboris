@@ -270,6 +270,13 @@ def test_o_criticii_puternici_inaintea_lui_opencode():
     assert lant.index("opencode") > max(lant.index(x) for x in ("grok", "agy-sonnet", "agy-argon"))
 
 
+def test_o_gemini_si_vibe_sunt_inaintea_lui_grok_la_critici():
+    """Hotărât de utilizator pe 24.11.2026, după măsurători: o critică durează în medie 1 min 01 s la Gemini,
+    sub un minut la vibe și 14 min 02 s la grok."""
+    lant = _cfg()["rutare"]["critic"]
+    assert lant[:4] == ["codex", "agy-hydrogen", "vibe", "grok"]
+
+
 def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
     cfg = _cfg()
     assert cfg["rutare"]["meta"][-1] == "claude-opus-xhigh"

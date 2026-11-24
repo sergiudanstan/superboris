@@ -126,6 +126,8 @@ Tot în v0.2.5, din ce au măsurat și scris patru agenți Claude: taburile echi
 
 **v0.2.6 (24.11.2026):** în rularea five-bar, opencode n-a putut fi oprit ca critic lent (`oprire_esuata`): la un singur Esc scrie „esc again to interrupt” și lucrează mai departe. Probat pe un tab separat: două Esc trimise împreună îl opresc. `intrerupe` din `agenti.yaml` poate fi acum și o listă de taste.
 
+**v0.2.8 (24.11.2026):** în lanțul `critic`, Gemini (`agy-hydrogen`) și vibe stau acum înaintea lui grok, la hotărârea utilizatorului. La un nod construit de codex critica merge la Gemini; cei doi critici ai planului pornesc pe codex și Gemini.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 ## 5. Ce a rămas
