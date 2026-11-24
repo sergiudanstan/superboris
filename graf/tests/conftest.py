@@ -7,6 +7,7 @@ Rulările întregi merg în secunde, fără taburi reale și fără cotă:
 - timpul e virtual (`Ceas`): `sleep(s)` avansează ceasul cu `s`, deci tăcerile de 90 s durează milisecunde.
 """
 import json
+import os
 import re
 import shutil
 import sys
@@ -108,6 +109,7 @@ class HerdrFals:
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
         self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
         self.dublu = set()       # agenți care se opresc doar la două taste de oprire trimise împreună (ca opencode)
+        self.morti = set()       # panouri în care agentul nu mai există: orice mesaj trimis acolo dă agent_not_found
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
@@ -154,6 +156,8 @@ class HerdrFals:
             if p["agent"] in self.ecran_miscator and not p.get("primit"):
                 p["text"] += "."
             return p["text"]
+        if c in (("pane", "run"), ("agent", "prompt"), ("pane", "send-text")) and a[2] in self.morti:
+            raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
         if c == ("pane", "run"):
             p = self.panouri[a[2]]
             if not p["pornit"]:
@@ -289,6 +293,18 @@ class Mediu:
         except SystemExit as e:
             return e.code
         return 0
+
+    def tab_echipa(self, agent, dir_=None, pid=None):
+        """Un tab de echipă deschis mai devreme de runner: există în herdr și în registrul `echipe.json`.
+        Implicit e al acestei rulări; `dir_` îl dă altei rulări, iar `pid` spune ce proces o ține (viu sau nu)."""
+        t = self.fals("tab", "create", "--workspace", "wT", "--label", agent, "--cwd", str(self.dir))
+        tab, pane = t["tab"]["tab_id"], t["root_pane"]["pane_id"]
+        self.fals.panouri[pane]["pornit"] = True
+        f = self.skill / "echipe.json"
+        reg = json.loads(f.read_text()) if f.exists() else {}
+        reg[tab] = {"agent": agent, "ws": "wT", "dir": str(dir_ or self.dir), "pid": pid or os.getpid()}
+        f.write_text(json.dumps(reg))
+        return tab, pane
 
     def ev(self, nume=None, **filtru):
         f = self.gd / "log" / "evenimente.jsonl"

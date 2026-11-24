@@ -163,9 +163,10 @@ def test_un_critic_cazut_nu_opreste_revizia(m, monkeypatch, k, ramasa):
     assert "panoul a dispărut" in m.ev("eroare", nod=f"_plan~critic{k}")[0]["err"]
     brief = m.brief("_meta.1.md")
     assert ramasa in brief and brief.count("OBS_") == 1          # observația celuilalt critic ajunge la Meta-Agent
-    assert all(e["ocupat"] is None for e in m.R.echipa.values())  # tabul de echipă al criticului căzut e iar liber
-    # nodul de după a lucrat în aceleași două taburi de echipă: nimeni n-a avut nevoie de un tab nou
-    assert {t["label"] for t in m.fals.taburi.values()} == {"slab", "mediu", "metaa · _meta1"}
+    # trimiterea a căzut într-un tab de echipă: întâi s-a încercat un tab nou pentru același agent, apoi criticul a căzut
+    assert m.ev("tab_fara_agent", nod=f"_plan~critic{k}")
+    assert all(e["ocupat"] is None for e in m.R.echipa.values())  # niciun tab de echipă rămas ocupat
+    assert not [t["label"] for t in m.fals.taburi.values() if t["deschis"] and " · " in t["label"]]  # nici taburi de sarcină
 
 
 def test_criticul_cazut_nu_lasa_deschis_tabul_lui(m, monkeypatch):
