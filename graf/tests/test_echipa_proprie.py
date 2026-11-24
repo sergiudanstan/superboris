@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 
-import pytest
 
 import graf
 
@@ -51,6 +50,7 @@ def test_taburile_unei_rulari_incheiate_sunt_refolosite_si_golite(m, tmp_path):
 def test_doua_rulari_pornite_deodata_nu_iau_acelasi_tab_ramas_liber(m, tmp_path):
     incheiat = subprocess.Popen([sys.executable, "-c", "pass"])
     incheiat.wait()
+    m.agenti(agenti={"slab": CU_RESET})   # un tab fără comandă de golire nu se refolosește, deci nu e de împărțit
     tab, _ = m.tab_echipa("slab", dir_=tmp_path / "rulare_veche", pid=incheiat.pid)
     rulari = []
     for nume in ("unu", "doi"):
@@ -67,10 +67,8 @@ def test_doua_rulari_pornite_deodata_nu_iau_acelasi_tab_ramas_liber(m, tmp_path)
     assert len(set(taburi)) == 2 and taburi.count(tab) == 1
 
 
-@pytest.mark.parametrize("cu_reset", [False, True])        # agentul lipsă se vede la golire sau abia la prima sarcină
-def test_tabul_de_echipa_ramas_fara_agent_e_inlocuit(m, cu_reset):
-    if cu_reset:
-        m.agenti(agenti={"slab": CU_RESET})
+def test_tabul_de_echipa_ramas_fara_agent_e_inlocuit(m):    # agentul lipsă se vede la golire (fără reset, tabul vechi nici nu se refolosește)
+    m.agenti(agenti={"slab": CU_RESET})
     tab, pane = m.tab_echipa("slab")
     m.fals.morti = {pane}
     m.scrie([A], echipa=["slab"])
