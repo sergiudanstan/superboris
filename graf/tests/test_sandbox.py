@@ -7,7 +7,7 @@ import graf
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 IZOLAT = {"kind": "vibe", "lansare": "tui", "exe": "fals", "plata": "test", "familie": "zeta", "asteapta_pornire": 1,
           "reset": "/clear", "args": ["--fara-frane", "--model", "x"]}
-SANDBOX = {"vibe": {"scoate": ["--fara-frane"], "adauga": ["--izolat", "--scrie-in", "{GD}"]}}
+SANDBOX = {"vibe": {"scoate": ["--fara-frane"], "adauga": ["--izolat"]}}
 
 
 def pregateste(m, **rulare):
@@ -29,9 +29,9 @@ def test_fara_optiune_argumentele_sunt_cele_din_agenti_yaml(m):
 
 def test_cu_sandbox_flagul_de_ocolire_dispare_si_cele_de_izolare_apar(m):
     pregateste(m, sandbox=True)
-    assert graf.Rulare(m.gfile).args_agent("izo") == ["--model", "x", "--izolat", "--scrie-in", str(m.gd)]
+    assert graf.Rulare(m.gfile).args_agent("izo") == ["--model", "x", "--izolat"]
     assert m.run() == 0
-    assert comenzi(m, "izo") == [f"fals --model x --izolat --scrie-in {m.gd}"]
+    assert comenzi(m, "izo") == ["fals --model x --izolat"]
 
 
 def test_agentul_fara_sandbox_e_anuntat_dar_lucreaza(m):
@@ -105,7 +105,7 @@ def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("codex", "agy", "grok")}, sandbox=cfg["sandbox"])
     m.scrie([A], sandbox=True)
     R = graf.Rulare(m.gfile, descopera=False)
-    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write", "-a", "never", "--add-dir", str(m.gd)]
+    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write", "-a", "never"]
     assert R.args_agent("agy")[-1] == "--sandbox" and "--dangerously-skip-permissions" in R.args_agent("agy")
     assert R.args_agent("grok") == ["--always-approve"]
 
@@ -147,3 +147,37 @@ def test_fara_optiune_niciun_agent_nu_e_exclus_sau_anuntat(m):
     pregateste(m)
     R = graf.Rulare(m.gfile)
     assert R.disponibil("slab") and not R.fara_sandbox("slab")
+
+
+def test_tabul_izolat_al_altui_folder_nu_e_refolosit_nici_cu_procesul_incheiat(m, tmp_path):
+    """Găsit la revizie: tabul izolat rămâne legat de folderul în care a pornit; în alt folder n-ar putea scrie."""
+    import json
+    pregateste(m, sandbox=True, echipa=["izo"])
+    vechi, _ = m.tab_echipa("izo", dir_=tmp_path / "alt_proiect", pid=999999)
+    f = m.skill / "echipe.json"
+    reg = json.loads(f.read_text(encoding="utf-8"))
+    reg[vechi]["sandbox"] = True
+    f.write_text(json.dumps(reg), encoding="utf-8")
+    assert m.run() == 0
+    assert not m.ev("preluat") and m.ev("start", agent="izo")[0]["tab"] != vechi
+
+
+def test_analiza_mosteneste_optiunea(m):
+    import yaml
+    pregateste(m, sandbox="strict", sarcina="Scrie un convertor.")
+    g = graf.graf_analiza(m.gfile)
+    assert yaml.safe_load(g.read_text(encoding="utf-8"))["rulare"]["sandbox"] == "strict"
+
+
+def test_cu_sandbox_graf_trebuie_sa_fie_in_folderul_rularii(m, tmp_path):
+    pregateste(m, sandbox=True, dir=str(tmp_path / "altundeva"))
+    with pytest.raises(ValueError, match="_graf"):
+        graf.Rulare(m.gfile)
+    pregateste(m, dir=str(tmp_path / "altundeva"))
+    graf.Rulare(m.gfile)  # fără sandbox, un _graf în afara folderului rulării rămâne permis
+
+
+def test_unu_nu_tine_loc_de_true(m):
+    pregateste(m, sandbox=1)
+    with pytest.raises(ValueError, match="rulare.sandbox"):
+        graf.Rulare(m.gfile)

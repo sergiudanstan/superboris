@@ -3,7 +3,7 @@
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
   graf.py analiza <graf.yaml>    echipa de analiști: scrie _graf/analiza/ANALIZA.md din rulare.sarcina (exit 0 / 2)
-  graf.py auto   "<sarcina>" [dir] [--fara-aprobare]   un planner construiește graful, apoi rulează
+  graf.py auto   "<sarcina>" [dir] [--fara-aprobare] [--sandbox | --sandbox=strict]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
@@ -435,7 +435,8 @@ def graf_analiza(gfile):
                       depinde_de=[f"an_{l}" for l in LENTILE]))
     rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
               "revizie_plan": False, "critic_final": False, "meta": "niciodata",
-              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic") if c in r}}
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox")
+                 if c in r}}
     g = ad / "graf.yaml"
     g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return g
@@ -474,9 +475,12 @@ class Rulare:
         # false | true (agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; ceilalți rămân, anunțați în
         # jurnal) | strict (ceilalți nu mai pornesc deloc)
         self.sandbox = r.get("sandbox", False)
-        self.sandbox_anuntat = set()
-        if self.sandbox not in (False, True, "strict"):
+        self.sandbox_anuntat, self.strict_anuntat = set(), False
+        if not (isinstance(self.sandbox, bool) or self.sandbox == "strict"):
             raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
+        if self.sandbox and self.dir not in self.gd.resolve().parents:
+            # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
+            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
@@ -761,14 +765,14 @@ class Rulare:
         args, s = list(a.get("args", [])), self.cfg.get("sandbox", {}).get(a["kind"])
         if not (self.sandbox and s):
             return args
-        return ([x for x in args if x not in s.get("scoate", [])]
-                + [str(x).replace("{GD}", str(self.gd)) for x in s.get("adauga", [])])
+        return [x for x in args if x not in s.get("scoate", [])] + [str(x) for x in s.get("adauga", [])]
 
     def anunta_sandbox(self):
         """Modul strict, o dată pe pornire: care agenți din lanțuri și din echipă rămân pe dinafară. Excluderea
         însăși o face `disponibil`, deci ține și pentru agenții numiți într-un nod sau puși în lanț de Meta-Agent."""
-        if self.sandbox != "strict" or self.sandbox_anuntat:
+        if self.sandbox != "strict" or self.strict_anuntat:
             return
+        self.strict_anuntat = True
         nume = dict.fromkeys(a for l in [*self.cfg["rutare"].values(), self.echipa_cfg] for a in l if a in self.cfg["agenti"])
         self.sandbox_anuntat.update(a for a in nume if self.fara_sandbox(a))
         self.log("_sandbox", "sandbox_strict", exclusi=sorted(self.sandbox_anuntat))
@@ -853,8 +857,9 @@ class Rulare:
                     continue
                 ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri
                            and bool(e.get("sandbox")) == bool(self.sandbox)]
+                # un tab izolat e legat de folderul în care a pornit: nu se refolosește pentru alt folder
                 bune = ([t for t in ale_lui if reg[t].get("dir") == eu]
-                        or [t for t in ale_lui if not proces_viu(reg[t].get("pid"))])
+                        or [t for t in ale_lui if not self.sandbox and not proces_viu(reg[t].get("pid"))])
                 if bune:
                     luate[a] = bune[0]
                     reg[bune[0]].update(dir=eu, pid=os.getpid())
@@ -2058,13 +2063,13 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
-                    "aprobare": not fara_aprobare, "critic_final": True},
+                    "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"python3 {cale(SCRIPT)} valideaza {cale(gd)}/graf_nou/plan.yaml",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
@@ -2106,7 +2111,8 @@ def main(a):
     cmd = a[0]
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
-        sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a))
+        sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
+                      "strict" if "--sandbox=strict" in a else "--sandbox" in a))
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
