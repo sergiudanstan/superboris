@@ -978,14 +978,35 @@ class Rulare:
     def critici(self, nid, n, builder, it, out, istoric=(), nr=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
-        numele fișierelor. Întoarce (aprobat, feedback)."""
+        numele fișierelor. Întoarce (aprobat, feedback), cu secțiunile de feedback în ordinea criticilor.
+        Doi sau mai mulți critici lucrează în același timp (ca la revizia planului): agenții li se împart înainte
+        de pornire, în ordinea perspectivelor, prin `grup` (`alege_in_grup`), iar niciunul nu primește builderul,
+        agentul sau, cât există alternativă, familia altui critic. Un singur critic rulează pe firul nodului.
+        Dacă un critic ridică o excepție, ceilalți își duc verdictul la capăt (nu rămân agenți în gol), apoi
+        excepția primului critic căzut (în ordinea criticilor) e ridicată mai departe: `nod_sigur` vede un eșec,
+        niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
         if tip == "planner":
             k_crit = max(k_crit, 2)
-        familii, folositi, obs = {self.familie(builder)}, {builder}, []
+        familii, folositi = {self.familie(builder)}, {builder}
+        grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
+        rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
+        cai = []
+
+        def critic(k, persp, bc, rc, gc):
+            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup)
+            if not cs:
+                rez[k] = None
+                return
+            self.elibereaza(cs[2])
+            r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
+            ok = aprobat(r)
+            self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
+            rez[k] = (cs[0], persp, ok, r)
+
         for k in range(k_crit):
             persp = ["corectitudine", "sistem"][k % 2]
             gc = self.semn(f"{nid}~critic{k}.{nr}")
@@ -998,17 +1019,35 @@ class Rulare:
                                       ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
                                       REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
-            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii)
-            if not cs:
+            cai.append((k, persp, bc, rc, gc))
+        if k_crit <= 1:
+            for c in cai:
+                critic(*c)
+        else:
+            erori, fire = {}, []
+
+            def sigur(*c):
+                try:
+                    critic(*c)
+                except Exception as e:
+                    erori[c[0]] = e
+
+            for k, *_ in cai:  # „corectitudine” primește primul agent din lanț, oricare fir ar ajunge primul
+                self.alege_in_grup(grup, f"{nid}~critic{k}", n, "critic", folositi, familii)
+                fire.append(threading.Thread(target=sigur, args=cai[k], daemon=True))
+            for f in fire:
+                f.start()
+            for f in fire:
+                f.join()
+            if erori:
+                raise erori[min(erori)]
+        obs = []
+        for k in sorted(rez):
+            if rez[k] is None:
                 return False, "## Niciun critic disponibil\nNodul trece la Claude."
-            self.elibereaza(cs[2])
-            familii.add(self.familie(cs[0]))
-            folositi.add(cs[0])
-            r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
-            ok = aprobat(r)
-            self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
+            agent, persp, ok, r = rez[k]
             if not ok:
-                obs.append(f"## Criticul {cs[0]} ({persp}) cere modificări\n{r}")
+                obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
 
     # ---------- Loops: escaladare de calitate ----------
