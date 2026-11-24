@@ -41,7 +41,7 @@ agenti:
 # la tokeni epuizați preia următorul (REGULA DE PREDARE).
 rutare:
   # ordonate SLAB → PUTERNIC. La lucrare respinsă (verificare picată / critic), iterația următoare
-  # urcă automat la următorul agent din lanț (escaladare de calitate). Claude-ul tău e mereu la urmă.
+  # urcă automat la următorul agent din lanț (escaladare de calitate). Claude-ul tău e mereu la urmă, în afara lanțului `meta`.
   mecanic:  [opencode, agy-flash, vibe, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
   cod:      [codex, agy-argon, agy-sonnet, grok, vibe, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
   continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
@@ -62,6 +62,7 @@ rutare:
   # nod construit de codex: Gemini, apoi claude); dacă niciunul nu e liber, unul din aceeași familie.
   rapid:    [codex, codex-astra, agy-hydrogen, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
-  # În ordinea puterii, hotărâtă de utilizator pe 24.11.2026: Opus 5.5 High prin agy (cota Google), codex astra,
-  # grok, cel mai puternic Gemini din agy, vibe, opencode. Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
-  meta:     [agy-opus, codex-astra, grok, agy-hydrogen, vibe, opencode, claude-opus-xhigh]
+  # În ordinea puterii, hotărâtă de utilizator pe 24.11.2026: Opus 5.5 din Claude-ul tău (effort xhigh) primul,
+  # apoi codex astra, grok, cel mai puternic Gemini din agy, vibe, opencode. E singurul lanț în care Claude-ul tău
+  # nu stă la urmă: fiecare intervenție a Meta-Agentului consumă din abonamentul tău Claude.
+  meta:     [claude-opus-xhigh, codex-astra, grok, agy-hydrogen, vibe, opencode]

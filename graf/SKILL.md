@@ -112,7 +112,7 @@ flowchart LR
     M[Meta-Agent] -. adaptează graful / reasignează .-> G
     M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 High prin agy, pe cota Google. Rezervele vin în ordinea puterii: codex-astra, grok, Gemini (`agy-hydrogen`), vibe, opencode, apoi `claude-opus-xhigh` (Claude-ul tău e ultimul, ca în toate lanțurile).
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, grok, Gemini (`agy-hydrogen`), vibe, opencode. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
