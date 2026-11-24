@@ -277,6 +277,16 @@ def test_o_gemini_si_vibe_sunt_inaintea_lui_grok_la_critici():
     assert lant[:4] == ["codex", "agy-hydrogen", "vibe", "grok"]
 
 
+def test_p_lantul_meta_e_in_ordinea_puterii():
+    """Hotărât de utilizator pe 24.11.2026: Opus 5.5, codex astra, grok, agy, vibe, opencode; Claude-ul lui rămâne
+    ultima rezervă, ca în toate lanțurile."""
+    cfg = _cfg()
+    assert cfg["rutare"]["meta"] == ["agy-opus", "codex-astra", "grok", "agy-hydrogen", "vibe", "opencode",
+                                     "claude-opus-xhigh"]
+    assert "opus" in cfg["agenti"]["agy-opus"]["args"][-1]             # Opus 5.5, pe cota Google
+    assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
+
+
 def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
     cfg = _cfg()
     assert cfg["rutare"]["meta"][-1] == "claude-opus-xhigh"

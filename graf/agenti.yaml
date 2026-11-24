@@ -62,5 +62,6 @@ rutare:
   # nod construit de codex: Gemini, apoi claude); dacă niciunul nu e liber, unul din aceeași familie.
   rapid:    [codex, codex-astra, agy-hydrogen, claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
-  # Opus 5.5 High prin agy (cota Google) întâi; Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
-  meta:     [agy-opus, codex-astra, claude-opus-xhigh]
+  # În ordinea puterii, hotărâtă de utilizator pe 24.11.2026: Opus 5.5 High prin agy (cota Google), codex astra,
+  # grok, cel mai puternic Gemini din agy, vibe, opencode. Claude-ul tău e ultima rezervă, ca în celelalte lanțuri.
+  meta:     [agy-opus, codex-astra, grok, agy-hydrogen, vibe, opencode, claude-opus-xhigh]
