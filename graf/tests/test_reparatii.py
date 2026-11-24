@@ -401,9 +401,21 @@ def test_alta_eroare_de_pornire_nu_se_reincearca(m, monkeypatch):
 def test_primul_prompt_pierdut_se_retrimite_in_20_de_secunde(m):
     m.fals.pierd_primul = {"slab"}
     m.scrie([dict(A, critic=0)])
-    t0 = m.ceas.time()
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and not m.ev("predare")
+
+
+def test_retrimiterea_vine_inaintea_ghiontului_de_la_90_de_secunde(m):
+    """Așteptarea e chemată direct, într-un singur fir: ceasul virtual e comun tuturor firelor, deci timpul
+    unei rulări întregi depinde și de bucla planificatorului (testul vechi pica pe o mașină încărcată)."""
+    m.fals.pierd_primul = {"slab"}
+    m.scrie([dict(A, critic=0)])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("slab", "slab · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")   # agentul îl pierde
+    t0 = m.ceas.time()
+    assert R.asteapta(pane, "slab", gata, 0, brief)[0] == "gata"
     assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea
 
 

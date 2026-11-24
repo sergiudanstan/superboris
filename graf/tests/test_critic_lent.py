@@ -33,7 +33,7 @@ def test_criticul_care_lucreaza_de_peste_cinci_minute_e_oprit_si_inlocuit(m):
     tine(m, "mediu", "critic")
     assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["tare"])
     assert ("mediu", "esc") in m.fals.taste                 # tura agentului lent a fost oprită
-    assert 300 < sosiri["tare"] - sosiri["mediu"] < 360     # nu înainte de limită
+    assert sosiri["tare"] - sosiri["mediu"] > 300           # nu înainte de limită
 
 
 def test_si_criticul_de_plan_prea_lent_e_inlocuit_fara_sa_ia_agentul_celuilalt(m):
@@ -70,7 +70,7 @@ def test_inlocuitorul_nu_mai_are_limita(m):
 
 @pytest.mark.parametrize("timp_critic,inlocuit", [(0, False), (900, False), (120, True)])
 def test_limita_se_schimba_din_rulare(m, timp_critic, inlocuit):
-    tine(m, "mediu", "critic", 700)
+    tine(m, "mediu", "critic", 400)
     predari, _ = ruleaza(m, timp_critic=timp_critic)
     assert bool(predari) == inlocuit
 

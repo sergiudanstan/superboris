@@ -84,10 +84,36 @@ Sarcină mică, aleasă intenționat: un convertor de temperaturi cu teste (`~/D
 
 Rezultatul a fost verificat separat: 46 de teste trec, ancorele din analiză dau ieșirea cerută, iar cu offsetul Kelvin stricat într-o copie pică 15 teste. Pentru o sarcină atât de mică, cele 32 de minute sunt prea mult: de aceea analiza e proporțională și se sare la sarcinile banale. Agentul vibe a fost probat separat (`~/Downloads/proba_agent_vibe`): cinci sarcini mici duse la capăt, patru în 21–56 s și una în 5,5 min, fără cauză identificată; golirea contextului cu `/clear` între noduri a mers.
 
+### v0.2.1 (24.11.2026)
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Cei doi critici ai planului rulează în același timp, pe agenți și familii diferite | revizia planului dura cât amândoi la rând | teste; pe viu au pornit în aceeași secundă (codex și grok) |
+| Un critic care lucrează de peste 5 minute e oprit și înlocuit cu codex sau claude (`timp_critic`, lanțul `rapid`) | cerut de utilizator; vezi duratele de mai jos | teste; tastele de oprire probate pe viu la grok (Ctrl+C), codex și vibe (Esc) |
+| Verdictul criticului de sistem ține doar pentru graful judecat | recenzent extern: după un nod adăugat, `resume` ieșea cu succes pe aprobarea veche | test care reproduce cazul |
+| `permite_api: false` scris în rulare exclude și excepția opencode | recenzenți externi: excepția rămânea activă | test |
+| Textul lipit nu mai activează cuvântul magic | văzut pe viu: o recenzie lipită conținea cuvântul | test cu forma reală a blocului lipit |
+
+Cât a durat o critică, pe agent, în rulările reale din 22–24.11:
+
+| Agent | Minute pe critică |
+|---|---|
+| grok | 9,9 · 10,7 · 12,2 · 12,3 · 12,3 · 14,5 · 14,6 · 18,9 (și 2,8 la un nod mic); pe 24.11 lucra încă după 13,5 |
+| opencode | 1,2 – 9,3 |
+| codex | 0,6 – 3,2 |
+| claude | 2,4 – 2,6 |
+| Gemini (agy) | 0,8 – 1,3 |
+
+Pilot pe integrarea reală, într-un repo de probă, cu codex pornit în sandbox (`workspace-write`, fără flagul de ocolire): un nod cu verificare care eșuează intenționat a fost respins, nodul care depinde de el a rămas blocat și n-a pornit, nodul independent a fost aprobat, iar rularea a ieșit cu 2. Scrierea în afara repo-ului a fost refuzată de sandbox.
+
+Înlocuirea unui critic lent n-a fost încă văzută într-o rulare întreagă pe viu: sunt probate pe viu pornirea în paralel și oprirea turei, iar restul e acoperit de teste pe herdr fals.
+
 ## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
-- **Cei doi critici ai planului rulează pe rând.** În proba pe viu revizia planului a durat cât analiza; în paralel ar dura cât cel mai lent dintre ei.
+- **Doi critici pe același nod** (`critic: 2`, nodurile de tip planner) rulează încă pe rând; doar cei doi critici ai planului scris de Claude rulează în paralel.
+- **Un tab de echipă preluat de la o rulare anterioară** nu e golit înainte de prima sarcină: agentul pornește cu conversația veche. Golirea se face doar între nodurile aceleiași rulări.
+- **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
 - **Regulile învățate** (12 la planner după o zi) trebuie contopite; retro-ul avertizează, dar consolidarea e manuală.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
