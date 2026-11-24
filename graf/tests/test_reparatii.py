@@ -426,6 +426,12 @@ def test_agentul_blocat_intr_un_dialog_necunoscut_nu_e_repornit_peste_el_insusi(
     assert m.fals.taste == [] and m.stare()["noduri"]["a"]["agent_final"] == "slab"
 
 
+def test_esc_nu_se_trimite_intr_un_dialog_care_doar_seamana(m, monkeypatch):
+    m.fals.banner["lent"] = "Trust this workspace?\n  enter continue · esc skip"
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_not_ready"]) == 0
+    assert m.fals.taste == [] and m.stare()["noduri"]["a"]["agent_final"] == "slab"
+
+
 def test_agentul_care_iese_singur_din_blocaj_e_folosit(m, monkeypatch):
     """agent_not_ready fără dialog rămas pe ecran: agentul ajunge la prompt în timpul așteptării."""
     orig = m.fals._apel
