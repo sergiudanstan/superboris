@@ -9,7 +9,8 @@ Se rulează din worktree-ul ramurii, care are un PR deschis. Refuză livrarea da
 nu e privat, există fișiere peste 100 MB, diff-ul aduce un secret, testele pică, versiunea nu a crescut sau PR-ul nu
 are o revizie independentă a exact acestui cod: un comentariu care începe cu „## Revizie independentă” și conține
 rândul „Revizuit: <sha-ul ultimului commit>”, scris după ce un agent care a primit doar diff-ul l-a citit
-(vezi .claude/commands/livrare.md). Dacă livrarea se oprește după merge, aceeași comandă rulată din nou o termină.
+(vezi .claude/commands/livrare.md). Scriptul verifică doar că revizia poartă sha-ul; că a scris-o alt agent ține de
+procedură. Dacă livrarea se oprește după merge, aceeași comandă (cu același --zip), rulată din nou din worktree, o termină.
 """
 import json
 import os
@@ -64,6 +65,25 @@ def principal():
     return Path(sh("git", "rev-parse", "--path-format=absolute", "--git-common-dir")).parent.resolve()
 
 
+def argumente(a):
+    """(proba, folderul arhivei sau None); None dacă argumentele nu sunt cele cunoscute."""
+    proba, a = "--proba" in a, [x for x in a if x != "--proba"]
+    if not a:
+        return proba, None
+    if len(a) == 2 and a[0] == "--zip" and not a[1].startswith("-"):
+        return proba, Path(a[1]).expanduser().resolve()
+    return None
+
+
+def instalata_curata(inst):
+    if inst == REPO:
+        return "rulează din worktree-ul ramurii, nu din copia instalată"
+    if sh("git", "status", "--porcelain", cwd=inst) or sh("git", "branch", "--show-current", cwd=inst) != "main":
+        return f"copia instalată ({inst}) are schimbări necomise sau nu e pe main"
+    if sh("git", "rev-list", "--count", "origin/main..main", cwd=inst) != "0":
+        return f"copia instalată ({inst}) are commit-uri care nu sunt pe GitHub"
+
+
 def probleme(pr, tinta):
     P = []
     if sh("git", "status", "--porcelain"):
@@ -80,23 +100,14 @@ def probleme(pr, tinta):
     v, veche = versiune((REPO / MANIFEST).read_text(encoding="utf-8")), versiune(sh("git", "show", f"origin/main:{MANIFEST}"))
     if ordine(v) <= ordine(veche):
         P.append(f"versiunea nu a crescut ({veche} → {v})")
-    if sh("git", "tag", "-l", f"v{v}"):
+    if sh("git", "tag", "-l", f"v{v}") or sh("git", "ls-remote", "--tags", "origin", f"v{v}"):
         P.append(f"eticheta v{v} există deja")
     if not revizuit(pr["comments"], cap):
         P.append(f"PR-ul nu are o revizie independentă a acestui commit (comentariu care începe cu „{ANTET_REVIZIE}” "
                  f"și conține rândul „Revizuit: {cap}”)")
-    inst = principal()
-    if inst == REPO:
-        P.append("rulează din worktree-ul ramurii, nu din copia instalată")
-    elif sh("git", "status", "--porcelain", cwd=inst) or sh("git", "branch", "--show-current", cwd=inst) != "main":
-        P.append(f"copia instalată ({inst}) are schimbări necomise sau nu e pe main")
-    elif sh("git", "rev-list", "--count", "origin/main..main", cwd=inst) != "0":
-        P.append(f"copia instalată ({inst}) are commit-uri care nu sunt pe GitHub")
-    if tinta:
-        try:
-            tinta.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            P.append(f"nu pot crea folderul arhivei: {e}")
+    P += [x for x in [instalata_curata(principal())] if x]
+    if tinta and not os.access(next(d for d in [tinta, *tinta.parents] if d.exists()), os.W_OK):
+        P.append(f"nu pot scrie arhiva în {tinta}")
     t = subprocess.run([sys.executable, "-B", "-m", "pytest"], cwd=REPO, capture_output=True, text=True, encoding="utf-8")
     print("teste:", (t.stdout.strip().splitlines() or ["fără ieșire"])[-1], flush=True)
     if t.returncode:
@@ -107,30 +118,41 @@ def probleme(pr, tinta):
 def incheie(nr, ramura, tinta):
     """Tot ce vine după merge. Fiecare pas poate fi repetat, deci o livrare oprită la mijloc se termină la a doua rulare."""
     inst = principal()
-    v = versiune((REPO / MANIFEST).read_text(encoding="utf-8"))
-    commit = json.loads(sh("gh", "pr", "view", str(nr), "--json", "mergeCommit"))["mergeCommit"]["oid"]
+    necurata = instalata_curata(inst)
+    if necurata:
+        sys.exit(f"PR-ul e îmbinat, dar {necurata}. Repară și rulează din nou aceeași comandă.")
+    commit = (json.loads(sh("gh", "pr", "view", str(nr), "--json", "mergeCommit"))["mergeCommit"] or {}).get("oid")
+    if not commit:
+        sys.exit("PR-ul e îmbinat, dar GitHub nu arată încă commit-ul de merge. Rulează din nou aceeași comandă.")
     sh("git", "pull", "-q", "--ff-only", cwd=inst)
+    v = versiune(sh("git", "show", f"{commit}:{MANIFEST}", cwd=inst))
     if not sh("git", "tag", "-l", f"v{v}", cwd=inst):
         sh("git", "tag", f"v{v}", commit, cwd=inst)
+    if sh("git", "rev-parse", f"v{v}^{{commit}}", cwd=inst) != commit:
+        sys.exit(f"eticheta v{v} există și arată spre alt commit decât cel de merge ({commit[:8]}); nu am urcat-o")
     sh("git", "push", "-q", "origin", f"v{v}", cwd=inst)
     print(f"instalat: v{v} în {inst}")
     if tinta:
+        tinta.mkdir(parents=True, exist_ok=True)
         z = tinta / f"superboris-v{v}.zip"
         sh("git", "archive", "--format=zip", "--prefix=superboris/", "-o", str(z), f"v{v}", cwd=inst)
         print(f"arhivă: {z}")
     os.chdir(inst)
     sh("git", "worktree", "remove", str(REPO), cwd=inst)
-    sh("git", "branch", "-d", ramura, cwd=inst)
+    if subprocess.run(["git", "branch", "-d", ramura], cwd=inst, capture_output=True).returncode:
+        print(f"ramura locală {ramura} a rămas (git nu o vede îmbinată): șterge-o cu `git branch -D {ramura}`")
     subprocess.run(["git", "push", "-q", "origin", "--delete", ramura], cwd=inst, capture_output=True)
     print(f"șters: worktree-ul {REPO} și ramura {ramura}")
 
 
 def main(a):
-    proba, tinta, a = "--proba" in a, None, [x for x in a if x != "--proba"]
-    if a[:1] == ["--zip"] and len(a) == 2 and not a[1].startswith("-"):
-        tinta, a = Path(a[1]).expanduser().resolve(), []
-    if a:
+    if a in (["-h"], ["--help"]):
+        print(__doc__)
+        return
+    arg = argumente(a)
+    if arg is None:
         sys.exit(__doc__)
+    proba, tinta = arg
     ramura = sh("git", "branch", "--show-current")
     if ramura in ("", "main"):
         sys.exit("livrarea se face de pe o ramură cu PR, nu de pe main")
@@ -138,8 +160,6 @@ def main(a):
     pr = json.loads(sh("gh", "pr", "view", "--json", "number,state,isDraft,comments,headRefOid"))
     if pr["state"] == "MERGED" and not proba:
         print(f"PR #{pr['number']} e deja îmbinat: termin livrarea")
-        if tinta:
-            tinta.mkdir(parents=True, exist_ok=True)
         return incheie(pr["number"], ramura, tinta)
     if pr["state"] != "OPEN":
         sys.exit(f"PR #{pr['number']} nu e deschis ({pr['state']})")
@@ -151,7 +171,8 @@ def main(a):
         return
     if pr["isDraft"]:
         sh("gh", "pr", "ready", str(pr["number"]))
-    sh("gh", "pr", "merge", str(pr["number"]), "--merge")
+    # doar commit-ul revizuit: dacă ramura s-a mișcat între verificări și merge, GitHub refuză
+    sh("gh", "pr", "merge", str(pr["number"]), "--merge", "--match-head-commit", pr["headRefOid"])
     incheie(pr["number"], ramura, tinta)
 
 

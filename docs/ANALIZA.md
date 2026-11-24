@@ -158,10 +158,10 @@ Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci n
 | Gol | Ce există acum |
 |---|---|
 | Livrarea skill-ului se făcea de mână (de vreo 12 ori într-o zi). | `livrare.py`: verificări, merge, instalare, etichetă, arhivă, curățenie. |
-| Schimbările la skill erau revizuite doar de autorul lor. | Comanda `/livrare` cere un revizor care primește doar diff-ul; `livrare.py` refuză un PR fără revizia exact a ultimului commit. |
+| Schimbările la skill erau revizuite doar de autorul lor. | Comanda `/livrare` cere un revizor care primește doar diff-ul; `livrare.py` refuză un PR al cărui raport de revizie nu poartă sha-ul ultimului commit (că revizorul e alt agent ține de procedură, scriptul nu o poate dovedi). |
 | Curățarea regulilor învățate era manuală, iar retro-ul număra doar regulile. | `graf.py reguli` arată numărul, mărimea în tokeni și perechile care par înrudite; retro-ul le arată când un fișier trece de 10 reguli sau de ~1500 de tokeni; `/curata-reguli` cere inventarul cerințelor și o verificare independentă, cerință cu cerință. |
 
-Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli contopite de mână pe 24.11, primele trei perechi după scor au fost dintre cele contopite, dar scorurile sunt mici (0,11–0,12): e un indiciu pentru cine curăță, nu o decizie.
+Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli de dinaintea contopirii din 24.11 (commit `86edc45`), primele trei perechi după scor au fost dintre cele contopite apoi de mână, dar scorurile sunt mici (0,11–0,12): e un indiciu pentru cine curăță, nu o decizie.
 
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
