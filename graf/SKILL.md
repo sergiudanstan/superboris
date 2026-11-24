@@ -165,4 +165,5 @@ flowchart LR
 - Nu se folosește `herdr agent prompt --wait --until idle`: opencode trece în `done`. Runner-ul așteaptă fișierul gata.
 - Fără flagurile de auto-aprobare, agenții stau `blocked` și sunt predați după 2 min.
 - Runner-ul folosește herdr CLI, nu spațiile din herdr.app. Workspace-ul e `rulare.workspace` din `graf.yaml`, altfel `HERDR_WORKSPACE_ID` al sesiunii, altfel `w16` (boris).
+- Pe Windows verificările rulează în Git Bash, iar agenții stau în panouri PowerShell: o comandă se probează în Bash-ul lui Claude Code (e Git Bash) sau cu `graf.py verifica <graf.yaml> <nod>`, care o rulează exact ca runner-ul. Briefurile le spun agenților același lucru.
 - `resume` înseamnă „aprob” doar după o oprire cu exit 3. După un eșec sau o întrerupere, un graf încă neaprobat se oprește din nou la aprobare.
