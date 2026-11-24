@@ -45,7 +45,9 @@ rutare:
   mecanic:  [opencode, agy-flash, vibe, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
   cod:      [codex, agy-argon, agy-sonnet, grok, vibe, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
   continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
-  critic:   [codex, grok, vibe, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]   # niciodată același agent ca builderul; recenzenții puternici întâi
+  # Niciodată același agent ca builderul. Gemini și vibe stau înaintea lui grok din 24.11.2026 (hotărât de utilizator):
+  # o critică a durat în medie 1 min 14 s la codex, 1 min 01 s la Gemini, sub un minut la vibe și 14 min 02 s la grok.
+  critic:   [codex, agy-hydrogen, vibe, grok, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]
   planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
   judecata: [agy-opus, codex-astra, claude]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți, câte unul pe
