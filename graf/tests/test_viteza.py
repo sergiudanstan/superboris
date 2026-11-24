@@ -28,7 +28,7 @@ def tine(m, agent, fel, cat=None, nod=None):
 
 def istoric(m, **durate):
     """Scrie în stare_agenti.json duratele deja măsurate: istoric(m, tare={"critic": [60, 60, 60]})."""
-    (m.skill / "stare_agenti.json").write_text(json.dumps({a: {"durate": d} for a, d in durate.items()}))
+    (m.skill / "stare_agenti.json").write_text(json.dumps({a: {"durate": d} for a, d in durate.items()}), encoding="utf-8")
 
 
 def ruleaza(m, *noduri, **rulare):
@@ -42,7 +42,7 @@ def test_criticul_care_si_a_scris_verdictul_nu_e_oprit(m):
     """Pe viu: vibe a fost oprit la 312 s cu raportul scris, la o ultimă corectură; înlocuitorul l-a refăcut în 400 s."""
     def scrie_verdictul_din_prima_clipa(ctx):
         if (ctx.fel, ctx.agent) == ("critic", "mediu"):
-            Path(re.search(r"`([^`\s]*/raspunsuri/[^`\s]+)`", ctx.brief)[1]).write_text("APROBAT\n")
+            Path(re.search(r"`([^`\s]*/raspunsuri/[^`\s]+)`", ctx.brief)[1]).write_text("APROBAT\n", encoding="utf-8")
 
     m.fals.dupa_prompt = scrie_verdictul_din_prima_clipa
     tine(m, "mediu", "critic", 700)                         # mai are de încheiat: semnul „gata” vine abia la 700 s
@@ -53,14 +53,14 @@ def test_raportul_ramas_de_la_incercarea_dinainte_nu_tine_loc_de_rezultat(m):
     from mostre import MOSTRE
 
     def cerinte(ctx):                                       # prima încercare lasă un raport fără secțiuni
-        (ctx.gd / "cerinte.md").write_text("# fără secțiuni\n" if ctx.nr == 1 else MOSTRE["cerinte.md"])
+        (ctx.gd / "cerinte.md").write_text("# fără secțiuni\n" if ctx.nr == 1 else MOSTRE["cerinte.md"], encoding="utf-8")
 
     m.fals.builderi["an_cerinte"] = cerinte
     # la a doua încercare „slab” lucrează fără sfârșit: fișierul vechi există, dar nu l-a scris acum
     m.fals.retine = lambda ctx: (ctx.fel, ctx.nod, ctx.nr, ctx.agent) == ("builder", "an_cerinte", 2, "slab")
     m.scrie([], sarcina=SARCINA)
     assert m.cli("analiza", m.gfile) == 0
-    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
 
 
@@ -69,7 +69,7 @@ def test_analistul_are_de_doua_ori_timpul_unui_critic(m):
     tine(m, "slab", "builder", 450, nod="an_cerinte")       # 450 s: peste limita criticilor (300), sub a analiștilor (600)
     m.scrie([], sarcina=SARCINA)
     assert m.cli("analiza", m.gfile) == 0
-    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert not [e for e in ev if e["ev"] == "predare"]
 
 
@@ -88,7 +88,7 @@ def test_fara_istoric_limita_ramane_cea_din_rulare(m):
 def test_duratele_se_tin_minte_pe_agent_si_pe_fel_de_sarcina(m):
     tine(m, "mediu", "critic", 100)
     ruleaza(m)
-    sa = json.loads((m.skill / "stare_agenti.json").read_text())
+    sa = json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))
     # secunde în care a fost văzut lucrând (ceasul de test e comun firelor, deci numărul e mai mic decât cele 100 s)
     assert 10 <= sa["mediu"]["durate"]["critic"][-1] <= 105
     assert sa["slab"]["durate"]["cod"] == [1]              # builderul a răspuns pe loc
@@ -97,7 +97,7 @@ def test_duratele_se_tin_minte_pe_agent_si_pe_fel_de_sarcina(m):
 def test_agentul_oprit_ca_lent_ramane_in_istoric_cu_timpul_la_care_a_fost_oprit(m):
     tine(m, "mediu", "critic")
     ruleaza(m)
-    sa = json.loads((m.skill / "stare_agenti.json").read_text())
+    sa = json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))
     assert sa["mediu"]["durate"]["critic"][-1] >= 300
 
 

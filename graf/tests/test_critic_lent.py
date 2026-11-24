@@ -187,7 +187,7 @@ def test_agentul_care_cere_tasta_de_doua_ori_e_oprit_cu_amandoua_trimise_impreun
 
 
 def test_opencode_se_opreste_cu_esc_de_doua_ori():
-    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text())
+    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     assert cfg["agenti"]["opencode"]["intrerupe"] == ["esc", "esc"]
 
 
@@ -202,7 +202,7 @@ def test_verdictul_scris_in_timpul_opririi_ramane_al_agentului_oprit(m):
 def test_limita_ajunge_si_la_criticul_analizei(m):
     m.scrie([], sarcina="Fă un modul care adună două numere.", timp_critic=0)
     assert m.cli("analiza", m.gfile) == 0
-    assert yaml.safe_load((m.gd / "analiza" / "graf.yaml").read_text())["rulare"]["timp_critic"] == 0
+    assert yaml.safe_load((m.gd / "analiza" / "graf.yaml").read_text(encoding="utf-8"))["rulare"]["timp_critic"] == 0
 
 
 def test_si_analistul_prea_lent_e_inlocuit(m):
@@ -210,7 +210,7 @@ def test_si_analistul_prea_lent_e_inlocuit(m):
     tine(m, "slab", "builder", nod="an_cerinte")            # lentila de cerințe pornește pe „slab”
     m.scrie([], sarcina="Fă un modul care adună două numere.")
     assert m.cli("analiza", m.gfile) == 0
-    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
     assert [e["agent"] for e in ev if e["ev"] == "aprobat" and e["nod"] == "an_cerinte"] == ["tare"]
 
@@ -219,13 +219,13 @@ def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
     tine(m, "slab", "critic", nod="analiza")                # sinteza o scrie „jude”, o judecă „slab”
     m.scrie([], sarcina="Fă un modul care adună două numere.")
     assert m.cli("analiza", m.gfile) == 0
-    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("analiza~critic0", "slab", "lent")]
     assert [e["critic"] for e in ev if e["ev"] == "critic_aprobat"] == ["tare"]
 
 
 def test_lantul_rapid_are_codex_gemini_si_claude_iar_grok_se_opreste_cu_ctrl_c():
-    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text())
+    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     rapid = cfg["rutare"]["rapid"]
     assert [cfg["agenti"][a]["kind"] for a in rapid] == ["codex", "codex", "agy", "claude", "claude"]
     # la un nod construit de codex preia Gemini, înaintea Claude-ului utilizatorului

@@ -32,7 +32,7 @@ def test_agentul_cu_aceeasi_cota_nu_e_incercat_dupa_cel_epuizat(m):
     assert m.run() == 0
     assert not porniti(m, "slab2")                                  # fratele din aceeași cotă nu primește nici măcar un start
     assert m.stare()["noduri"]["a"]["agent_final"] == "mediu"
-    sa = json.loads((m.skill / "stare_agenti.json").read_text())
+    sa = json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))
     assert sa["slab2"]["epuizat_pana"] == sa["slab"]["epuizat_pana"] and sa["slab2"]["mesaj"] == sa["slab"]["mesaj"]
     assert "epuizat_pana" not in sa.get("mediu", {})
 
@@ -47,7 +47,7 @@ def test_agentii_fara_cota_se_incearca_pe_rand(m):
 
 
 def test_cota_chatgpt_e_pe_cele_patru_intrari_codex_si_numai_pe_ele():
-    A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text())["agenti"]
+    A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
     cu_cota = {a for a, c in A_.items() if c.get("cota")}
     assert cu_cota == {a for a, c in A_.items() if c["kind"] == "codex"} == {"codex-luna", "codex-terra", "codex", "codex-astra"}
     assert {c["cota"] for a, c in A_.items() if c.get("cota")} == {"chatgpt"}
@@ -56,7 +56,7 @@ def test_cota_chatgpt_e_pe_cele_patru_intrari_codex_si_numai_pe_ele():
 def test_varianta_descoperita_mosteneste_cota_bazei(m, monkeypatch, tmp_path):
     cache = tmp_path / "acasa" / ".codex" / "models_cache.json"
     cache.parent.mkdir(parents=True)
-    cache.write_text(json.dumps({"models": [{"slug": s, "visibility": "list"} for s in ("gpt-a", "gpt-nou")]}))
+    cache.write_text(json.dumps({"models": [{"slug": s, "visibility": "list"} for s in ("gpt-a", "gpt-nou")]}), encoding="utf-8")
     m.agenti(agenti={"cx": {"kind": "codex", "plata": "test", "args": ["-m", "gpt-a"], "cota": "chatgpt"}})
     monkeypatch.setattr(graf.Rulare, "descopera", DESCOPERA)
     m.scrie([A])
@@ -71,7 +71,7 @@ def test_tabul_inregistrat_al_agentului_fara_reset_e_inchis_si_inlocuit(m):
     assert m.run() == 0
     nou = m.R.echipa["slab"]["tab"]
     assert nou != vechi and m.fals.taburi[vechi]["deschis"] is False and m.fals.taburi[nou]["deschis"]
-    reg = json.loads((m.skill / "echipe.json").read_text())
+    reg = json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))
     assert nou in reg and vechi not in reg
     assert m.ev("tab_inlocuit", agent="slab", tab=vechi) and not m.ev("preluat", agent="slab")
     assert not m.fals.panouri[pane].get("primit")                  # conversația veche nu primește nicio sarcină
@@ -86,6 +86,6 @@ def test_tabul_lasat_de_o_rulare_incheiata_al_agentului_fara_reset_e_inlocuit(m,
     assert m.run() == 0
     nou = m.R.echipa["slab"]["tab"]
     assert nou != vechi and m.fals.taburi[vechi]["deschis"] is False
-    reg = json.loads((m.skill / "echipe.json").read_text())
+    reg = json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))
     assert nou in reg and vechi not in reg
     assert m.ev("tab_inlocuit", agent="slab", tab=vechi) and not m.ev("preluat", agent="slab")
