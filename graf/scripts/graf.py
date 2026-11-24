@@ -453,6 +453,8 @@ def model_din(args):
 
 
 class Rulare:
+    sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
+
     def __init__(self, gfile, resume=False, descopera=True, reia=True):
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
@@ -472,6 +474,7 @@ class Rulare:
         # false | true (agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; ceilalți rămân, anunțați în
         # jurnal) | strict (ceilalți nu mai pornesc deloc)
         self.sandbox = r.get("sandbox", False)
+        self.sandbox_anuntat = set()
         if self.sandbox not in (False, True, "strict"):
             raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
         self.aprobare = r.get("aprobare", False)
@@ -644,7 +647,12 @@ class Rulare:
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
         return (agent in self.cfg["agenti"] and agent not in self.invalid and agent not in self.nu_pornesc
-                and agent not in self.interzis_cost and not (p and p > acum()))
+                and agent not in self.interzis_cost and not (p and p > acum())
+                and not (self.sandbox == "strict" and self.fara_sandbox(agent)))
+
+    def fara_sandbox(self, agent):
+        """Rularea cere sandbox, iar kind-ul agentului nu are intrare în secțiunea `sandbox` din agenti.yaml."""
+        return bool(self.sandbox) and self.cfg["agenti"][agent]["kind"] not in self.cfg.get("sandbox", {})
 
     def politica_cost(self, permite_api=None):
         """Fără credite API și fără plăți: se exclud agenții care plătesc pe token (`plata` ≠ abonament)
@@ -757,19 +765,24 @@ class Rulare:
                 + [str(x).replace("{GD}", str(self.gd)) for x in s.get("adauga", [])])
 
     def anunta_sandbox(self):
-        """O dată pe pornire: care agenți din lanțuri și din echipă nu au sandbox. În modul strict nu mai pornesc."""
-        if not self.sandbox or getattr(self, "_sandbox_anuntat", False):
+        """Modul strict, o dată pe pornire: care agenți din lanțuri și din echipă rămân pe dinafară. Excluderea
+        însăși o face `disponibil`, deci ține și pentru agenții numiți într-un nod sau puși în lanț de Meta-Agent."""
+        if self.sandbox != "strict" or self.sandbox_anuntat:
             return
-        self._sandbox_anuntat = True
-        acoperite = self.cfg.get("sandbox", {})
-        nume = dict.fromkeys(a for l in [*self.cfg["rutare"].values(), self.echipa_cfg] for a in l)
-        for a in [a for a in nume if self.disponibil(a) and self.cfg["agenti"][a]["kind"] not in acoperite]:
-            if self.sandbox == "strict":
-                self.nu_pornesc.add(a)
-            self.log("_sandbox", "sandbox_neacoperit", agent=a, exclus=self.sandbox == "strict")
+        nume = dict.fromkeys(a for l in [*self.cfg["rutare"].values(), self.echipa_cfg] for a in l if a in self.cfg["agenti"])
+        self.sandbox_anuntat.update(a for a in nume if self.fara_sandbox(a))
+        self.log("_sandbox", "sandbox_strict", exclusi=sorted(self.sandbox_anuntat))
 
     def porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
+        if self.fara_sandbox(agent):
+            if self.sandbox == "strict":  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
+                raise RuntimeError(f"sandbox strict: {agent} ({a['kind']}) nu are sandbox și nu pornește")
+            with self.lock:
+                nou = agent not in self.sandbox_anuntat
+                self.sandbox_anuntat.add(agent)
+            if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
+                self.log("_sandbox", "sandbox_neacoperit", agent=agent)
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir))
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
@@ -1132,7 +1145,8 @@ class Rulare:
                     lant = tip
                     agent = alege(lant, exclude)
                 if not agent:
-                    self.log(nid, "niciun_agent_disponibil", tip=tip)
+                    self.log(nid, "niciun_agent_disponibil", tip=tip, **(
+                        {"motiv": "sandbox strict: candidații fără sandbox nu pornesc"} if self.sandbox == "strict" else {}))
                     return None
                 try:
                     ses = self.ia_tab_echipa(agent, nid)
@@ -2006,9 +2020,10 @@ class Rulare:
         if sarite:
             L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
         if self.sandbox:
-            fara = sorted({e["agent"] for e in ev if e["ev"] == "sandbox_neacoperit"})
+            fara = sorted({e["agent"] for e in ev if e["ev"] == "sandbox_neacoperit"}
+                          | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
-                  f"- {'excluși' if self.sandbox == 'strict' else 'neacoperiți (au lucrat fără sandbox)'}: {', '.join(fara) or 'niciunul'}"]
+                  f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev

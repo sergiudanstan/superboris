@@ -170,7 +170,7 @@ Perechile înrudite se găsesc după cuvinte comune. Pe cele 12 reguli de dinain
 | codex | `--sandbox workspace-write -a never` | reușește | refuzată (`operation not permitted`) |
 | agy | `--sandbox` (cu auto-aprobarea păstrată) | reușește | refuzată (`operation not permitted`) |
 
-Prima probă a pus folderul vecin sub `/tmp` și ambele scrieri au reușit: la codex, `/tmp` rămâne permis în `workspace-write`. Un codex în sandbox nu a putut face `git add` (`.git/index.lock`), deci nodurile care comit nu merg în sandbox pe codex. qwen nu a putut fi probat (cotă săptămânală epuizată), gemini nu a răspuns în 170 s; au rămas neacoperite. Designul (secțiunea `sandbox` pe kind, `scoate`/`adauga`, anunțul agenților neacoperiți) vine din contractul scris de sesiunea v0.2.11, a cărei rulare s-a oprit înainte de execuție; modul `strict` e în plus.
+Prima probă a pus folderul vecin sub `/tmp` și ambele scrieri au reușit: la codex, `/tmp` rămâne permis în `workspace-write`. Un codex în sandbox nu a putut face `git add` (`.git/index.lock`), deci nodurile care comit nu merg în sandbox pe codex. Rețeaua rămâne deschisă în ambele (`curl` spre un site public a răspuns 200). qwen nu a putut fi probat (cotă săptămânală epuizată), gemini nu a răspuns în 170 s; au rămas neacoperite. Designul (secțiunea `sandbox` pe kind, `scoate`/`adauga`, anunțul agenților neacoperiți) vine din contractul scris de sesiunea v0.2.11, a cărei rulare s-a oprit înainte de execuție; modul `strict` e în plus. Revizia independentă a găsit că `strict` excludea agenții o singură dată, la pornire: un agent numit direct într-un nod, pus în lanț de Meta-Agent sau cu cota revenită pornea totuși fără sandbox. Acum excluderea e în `disponibil()`, cu o a doua poartă chiar la lansare.
 
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
@@ -194,7 +194,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 - **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
 - **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
-- **Sandbox-ul acoperă doar codex și agy** (`rulare.sandbox`, din 0.2.10+5); e oprit implicit. qwen, gemini și grok au flag de sandbox, dar neprobat; claude, vibe și opencode nu au. Rețeaua nu e restricționată. Nicio rulare întreagă cu sandbox nu a fost făcută încă pe viu: probate sunt doar flagurile, pe câte o comandă.
+- **Sandbox-ul acoperă doar codex și agy** (`rulare.sandbox`, din 0.2.10+5); e oprit implicit. qwen, gemini și grok au flag de sandbox, dar neprobat; claude, vibe și opencode nu au. Rețeaua rămâne deschisă. Nicio rulare întreagă cu sandbox nu a fost făcută încă pe viu: probate sunt doar flagurile, pe câte o comandă.
 - **Consolidarea regulilor învățate** o face tot un om sau Claude, după `/curata-reguli`; runner-ul doar arată ce e de făcut. Nu se știe automat care regulă „nu se mai reproduce”.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
