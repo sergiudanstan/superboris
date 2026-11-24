@@ -43,6 +43,7 @@ rutare:
   judecata: [jude, tare, mediu]
   meta:     [metaa, tare]
   analiza:  [slab, mediu, tare, jude]
+  rapid:    [tare, jude]
 """
 
 
@@ -104,6 +105,7 @@ class HerdrFals:
         self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
+        self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
         self._retinute = []      # (ctx, răspunde) pentru răspunsurile ținute; se dau la primul apel herdr de după
 
@@ -153,6 +155,9 @@ class HerdrFals:
         if c in (("agent", "prompt"), ("pane", "send-text")):
             self._prompt(self.panouri[a[2]], a[3])
             return ""
+        if c == ("pane", "send-keys"):
+            self.taste.append((self.panouri[a[2]]["agent"], a[3]))
+            return {}
         if c == ("agent", "start"):
             p = self.panouri[self._opt(a, "--pane")]
             erori = self.erori_start.get(p["agent"], [])
@@ -188,11 +193,11 @@ class HerdrFals:
             self.dupa_prompt(ctx)
         if agent in self.tacuti:
             return
-        if agent in self.epuizati:
-            p["text"] += "\nIndividual quota reached. Please upgrade. Resets in 0h2m.\n"
-            return
 
         def raspunde():
+            if agent in self.epuizati:
+                p["text"] += "\nIndividual quota reached. Please upgrade. Resets in 0h2m.\n"
+                return
             semn = "GATA"
             if fel == "builder":
                 semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"

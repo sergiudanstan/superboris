@@ -281,6 +281,7 @@ class Rulare:
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID", "w16")  # workspace-ul sesiunii Claude
         self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
+        self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
@@ -564,6 +565,7 @@ class Rulare:
         except Exception:
             herdr("tab", "close", tab, check=False)
             raise
+        self.deschise[eticheta] = tab
         return pane, tab
 
     # ---------- echipa: taburile permanente codex / grok / agy / opencode / qwen ----------
@@ -1197,6 +1199,9 @@ class Rulare:
                         if tab["ocupat"] == nid:
                             tab["ocupat"] = None
                 self.log(nid, "eroare", err=repr(e)[:300])
+                for eticheta, tab in list(self.deschise.items()):  # nici tabul deschis doar pentru el nu rămâne,
+                    if eticheta.endswith(f" · {nid}"):             # cu agentul lucrând în gol
+                        herdr("tab", "close", tab, check=False)
 
         fire = []
         for k, persp in enumerate(["corectitudine", "sistem"]):
