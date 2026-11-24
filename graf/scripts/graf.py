@@ -341,7 +341,7 @@ class Rulare:
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text()) if self.saf.exists() else {}
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
-        self.politica_cost(r.get("permite_api", False))
+        self.politica_cost(r.get("permite_api"))
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
             self.descopera()
@@ -435,13 +435,15 @@ class Rulare:
         return (agent in self.cfg["agenti"] and agent not in self.invalid and agent not in self.nu_pornesc
                 and agent not in self.interzis_cost and not (p and p > acum()))
 
-    def politica_cost(self, permite_api=False):
+    def politica_cost(self, permite_api=None):
         """Fără credite API și fără plăți: se exclud agenții care plătesc pe token (`plata` ≠ abonament)
-        și agenții ale căror unelte ar folosi o cheie API din mediu în locul abonamentului."""
+        și agenții ale căror unelte ar folosi o cheie API din mediu în locul abonamentului.
+        `permite_api` nescris în rulare (None) lasă excepțiile `permis_explicit` din agenti.yaml;
+        `false` scris explicit le exclude și pe ele; `true` permite tot."""
         A = self.cfg["agenti"]
         self.interzis_cost = set() if permite_api else {a for a, c in A.items()
                                                         if c.get("plata", "abonament") not in ("abonament", "test")
-                                                        and not c.get("permis_explicit")}
+                                                        and not (c.get("permis_explicit") and permite_api is None)}
         chei = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY",
                 "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY", "vibe": "MISTRAL_API_KEY"}
         for kind, var in chei.items():
@@ -1405,6 +1407,11 @@ class Rulare:
                     schimbat = True
 
     # ---------- critic final de sistem ----------
+    def judecat(self):
+        """Amprenta a ceea ce judecă criticul de sistem: definițiile nodurilor și numărul de încercări al fiecăruia.
+        Verdictul lui ține doar cât amprenta rămâne aceeași: un nod adăugat, editat, scos sau refăcut îl anulează."""
+        return amprenta({i: [n, self.stare["noduri"][i].get("nr")] for i, n in self.noduri.items()})
+
     def critic_sistem(self):
         n = {"id": "_sistem", "tip": "critic", "brief": "Întregul rezultat al grafului."}
         rc, gc = self.gd / "raspunsuri" / "_sistem.md", self.semn("_sistem")
@@ -1421,7 +1428,7 @@ class Rulare:
         self.elibereaza(cs[2])
         r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul de sistem nu a scris răspunsul"
         ok = aprobat(r)
-        self.stare["critic_sistem"] = {"agent": cs[0], "aprobat": ok}
+        self.stare["critic_sistem"] = {"agent": cs[0], "aprobat": ok, "graf": self.judecat()}
         self.log("_sistem", "aprobat" if ok else "modificari", agent=cs[0])
         return ok
 
@@ -1480,7 +1487,8 @@ class Rulare:
         if self.pauza:
             return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
-        if toate and self.critic_final and not self.stare.get("critic_sistem", {}).get("aprobat"):
+        cs = self.stare.get("critic_sistem", {})
+        if toate and self.critic_final and not (cs.get("aprobat") and cs.get("graf") == self.judecat()):
             toate = bool(self.critic_sistem())
             rc = self.gd / "raspunsuri" / "_sistem.md"
             if not toate and self.mod_meta != "niciodata" and rc.exists():
