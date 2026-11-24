@@ -124,6 +124,8 @@ Reparat după proba 1: limita numără doar timpul în care agentul e văzut luc
 
 Tot în v0.2.5, din ce au măsurat și scris patru agenți Claude: taburile echipei se deschid în același timp (52 s pe rând pentru cinci agenți în rularea five-bar); doi critici ai aceluiași nod lucrează în paralel; un analist prea lent e înlocuit ca un critic (grok a stat 5 min 34 s pe o lentilă, iar coordonatorul a oprit runner-ul de mână); un tab de echipă preluat de la altă pornire e golit înainte de prima sarcină.
 
+**v0.2.6 (24.11.2026):** în rularea five-bar, opencode n-a putut fi oprit ca critic lent (`oprire_esuata`): la un singur Esc scrie „esc again to interrupt” și lucrează mai departe. Probat pe un tab separat: două Esc trimise împreună îl opresc. `intrerupe` din `agenti.yaml` poate fi acum și o listă de taste.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 ## 5. Ce a rămas
