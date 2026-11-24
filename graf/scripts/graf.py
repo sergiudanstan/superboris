@@ -140,6 +140,12 @@ def linie_tui(exe, args):
     return " ".join([exe, *args])
 
 
+def pagina_de_cod():
+    """Pagina de cod ANSI a sistemului (în ea scrie Set-Content din Windows PowerShell), și în modul UTF-8 al Python,
+    unde getpreferredencoding() dă utf-8. getencoding() există de la 3.11."""
+    return locale.getencoding() if hasattr(locale, "getencoding") else locale.getpreferredencoding(False)
+
+
 def citeste_text(f):
     """Textul unui fișier scris de un agent sau de un om, cu terminațiile de linie aduse la `\\n`. Pe Windows nu e
     mereu UTF-8: `>` și Out-File din Windows PowerShell scriu UTF-16 cu BOM (probat: `echo GATA > f`), Set-Content
@@ -153,7 +159,7 @@ def citeste_text(f):
         try:
             t = b.decode("utf-8")
         except UnicodeDecodeError:
-            t = b.decode(locale.getpreferredencoding(False), errors="replace")
+            t = b.decode(pagina_de_cod(), errors="replace")
     return t.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -1610,12 +1616,12 @@ class Rulare:
                     if b"\0" in octeti[:8192] and not utf16:
                         continue   # binar: nu e text scris de cineva în livrabil
                     try:
-                        text = octeti.decode("utf-16" if utf16 else "utf-8")
+                        text = octeti.decode("utf-16", errors="replace") if utf16 else octeti.decode("utf-8")
                     except UnicodeDecodeError:
                         if not WINDOWS:
                             continue   # ca până acum: ce nu e UTF-8 valid nu e text scris de cineva
                         # pe Windows, Set-Content scrie în pagina de cod a sistemului: tot text, tot poate ține un secret
-                        text = octeti.decode(locale.getpreferredencoding(False), errors="replace")
+                        text = octeti.decode(pagina_de_cod(), errors="replace")
                     if self.SECRET.search(text):
                         gasite.append(cale(p.relative_to(self.dir)))
                 except Exception:

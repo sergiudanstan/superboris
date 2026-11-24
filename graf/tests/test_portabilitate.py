@@ -206,6 +206,14 @@ def test_scanerul_de_secrete_citeste_si_utf16(m):
     assert R.scaneaza_secrete("2000-01-01T00:00:00") == ["cfg.ps1"]
 
 
+def test_scanerul_de_secrete_citeste_si_utf16_trunchiat(m):
+    """Un agent oprit la jumătatea unui `>` lasă un număr impar de octeți: secretul trebuie găsit oricum."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "cfg.ps1").write_bytes(SECRET.encode("utf-16") + b"x")
+    assert R.scaneaza_secrete("2000-01-01T00:00:00") == ["cfg.ps1"]
+
+
 def test_scanerul_de_secrete_citeste_pe_windows_si_pagina_de_cod(m, monkeypatch):
     m.scrie([A])
     R = graf.Rulare(m.gfile)

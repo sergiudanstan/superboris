@@ -196,6 +196,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | `Get-Content` din Windows PowerShell citea un brief fără BOM cu diacriticele stricate (probat pe mașină; PowerShell 7 le citește bine). | Fișierele scrise pentru agenți au BOM pe Windows. |
 | O cale cu spații (`C:\Users\Nume Prenume\…`) ar fi rupt pornirea agy/vibe și comanda de validare dată plannerului. | Agentul TUI pornește cu `& "…"`; căile din comenzile generate stau între ghilimele. |
 | Planul scris de Claude avea verificări prea slabe (treceau un script fără rând nou la sfârșit sau cu cod de ieșire nenul): le-au prins ambii critici. | Regulă nouă în `reguli_planner.md`, cu ce e altfel pe Windows (`$(...)` taie doar `\r\n` de la sfârșit; `bash` din PATH-ul unui agent poate fi WSL). |
+| La revizia independentă: un fișier UTF-16 trunchiat (agent oprit la jumătatea unui `>`) scăpa de scanerul de secrete; în modul UTF-8 al Python, rezerva pentru `Set-Content` ar fi citit UTF-8 în loc de pagina ANSI. | Scanerul decodează UTF-16 cu înlocuire; rezerva folosește `locale.getencoding()`. |
 
 ## 5. Ce a rămas
 
