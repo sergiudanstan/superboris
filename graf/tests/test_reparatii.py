@@ -400,9 +400,44 @@ def _agent_cu_pornire_herdr(m, monkeypatch, erori):
 
 
 def test_pornirea_agentului_se_reincearca_cand_shell_ul_nu_e_gata(m, monkeypatch):
-    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_pane_busy", "agent_not_ready"]) == 0
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_pane_busy", "agent_pane_busy"]) == 0
     assert not m.ev("pornire_esuata")
     assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
+
+
+DIALOG = "Update available · 0.171.0 → 0.172.0\n› 1. Update now (runs `sh -c ...`)\n  2. Skip\n  enter continue · esc skip"
+
+
+def test_dialogul_de_actualizare_de_la_pornire_e_sarit_cu_esc(m, monkeypatch):
+    """Pe viu (24.11.2026): codex a pornit în dialogul „Update available”; herdr a răspuns agent_not_ready, runner-ul
+    a repornit agentul cu același nume și a primit agent_name_taken, iar nodul a trecut la alt agent."""
+    m.fals.banner["lent"] = DIALOG
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_not_ready"]) == 0
+    assert m.fals.taste[0] == ("lent", "esc") and ("lent", "enter") not in m.fals.taste
+    assert m.ev("actualizare_sarita", agent="lent") and not m.ev("pornire_esuata")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
+
+
+def test_agentul_blocat_intr_un_dialog_necunoscut_nu_e_repornit_peste_el_insusi(m, monkeypatch):
+    m.fals.banner["lent"] = "Alege un model:\n› 1. unu\n  2. doi"
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_not_ready"]) == 0
+    e = m.ev("pornire_esuata", nod="a")[0]
+    assert "blocat la pornire" in e["err"] and "Alege un model" in e["err"] and "agent_name_taken" not in e["err"]
+    assert m.fals.taste == [] and m.stare()["noduri"]["a"]["agent_final"] == "slab"
+
+
+def test_agentul_care_iese_singur_din_blocaj_e_folosit(m, monkeypatch):
+    """agent_not_ready fără dialog rămas pe ecran: agentul ajunge la prompt în timpul așteptării."""
+    orig = m.fals._apel
+
+    def apel(a):
+        if a[:2] == ("agent", "wait"):
+            m.fals.panouri[a[2]]["blocat"] = False
+        return orig(a)
+
+    monkeypatch.setattr(m.fals, "_apel", apel)
+    assert _agent_cu_pornire_herdr(m, monkeypatch, ["agent_not_ready"]) == 0
+    assert not m.ev("pornire_esuata") and m.stare()["noduri"]["a"]["agent_final"] == "lent"
 
 
 def test_pornirea_care_tot_esueaza_trece_la_agentul_urmator(m, monkeypatch):
