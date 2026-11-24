@@ -135,7 +135,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
 - **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
 - **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
-- **Regulile învățate** (12 la planner după o zi) trebuie contopite; retro-ul avertizează, dar consolidarea e manuală.
+- **Consolidarea regulilor învățate e manuală**: retro-ul doar avertizează când un fișier trece de 10 reguli. Regulile plannerului au fost contopite pe 24.11.2026 (12 → 7). O verificare independentă, cerință cu cerință, a găsit două cerințe slăbite la contopire; au fost repuse.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
 - **Agenții orfani** de după o repornire nu mai pot păcăli runner-ul, dar pot încă edita fișierele proiectului până termină.
 - **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor și se rescrie întreagă: două rulări simultane își pot pierde una alteia marcajele de cotă.
