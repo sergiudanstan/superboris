@@ -59,7 +59,7 @@ graf/tests/              rulări întregi cu herdr fals
 superboris/              SKILL.md, hook-ul, modul de culori
 tests/                   hook-ul, paritatea cu modul, install.sh
 docs/REFERINTE.md        ce a spus Boris Cherny, ce nu a spus, practicile din spatele metodei
-docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat în v0.2, v0.2.1 și v0.2.2
+docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat de la v0.2 încoace
 ```
 
 `graf/stare_agenti.json` și `graf/modele_descoperite.json` sunt stare de rulare și nu intră în git. Regulile învățate de Meta-Agent (`graf/templates/reguli_*.md`) intră: se comit după rulări.
