@@ -55,8 +55,7 @@ def test_un_agent_care_nu_porneste_nu_opreste_ceilalti(m, monkeypatch):
 
 
 def test_preluat_si_sarit_ca_inainte(m, monkeypatch):
-    from graf import herdr
-    t = herdr("tab", "create", "--workspace", "w16", "--label", "mediu", "--cwd", str(m.dir))
+    tab, _ = m.tab_echipa("mediu")                          # deschis de o pornire dinainte a aceleiași rulări
     deschise = []
     real = graf.Rulare.porneste
     monkeypatch.setattr(graf.Rulare, "porneste",
@@ -65,7 +64,7 @@ def test_preluat_si_sarit_ca_inainte(m, monkeypatch):
     R.sa["tare"] = {"epuizat_pana": "2999-01-01T00:00:00"}
     R.formeaza_echipa()
     assert deschise == ["slab"]
-    assert R.echipa["mediu"]["tab"] == t["tab"]["tab_id"] and R.echipa["mediu"]["ocupat"] is None
+    assert R.echipa["mediu"]["tab"] == tab and R.echipa["mediu"]["ocupat"] is None
     assert m.ev("preluat")[0]["agent"] == "mediu"
     assert m.ev("sarit")[0]["agent"] == "tare" and "epuizat" in m.ev("sarit")[0]["motiv"]
     assert list(R.echipa) == ["slab", "mediu"] and not R.nu_pornesc
@@ -73,8 +72,7 @@ def test_preluat_si_sarit_ca_inainte(m, monkeypatch):
 
 def test_ordinea_echipei_urmeaza_rulare_echipa(m, monkeypatch):
     """Primul din listă termină ultimul; cel preluat e la mijloc; echipa rămâne în ordinea din rulare."""
-    from graf import herdr
-    herdr("tab", "create", "--workspace", "w16", "--label", "mediu", "--cwd", str(m.dir))
+    m.tab_echipa("mediu")
     gata = threading.Event()
     real = graf.Rulare.porneste
 
