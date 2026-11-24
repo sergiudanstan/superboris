@@ -468,6 +468,7 @@ class Rulare:
                 forta = 0 if tok & {"low", "flash", "luna", "mini", "haiku", "lite", "nano"} else \
                     2 if tok & {"xhigh", "high", "astra", "opus", "pro", "max"} else 1
                 A[nume] = {**{k: baza[k] for k in ("lansare", "exe") if k in baza},
+                           **({"cota": baza["cota"]} if baza.get("cota") else {}),
                            "kind": kind, "args": args + [flag, m], "auto": True, "forta": forta,
                            "familie": "anthropic" if m.startswith("claude") else None}
                 tipuri = [["mecanic"], ["mecanic", "cod", "critic"], ["cod", "critic", "planner", "judecata"]][forta]
@@ -582,9 +583,12 @@ class Rulare:
                 pana = c if c > acum_ else c.replace(year=c.year + 1)
             else:
                 pana = c if c > acum_ else c + dt.timedelta(days=1)
+        cota = self.cfg["agenti"].get(agent, {}).get("cota")  # agenții de pe același abonament au o singură cotă
+        grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
-            self.sa.setdefault(agent, {})["epuizat_pana"] = pana.isoformat(timespec="seconds")
-            self.sa[agent]["mesaj"] = (m[-1].strip() if m else "")[:200]
+            for a in grup:
+                self.sa.setdefault(a, {})["epuizat_pana"] = pana.isoformat(timespec="seconds")
+                self.sa[a]["mesaj"] = (m[-1].strip() if m else "")[:200]
 
     def kind(self, agent):
         return self.cfg["agenti"][agent]["kind"]
@@ -677,6 +681,13 @@ class Rulare:
                 v = self.sa.get(a, {})
                 self.log("_echipa", "sarit", agent=a, motiv=f"epuizat până la {v.get('epuizat_pana', '?')}"
                          if v.get("epuizat_pana") else "indisponibil")
+                continue
+            if a in luate and not self.cfg["agenti"][a].get("reset"):
+                # fără comandă de golire, conversația veche ar rămâne: tabul se închide, agentul primește unul nou
+                herdr("tab", "close", luate[a], check=False)
+                registru_echipe(lambda reg: reg.pop(luate[a], None))
+                self.log("_echipa", "tab_inlocuit", agent=a, tab=luate[a])
+                de_pornit.append(a)
                 continue
             if a in luate:
                 # are conversația unei porniri de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
