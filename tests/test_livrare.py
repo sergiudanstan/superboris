@@ -54,3 +54,15 @@ def test_fisierele_mari_urmarite_de_git_sunt_gasite(tmp_path):
 
 def test_versiunea_se_citeste_din_manifest():
     assert livrare.versiune('{"name": "superboris", "version": "0.2.10+4"}') == "0.2.10+4"
+
+
+def test_argumentele_necunoscute_nu_pornesc_o_livrare(tmp_path):
+    assert livrare.argumente([]) == (False, None)
+    assert livrare.argumente(["--proba"]) == (True, None)
+    assert livrare.argumente(["--zip", str(tmp_path), "--proba"]) == (True, tmp_path.resolve())
+    for gresit in (["--prova"], ["--zip"], ["--zip", "--proba"], ["--zip", "a", "b"], ["x"]):
+        assert livrare.argumente(gresit) is None, gresit
+
+
+def test_folderul_arhivei_devine_cale_absoluta():
+    assert livrare.argumente(["--zip", "relativ"])[1].is_absolute()
