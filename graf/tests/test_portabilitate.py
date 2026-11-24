@@ -256,7 +256,8 @@ def test_brieful_spune_pe_windows_unde_ruleaza_verificarea_si_are_bom(m, monkeyp
     unix = R.scrie_brief("a", 1, 1, "").read_bytes()
     assert b"Pe Windows" not in unix and b"{{" not in unix and not unix.startswith(codecs.BOM_UTF8)
     monkeypatch.setattr(graf, "WINDOWS", True)
-    monkeypatch.setattr(graf, "bash_windows", lambda: r"C:\Program Files\Git\bin\bash.exe")
+    # cu `/`, ca testul să treacă și pe macOS: acolo `Path` nu desparte o cale Windows scrisă cu `\`
+    monkeypatch.setattr(graf, "bash_windows", lambda: "C:/Program Files/Git/bin/bash.exe")
     f = R.scrie_brief("a", 1, 2, "")
     assert f.read_bytes().startswith(codecs.BOM_UTF8)
     text = graf.citeste_text(f)
