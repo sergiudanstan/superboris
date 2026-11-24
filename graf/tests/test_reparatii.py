@@ -401,9 +401,21 @@ def test_alta_eroare_de_pornire_nu_se_reincearca(m, monkeypatch):
 def test_primul_prompt_pierdut_se_retrimite_in_20_de_secunde(m):
     m.fals.pierd_primul = {"slab"}
     m.scrie([dict(A, critic=0)])
-    t0 = m.ceas.time()
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and not m.ev("predare")
+
+
+def test_retrimiterea_vine_inaintea_ghiontului_de_la_90_de_secunde(m):
+    """Așteptarea e chemată direct, într-un singur fir: ceasul virtual e comun tuturor firelor, deci timpul
+    unei rulări întregi depinde și de bucla planificatorului (testul vechi pica pe o mașină încărcată)."""
+    m.fals.pierd_primul = {"slab"}
+    m.scrie([dict(A, critic=0)])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("slab", "slab · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")   # agentul îl pierde
+    t0 = m.ceas.time()
+    assert R.asteapta(pane, "slab", gata, 0, brief)[0] == "gata"
     assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea
 
 
@@ -479,7 +491,8 @@ def test_l_semnul_vechi_al_criticului_de_sistem_e_ignorat(m):
             vechi[0].write_text("GATA\n")
     m.fals.tacuti, m.fals.dupa_prompt = {"jude"}, orfan
     assert m.run("resume") == 0
-    assert m.stare()["critic_sistem"] == {"agent": "tare", "aprobat": True}
+    cs = m.stare()["critic_sistem"]
+    assert (cs["agent"], cs["aprobat"]) == ("tare", True)
 
 
 def test_l_doua_rulari_pot_salva_in_acelasi_timp(m):
@@ -526,3 +539,61 @@ def test_agentul_blocat_e_predat_dupa_doua_minute(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.ev("predare", nod="a")[0]["motiv"] == "blocat"
+
+
+# ====================== găsite de recenzenți externi (24.11.2026) ======================
+
+# ---------- verdictul criticului de sistem ține doar pentru graful pe care l-a judecat ----------
+def _sistem(m):
+    return len(m.fals.brieful("sistem", "_sistem"))
+
+
+def test_nod_adaugat_dupa_verdictul_final_e_judecat_si_el(m):
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0 and _sistem(m) == 1
+    m.scrie([A, B], critic_final=True)                # utilizatorul adaugă un nod și reia rularea
+    m.fals.sistem = ["MODIFICARI\n- b.txt nu respectă cerința\n"]
+    assert m.run("resume") == 2                       # aprobarea veche nu acoperă nodul nou
+    assert _sistem(m) == 2 and (m.dir / "b.txt").exists()
+
+
+def test_reluarea_fara_nicio_schimbare_nu_mai_cheama_criticul_de_sistem(m):
+    m.scrie([A, B], critic_final=True)
+    assert m.run() == 0
+    assert m.run("resume") == 0 and _sistem(m) == 1
+
+
+@pytest.mark.parametrize("schimbare", ["nod editat", "nod scos"])
+def test_orice_schimbare_a_grafului_cere_un_verdict_nou(m, schimbare):
+    m.scrie([A, B], critic_final=True)
+    assert m.run() == 0
+    m.scrie([dict(A, brief="Scrie a.txt, cu antet.")] + ([B] if schimbare == "nod editat" else []), critic_final=True)
+    assert m.run("resume") == 0 and _sistem(m) == 2
+
+
+def test_nod_refacut_cu_aceeasi_definitie_cere_un_verdict_nou(m):
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0
+    s = m.stare()
+    s["noduri"]["a"].update(status="asteapta", iter=0)  # nod pus de mână la refăcut, fără nicio editare în graf.yaml
+    (m.gd / "stare.json").write_text(json.dumps(s))
+    assert m.run("resume") == 0 and _sistem(m) == 2
+
+
+def test_starea_veche_fara_amprenta_grafului_e_rejudecata(m):
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0
+    s = m.stare()
+    s["critic_sistem"].pop("graf")                    # rulare încheiată cu o versiune dinainte de 0.2.1
+    (m.gd / "stare.json").write_text(json.dumps(s))
+    assert m.run("resume") == 0 and _sistem(m) == 2
+
+
+# ---------- `permite_api: false` scris în rulare exclude și excepția din agenti.yaml ----------
+@pytest.mark.parametrize("permite,asteptat", [(None, "platit"), (False, "slab"), (True, "platit")])
+def test_permite_api_fals_scris_explicit_exclude_si_exceptia(m, permite, asteptat):
+    m.agenti(agenti={"platit": {"kind": "shell", "plata": "api", "permis_explicit": "da", "cmd": "fals", "familie": "alfa"}},
+             rutare={"mecanic": ["platit", "slab"]})
+    m.scrie([mecanic("a")], **({} if permite is None else {"permite_api": permite}))
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == asteptat

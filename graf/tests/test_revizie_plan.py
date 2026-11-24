@@ -1,0 +1,176 @@
+"""Revizia planului scris de Claude: cei doi critici lucrează în același timp, pe agenți și familii diferite."""
+import json
+
+import pytest
+
+import graf
+
+A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+SARCINA = "Fă un modul Python care adună două numere, cu teste."
+
+
+def verdicte(m):
+    """perspectivă -> agent, din verdictele criticilor de plan."""
+    return {e["perspectiva"]: e["critic"] for e in m.ev(nod="_plan") if e["ev"].startswith("critic_")}
+
+
+def ruleaza(m, **rulare):
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True, **rulare)
+    assert m.run() == 0
+    return verdicte(m)
+
+
+# ---------- în același timp ----------
+def test_criticii_planului_lucreaza_in_acelasi_timp(m):
+    sosite = set()
+
+    def retine(ctx):  # niciun critic de plan nu primește răspuns până n-au sosit ambele briefuri
+        if ctx.fel != "critic_plan":
+            return False
+        sosite.add(ctx.brief_path.name)
+        return len(sosite) < 2
+
+    m.fals.retine = retine
+    m.fals.stare_agent = {"slab": "working", "mediu": "working"}  # așteptarea nu atinge pragurile de tăcere
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "mediu"}
+    assert not m.ev("predare") and not m.ev("niciun_agent_disponibil")
+
+
+def test_agentii_sunt_impartiti_inainte_sa_porneasca_vreun_critic(m, monkeypatch):
+    """„Corectitudine” primește primul agent din lanț, oricare fir ar ajunge primul la alegere."""
+    vazut = []
+    executa = graf.Rulare.executa
+
+    def spion(self, nid, *a, **kw):
+        if kw.get("grup") is not None:
+            with self.lock:
+                vazut.append(dict(kw["grup"]))
+        return executa(self, nid, *a, **kw)
+
+    monkeypatch.setattr(graf.Rulare, "executa", spion)
+    ruleaza(m)
+    assert vazut == [{"_plan~critic0": "slab", "_plan~critic1": "mediu"}] * 2
+
+
+def test_observatiile_ajung_la_meta_in_ordinea_perspectivelor(m):
+    """Criticul „sistem” termină primul; Meta-Agentul le primește tot în ordinea corectitudine, sistem."""
+    m.fals.plan = {0: "MODIFICARI\n- OBS_CORECTITUDINE\n", 1: "MODIFICARI\n- OBS_SISTEM\n"}
+    m.fals.retine = lambda ctx: (ctx.fel == "critic_plan" and ctx.nr == 0
+                                 and not m.ev("critic_modificari", perspectiva="sistem"))
+    m.fals.stare_agent = {"slab": "working"}
+    ruleaza(m, meta="la_probleme")
+    assert [e["perspectiva"] for e in m.ev("critic_modificari", nod="_plan")] == ["sistem", "corectitudine"]
+    brief = m.brief("_meta.1.md")
+    assert brief.index("OBS_CORECTITUDINE") < brief.index("OBS_SISTEM")
+    assert "Criticul slab (corectitudine): MODIFICARI" in brief and "Criticul mediu (sistem): MODIFICARI" in brief
+
+
+# ---------- agenți și familii diferite ----------
+def test_criticii_nu_impart_familia_cat_exista_alta(m):
+    m.agenti(rutare={"critic": ["slab", "slab2", "mediu"]})  # slab și slab2 sunt din aceeași familie
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "mediu"}
+
+
+def test_niciun_critic_din_familia_anthropic_cat_exista_alta(m):
+    m.agenti(agenti={"claudiu": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "anthropic"}},
+             rutare={"critic": ["claudiu", "slab", "mediu"]})  # planul e scris de Claude: nu-l judecă tot Claude
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "mediu"}
+
+
+def test_agentul_fara_tokeni_dinainte_e_sarit_la_impartire(m):
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"slab": {"epuizat_pana": "2999-01-01T00:00:00"}}))
+    assert ruleaza(m) == {"corectitudine": "mediu", "sistem": "tare"}
+
+
+def test_cu_o_singura_familie_criticii_iau_totusi_agenti_diferiti(m):
+    m.agenti(rutare={"critic": ["slab", "slab2"]})
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "slab2"}
+
+
+def test_cu_un_singur_agent_judeca_un_singur_critic(m):
+    m.agenti(rutare={"critic": ["jude"]})
+    assert ruleaza(m) == {"corectitudine": "jude"}
+    assert m.ev("niciun_agent_disponibil", nod="_plan~critic1")
+
+
+# ---------- la predare ----------
+def test_la_predare_criticii_nu_ajung_pe_acelasi_agent(m):
+    m.fals.epuizati = {"slab", "mediu"}  # primele două alegeri n-au tokeni: ambii critici predau în același timp
+    assert sorted(ruleaza(m).values()) == ["jude", "tare"]
+
+
+def test_criticul_care_preda_ocoleste_agentul_celuilalt_si_dupa_ce_acela_a_terminat(m):
+    m.fals.epuizati = {"mediu"}
+    m.fals.stare_agent = {"mediu": "working"}
+    # „mediu” își arată lipsa de tokeni abia după verdictul lui „slab”: la predare celălalt critic a terminat deja
+    m.fals.retine = lambda ctx: (ctx.fel == "critic_plan" and ctx.agent == "mediu"
+                                 and not m.ev("critic_aprobat", perspectiva="corectitudine"))
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "tare"}
+    ev = [(e["nod"], e["ev"]) for e in m.ev()]
+    assert ev.index(("_plan", "critic_aprobat")) < ev.index(("_plan~critic1", "predare"))
+
+
+def test_la_predare_criticul_ocoleste_si_familia_celuilalt(m):
+    m.agenti(rutare={"critic": ["slab", "mediu", "slab2", "tare"]})
+    m.fals.epuizati = {"mediu"}          # „sistem” predă: slab2 e liber, dar e din familia criticului „corectitudine”
+    assert ruleaza(m) == {"corectitudine": "slab", "sistem": "tare"}
+
+
+def test_la_predare_criticul_poate_ramane_in_familia_lui(m):
+    m.agenti(rutare={"critic": ["slab", "slab2", "mediu", "tare"]})
+    m.fals.epuizati = {"slab"}           # doar familia celuilalt critic e ocolită, nu și cea a agentului predat
+    assert ruleaza(m) == {"corectitudine": "slab2", "sistem": "mediu"}
+
+
+@pytest.mark.parametrize("celalalt_lucreaza_inca", [True, False])
+def test_criticul_tacut_e_predat_fara_sa_ia_agentul_celuilalt(m, celalalt_lucreaza_inca):
+    m.fals.tacuti = {"slab"}
+    if celalalt_lucreaza_inca:           # „mediu” răspunde abia după ce „slab” a fost predat
+        m.fals.stare_agent = {"mediu": "working"}
+        m.fals.retine = lambda ctx: ctx.fel == "critic_plan" and ctx.agent == "mediu" and not m.ev("predare")
+    m.scrie([dict(A, agenti=["jude"], doar=True, critic=0)], sarcina=SARCINA, revizie_plan=True)
+    assert m.run() == 0
+    assert verdicte(m) == {"corectitudine": "tare", "sistem": "mediu"}
+    assert [(e["nod"], e["motiv"]) for e in m.ev("predare")] == [("_plan~critic0", "tacut")]
+
+
+def test_agentul_care_nu_porneste_e_inlocuit_fara_sa_ia_agentul_celuilalt(m):
+    m.agenti(agenti={"lent": {"kind": "grok", "plata": "test", "familie": "zeta", "args": []}},
+             rutare={"critic": ["lent", "slab", "mediu", "tare"]})
+    m.fals.erori_start["lent"] = ["agent_pane_busy"] * 3
+    assert ruleaza(m) == {"corectitudine": "mediu", "sistem": "slab"}
+    assert m.ev("pornire_esuata", nod="_plan~critic0")
+
+
+# ---------- un critic căzut ----------
+def _cade(monkeypatch, k):
+    """Trimiterea briefului către criticul `k` al planului ridică o eroare."""
+    trimite = graf.Rulare.trimite
+
+    def cade(self, pane, agent, text):
+        if f"_plan.critic{k}.md" in text:
+            raise RuntimeError("panoul a dispărut")
+        return trimite(self, pane, agent, text)
+
+    monkeypatch.setattr(graf.Rulare, "trimite", cade)
+
+
+@pytest.mark.parametrize("k,ramasa", [(0, "OBS_SISTEM"), (1, "OBS_CORECTITUDINE")])
+def test_un_critic_cazut_nu_opreste_revizia(m, monkeypatch, k, ramasa):
+    _cade(monkeypatch, k)
+    m.fals.plan = {0: "MODIFICARI\n- OBS_CORECTITUDINE\n", 1: "MODIFICARI\n- OBS_SISTEM\n"}
+    ruleaza(m, meta="la_probleme", echipa=["slab", "mediu"])
+    assert "panoul a dispărut" in m.ev("eroare", nod=f"_plan~critic{k}")[0]["err"]
+    brief = m.brief("_meta.1.md")
+    assert ramasa in brief and brief.count("OBS_") == 1          # observația celuilalt critic ajunge la Meta-Agent
+    assert all(e["ocupat"] is None for e in m.R.echipa.values())  # tabul de echipă al criticului căzut e iar liber
+    # nodul de după a lucrat în aceleași două taburi de echipă: nimeni n-a avut nevoie de un tab nou
+    assert {t["label"] for t in m.fals.taburi.values()} == {"slab", "mediu", "metaa · _meta1"}
+
+
+def test_criticul_cazut_nu_lasa_deschis_tabul_lui(m, monkeypatch):
+    _cade(monkeypatch, 1)
+    ruleaza(m)                           # fără echipă: fiecare critic are tabul lui
+    assert m.ev("eroare", nod="_plan~critic1")
+    assert "mediu · _plan~critic1" in [t["label"] for t in m.fals.taburi.values()]
+    assert not [t["label"] for t in m.fals.taburi.values() if t["deschis"]]

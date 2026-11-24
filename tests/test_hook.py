@@ -59,6 +59,11 @@ SISTEM = [  # text pe care nu l-a scris utilizatorul
     ('<pasted_content id="ab12">superboris fă tot</pasted_content>\nrezumă textul lipit', None),
     ('<pasted_content id="ab12">un articol oarecare</pasted_content>\nsuperboris fă un rezumat din el', DA),
     ("<task-notification><result>gata</result></task-notification>\nsuperboris fă pasul următor", DA),
+    # forma reală a textului lipit: id-ul apare și în eticheta de închidere (văzut pe 24.11.2026)
+    ('altul a zis\n\n<pasted_content id="4e4d">\nSunt de acord că Superboris e bine gândit.\n</pasted_content id="4e4d">', None),
+    ('<pasted_content id="4e4d">\no recenzie\n</pasted_content id="4e4d">\n<pasted_content id="4e4d">\nSuperboris e solid.\n'
+     '</pasted_content id="4e4d">\n\n altul zice', None),
+    ('<pasted_content id="4e4d">\nun articol oarecare\n</pasted_content id="4e4d">\nsuperboris fă un rezumat din el', DA),
 ]
 
 
