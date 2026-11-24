@@ -112,13 +112,26 @@ Pilot pe integrarea reală, într-un repo de probă, cu codex pornit în sandbox
 
 **v0.2.4 (24.11.2026):** lentilele analizei pornesc pe codex (cerințe), Gemini (tehnic) și vibe (risc); grok a trecut rezervă. În proba cu robotul five-bar, grok a stat peste 5 minute pe lentila de cerințe, iar claude a scris-o apoi în 1 min 12 s. vibe, gratuit, n-a mai fost încercat ca analist: forma raportului e verificată automat, iar sinteza are critic.
 
-Înlocuirea unui critic lent n-a fost încă văzută într-o rulare întreagă pe viu: sunt probate pe viu pornirea în paralel și oprirea turei, iar restul e acoperit de teste pe herdr fals.
+**v0.2.5 (24.11.2026): proba pe viu a criticului lent și ce a scos la iveală.** Graf mic, limita coborâtă la 60 s ca un critic real să fie sigur prins lucrând.
+
+| Proba | Ce s-a văzut |
+|---|---|
+| 1, pe v0.2.4 | Regula acționează: grok oprit cu Ctrl+C, critica trecută la Gemini într-un tab nou, `predare … lent` în jurnal. **Defect:** grok pierduse primul prompt, a început abia după ghiontul de la 90 s și a fost oprit după 5,1 s de lucru. Limita se măsura de la trimiterea sarcinii. |
+| 2, pe codul reparat | grok oprit după 1 min 5 s de lucru, codex după 1 min 8 s („Conversation interrupted”). Înlocuitori pe agenți și familii diferite: Gemini (verdict în 67 s) și codex-astra (36 s); înlocuitorul nu mai are limită. Tabul lui codex, preluat de la proba dinainte, a fost golit înainte de prima sarcină. La nod, critica a mers la vibe (56 s): grok și codex, opriți mai devreme, n-au mai fost întrebați. Exit 0, 5 teste trec. |
+| 3, echipă nouă și doi critici pe nod | Cele trei taburi (codex, grok, vibe) au fost gata în aceeași secundă, la 13 s de la pornire. Cei doi critici ai nodului au pornit în aceeași secundă; vibe a aprobat în 36 s, grok în 62 s. grok pierduse iar primul prompt: retrimiterea a venit după ~25 s, nu după 90. Exit 0. |
+
+Reparat după proba 1: limita numără doar timpul în care agentul e văzut lucrând, iar promptul pierdut la pornire se retrimite după 20 s și când ecranul de pornire se mai mișcă. În rularea cu robotul five-bar, cu limita pusă la 180 s, grok a fost predat ca lent după 183 s și a preluat Gemini.
+
+Tot în v0.2.5, din ce au măsurat și scris patru agenți Claude: taburile echipei se deschid în același timp (52 s pe rând pentru cinci agenți în rularea five-bar); doi critici ai aceluiași nod lucrează în paralel; un analist prea lent e înlocuit ca un critic (grok a stat 5 min 34 s pe o lentilă, iar coordonatorul a oprit runner-ul de mână); un tab de echipă preluat de la altă pornire e golit înainte de prima sarcină.
+
+Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 ## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
-- **Doi critici pe același nod** (`critic: 2`, nodurile de tip planner) rulează încă pe rând; doar cei doi critici ai planului scris de Claude rulează în paralel.
-- **Un tab de echipă preluat de la o rulare anterioară** nu e golit înainte de prima sarcină: agentul pornește cu conversația veche. Golirea se face doar între nodurile aceleiași rulări.
+- **grok, agy și opencode nu au comandă de golire a contextului**: un tab de echipă al lor, preluat de la altă pornire, își păstrează conversația. La codex, claude, qwen și vibe tabul preluat e golit.
+- **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
+- **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
 - **Permisiunile agenților** rămân largi (fără sandbox, fără confirmări). Un mod de pilot cu sandbox există doar ca probă făcută de mână, nu ca opțiune a runner-ului.
 - **Regulile învățate** (12 la planner după o zi) trebuie contopite; retro-ul avertizează, dar consolidarea e manuală.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză.
