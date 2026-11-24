@@ -419,6 +419,21 @@ def test_retrimiterea_vine_inaintea_ghiontului_de_la_90_de_secunde(m):
     assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea
 
 
+def test_retrimiterea_nu_se_lasa_pacalita_de_ecranul_de_pornire(m):
+    """Pe viu (24.11.2026): ecranul lui grok se mai mișca după pornire, deci „nu s-a mișcat nimic în 20 s” era
+    fals și promptul pierdut aștepta ghiontul de la 90 s. Dacă herdr spune că agentul n-a lucrat deloc, se retrimite."""
+    m.fals.pierd_primul, m.fals.ecran_miscator = {"slab"}, {"slab"}
+    m.fals.stare_agent["slab"] = "idle"
+    m.scrie([dict(A, critic=0)])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("slab", "slab · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")   # agentul îl pierde
+    t0 = m.ceas.time()
+    assert R.asteapta(pane, "slab", gata, 0, brief)[0] == "gata"
+    assert m.ceas.time() - t0 < 60
+
+
 # ====================== găsite la revizia adversarială a ramurii ======================
 
 # ---------- plan_efectiv.yaml există mereu și spune ce rulează acum ----------

@@ -583,8 +583,9 @@ class Rulare:
         except Exception as e:
             self.log("_echipa", "eroare_listare", err=str(e)[:200])
             existente, panouri = {}, {}
+        preluati, de_pornit = {}, []
         for a in self.echipa_cfg:
-            if a in self.echipa:
+            if a in self.echipa or a in preluati or a in de_pornit:
                 continue
             if not self.disponibil(a):
                 v = self.sa.get(a, {})
@@ -592,16 +593,37 @@ class Rulare:
                          if v.get("epuizat_pana") else "indisponibil")
                 continue
             if a in existente and existente[a] in panouri:
-                self.echipa[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None}
+                # are conversația unei rulări de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
+                preluati[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None,
+                               "ultimul": "(altă pornire)"}
                 self.log("_echipa", "preluat", agent=a, tab=existente[a])
                 continue
+            de_pornit.append(a)
+        # taburile noi se deschid în același timp: pornirea fiecăruia are așteptări fixe (agy, vibe ~12 s)
+        rezultat = {}
+
+        def deschide(a):
             try:
-                pane, tab = self.porneste(a, a)
+                rezultat[a] = self.porneste(a, a)
+            except Exception as e:
+                rezultat[a] = e
+
+        fire = [threading.Thread(target=deschide, args=(a,), daemon=True) for a in de_pornit]
+        for f in fire:
+            f.start()
+        for f in fire:
+            f.join()
+        # înregistrarea se face în ordinea din rulare.echipa, oricare ar fi ordinea în care au terminat firele
+        for a in self.echipa_cfg:
+            if a in preluati:
+                self.echipa[a] = preluati[a]
+            elif isinstance(rezultat.get(a), Exception):
+                self.nu_pornesc.add(a)
+                self.log("_echipa", "pornire_esuata", agent=a, err=str(rezultat[a])[:200])
+            elif a in rezultat:
+                pane, tab = rezultat[a]
                 self.echipa[a] = {"pane": pane, "tab": tab, "ocupat": None}
                 self.log("_echipa", "deschis", agent=a, tab=tab)
-            except Exception as e:
-                self.nu_pornesc.add(a)
-                self.log("_echipa", "pornire_esuata", agent=a, err=str(e)[:200])
 
     def ia_tab_echipa(self, agent, nid):
         with self.lock:
@@ -700,6 +722,7 @@ class Rulare:
     def asteapta(self, pane, agent, gata, baza, brief=None, lent=None):
         t0 = ultima = time.time()
         impins, devreme, activ, prev = False, False, False, None
+        a_lucrat, lucrat = False, 0  # văzut vreodată în lucru (după starea din herdr); secunde în care a fost văzut lucrând
         ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
                   + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
         while True:
@@ -717,7 +740,7 @@ class Rulare:
             if st == "inchis":
                 return "inchis", txt
             if st == "working":
-                ultima, activ = time.time(), True
+                ultima, activ, a_lucrat = time.time(), True, True
             elif st == "blocked" and time.time() - ultima > 120:
                 return "blocat", txt
             elif st != "blocked" and time.time() - ultima > 90:
@@ -725,15 +748,22 @@ class Rulare:
                     return "tacut", txt
                 self.trimite(pane, agent, ghiont)
                 impins, ultima = True, time.time()
-            elif st != "blocked" and not activ and not devreme and time.time() - t0 > 20:
+            elif (st != "blocked" and not devreme and time.time() - t0 > 20
+                  and not (a_lucrat if st in ("idle", "done") else activ)):
                 # un prompt trimis imediat după pornirea agentului se poate pierde (ecranul lui de întâmpinare):
-                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s
+                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s.
+                # Când herdr îi știe starea, contează dacă a fost văzut lucrând: ecranul de pornire se mai
+                # mișcă și fără să fi primit sarcina (văzut la grok, 24.11.2026).
                 self.trimite(pane, agent, ghiont)
                 devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
-            if lent and (misca or st == "working") and lent(time.time() - t0):
-                return "lent", txt  # lucrează, dar a rămas mult în urmă (un agent tăcut ține de regula de mai sus)
+            # limita criticului lent numără doar timpul în care agentul a fost văzut lucrând: cât stă degeaba
+            # după un prompt pierdut nu se scade din timpul lui (un agent tăcut ține de regula de mai sus)
+            lucreaza = st == "working" or (st not in ("idle", "done", "blocked") and misca)
+            lucrat += POLL if lucreaza else 0
+            if lent and lucreaza and lent(lucrat):
+                return "lent", txt
 
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
@@ -752,11 +782,11 @@ class Rulare:
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
         (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
-        Un critic care lucrează de peste `timp_critic` secunde e oprit și predat primului agent liber din
-        lanțul `rapid` (codex sau claude); dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu
-        mai primește critici în rularea aceea, cât timp există altul."""
+        Un critic sau un analist care lucrează de peste `timp_critic` secunde e oprit și predat primului agent
+        liber din lanțul `rapid`; dacă nu e niciunul liber, e lăsat să termine. Agentul oprit nu mai primește
+        critici în rularea aceea, cât timp există altul."""
         exclude, preluare, doar_asteapta = set(exclude), None, False
-        lant, limita = tip, self.timp_critic if tip == "critic" else 0
+        lant, limita = tip, self.timp_critic if tip in ("critic", "analiza") else 0
 
         def alege(lant, exclude, noteaza=True):
             def unul(exclude):
@@ -950,14 +980,35 @@ class Rulare:
     def critici(self, nid, n, builder, it, out, istoric=(), nr=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
-        numele fișierelor. Întoarce (aprobat, feedback)."""
+        numele fișierelor. Întoarce (aprobat, feedback), cu secțiunile de feedback în ordinea criticilor.
+        Doi sau mai mulți critici lucrează în același timp (ca la revizia planului): agenții li se împart înainte
+        de pornire, în ordinea perspectivelor, prin `grup` (`alege_in_grup`), iar niciunul nu primește builderul,
+        agentul sau, cât există alternativă, familia altui critic. Un singur critic rulează pe firul nodului.
+        Dacă un critic ridică o excepție, ceilalți își duc verdictul la capăt (nu rămân agenți în gol), apoi
+        excepția primului critic căzut (în ordinea criticilor) e ridicată mai departe: `nod_sigur` vede un eșec,
+        niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
         if tip == "planner":
             k_crit = max(k_crit, 2)
-        familii, folositi, obs = {self.familie(builder)}, {builder}, []
+        familii, folositi = {self.familie(builder)}, {builder}
+        grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
+        rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
+        cai = []
+
+        def critic(k, persp, bc, rc, gc):
+            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup)
+            if not cs:
+                rez[k] = None
+                return
+            self.elibereaza(cs[2])
+            r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
+            ok = aprobat(r)
+            self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
+            rez[k] = (cs[0], persp, ok, r)
+
         for k in range(k_crit):
             persp = ["corectitudine", "sistem"][k % 2]
             gc = self.semn(f"{nid}~critic{k}.{nr}")
@@ -970,17 +1021,35 @@ class Rulare:
                                       ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
                                       REGULI=self.reguli("critic")))
             rc.unlink(missing_ok=True)
-            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii)
-            if not cs:
+            cai.append((k, persp, bc, rc, gc))
+        if k_crit <= 1:
+            for c in cai:
+                critic(*c)
+        else:
+            erori, fire = {}, []
+
+            def sigur(*c):
+                try:
+                    critic(*c)
+                except Exception as e:
+                    erori[c[0]] = e
+
+            for k, *_ in cai:  # „corectitudine” primește primul agent din lanț, oricare fir ar ajunge primul
+                self.alege_in_grup(grup, f"{nid}~critic{k}", n, "critic", folositi, familii)
+                fire.append(threading.Thread(target=sigur, args=cai[k], daemon=True))
+            for f in fire:
+                f.start()
+            for f in fire:
+                f.join()
+            if erori:
+                raise erori[min(erori)]
+        obs = []
+        for k in sorted(rez):
+            if rez[k] is None:
                 return False, "## Niciun critic disponibil\nNodul trece la Claude."
-            self.elibereaza(cs[2])
-            familii.add(self.familie(cs[0]))
-            folositi.add(cs[0])
-            r = rc.read_text() if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
-            ok = aprobat(r)
-            self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
+            agent, persp, ok, r = rez[k]
             if not ok:
-                obs.append(f"## Criticul {cs[0]} ({persp}) cere modificări\n{r}")
+                obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
 
     # ---------- Loops: escaladare de calitate ----------

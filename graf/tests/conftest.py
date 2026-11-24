@@ -107,6 +107,7 @@ class HerdrFals:
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
         self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
+        self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
         self._retinute = []      # (ctx, răspunde) pentru răspunsurile ținute; se dau la primul apel herdr de după
@@ -144,9 +145,14 @@ class HerdrFals:
             p = self.panouri.get(a[2])
             if not p or not self.taburi[p["tab"]]["deschis"]:
                 raise RuntimeError("pane inexistent")
-            return {"pane": {"agent_status": p.get("stare") or self.stare_agent.get(p["agent"], "unknown")}}
+            lucreaza = any(x[0].pane is p for x in self._retinute)   # are un răspuns ținut pe loc: e în lucru
+            return {"pane": {"agent_status": p.get("stare") or ("working" if lucreaza else
+                                                               self.stare_agent.get(p["agent"], "unknown"))}}
         if c == ("pane", "read"):
-            return self.panouri[a[2]]["text"]
+            p = self.panouri[a[2]]
+            if p["agent"] in self.ecran_miscator and not p.get("primit"):
+                p["text"] += "."
+            return p["text"]
         if c == ("pane", "run"):
             p = self.panouri[a[2]]
             if not p["pornit"]:
