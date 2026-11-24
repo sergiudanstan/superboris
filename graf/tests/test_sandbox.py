@@ -57,6 +57,7 @@ def test_in_modul_strict_agentul_fara_sandbox_nu_mai_porneste(m):
 def test_anuntul_se_face_o_singura_data_pe_agent(m):
     pregateste(m, sandbox=True)
     assert m.run() == 0
+    m.R.anunta_sandbox()  # bucla runner-ului reintră aici la fiecare „reia”
     assert len(m.ev("sandbox_neacoperit", agent="slab")) == 1
 
 
@@ -70,6 +71,9 @@ def test_tabul_de_echipa_poarta_eticheta_sandbox(m):
     pregateste(m, sandbox=True, echipa=["izo"])
     assert m.run() == 0
     assert [t["label"] for t in m.fals.taburi.values() if t["label"].startswith("izo")] == ["izo · sandbox"]
+    import json
+    reg = json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))
+    assert [e["sandbox"] for e in reg.values() if e["agent"] == "izo"] == [True]
 
 
 def test_tabul_de_echipa_pornit_fara_sandbox_nu_e_refolosit_intr_o_rulare_cu_sandbox(m):
