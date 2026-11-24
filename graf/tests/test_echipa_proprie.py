@@ -79,7 +79,8 @@ def test_tabul_de_echipa_ramas_fara_agent_e_inlocuit(m):    # agentul lipsă se 
 
 
 # ---------- agentul a ieșit din tab: a rămas shell-ul (văzut pe viu, 24.11.2026, la agy) ----------
-TUI = {"kind": "vibe", "lansare": "tui", "exe": "fals", "plata": "test", "familie": "zeta", "asteapta_pornire": 1}
+TUI = {"kind": "vibe", "lansare": "tui", "exe": "fals", "plata": "test", "familie": "zeta", "asteapta_pornire": 1,
+       "reset": "/clear"}
 
 
 def test_agentul_iesit_in_timpul_sarcinii_e_predat_pe_loc_si_nimic_nu_ajunge_in_shell(m):
