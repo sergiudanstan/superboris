@@ -38,6 +38,16 @@ agenti:
   test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
+# Sandbox, pe kind, pentru `rulare.sandbox: true | strict`: `scoate` = flagurile de ocolire care dispar,
+# `adauga` = flagurile de izolare. Probat pe viu pe 24.11.2026 la codex și agy:
+# scrierea în folderul rulării reușește, cea din afara lui e refuzată (la codex, /tmp rămâne permis). Un codex în
+# sandbox nu poate face `git commit` (.git e protejat). La agy, `--add-dir` nu lărgește zona de scriere (probat),
+# de aceea runner-ul cere ca _graf să fie în folderul rulării. Neprobate, deci neacoperite: qwen și gemini (`--sandbox`),
+# grok (`--sandbox <profil>`); claude, vibe și opencode nu au flag de sandbox.
+sandbox:
+  codex: {scoate: [--dangerously-bypass-approvals-and-sandbox], adauga: [--sandbox, workspace-write, -a, never]}
+  agy:   {scoate: [], adauga: [--sandbox]}
+
 # Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
 # la tokeni epuizați preia următorul (REGULA DE PREDARE).
 rutare:
