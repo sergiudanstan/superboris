@@ -132,6 +132,16 @@ Tot în v0.2.5, din ce au măsurat și scris patru agenți Claude: taburile echi
 
 **v0.2.10 (24.11.2026):** primul în lanțul Meta-Agentului e Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), nu Opus prin agy: utilizatorul a precizat că asta voia. `agy-opus` nu mai e în lanțul `meta`. Pe 22.11, cu Meta-Agentul rulând pe Claude-ul utilizatorului, abonamentul a atins limita săptămânală în aceeași seară.
 
+**v0.2.10+1 (24.11.2026), din rulările de pe viu.** Patru rulări mergeau deodată în trei spații herdr; două dintre ele în același spațiu.
+
+| Ce s-a văzut | Ce face runner-ul acum |
+|---|---|
+| A doua rulare din același spațiu a „preluat” taburile de echipă în care lucra prima și a trimis o golire de context în tabul unui analist aflat în lucru. | Fiecare rulare își ține echipa ei. Taburile deschise de runner sunt notate în `echipe.json`; se refolosesc doar ale aceleiași rulări și ale rulărilor al căror proces s-a încheiat. |
+| Un tab numit `codex`, care era sesiunea utilizatorului, a fost preluat după nume, golit și folosit. | Un tab pe care nu l-a deschis runner-ul nu e atins, oricum s-ar numi; echipa își deschide tabul ei, `codex · <rulare>`. |
+| În tabul preluat nu mai era niciun agent: primul nod a căzut cu o excepție, iar a doua rulare a scos agentul din joc pentru tot restul ei. | Tabul de echipă rămas fără agent iese din echipă (`tab_fara_agent`), iar agentul primește un tab nou. |
+
+Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci nu mai sunt refolosite: rămân deschise până le închide cineva.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 ## 5. Ce a rămas

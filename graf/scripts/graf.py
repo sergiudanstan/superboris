@@ -27,6 +27,7 @@ intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.
 graf_nou/<nod>.yaml. <nr> = numărul încercării nodului (nu se resetează), <pornire> = a câta pornire a runner-ului.
 """
 import datetime as dt
+import fcntl
 import fnmatch
 import hashlib
 import json
@@ -89,6 +90,34 @@ def herdr(*a, raw=False, check=True):
         # motivul întâi: apelanții taie mesajul la 200 de caractere, iar comanda (cu flagurile agentului) e lungă
         raise RuntimeError(f"herdr: {(r.stderr or r.stdout).strip()[:300]} [{' '.join(a)[:120]}]")
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
+
+
+def registru_echipe(schimba):
+    """Registrul taburilor de echipă deschise de runner (`echipe.json`, lângă stare_agenti.json): pentru fiecare
+    tab, agentul, spațiul herdr, rularea și procesul care îl ține. Se citește și se rescrie sub zăvor de fișier,
+    ca două rulări pornite deodată să nu ia același tab. `schimba(registru)` îl modifică pe loc."""
+    with open(SKILL / "echipe.json", "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            reg = json.loads(f.read() or "{}")
+        except ValueError:
+            reg = {}
+        rez = schimba(reg)
+        f.seek(0)
+        f.truncate()
+        f.write(json.dumps(reg, indent=1, ensure_ascii=False))
+        return rez
+
+
+def proces_viu(pid):
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
 
 
 def aprobat(text):
@@ -575,14 +604,35 @@ class Rulare:
 
     # ---------- echipa: taburile permanente codex / grok / agy / opencode / qwen ----------
     def formeaza_echipa(self):
-        """Deschide (sau preia, dacă există deja cu același nume) câte un tab pentru fiecare agent din echipă,
-        în workspace-ul sesiunii Claude. Agenții fără tokeni nu se deschid."""
+        """Deschide câte un tab pentru fiecare agent din echipă, în workspace-ul sesiunii Claude, sau îl refolosește
+        pe cel deschis mai devreme de runner: al aceleiași rulări ori al unei rulări al cărei proces s-a încheiat
+        (registrul `echipe.json`). Un tab cu același nume pe care nu l-a deschis runner-ul (sesiunea omului) și
+        taburile unei rulări care încă lucrează nu sunt atinse. Agenții fără tokeni nu se deschid."""
         try:
-            existente = {t["label"]: t["tab_id"] for t in herdr("tab", "list", "--workspace", self.ws)["tabs"]}
+            etichete = {t["label"] for t in herdr("tab", "list", "--workspace", self.ws)["tabs"]}
             panouri = {p["tab_id"]: p["pane_id"] for p in herdr("pane", "list", "--workspace", self.ws)["panes"]}
+            listat = True
         except Exception as e:
             self.log("_echipa", "eroare_listare", err=str(e)[:200])
-            existente, panouri = {}, {}
+            etichete, panouri, listat = set(), {}, False
+        eu = str(self.dir)
+
+        def refoloseste(reg):
+            for tab in [t for t, e in reg.items() if listat and e.get("ws") == self.ws and t not in panouri]:
+                reg.pop(tab)  # tab închis între timp
+            luate = {}
+            for a in self.echipa_cfg:
+                if a in self.echipa or a in luate or not self.disponibil(a):
+                    continue
+                ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri]
+                bune = ([t for t in ale_lui if reg[t].get("dir") == eu]
+                        or [t for t in ale_lui if not proces_viu(reg[t].get("pid"))])
+                if bune:
+                    luate[a] = bune[0]
+                    reg[bune[0]].update(dir=eu, pid=os.getpid())
+            return luate
+
+        luate = registru_echipe(refoloseste)
         preluati, de_pornit = {}, []
         for a in self.echipa_cfg:
             if a in self.echipa or a in preluati or a in de_pornit:
@@ -592,19 +642,18 @@ class Rulare:
                 self.log("_echipa", "sarit", agent=a, motiv=f"epuizat până la {v.get('epuizat_pana', '?')}"
                          if v.get("epuizat_pana") else "indisponibil")
                 continue
-            if a in existente and existente[a] in panouri:
-                # are conversația unei rulări de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
-                preluati[a] = {"pane": panouri[existente[a]], "tab": existente[a], "ocupat": None,
-                               "ultimul": "(altă pornire)"}
-                self.log("_echipa", "preluat", agent=a, tab=existente[a])
+            if a in luate:
+                # are conversația unei porniri de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
+                preluati[a] = {"pane": panouri[luate[a]], "tab": luate[a], "ocupat": None, "ultimul": "(altă pornire)"}
+                self.log("_echipa", "preluat", agent=a, tab=luate[a])
                 continue
             de_pornit.append(a)
         # taburile noi se deschid în același timp: pornirea fiecăruia are așteptări fixe (agy, vibe ~12 s)
         rezultat = {}
 
         def deschide(a):
-            try:
-                rezultat[a] = self.porneste(a, a)
+            try:  # numele simplu e luat (de om sau de altă rulare): tabul poartă și numele rulării
+                rezultat[a] = self.porneste(a, a if a not in etichete else f"{a} · {self.nume}")
             except Exception as e:
                 rezultat[a] = e
 
@@ -623,7 +672,17 @@ class Rulare:
             elif a in rezultat:
                 pane, tab = rezultat[a]
                 self.echipa[a] = {"pane": pane, "tab": tab, "ocupat": None}
+                registru_echipe(lambda reg: reg.update({tab: {"agent": a, "ws": self.ws, "dir": eu, "pid": os.getpid()}}))
                 self.log("_echipa", "deschis", agent=a, tab=tab)
+
+    def scoate_din_echipa(self, agent, nid, e):
+        """În tabul de echipă nu mai e agentul (a ieșit, l-a închis omul): tabul iese din echipă și din registru.
+        Agentul rămâne bun de folosit, într-un tab nou."""
+        with self.lock:
+            intrare = self.echipa.pop(agent, None)
+        if intrare:
+            registru_echipe(lambda reg: reg.pop(intrare["tab"], None))
+        self.log(nid, "tab_fara_agent", agent=agent, tab=intrare and intrare["tab"], err=str(e)[:200])
 
     def ia_tab_echipa(self, agent, nid):
         with self.lock:
@@ -809,7 +868,12 @@ class Rulare:
                     self.log(nid, "niciun_agent_disponibil", tip=tip)
                     return None
                 try:
-                    pane, tab = self.ia_tab_echipa(agent, nid) or self.porneste(agent, f"{agent} · {nid}")
+                    ses = self.ia_tab_echipa(agent, nid)
+                except Exception as e:
+                    self.scoate_din_echipa(agent, nid, e)
+                    continue
+                try:
+                    pane, tab = ses or self.porneste(agent, f"{agent} · {nid}")
                 except Exception as e:
                     self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
                     self.nu_pornesc.add(agent)  # nu-l mai încercăm în rularea asta
@@ -826,7 +890,14 @@ class Rulare:
             agent, pane, tab = sesiune
             if not doar_asteapta:
                 baza = len(QUOTA.findall(self.citeste(pane)))
-                self.trimite(pane, agent, text)
+                try:
+                    self.trimite(pane, agent, text)
+                except RuntimeError as e:
+                    if self.echipa.get(agent, {}).get("tab") != tab:
+                        raise
+                    self.scoate_din_echipa(agent, nid, e)
+                    sesiune = None
+                    continue
             doar_asteapta = False
             rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
                 lambda sec: sec > limita and alege("rapid", exclude | {agent}, noteaza=False)))

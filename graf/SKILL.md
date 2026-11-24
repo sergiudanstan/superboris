@@ -72,7 +72,7 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 
 ## Echipa: pornești doar Claude, restul se deschide singur
 - Runner-ul lucrează în workspace-ul herdr al sesiunii Claude (`HERDR_WORKSPACE_ID`), nu într-unul fix.
-- La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen`, `vibe` (`rulare.echipa`). Taburile noi se deschid în același timp. Un tab cu același nume care există deja e preluat și golit înainte de prima sarcină (la agenții cu `reset`), iar un agent fără tokeni e sărit.
+- La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen`, `vibe` (`rulare.echipa`). Taburile noi se deschid în același timp, iar un agent fără tokeni e sărit. Runner-ul refolosește doar taburile de echipă deschise de el (le ține minte în `echipe.json`): pe ale aceleiași rulări și pe ale rulărilor al căror proces s-a încheiat, golite înainte de prima sarcină (la agenții cu `reset`). Un tab cu același nume pe care nu l-a deschis el, de exemplu sesiunea ta de codex, nu e atins: echipa își deschide tabul ei, numit `codex · <rulare>`. Două rulări în același spațiu au echipe separate. Dacă agentul dintr-un tab de echipă a ieșit, tabul e scos din echipă (`tab_fara_agent` în jurnal) și agentul primește unul nou.
 - Nodurile se dau taburilor echipei. Dacă tabul e ocupat (noduri paralele) sau nodul cere o variantă de model (Opus, Haiku, Luna, Flash…), se deschide un tab suplimentar `<agent> · <nod>`, închis la final. Taburile echipei rămân deschise.
 - La nod nou în același tab de echipă, runner-ul golește contextul agenților care au `reset` în `agenti.yaml` (codex `/new`; claude, qwen și vibe `/clear`), după ce agentul e idle. Reluările aceluiași nod păstrează conversația. grok, agy și opencode nu au `reset`, deci își păstrează contextul; fiecare brief e oricum autonom.
 
@@ -147,7 +147,7 @@ flowchart LR
   - codex-luna / codex-terra / codex (sol) / codex-astra;
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
   - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, ca agy.
-- `stare_agenti.json`, `modele_descoperite.json`: scrise de runner (nu intră în git).
+- `stare_agenti.json`, `modele_descoperite.json`, `echipe.json` (taburile de echipă deschise de runner): scrise de runner (nu intră în git).
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
 - O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
 - Fiecare încercare a unui nod are numărul ei în numele fișierelor (`teste.3.md`, `teste.critic0.3.md`): istoria nu se suprascrie la reluare.
