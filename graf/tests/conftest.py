@@ -107,6 +107,7 @@ class HerdrFals:
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
         self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
+        self.dublu = set()       # agenți care se opresc doar la două taste de oprire trimise împreună (ca opencode)
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
@@ -165,8 +166,9 @@ class HerdrFals:
             return ""
         if c == ("pane", "send-keys"):
             p = self.panouri[a[2]]
-            self.taste.append((p["agent"], a[3]))
-            if a[3] in ("esc", "ctrl+c") and p["agent"] not in self.surzi:   # tura se oprește: ce avea de scris se pierde
+            self.taste += [(p["agent"], k) for k in a[3:]]
+            opriri = [k for k in a[3:] if k in ("esc", "ctrl+c")]
+            if len(opriri) >= (2 if p["agent"] in self.dublu else 1) and p["agent"] not in self.surzi:  # tura se oprește
                 ale_lui = [x for x in self._retinute if x[0].pane is p]
                 self._retinute = [x for x in self._retinute if x[0].pane is not p]
                 if p["agent"] in self.termina_la_oprire:
