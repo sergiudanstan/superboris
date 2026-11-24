@@ -155,9 +155,22 @@ Taburile de echipă deschise de versiunile dinainte nu sunt în registru, deci n
 
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
+**v0.2.10+3 (24.11.2026): Windows.** Instalat pe un Windows 11 cu herdr 0.9.5 (panouri PowerShell), Git Bash și Python 3.14. Pe macOS comportamentul rămâne același.
+
+| Ce s-a văzut | Ce face acum |
+|---|---|
+| Hook-ul cădea la fiecare „superboris”: Python scria răspunsul în cp1252, unde nu există „ț”. Runner-ul nici nu pornea: `import fcntl`. | Hook-ul și runner-ul citesc și scriu UTF-8 (fișiere, ieșire, herdr). Zăvorul registrului e `msvcrt.locking` pe Windows, `flock` în rest. |
+| `os.kill(pid, 0)`, întrebarea „mai trăiește rularea care ține tabul?”, oprește procesul pe Windows. | Pe Windows se întreabă prin `OpenProcess`, fără să atingă procesul. |
+| herdr dă shell-ul ca `C:\WINDOWS\…\powershell.exe`: agentul ieșit din tab nu era recunoscut. | Numele se ia fără cale și fără `.exe`; `powershell`, `pwsh` și `cmd` sunt shelluri. |
+| Căile cu `\` din briefuri ajung stricate la un agent care lucrează în Git Bash (`echo GATA > C:\Users\…`). | Căile date agenților și comenzilor au `/`. |
+| Cheia scrisă în `~/.codex/config.toml` (`[projects."C:\Users\…"]`) e TOML invalid: `\U` e o secvență de escape. | Pe Windows cheia e scrisă ca de codex însuși: șir literal, cu litere mici. |
+| O verificare oprită la timeout lăsa în viață procesele MSYS (`sleep`), care țineau runner-ul în așteptare. | Verificarea rulează în Git Bash, într-un Job Object: la timeout se oprește tot. |
+| `ln -s` din Git Bash, fără Developer Mode, copiază folderul în loc să-l lege. | `install.sh` face o legătură simbolică dacă poate, altfel o joncțiune; niciodată o copie. |
+
 ## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
+- **Pe Windows nu s-a făcut încă o rulare pe viu** cu agenți reali: testele trec (herdr fals), iar hook-ul, CLI-ul, zăvorul între procese și descoperirea modelelor agy au fost probate pe mașină.
 - **grok, agy și opencode nu au comandă de golire a contextului**: în aceeași rulare, tabul lor de echipă își păstrează conversația de la un nod la altul. De la altă pornire, tabul e înlocuit (din 0.2.10+2).
 - **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.

@@ -81,7 +81,7 @@ def test_optiunea_spune_din_ce_expresie_a_fost_citita():
 
 
 def _hook(stdin):
-    return subprocess.run([sys.executable, "-B", str(HOOK)], input=stdin, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-B", str(HOOK)], input=stdin, capture_output=True, text=True, encoding="utf-8")
 
 
 def test_hook_ca_proces():
@@ -94,6 +94,13 @@ def test_hook_ca_proces():
         assert (r.returncode, r.stdout) == (0, ""), tacut
 
 
+def test_hook_ca_proces_citeste_si_scrie_utf8_si_pe_windows():
+    """Claude Code trimite UTF-8, cu diacritice netraduse în \\u; pe Windows Python ar citi și scrie în cp1252."""
+    r = _hook(json.dumps({"prompt": "superboris fără analiză, redenumește fișierele"}, ensure_ascii=False))
+    assert r.returncode == 0, r.stderr
+    assert "analiză inițială = nu (din „fara analiza”)" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="node lipsește")
 def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
     """Regula din hooks/register.ts (ce se colorează) dă același răspuns ca hook-ul pe mesajele scrise de om."""
@@ -102,8 +109,8 @@ def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
     script.write_text(
         f"const m = await import({json.dumps((SUPERBORIS / 'hooks' / 'register.ts').as_uri())});\n"
         f"const mesaje = {json.dumps(mesaje, ensure_ascii=False)};\n"
-        "console.log(JSON.stringify(mesaje.map((t) => m.potriviri(t))));\n")
-    r = subprocess.run(["node", str(script)], capture_output=True, text=True)
+        "console.log(JSON.stringify(mesaje.map((t) => m.potriviri(t))));\n", encoding="utf-8")
+    r = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr[-800:]
     potriviri = json.loads(r.stdout)
     for mesaj, gasite in zip(mesaje, potriviri):

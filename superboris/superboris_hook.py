@@ -61,6 +61,10 @@ def context(o):
 
 
 def main():
+    # Claude Code trimite și citește UTF-8; pe Windows Python ar folosi cp1252: „fără analiză” n-ar mai fi
+    # recunoscut, iar „ț” din răspuns ar da UnicodeEncodeError (hook-ul ar cădea fără să activeze nimic)
+    for s in (sys.stdin, sys.stdout):
+        s.reconfigure(encoding="utf-8")
     try:
         p = json.load(sys.stdin).get("prompt", "")
     except Exception:
