@@ -9,6 +9,8 @@
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
   graf.py status <graf.yaml>     starea curentă
   graf.py valideaza <fragment.yaml>   validează nodurile propuse de un planner
+  graf.py verifica <graf.yaml> <nod>  rulează verificarea unui nod exact ca runner-ul (exit 0 / 1); pe Windows,
+                                 în Git Bash: așa o poate rula și un agent al cărui shell e PowerShell
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
 
@@ -26,12 +28,14 @@ Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<nr>.md, gata/<nod
 intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<nr>.md (APROBAT | MODIFICARI),
 graf_nou/<nod>.yaml. <nr> = numărul încercării nodului (nu se resetează), <pornire> = a câta pornire a runner-ului.
 """
+import codecs
 import contextlib
 import datetime as dt
 import errno
 import fnmatch
 import hashlib
 import json
+import locale
 import os
 import re
 import shlex
@@ -126,16 +130,52 @@ def cale_exe(exe):
     return shutil.which(Path(os.path.expanduser(exe)).name) or exe
 
 
+def linie_tui(exe, args):
+    """Linia cu care pornește în panou un agent TUI (agy, vibe). Panourile herdr de pe Windows sunt PowerShell:
+    acolo o cale cu spații (C:\\Users\\Nume Prenume\\AppData\\…) se cheamă cu `& "…"`."""
+    exe = cale_exe(exe)
+    if WINDOWS and " " in exe:
+        exe = f'& "{exe}"'
+    return " ".join([exe, *args])
+
+
+def citeste_text(f):
+    """Textul unui fișier scris de un agent sau de un om, cu terminațiile de linie aduse la `\\n`. Pe Windows nu e
+    mereu UTF-8: `>` și Out-File din Windows PowerShell scriu UTF-16 cu BOM (probat: `echo GATA > f`), Set-Content
+    scrie în pagina de cod a sistemului, iar unele editoare pun BOM la UTF-8. Nu ridică eroare de decodare."""
+    b = Path(f).read_bytes()
+    if b.startswith(codecs.BOM_UTF8):
+        t = b[len(codecs.BOM_UTF8):].decode("utf-8", errors="replace")
+    elif b.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        t = b.decode("utf-16", errors="replace")
+    else:
+        try:
+            t = b.decode("utf-8")
+        except UnicodeDecodeError:
+            t = b.decode(locale.getpreferredencoding(False), errors="replace")
+    return t.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def scrie_pentru_agenti(f, text):
+    """Scrie un fișier pe care îl citește un agent (brief, notă de predare, plan). Pe Windows primește BOM: fără el,
+    Get-Content din Windows PowerShell citește UTF-8 ca pagină de cod a sistemului și strică diacriticele (probat
+    pe viu, 24.11.2026; PowerShell 7, Git Bash și Python îl citesc bine oricum)."""
+    Path(f).write_text(text, encoding="utf-8-sig" if WINDOWS else "utf-8")
+
+
 def bash_windows():
     """Git Bash, ca la Claude Code pe Windows: întâi CLAUDE_CODE_GIT_BASH_PATH, apoi Git\\bin\\bash.exe de lângă git
-    (pune usr/bin în PATH, deci merg tail, grep), apoi bash din PATH. Niciodată System32\\bash.exe: acela e WSL."""
+    (pune usr/bin în PATH, deci merg tail, grep), locurile obișnuite de instalare, apoi bash din PATH. Niciodată
+    lansatoarele WSL: System32\\bash.exe și aliasul din Microsoft\\WindowsApps (acolo `python3 -m pytest` e alt Python)."""
     git = shutil.which("git")
     candidati = [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH")]
     if git:
         candidati += [d / "bin" / "bash.exe" for d in list(Path(git).resolve().parents)[1:3]]
+    candidati += [Path(os.environ[v], *rest, "Git", "bin", "bash.exe") for v, rest in (
+        ("ProgramFiles", ()), ("ProgramFiles(x86)", ()), ("LocalAppData", ("Programs",))) if os.environ.get(v)]
     candidati.append(shutil.which("bash"))
     for c in candidati:
-        if c and Path(c).is_file() and "system32" not in str(c).lower():
+        if c and Path(c).is_file() and not re.search(r"[\\/](system32|sysnative|windowsapps)[\\/]", str(c), re.I):
             return str(c)
     raise RuntimeError("Git Bash lipsește: instalează Git for Windows sau setează CLAUDE_CODE_GIT_BASH_PATH")
 
@@ -394,7 +434,7 @@ def graf_analiza(gfile):
     agentul altei lentile), apoi sinteza, pe cei mai puternici agenți dinaintea Claude-ului
     utilizatorului. Rularea e consultativă: fără aprobare, fără Meta-Agent, fără critic de sistem."""
     gfile = Path(gfile).expanduser().resolve()
-    r = (yaml.safe_load(gfile.read_text(encoding="utf-8")) or {}).get("rulare") or {}
+    r = (yaml.safe_load(citeste_text(gfile)) or {}).get("rulare") or {}
     sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
     if not sarcina:
         sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
@@ -456,7 +496,7 @@ class Rulare:
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
-        g = yaml.safe_load(self.gfile.read_text(encoding="utf-8"))
+        g = yaml.safe_load(citeste_text(self.gfile))
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
@@ -751,7 +791,7 @@ class Rulare:
             elif a.get("lansare") == "tui":  # herdr nu-i detectează starea (ex. agy): pornit direct în shell
                 if a["kind"] == "agy":
                     self.incredere_agy()
-                herdr("pane", "run", pane, " ".join([cale_exe(a["exe"]), *a.get("args", [])]), raw=True)
+                herdr("pane", "run", pane, linie_tui(a["exe"], a.get("args", [])), raw=True)
                 time.sleep(a.get("asteapta_pornire", 12))
             else:
                 if a["kind"] == "codex":
@@ -926,7 +966,7 @@ class Rulare:
                 tw.append(str(self.dir))
                 tmp = f.with_suffix(".json.tmp")
                 tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
-                tmp.replace(f)
+                inlocuieste(tmp, f)
 
     def incredere_codex(self):
         """Folderul rulării intră ca proiect „trusted” în ~/.codex/config.toml; altfel codex se oprește
@@ -944,7 +984,7 @@ class Rulare:
                 return
             tmp = f.with_suffix(".toml.tmp")
             tmp.write_bytes((txt.rstrip("\r\n") + f'\n\n{cheie}\ntrust_level = "trusted"\n').encode("utf-8"))
-            tmp.replace(f)
+            inlocuieste(tmp, f)
 
     def agent_iesit(self, pane, agent):
         """True dacă agentul a ieșit din panou și a rămas doar shell-ul (văzut pe viu la agy și codex): tot ce i
@@ -1066,10 +1106,10 @@ class Rulare:
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
-        f.write_text(f"# PREIEI DE LA {agent} (motiv: {motiv})\n\nAgentul anterior s-a oprit înainte să termine. "
-                     f"Continuă de unde a rămas, nu reîncepe. Verifică întâi fișierele de mai jos.\n\n"
-                     f"## Fișiere modificate de la începutul nodului\n" + "\n".join(f"- {m}" for m in mod[:50]) +
-                     f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n", encoding="utf-8")
+        scrie_pentru_agenti(f, f"# PREIEI DE LA {agent} (motiv: {motiv})\n\nAgentul anterior s-a oprit înainte să termine. "
+                            f"Continuă de unde a rămas, nu reîncepe. Verifică întâi fișierele de mai jos.\n\n"
+                            f"## Fișiere modificate de la începutul nodului\n" + "\n".join(f"- {m}" for m in mod[:50]) +
+                            f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n")
         return f
 
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,
@@ -1214,7 +1254,7 @@ class Rulare:
     def text_brief(self, n):
         b = str(n.get("brief", ""))
         p = Path(os.path.expanduser(b.strip())) if len(b) < 300 and "\n" not in b.strip() else None
-        return p.read_text(encoding="utf-8") if p and p.is_file() else b
+        return citeste_text(p) if p and p.is_file() else b
 
     def reguli(self, rol):
         s = "\n## Reguli de cost și securitate\n" + (SKILL / "templates" / "reguli_securitate.md").read_text(encoding="utf-8")
@@ -1240,6 +1280,22 @@ class Rulare:
         f = SKILL / "templates" / "reguli_planner.md"
         return ("\n## Reguli învățate pentru planuri (planul trebuie să le respecte)\n" + f.read_text(encoding="utf-8")) if f.exists() else ""
 
+    def pe_windows(self, nid=None):
+        """Ce trebuie să știe pe Windows un agent al cărui panou e PowerShell (gol pe macOS și Linux): unde rulează
+        verificările, cum o rulează el pe a unui nod exact ca runner-ul și în ce codare sunt fișierele. Pe viu
+        (24.11.2026) un critic a judecat verificările ca stricate fiindcă `test` nu există în PowerShell, iar
+        `bash` din PATH era WSL."""
+        if not WINDOWS:
+            return ""
+        try:
+            bash = f" (`{cale(bash_windows())}`)"
+        except RuntimeError:
+            bash = ""
+        return (f" Pe Windows verificările rulează în Git Bash{bash}, nu în PowerShell, cmd sau WSL: pe a unui nod o "
+                f"rulezi exact ca runner-ul cu `python3 \"{cale(SCRIPT)}\" verifica \"{cale(self.gfile)}\" "
+                f"{nid or '<nod>'}`. Fișierele sunt UTF-8: în Windows PowerShell le citești cu "
+                "`Get-Content -Encoding UTF8`, iar livrabilele nu le scrii cu `>` sau `Out-File` (ies UTF-16).")
+
     def context_graf(self, nid):
         dep = [d for d in self.noduri.get(nid, {}).get("depinde_de", [])]
         jos = [i for i, n in self.noduri.items() if nid in n.get("depinde_de", [])]
@@ -1254,22 +1310,22 @@ class Rulare:
         dep = "\n".join(f"- `{d}`: {', '.join(self.noduri[d].get('iesiri', [])) or '(vezi folderul)'}"
                         for d in n.get("depinde_de", [])) or "(niciuna)"
         f = self.gd / "briefs" / f"{nid}.{nr}.md"
-        f.write_text(self.sablon(
+        scrie_pentru_agenti(f, self.sablon(
             "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir, SARCINA=self.text_brief(n),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
-            ANALIZA=self.ref_analiza("builder"),
+            ANALIZA=self.ref_analiza("builder"), PE_WINDOWS=self.pe_windows(nid),
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"python3 {cale(SCRIPT)} valideaza "
-                                                f"{cale(self.gd / 'graf_nou' / (nid + '.yaml'))}")
-            if n.get("tip") == "planner" else ""), encoding="utf-8")
+                                      VALIDEAZA=f"python3 {shlex.quote(cale(SCRIPT))} valideaza "
+                                                f"{shlex.quote(cale(self.gd / 'graf_nou' / (nid + '.yaml')))}")
+            if n.get("tip") == "planner" else ""))
         return f
 
     # ---------- dialog între agenți ----------
     def intreaba(self, nid, n, de_la, k):
-        q = (self.gd / "intrebari" / f"{nid}.md").read_text(encoding="utf-8")
+        q = citeste_text(self.gd / "intrebari" / f"{nid}.md")
         catre = (re.match(r"\s*CATRE:\s*(\S+)", q) or [None, "critic"])[1].strip().lower()
         if catre in self.cfg["agenti"]:
             n2, tip = {"agenti": [catre], "doar": True}, "mecanic"
@@ -1278,14 +1334,14 @@ class Rulare:
         rasp = self.gd / "raspunsuri" / f"{nid}.q{k}.md"
         gata = self.semn(f"{nid}~q{k}")
         b = self.gd / "briefs" / f"{nid}.q{k}.md"
-        b.write_text(self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir, INTREBARE=curata(q),
-                                 SARCINA=self.text_brief(n), RASPUNS=rasp, GATA=gata), encoding="utf-8")
+        scrie_pentru_agenti(b, self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir, INTREBARE=curata(q),
+                                           SARCINA=self.text_brief(n), RASPUNS=rasp, GATA=gata))
         rasp.unlink(missing_ok=True)
         s = self.executa(f"{nid}~q{k}", n2, tip, b, gata, exclude={de_la})
         if not s:
             return None
         self.elibereaza(s[2])
-        r = rasp.read_text(encoding="utf-8") if rasp.exists() else "(fără răspuns)"
+        r = citeste_text(rasp) if rasp.exists() else "(fără răspuns)"
         with self.lock, open(self.gd / "log" / "dialog.md", "a", encoding="utf-8") as f:
             f.write(f"\n## {acum()} · {nid} · {de_la} → {s[0]}\n\n**Întrebare:**\n{q}\n\n**Răspuns:**\n{r}\n")
         self.log(nid, "dialog", de_la=de_la, catre=s[0])
@@ -1329,7 +1385,7 @@ class Rulare:
                 rez[k] = None
                 return
             self.elibereaza(cs[2])
-            r = rc.read_text(encoding="utf-8") if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
+            r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
             ok = aprobat(r)
             self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
             rez[k] = (cs[0], persp, ok, r)
@@ -1339,12 +1395,13 @@ class Rulare:
             gc = self.semn(f"{nid}~critic{k}.{nr}")
             rc = self.gd / "raspunsuri" / f"{nid}.critic{k}.{nr}.md"
             bc = self.gd / "briefs" / f"{nid}.critic{k}.{nr}.md"
-            bc.write_text(self.sablon("brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder,
-                                      PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
-                                      IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
-                                      VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
-                                      ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
-                                      REGULI=self.reguli("critic")), encoding="utf-8")
+            scrie_pentru_agenti(bc, self.sablon(
+                "brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder,
+                PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
+                IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
+                VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
+                ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
+                REGULI=self.reguli("critic"), PE_WINDOWS=self.pe_windows(nid)))
             rc.unlink(missing_ok=True)
             cai.append((k, persp, bc, rc, gc))
         if k_crit <= 1:
@@ -1424,7 +1481,7 @@ class Rulare:
 
     def fragment(self, f, nid, noi=None):
         if noi is None:
-            y = yaml.safe_load(Path(f).read_text(encoding="utf-8"))
+            y = yaml.safe_load(citeste_text(f))
             noi = y.get("noduri", []) if isinstance(y, dict) else (y or [])
         tot = dict(self.noduri)
         for n in noi:
@@ -1498,9 +1555,18 @@ class Rulare:
                     and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
                     octeti = p.read_bytes()
-                    if b"\0" in octeti[:8192]:
+                    # UTF-16 cu BOM e text (așa scrie `>` din Windows PowerShell), deși e plin de octeți nuli
+                    utf16 = octeti.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+                    if b"\0" in octeti[:8192] and not utf16:
                         continue   # binar: nu e text scris de cineva în livrabil
-                    if self.SECRET.search(octeti.decode()):
+                    try:
+                        text = octeti.decode("utf-16" if utf16 else "utf-8")
+                    except UnicodeDecodeError:
+                        if not WINDOWS:
+                            continue   # ca până acum: ce nu e UTF-8 valid nu e text scris de cineva
+                        # pe Windows, Set-Content scrie în pagina de cod a sistemului: tot text, tot poate ține un secret
+                        text = octeti.decode(locale.getpreferredencoding(False), errors="replace")
+                    if self.SECRET.search(text):
                         gasite.append(cale(p.relative_to(self.dir)))
                 except Exception:
                     pass
@@ -1545,7 +1611,7 @@ class Rulare:
             gata = self.semn(f"{nid}.{nr}")
             ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
             k = 0
-            while ses and gata.read_text(encoding="utf-8").strip().upper().startswith("INTREABA") and k < 3:
+            while ses and citeste_text(gata).strip().upper().startswith("INTREABA") and k < 3:
                 k += 1
                 rasp = self.intreaba(nid, n, ses[0], k)
                 gata.unlink()
@@ -1636,7 +1702,7 @@ class Rulare:
         sarcina = self.stare.get("sarcina", "(vezi nodurile)")
         plan = self.plan_yaml()
         fplan = self.gd / "plan_initial.yaml"
-        fplan.write_text(plan, encoding="utf-8")
+        scrie_pentru_agenti(fplan, plan)
         grup, obs = {}, {}  # grup: agentul fiecărui critic, ca cei doi să nu ajungă pe același agent sau aceeași familie
 
         def critic(k, persp, bc, rc, gc):
@@ -1646,7 +1712,7 @@ class Rulare:
                 if not cs:
                     return
                 self.elibereaza(cs[2])
-                r = rc.read_text(encoding="utf-8") if rc.exists() else ""
+                r = citeste_text(rc) if rc.exists() else ""
                 ok = aprobat(r)
                 self.log("_plan", "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp)
                 if r.strip():
@@ -1665,7 +1731,7 @@ class Rulare:
         for k, persp in enumerate(["corectitudine", "sistem"]):
             rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
-            bc.write_text(self.sablon(
+            scrie_pentru_agenti(bc, self.sablon(
                 "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
@@ -1675,7 +1741,7 @@ class Rulare:
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
                 VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
                 ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
-                REGULI=self.reguli("critic") + self.reguli_planner()), encoding="utf-8")
+                REGULI=self.reguli("critic") + self.reguli_planner(), PE_WINDOWS=self.pe_windows()))
             rc.unlink(missing_ok=True)
             # agenții se împart aici, în ordinea perspectivelor: „corectitudine” primește primul agent din lanț
             self.alege_in_grup(grup, f"_plan~critic{k}", {}, "critic", (), {"anthropic"})
@@ -1718,11 +1784,12 @@ class Rulare:
             noduri = self.plan_yaml()
             agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
                                for t in ROLURI if t != "meta")
-            brief.write_text(self.sablon("brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
-                                         DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
-                                         DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
-                                         AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
-                                         ANALIZA=self.ref_analiza("meta")), encoding="utf-8")
+            scrie_pentru_agenti(brief, self.sablon(
+                "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
+                DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
+                DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
+                AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
+                ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
             self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
             s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
             if not s:
@@ -1730,7 +1797,7 @@ class Rulare:
                 return False
             self.elibereaza(s[2])
             try:
-                d = yaml.safe_load(rasp.read_text(encoding="utf-8")) or {}
+                d = yaml.safe_load(citeste_text(rasp)) or {}
                 schimbat = self.aplica_meta(d.get("actiuni") or [], nid)
             except Exception as e:
                 self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300])
@@ -1844,15 +1911,16 @@ class Rulare:
         bc = self.gd / "briefs" / "_sistem.md"
         if rc.exists():  # verdictul anterior rămâne pe disc sub alt nume
             rc.rename(rc.with_name(f"_sistem.{len(list(rc.parent.glob('_sistem*')))}.md"))
-        bc.write_text(self.sablon("brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
-                                  SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
-                                  ANALIZA=self.ref_analiza("sistem")), encoding="utf-8")
+        scrie_pentru_agenti(bc, self.sablon(
+            "brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
+            SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
+            ANALIZA=self.ref_analiza("sistem"), PE_WINDOWS=self.pe_windows()))
         builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
         cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
         if not cs:
             return None
         self.elibereaza(cs[2])
-        r = rc.read_text(encoding="utf-8") if rc.exists() else "MODIFICARI\n- criticul de sistem nu a scris răspunsul"
+        r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul de sistem nu a scris răspunsul"
         ok = aprobat(r)
         self.stare["critic_sistem"] = {"agent": cs[0], "aprobat": ok, "graf": self.judecat()}
         self.log("_sistem", "aprobat" if ok else "modificari", agent=cs[0])
@@ -1918,7 +1986,7 @@ class Rulare:
             toate = bool(self.critic_sistem())
             rc = self.gd / "raspunsuri" / "_sistem.md"
             if not toate and self.mod_meta != "niciodata" and rc.exists():
-                if self.meta("critic_sistem", None, rc.read_text(encoding="utf-8")[-4000:]):
+                if self.meta("critic_sistem", None, citeste_text(rc)[-4000:]):
                     self.stare.pop("critic_sistem", None)
                     self.salveaza()
                     return "reia"
@@ -2016,7 +2084,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False):
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"python3 {cale(SCRIPT)} valideaza {cale(gd)}/graf_nou/plan.yaml",
+                     "verificare": f"python3 {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = Rulare(gd / "graf.yaml")
@@ -2063,11 +2131,18 @@ def main(a):
         f = Path(arg[0]).expanduser()
         if fel not in SECTIUNI_ANALIZA:
             sys.exit(f"lentilă necunoscută: {fel} (una dintre {', '.join(LENTILE)})")
-        probleme = probleme_analiza(f.read_text(encoding="utf-8"), fel) if f.is_file() else [f"fișierul nu există: {f}"]
+        probleme = probleme_analiza(citeste_text(f), fel) if f.is_file() else [f"fișierul nu există: {f}"]
         if probleme:
             sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
         print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
+    if cmd == "verifica" and len(a) == 3:
+        R = Rulare(a[1], resume=True, descopera=False, reia=False)
+        if a[2] not in R.noduri:
+            sys.exit(f"verifica: nod necunoscut {a[2]!r} (noduri: {', '.join(R.noduri) or '-'})")
+        ok, out = R.verifica(R.noduri[a[2]])
+        print(out or "(nodul nu are verificare)")
+        sys.exit(0 if ok else 1)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
         R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)

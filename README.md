@@ -31,7 +31,9 @@ Aceiași pași, în Git Bash (vine cu Git for Windows; e și shell-ul Bash al lu
 
 - `python3` trebuie să fie în PATH (îl pune Python install manager); hook-ul și runner-ul citesc și scriu UTF-8 și fără `PYTHONUTF8`.
 - Fără Developer Mode, Windows nu permite legături simbolice: `install.sh` face joncțiuni, care se poartă la fel (ce aduce `git pull` în repo ajunge direct în skill).
-- Verificările nodurilor sunt comenzi POSIX și rulează în Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, altfel `Git\bin\bash.exe`), niciodată în WSL. La depășirea timpului se oprește tot ce au pornit, printr-un Job Object.
+- Verificările nodurilor sunt comenzi POSIX și rulează în Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, altfel `Git\bin\bash.exe`), niciodată în WSL (nici prin lansatorul `bash.exe` din `WindowsApps`). La depășirea timpului se oprește tot ce au pornit, printr-un Job Object.
+- Agenții lucrează în panouri PowerShell, unde o verificare POSIX nu poate fi rulată direct: brieful le dă comanda `graf.py verifica <graf.yaml> <nod>`, care o rulează exact ca runner-ul.
+- Briefurile au BOM (fără el, `Get-Content` din Windows PowerShell strică diacriticele). Ce scriu agenții în UTF-16 (`>` din Windows PowerShell) sau în pagina de cod a sistemului (`Set-Content`) e citit corect, și de scanerul de secrete.
 - Panourile herdr pornesc în PowerShell: comenzile din `agenti.yaml` folosesc `$HOME`, nu `~` (Windows PowerShell nu extinde `~` pentru programe). agy și vibe se caută în PATH când nu sunt la calea din `agenti.yaml`.
 
 ## Folosire

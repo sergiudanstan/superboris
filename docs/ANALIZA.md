@@ -167,10 +167,22 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | O verificare oprită la timeout lăsa în viață procesele MSYS (`sleep`), care țineau runner-ul în așteptare. | Verificarea rulează în Git Bash, într-un Job Object: la timeout se oprește tot. |
 | `ln -s` din Git Bash, fără Developer Mode, copiază folderul în loc să-l lege. | `install.sh` face o legătură simbolică dacă poate, altfel o joncțiune; niciodată o copie. |
 
+**v0.2.10+4 (24.11.2026): prima rulare pe viu pe Windows.** O probă mică (`proba_windows`: un nod care trebuie aprobat, unul cu verificarea greșită intenționat, unul dependent de el) a rulat cu agenți reali în panouri PowerShell. Echipa s-a deschis, iar codex și Gemini (agy) au judecat planul în același timp, în 1–2 minute. După aprobare: `numara` aprobat în 2,9 minute (opencode, verificare în Git Bash, critic codex în 40 s), `cade` respins exact la comparația greșită intenționat, `raport` blocat, exit 2. Builderul și-a rulat singur verificarea cu `graf.py verifica`.
+
+| Ce s-a văzut | Ce face acum |
+|---|---|
+| Criticul Gemini a rulat `bash` din panoul lui PowerShell și a nimerit în WSL (lansatorul din `Microsoft\WindowsApps`), apoi a judecat toate verificările ca stricate; în PowerShell nici `test` nu există. codex a găsit singur Git Bash. | Briefurile spun pe Windows unde rulează verificările și dau comanda `graf.py verifica <graf.yaml> <nod>`, care o rulează exact ca runner-ul. Runner-ul nu ia niciodată un lansator WSL drept Git Bash. |
+| `echo GATA > fișier` din Windows PowerShell scrie UTF-16 cu BOM. Runner-ul citea fișierul gata al builderului ca UTF-8: nodul cădea cu `UnicodeDecodeError` (reprodus pe codul din 0.2.10+3). | Fișierele scrise de agenți se citesc după BOM, apoi ca UTF-8, apoi în pagina de cod a sistemului. |
+| Un fișier UTF-16 trecea de scanerul de secrete drept binar. | Scanerul citește UTF-16 cu BOM; pe Windows, și fișierele din pagina de cod a sistemului (`Set-Content`). |
+| `Get-Content` din Windows PowerShell citea un brief fără BOM cu diacriticele stricate (probat pe mașină; PowerShell 7 le citește bine). | Fișierele scrise pentru agenți au BOM pe Windows. |
+| O cale cu spații (`C:\Users\Nume Prenume\…`) ar fi rupt pornirea agy/vibe și comanda de validare dată plannerului. | Agentul TUI pornește cu `& "…"`; căile din comenzile generate stau între ghilimele. |
+| Planul scris de Claude avea verificări prea slabe (treceau un script fără rând nou la sfârșit sau cu cod de ieșire nenul): le-au prins ambii critici. | Regulă nouă în `reguli_planner.md`, cu ce e altfel pe Windows (`$(...)` taie doar `\r\n` de la sfârșit; `bash` din PATH-ul unui agent poate fi WSL). |
+
 ## 5. Ce a rămas
 
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
-- **Pe Windows nu s-a făcut încă o rulare pe viu** cu agenți reali: testele trec (herdr fals), iar hook-ul, CLI-ul, zăvorul între procese și descoperirea modelelor agy au fost probate pe mașină.
+- **Pe Windows, pe viu, s-a văzut doar drumul obișnuit** (proba din 24.11.2026: echipă, critici de plan în paralel, aprobare, builder, verificare în Git Bash, critic, nod respins, nod blocat). Nu au fost încă văzute pe viu: predarea la cotă epuizată, înlocuirea unui critic lent, întrebările între agenți, Meta-Agentul, criticul de sistem, analiza inițială și două rulări în același timp.
+- **O probă cu eșec intenționat intră în statisticile agentului**: după proba de pe Windows, opencode a coborât în lanțul `mecanic` (o verificare picată și un nod eșuat la o aprobare); numerele au fost scoase de mână din `stare_agenti.json`.
 - **grok, agy și opencode nu au comandă de golire a contextului**: în aceeași rulare, tabul lor de echipă își păstrează conversația de la un nod la altul. De la altă pornire, tabul e înlocuit (din 0.2.10+2).
 - **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
