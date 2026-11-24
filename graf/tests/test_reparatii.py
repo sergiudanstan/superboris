@@ -567,8 +567,25 @@ def test_reluarea_fara_nicio_schimbare_nu_mai_cheama_criticul_de_sistem(m):
 def test_orice_schimbare_a_grafului_cere_un_verdict_nou(m, schimbare):
     m.scrie([A, B], critic_final=True)
     assert m.run() == 0
-    m.scrie([dict(A, brief="Scrie a.txt, cu antet.")] + ([B] if schimbare == "nod editat" else []), critic_final=True)
+    m.scrie([dict(A, brief="Scrie a.txt, cu antet."), B] if schimbare == "nod editat" else [A], critic_final=True)
     assert m.run("resume") == 0 and _sistem(m) == 2
+
+
+def test_sarcina_schimbata_cere_un_verdict_nou(m):
+    m.scrie([A], critic_final=True, sarcina="Fă a.txt.")
+    assert m.run() == 0
+    m.scrie([A], critic_final=True, sarcina="Fă a.txt și un raport complet.")   # criticul judecase față de sarcina veche
+    assert m.run("resume") == 0 and _sistem(m) == 2
+
+
+def test_retro_nu_arata_ca_valabil_un_verdict_care_nu_mai_acopera_graful(m):
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0
+    assert "→ APROBAT" in (m.gd / "retro.md").read_text()
+    m.scrie([A, dict(B, verificare="false", max_iter=1)], critic_final=True)    # nod nou, care eșuează
+    assert m.run("resume") == 2
+    retro = (m.gd / "retro.md").read_text()
+    assert "→ APROBAT" not in retro and "nu mai acoperă graful" in retro
 
 
 def test_nod_refacut_cu_aceeasi_definitie_cere_un_verdict_nou(m):
