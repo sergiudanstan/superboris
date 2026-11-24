@@ -172,6 +172,7 @@ class HerdrFals:
             p = self.panouri[a[2]]
             if not p["pornit"]:
                 p["pornit"] = True  # prima comandă e pornirea agentului
+                p["comanda"] = a[3]
             else:
                 self._prompt(p, a[3])
             return ""
@@ -198,6 +199,7 @@ class HerdrFals:
                 mesaj = "agent target pane is not an available shell" if cod == "agent_pane_busy" else f"eroare {cod}"
                 raise RuntimeError(f'herdr: {{"error":{{"code":"{cod}","message":"{mesaj}"}}}}')
             p["pornit"] = True
+            p["comanda"] = " ".join(a[a.index("--") + 1:])
         return {}  # agent wait / send-keys
 
     # ----- agentul scriptat -----
