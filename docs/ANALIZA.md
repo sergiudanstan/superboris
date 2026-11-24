@@ -181,6 +181,8 @@ Prima probă a pus folderul vecin sub `/tmp` și ambele scrieri au reușit: la c
 
 Calea cu Esc nu a putut fi probată pe viu după reparație: la încercările următoare dialogul nu a mai apărut. Tasta vine din textul dialogului („esc skip”).
 
+**v0.2.10+8 (24.11.2026).** Un test adus de 0.2.10+7, scris pe Windows, pica pe macOS: simula Windows cu o cale scrisă cu `\`, pe care `Path` de pe macOS nu o desparte. Testul folosește acum o cale cu `/`; codul runner-ului e neschimbat.
+
 Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemini 1 min 01 s, vibe 46–56 s, opencode 4 min 08 s, grok 14 min 02 s. Meta-Agentul: 6 min 35 s pe Opus față de 1 min 19 s pe codex-astra la verificările de rutină.
 
 **v0.2.10+3 (24.11.2026): Windows.** Instalat pe un Windows 11 cu herdr 0.9.5 (panouri PowerShell), Git Bash și Python 3.14. Pe macOS comportamentul rămâne același.
