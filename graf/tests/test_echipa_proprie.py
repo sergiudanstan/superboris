@@ -44,7 +44,7 @@ def test_taburile_unei_rulari_incheiate_sunt_refolosite_si_golite(m, tmp_path):
     assert m.run() == 0
     assert m.R.echipa["slab"]["tab"] == tab and m.ev("preluat", agent="slab")
     assert m.fals.comenzi == [("slab", "/clear")]
-    assert json.loads((m.skill / "echipe.json").read_text())[tab]["dir"] == str(m.dir)   # de acum e al acestei rulări
+    assert json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))[tab]["dir"] == str(m.dir)   # de acum e al acestei rulări
 
 
 def test_doua_rulari_pornite_deodata_nu_iau_acelasi_tab_ramas_liber(m, tmp_path):
@@ -56,7 +56,7 @@ def test_doua_rulari_pornite_deodata_nu_iau_acelasi_tab_ramas_liber(m, tmp_path)
     for nume in ("unu", "doi"):
         d = tmp_path / nume / "_graf"
         d.mkdir(parents=True)
-        (d / "graf.yaml").write_text(f"rulare: {{nume: {nume}, echipa: [slab], meta: niciodata, critic_final: false}}\nnoduri: []\n")
+        (d / "graf.yaml").write_text(f"rulare: {{nume: {nume}, echipa: [slab], meta: niciodata, critic_final: false}}\nnoduri: []\n", encoding="utf-8")
         rulari.append(graf.Rulare(d / "graf.yaml"))
     fire = [threading.Thread(target=R.formeaza_echipa) for R in rulari]
     for f in fire:

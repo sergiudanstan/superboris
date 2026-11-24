@@ -78,7 +78,7 @@ def test_niciun_critic_din_familia_anthropic_cat_exista_alta(m):
 
 
 def test_agentul_fara_tokeni_dinainte_e_sarit_la_impartire(m):
-    (m.skill / "stare_agenti.json").write_text(json.dumps({"slab": {"epuizat_pana": "2999-01-01T00:00:00"}}))
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"slab": {"epuizat_pana": "2999-01-01T00:00:00"}}), encoding="utf-8")
     assert ruleaza(m) == {"corectitudine": "mediu", "sistem": "tare"}
 
 

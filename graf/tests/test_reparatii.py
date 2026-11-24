@@ -55,8 +55,8 @@ def test_d_resume_rejudeca_dupa_critic_de_sistem_respins(m):
     assert m.run() == 2
     assert m.run("resume") == 2
     assert len(m.fals.brieful("sistem", "_sistem")) == 2
-    assert "tot lipsește x" in (m.gd / "raspunsuri" / "_sistem.md").read_text()
-    assert "lipsește x" in (m.gd / "raspunsuri" / "_sistem.1.md").read_text()   # primul verdict rămâne pe disc
+    assert "tot lipsește x" in (m.gd / "raspunsuri" / "_sistem.md").read_text(encoding="utf-8")
+    assert "lipsește x" in (m.gd / "raspunsuri" / "_sistem.1.md").read_text(encoding="utf-8")   # primul verdict rămâne pe disc
 
 
 def test_d_resume_dupa_reparatie_ajunge_la_0(m):
@@ -80,9 +80,9 @@ def test_e_status_arata_nodul_esuat(m, capsys):
 def test_e_status_nu_schimba_starea_de_pe_disc(m):
     m.scrie([dict(A, verificare="false", max_iter=1)])
     assert m.run() == 2
-    inainte = (m.gd / "stare.json").read_text()
+    inainte = (m.gd / "stare.json").read_text(encoding="utf-8")
     m.cli("status", m.gfile)
-    assert (m.gd / "stare.json").read_text() == inainte
+    assert (m.gd / "stare.json").read_text(encoding="utf-8") == inainte
 
 
 # ---------- f. verificarea care depășește timpul e o respingere obișnuită ----------
@@ -116,7 +116,7 @@ def test_g_agent_deja_epuizat_la_pornire(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.ev("predare", nod="a")[0]["motiv"] == "epuizat"
-    assert json.loads((m.skill / "stare_agenti.json").read_text())["slab"].get("epuizat_pana")
+    assert json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))["slab"].get("epuizat_pana")
 
 
 def test_g_mesaj_vechi_de_cota_nu_inseamna_epuizat(m):
@@ -130,7 +130,7 @@ def test_g_mesaj_vechi_de_cota_nu_inseamna_epuizat(m):
 # ---------- h. resume aprobă graful doar după o oprire pentru aprobare ----------
 def _planner(m):
     def scrie_plan(ctx):
-        (ctx.gd / "graf_nou" / "plan.yaml").write_text(yaml.safe_dump([mecanic("x")], allow_unicode=True))
+        (ctx.gd / "graf_nou" / "plan.yaml").write_text(yaml.safe_dump([mecanic("x")], allow_unicode=True), encoding="utf-8")
     m.fals.builderi["plan"] = scrie_plan
     return {"id": "plan", "tip": "planner", "brief": "Construiește graful.", "iesiri": ["_graf/graf_nou/plan.yaml"],
             "max_iter": 1}
@@ -211,7 +211,7 @@ def test_l_gata_de_la_o_pornire_veche_e_ignorat(m):
 
     def orfan(ctx):                                       # pornirea 2: agentul vechi „termină” acum
         if ctx.agent == "slab":
-            vechi[0].write_text("GATA\n")
+            vechi[0].write_text("GATA\n", encoding="utf-8")
     m.fals.tacuti = {"slab"}
     m.fals.dupa_prompt = orfan
     assert m.run("resume") == 0
@@ -230,7 +230,7 @@ def test_l_starea_se_scrie_atomic(m, monkeypatch):
     monkeypatch.setattr(Path, "write_text", spion)
     R.salveaza()
     assert "stare.json" not in direct and "stare_agenti.json" not in direct
-    assert json.loads((m.gd / "stare.json").read_text())["noduri"]["a"]["status"] == "asteapta"
+    assert json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))["noduri"]["a"]["status"] == "asteapta"
 
 
 # ---------- m. id-uri de nod valide; `noduri` gol e acceptat ----------
@@ -243,16 +243,16 @@ def test_m_id_de_nod_invalid(m, rau):
 
 
 def test_m_noduri_gol_e_acceptat(m):
-    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', echipa: [], critic_final: false, meta: niciodata}}\nnoduri:\n")
+    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', echipa: [], critic_final: false, meta: niciodata}}\nnoduri:\n", encoding="utf-8")
     assert graf.Rulare(m.gfile).noduri == {}
 
 
 # ---------- n. retro: durate, costul Meta-Agentului, avertisment la prea multe reguli ----------
 def test_n_retro_are_durate_si_costul_meta(m):
-    (m.skill / "templates" / "reguli_planner.md").write_text("".join(f"- regula {i}\n" for i in range(11)))
+    (m.skill / "templates" / "reguli_planner.md").write_text("".join(f"- regula {i}\n" for i in range(11)), encoding="utf-8")
     m.scrie([A, B], meta="mereu")
     assert m.run() == 0
-    retro = (m.gd / "retro.md").read_text()
+    retro = (m.gd / "retro.md").read_text(encoding="utf-8")
     import re
     assert re.search(r"\| a \| aprobat \| 1 \| \d+\.\d min \|", retro)                 # durata nodului, ca număr
     assert re.search(r"\| nod_aprobat \| 1 \| continua 1 \| \d+\.\d \|", retro)         # Meta: intervenții, decizii, minute
@@ -262,7 +262,7 @@ def test_n_retro_are_durate_si_costul_meta(m):
 
 # ---------- o, p. rutarea din agenti.yaml ----------
 def _cfg():
-    return yaml.safe_load((GRAF / "agenti.yaml").read_text())
+    return yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
 
 
 def test_o_criticii_puternici_inaintea_lui_opencode():
@@ -343,11 +343,11 @@ def test_sarcina_din_yaml_castiga_la_reluare(m):
 def test_h_repornirea_dupa_graf_nou_tot_cere_aprobare(m):
     m.scrie([dict(_planner(m), verificare="true")], aprobare=True)
     assert m.run() == 3
-    plan = yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())
+    plan = yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text(encoding="utf-8"))
     assert "x" in plan and plan["x"]["verificare"] == "test -f x.txt"   # utilizatorul vede planul care va rula
     st = m.stare()
     st.pop("oprire")                                      # ca și cum procesul ar fi murit înainte de oprire
-    (m.gd / "stare.json").write_text(json.dumps(st))
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
     assert m.cli("resume", m.gfile) == 3
     assert m.stare()["noduri"]["x"]["status"] == "asteapta"
     assert m.cli("resume", m.gfile) == 0
@@ -360,8 +360,8 @@ def test_l_istoria_criticilor_ramane_dupa_reluare(m):
     assert m.run() == 2
     assert m.run("resume") == 0
     r = m.gd / "raspunsuri"
-    assert (r / "a.critic0.1.md").read_text().startswith("MODIFICARI")
-    assert (r / "a.critic0.2.md").read_text().startswith("APROBAT")
+    assert (r / "a.critic0.1.md").read_text(encoding="utf-8").startswith("MODIFICARI")
+    assert (r / "a.critic0.2.md").read_text(encoding="utf-8").startswith("APROBAT")
     assert (m.gd / "briefs" / "a.1.md").exists() and (m.gd / "briefs" / "a.2.md").exists()
     assert m.stare()["noduri"]["a"]["iter"] == 1          # bugetul de iterații a repornit de la zero
 
@@ -458,15 +458,15 @@ def test_retrimiterea_nu_se_lasa_pacalita_de_ecranul_de_pornire(m):
 def test_plan_efectiv_exista_si_fara_meta(m):
     m.scrie([dict(A, verificare="false", max_iter=1)])
     assert m.run() == 2
-    assert "a" in yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())
+    assert "a" in yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text(encoding="utf-8"))
 
 
 def test_plan_efectiv_urmeaza_rescrierea_meta_si_apoi_editarea_din_yaml(m):
     _meta_strica_b(m)
-    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())["b"]["verificare"] == "grep -q META b.txt"
+    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text(encoding="utf-8"))["b"]["verificare"] == "grep -q META b.txt"
     m.scrie([A, dict(B, max_iter=1, verificare="test -s b.txt")], meta="mereu")
     assert m.run("resume") == 0
-    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text())["b"]["verificare"] == "test -s b.txt"
+    assert yaml.safe_load((m.gd / "plan_efectiv.yaml").read_text(encoding="utf-8"))["b"]["verificare"] == "test -s b.txt"
 
 
 def test_nod_rescris_de_meta_si_apoi_scos_din_yaml_dispare(m):
@@ -505,11 +505,11 @@ def test_e_valideaza_si_arata_nu_schimba_starea(m):
     m.scrie([dict(A, verificare="false", max_iter=1), B])
     assert m.run() == 2
     frag = m.gd / "graf_nou" / "a.yaml"
-    frag.write_text(yaml.safe_dump([mecanic("z")]))
-    inainte = (m.gd / "stare.json").read_text()
+    frag.write_text(yaml.safe_dump([mecanic("z")]), encoding="utf-8")
+    inainte = (m.gd / "stare.json").read_text(encoding="utf-8")
     assert m.cli("valideaza", frag) == 0
     assert m.cli("arata", m.gfile) == 0
-    assert (m.gd / "stare.json").read_text() == inainte
+    assert (m.gd / "stare.json").read_text(encoding="utf-8") == inainte
 
 
 def test_l_semnul_vechi_al_criticului_de_sistem_e_ignorat(m):
@@ -521,7 +521,7 @@ def test_l_semnul_vechi_al_criticului_de_sistem_e_ignorat(m):
 
     def orfan(ctx):                                       # pornirea 2: agentul vechi „termină” abia acum
         if (ctx.fel, ctx.agent) == ("sistem", "jude"):
-            vechi[0].write_text("GATA\n")
+            vechi[0].write_text("GATA\n", encoding="utf-8")
     m.fals.tacuti, m.fals.dupa_prompt = {"jude"}, orfan
     assert m.run("resume") == 0
     cs = m.stare()["critic_sistem"]
@@ -553,7 +553,7 @@ def test_g_mesajul_vechi_de_cota_fara_ora_de_reset_ocoleste_agentul_doar_30_de_m
     m.fals.tacuti = {"slab"}
     m.scrie([A])
     assert m.run() == 0
-    pana = dt.datetime.fromisoformat(json.loads((m.skill / "stare_agenti.json").read_text())["slab"]["epuizat_pana"])
+    pana = dt.datetime.fromisoformat(json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))["slab"]["epuizat_pana"])
     assert dt.timedelta(minutes=20) < pana - dt.datetime.now() < dt.timedelta(minutes=40)
 
 
@@ -614,10 +614,10 @@ def test_sarcina_schimbata_cere_un_verdict_nou(m):
 def test_retro_nu_arata_ca_valabil_un_verdict_care_nu_mai_acopera_graful(m):
     m.scrie([A], critic_final=True)
     assert m.run() == 0
-    assert "→ APROBAT" in (m.gd / "retro.md").read_text()
+    assert "→ APROBAT" in (m.gd / "retro.md").read_text(encoding="utf-8")
     m.scrie([A, dict(B, verificare="false", max_iter=1)], critic_final=True)    # nod nou, care eșuează
     assert m.run("resume") == 2
-    retro = (m.gd / "retro.md").read_text()
+    retro = (m.gd / "retro.md").read_text(encoding="utf-8")
     assert "→ APROBAT" not in retro and "nu mai acoperă graful" in retro
 
 
@@ -626,7 +626,7 @@ def test_nod_refacut_cu_aceeasi_definitie_cere_un_verdict_nou(m):
     assert m.run() == 0
     s = m.stare()
     s["noduri"]["a"].update(status="asteapta", iter=0)  # nod pus de mână la refăcut, fără nicio editare în graf.yaml
-    (m.gd / "stare.json").write_text(json.dumps(s))
+    (m.gd / "stare.json").write_text(json.dumps(s), encoding="utf-8")
     assert m.run("resume") == 0 and _sistem(m) == 2
 
 
@@ -635,7 +635,7 @@ def test_starea_veche_fara_amprenta_grafului_e_rejudecata(m):
     assert m.run() == 0
     s = m.stare()
     s["critic_sistem"].pop("graf")                    # rulare încheiată cu o versiune dinainte de 0.2.1
-    (m.gd / "stare.json").write_text(json.dumps(s))
+    (m.gd / "stare.json").write_text(json.dumps(s), encoding="utf-8")
     assert m.run("resume") == 0 and _sistem(m) == 2
 
 

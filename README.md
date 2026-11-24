@@ -25,6 +25,15 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 
 `install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic.
 
+### Windows
+
+Aceiași pași, în Git Bash (vine cu Git for Windows; e și shell-ul Bash al lui Claude Code). Ce e altfel:
+
+- `python3` trebuie să fie în PATH (îl pune Python install manager); hook-ul și runner-ul citesc și scriu UTF-8 și fără `PYTHONUTF8`.
+- Fără Developer Mode, Windows nu permite legături simbolice: `install.sh` face joncțiuni, care se poartă la fel (ce aduce `git pull` în repo ajunge direct în skill).
+- Verificările nodurilor sunt comenzi POSIX și rulează în Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, altfel `Git\bin\bash.exe`), niciodată în WSL. La depășirea timpului se oprește tot ce au pornit, printr-un Job Object.
+- Panourile herdr pornesc în PowerShell: comenzile din `agenti.yaml` folosesc `$HOME`, nu `~` (Windows PowerShell nu extinde `~` pentru programe). agy și vibe se caută în PATH când nu sunt la calea din `agenti.yaml`.
+
 ## Folosire
 
 Într-o sesiune Claude Code deschisă într-un workspace herdr:
