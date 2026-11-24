@@ -15,8 +15,8 @@ B = {"id": "b", "tip": "cod", "depinde_de": ["a"], "brief": "Scrie b.txt.", "ies
 
 def tine(m, agent, fel, cat=None, nod=None):
     """Agentul lucrează la sarcinile de felul `fel` (ale nodului `nod`, dacă e dat) fără să răspundă:
-    mereu, sau `cat` secunde virtuale de la primirea fiecărei sarcini."""
-    m.fals.stare_agent[agent] = "working"
+    mereu, sau `cat` secunde virtuale de la primirea fiecărei sarcini. Cât ține răspunsul, herdr-ul fals
+    îl arată „working”."""
     vechi, sosit = m.fals.retine or (lambda ctx: False), {}
 
     def retine(ctx):
@@ -110,6 +110,20 @@ def test_tasta_de_oprire_vine_din_agenti_yaml(m):
     assert ("mediu", "ctrl+c") in m.fals.taste and ("mediu", "esc") not in m.fals.taste
 
 
+# ---------- limita numără timpul lucrat, nu timpul de la trimiterea sarcinii (văzut pe viu, 24.11.2026) ----------
+def test_un_prompt_pierdut_nu_se_scade_din_timpul_criticului(m):
+    """Pe viu: grok a pierdut primul prompt, a început abia după ghiont și a fost oprit după 5 secunde de lucru."""
+    m.fals.pierd_primul = {"mediu"}
+    tine(m, "mediu", "critic", 290)                         # lucrează 290 s de la primirea sarcinii: sub limita de 300
+    assert ruleaza(m) == ([], ["mediu"])
+
+
+def test_asteptarea_fara_lucru_nu_se_numara(m):
+    m.fals.stare_agent["mediu"] = "idle"                    # herdr îl vede inactiv: sarcina a primit-o, dar n-a început
+    m.fals.tacuti = {"mediu"}
+    assert ruleaza(m, timp_critic=30) == ([("a~critic0", "mediu", "tacut")], ["tare"])   # tăcere, nu lentoare
+
+
 # ---------- după prima oprire, rularea ține minte cine e lent ----------
 def test_agentul_oprit_nu_mai_primeste_critici_in_rularea_aceea(m):
     tine(m, "mediu", "critic")                              # ar fi lent și la al doilea nod, dar nu mai e întrebat
@@ -175,6 +189,16 @@ def test_limita_ajunge_si_la_criticul_analizei(m):
     m.scrie([], sarcina="Fă un modul care adună două numere.", timp_critic=0)
     assert m.cli("analiza", m.gfile) == 0
     assert yaml.safe_load((m.gd / "analiza" / "graf.yaml").read_text())["rulare"]["timp_critic"] == 0
+
+
+def test_si_analistul_prea_lent_e_inlocuit(m):
+    """Pe viu (24.11.2026): grok a stat peste 5 minute pe o lentilă, iar coordonatorul a oprit runner-ul de mână."""
+    tine(m, "slab", "builder", nod="an_cerinte")            # lentila de cerințe pornește pe „slab”
+    m.scrie([], sarcina="Fă un modul care adună două numere.")
+    assert m.cli("analiza", m.gfile) == 0
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
+    assert [e["agent"] for e in ev if e["ev"] == "aprobat" and e["nod"] == "an_cerinte"] == ["tare"]
 
 
 def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
