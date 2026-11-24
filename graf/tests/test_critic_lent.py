@@ -1,4 +1,6 @@
 """Un critic prea lent e oprit, iar sarcina lui trece la un agent rapid (lanțul `rapid`: codex sau claude)."""
+import json
+
 import pytest
 import yaml
 
@@ -11,13 +13,21 @@ BETA = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "beta"}
 B = {"id": "b", "tip": "cod", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"], "verificare": "test -f b.txt"}
 
 
-def tine(m, agent, fel, pana_la=None, nod=None):
+def tine(m, agent, fel, cat=None, nod=None):
     """Agentul lucrează la sarcinile de felul `fel` (ale nodului `nod`, dacă e dat) fără să răspundă:
-    mereu, sau până la secunda virtuală `pana_la`."""
+    mereu, sau `cat` secunde virtuale de la primirea fiecărei sarcini."""
     m.fals.stare_agent[agent] = "working"
-    vechi = m.fals.retine or (lambda ctx: False)
-    m.fals.retine = lambda ctx: vechi(ctx) or (ctx.fel == fel and ctx.agent == agent and nod in (None, ctx.nod) and (
-        pana_la is None or m.ceas.time() - m.ceas.t0 < pana_la))
+    vechi, sosit = m.fals.retine or (lambda ctx: False), {}
+
+    def retine(ctx):
+        if vechi(ctx):
+            return True
+        if not (ctx.fel == fel and ctx.agent == agent and nod in (None, ctx.nod)):
+            return False
+        t0 = sosit.setdefault(ctx.brief_path, m.ceas.time())
+        return cat is None or m.ceas.time() - t0 < cat
+
+    m.fals.retine = retine
 
 
 def ruleaza(m, *noduri, **rulare):
@@ -64,7 +74,7 @@ def test_fara_agent_rapid_liber_criticul_lent_isi_termina_treaba(m, rapid):
 
 def test_inlocuitorul_nu_mai_are_limita(m):
     tine(m, "mediu", "critic")
-    tine(m, "tare", "critic", 1500)                         # și el e lent: e lăsat să termine, nu predat mai departe
+    tine(m, "tare", "critic", 1000)                         # și el e lent: e lăsat să termine, nu predat mai departe
     assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["tare"])
 
 
@@ -76,7 +86,7 @@ def test_limita_se_schimba_din_rulare(m, timp_critic, inlocuit):
 
 
 def test_un_builder_care_lucreaza_mult_nu_e_inlocuit(m):
-    tine(m, "slab", "builder", 1500)
+    tine(m, "slab", "builder", 1000)
     assert ruleaza(m, dict(A, critic=0)) == ([], [])
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
 
@@ -121,7 +131,7 @@ def test_agentul_oprit_mai_e_folosit_cand_nu_e_alt_critic(m):
 def test_agentul_oprit_nu_e_socotit_inlocuitor_rapid(m):
     m.agenti(rutare={"rapid": ["mediu", "tare"]})
     tine(m, "mediu", "critic", nod="a")
-    tine(m, "tare", "critic", 1500, nod="b")                # lent și el la al doilea nod; singurul „rapid” liber e
+    tine(m, "tare", "critic", 1000, nod="b")                # lent și el la al doilea nod; singurul „rapid” liber e
     assert ruleaza(m, A, B) == ([("a~critic0", "mediu", "lent")], ["tare", "tare"])   # cel oprit: rămâne pe sarcină
 
 
@@ -132,10 +142,48 @@ def test_cand_agentii_rapizi_se_termina_critica_revine_la_lantul_obisnuit(m):
     assert ruleaza(m) == ([("a~critic0", "mediu", "lent"), ("a~critic0", "tare", "epuizat")], ["jude"])
 
 
+# ---------- la înlocuire: întâi un agent rapid din altă familie, apoi (viteza înaintea familiei) unul din aceeași ----------
+def test_inlocuitorul_din_alta_familie_e_preferat_celui_din_familia_builderului(m):
+    m.agenti(rutare={"rapid": ["slab2", "tare"]})           # slab2 e primul, dar e din familia builderului
+    tine(m, "mediu", "critic")
+    assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["tare"])
+
+
+def test_fara_agent_rapid_din_alta_familie_preia_unul_din_familia_builderului(m):
+    m.agenti(rutare={"rapid": ["slab2"]})                   # cerut de utilizator: codex sau claude preiau oricum
+    tine(m, "mediu", "critic")
+    assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["slab2"])
+
+
+# ---------- oprirea turei ----------
+def test_agentul_care_nu_se_opreste_la_tasta_ramane_pe_sarcina(m):
+    m.fals.surzi = {"mediu"}                                # tasta nu-i oprește tura: predarea ar lăsa doi agenți pe aceeași critică
+    tine(m, "mediu", "critic", 700)
+    assert ruleaza(m) == ([], ["mediu"])
+    assert m.fals.taste.count(("mediu", "esc")) == 2 and m.ev("oprire_esuata", nod="a~critic0")
+
+
+def test_verdictul_scris_in_timpul_opririi_ramane_al_agentului_oprit(m):
+    m.fals.termina_la_oprire = {"mediu"}
+    tine(m, "mediu", "critic")
+    assert ruleaza(m) == ([], ["mediu"])
+    assert not [t for t in m.fals.taburi.values() if t["label"].startswith("tare")]   # niciun înlocuitor pornit degeaba
+
+
+# ---------- analiza ----------
 def test_limita_ajunge_si_la_criticul_analizei(m):
     m.scrie([], sarcina="Fă un modul care adună două numere.", timp_critic=0)
     assert m.cli("analiza", m.gfile) == 0
     assert yaml.safe_load((m.gd / "analiza" / "graf.yaml").read_text())["rulare"]["timp_critic"] == 0
+
+
+def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
+    tine(m, "slab", "critic", nod="analiza")                # sinteza o scrie „jude”, o judecă „slab”
+    m.scrie([], sarcina="Fă un modul care adună două numere.")
+    assert m.cli("analiza", m.gfile) == 0
+    ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text().splitlines()]
+    assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("analiza~critic0", "slab", "lent")]
+    assert [e["critic"] for e in ev if e["ev"] == "critic_aprobat"] == ["tare"]
 
 
 def test_lantul_rapid_are_doar_codex_si_claude_iar_grok_se_opreste_cu_ctrl_c():

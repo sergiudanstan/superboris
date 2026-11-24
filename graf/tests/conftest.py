@@ -106,6 +106,8 @@ class HerdrFals:
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
+        self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
+        self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
         self._retinute = []      # (ctx, răspunde) pentru răspunsurile ținute; se dau la primul apel herdr de după
 
@@ -142,7 +144,7 @@ class HerdrFals:
             p = self.panouri.get(a[2])
             if not p or not self.taburi[p["tab"]]["deschis"]:
                 raise RuntimeError("pane inexistent")
-            return {"pane": {"agent_status": self.stare_agent.get(p["agent"], "unknown")}}
+            return {"pane": {"agent_status": p.get("stare") or self.stare_agent.get(p["agent"], "unknown")}}
         if c == ("pane", "read"):
             return self.panouri[a[2]]["text"]
         if c == ("pane", "run"):
@@ -156,7 +158,15 @@ class HerdrFals:
             self._prompt(self.panouri[a[2]], a[3])
             return ""
         if c == ("pane", "send-keys"):
-            self.taste.append((self.panouri[a[2]]["agent"], a[3]))
+            p = self.panouri[a[2]]
+            self.taste.append((p["agent"], a[3]))
+            if a[3] in ("esc", "ctrl+c") and p["agent"] not in self.surzi:   # tura se oprește: ce avea de scris se pierde
+                ale_lui = [x for x in self._retinute if x[0].pane is p]
+                self._retinute = [x for x in self._retinute if x[0].pane is not p]
+                if p["agent"] in self.termina_la_oprire:
+                    for x in ale_lui:
+                        x[1]()
+                p["stare"] = "done"
             return {}
         if c == ("agent", "start"):
             p = self.panouri[self._opt(a, "--pane")]
@@ -180,6 +190,7 @@ class HerdrFals:
         if "Dacă nu ai primit încă sarcina" in text and p.get("primit"):
             return  # ghiont către un agent care are deja sarcina
         p["primit"] = True
+        p.pop("stare", None)     # o sarcină nouă: agentul lucrează din nou
         bp = Path(m[1])
         brief = bp.read_text()
         fel, nod, nr = fel_brief(bp.name)
@@ -188,7 +199,7 @@ class HerdrFals:
         gata = Path(re.search(r"echo GATA > (\S+?)`", brief)[1])
         dir_ = Path(re.search(r"Director(?: de lucru)?: `([^`]+)`", brief)[1])
         ctx = SimpleNamespace(agent=agent, fel=fel, nod=nod, nr=nr, brief=brief, brief_path=bp, gata=gata, dir=dir_,
-                              gd=bp.parent.parent)
+                              gd=bp.parent.parent, pane=p)
         if self.dupa_prompt:
             self.dupa_prompt(ctx)
         if agent in self.tacuti:
