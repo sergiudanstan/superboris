@@ -74,7 +74,7 @@ Proba pe viu a fazei de analiză a mai scos două defecte pe care testele cu her
 
 ### Proba pe viu, în cifre (23–24.11)
 
-Sarcină mică, aleasă intenționat: un convertor de temperaturi cu teste (`~/Downloads/proba_conv_temperaturi`).
+Sarcină mică, aleasă intenționat: un convertor de temperaturi cu teste. Folderele probelor au fost șterse pe 24.11.2026; cifrele de mai jos sunt cele măsurate atunci.
 
 | Etapă | Durată | Ce s-a văzut |
 |---|---|---|
@@ -82,7 +82,7 @@ Sarcină mică, aleasă intenționat: un convertor de temperaturi cu teste (`~/D
 | Revizia planului | 12 min 20 s | Ambii critici au găsit două goluri reale în verificarea scrisă de Claude (ignora codul de ieșire) și au respins un nod din afara sarcinii; Meta-Agentul l-a șters și a întărit verificarea. Criticul sistemic (grok) a durat singur 10 minute. |
 | Execuția | 6 min | Un nod (codex), un critic (grok), apoi criticul de sistem din altă familie (Gemini), care a bifat cele cinci cerințe cu dovadă. |
 
-Rezultatul a fost verificat separat: 46 de teste trec, ancorele din analiză dau ieșirea cerută, iar cu offsetul Kelvin stricat într-o copie pică 15 teste. Pentru o sarcină atât de mică, cele 32 de minute sunt prea mult: de aceea analiza e proporțională și se sare la sarcinile banale. Agentul vibe a fost probat separat (`~/Downloads/proba_agent_vibe`): cinci sarcini mici duse la capăt, patru în 21–56 s și una în 5,5 min, fără cauză identificată; golirea contextului cu `/clear` între noduri a mers.
+Rezultatul a fost verificat separat: 46 de teste trec, ancorele din analiză dau ieșirea cerută, iar cu offsetul Kelvin stricat într-o copie pică 15 teste. Pentru o sarcină atât de mică, cele 32 de minute sunt prea mult: de aceea analiza e proporțională și se sare la sarcinile banale. Agentul vibe a fost probat separat: cinci sarcini mici duse la capăt, patru în 21–56 s și una în 5,5 min, fără cauză identificată; golirea contextului cu `/clear` între noduri a mers.
 
 ### v0.2.1 (24.11.2026)
 
