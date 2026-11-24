@@ -700,6 +700,7 @@ class Rulare:
     def asteapta(self, pane, agent, gata, baza, brief=None, lent=None):
         t0 = ultima = time.time()
         impins, devreme, activ, prev = False, False, False, None
+        a_lucrat, lucrat = False, 0  # văzut vreodată în lucru (după starea din herdr); secunde în care a fost văzut lucrând
         ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {brief}. " if brief else "")
                   + f"Dacă ai terminat-o, creează fișierul {gata} cum cere briefful. Altfel continuă.")
         while True:
@@ -717,7 +718,7 @@ class Rulare:
             if st == "inchis":
                 return "inchis", txt
             if st == "working":
-                ultima, activ = time.time(), True
+                ultima, activ, a_lucrat = time.time(), True, True
             elif st == "blocked" and time.time() - ultima > 120:
                 return "blocat", txt
             elif st != "blocked" and time.time() - ultima > 90:
@@ -725,15 +726,22 @@ class Rulare:
                     return "tacut", txt
                 self.trimite(pane, agent, ghiont)
                 impins, ultima = True, time.time()
-            elif st != "blocked" and not activ and not devreme and time.time() - t0 > 20:
+            elif (st != "blocked" and not devreme and time.time() - t0 > 20
+                  and not (a_lucrat if st in ("idle", "done") else activ)):
                 # un prompt trimis imediat după pornirea agentului se poate pierde (ecranul lui de întâmpinare):
-                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s
+                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s.
+                # Când herdr îi știe starea, contează dacă a fost văzut lucrând: ecranul de pornire se mai
+                # mișcă și fără să fi primit sarcina (văzut la grok, 24.11.2026).
                 self.trimite(pane, agent, ghiont)
                 devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
-            if lent and (misca or st == "working") and lent(time.time() - t0):
-                return "lent", txt  # lucrează, dar a rămas mult în urmă (un agent tăcut ține de regula de mai sus)
+            # limita criticului lent numără doar timpul în care agentul a fost văzut lucrând: cât stă degeaba
+            # după un prompt pierdut nu se scade din timpul lui (un agent tăcut ține de regula de mai sus)
+            lucreaza = st == "working" or (st not in ("idle", "done", "blocked") and misca)
+            lucrat += POLL if lucreaza else 0
+            if lent and lucreaza and lent(lucrat):
+                return "lent", txt
 
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()

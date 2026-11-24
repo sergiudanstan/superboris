@@ -15,8 +15,8 @@ B = {"id": "b", "tip": "cod", "depinde_de": ["a"], "brief": "Scrie b.txt.", "ies
 
 def tine(m, agent, fel, cat=None, nod=None):
     """Agentul lucrează la sarcinile de felul `fel` (ale nodului `nod`, dacă e dat) fără să răspundă:
-    mereu, sau `cat` secunde virtuale de la primirea fiecărei sarcini."""
-    m.fals.stare_agent[agent] = "working"
+    mereu, sau `cat` secunde virtuale de la primirea fiecărei sarcini. Cât ține răspunsul, herdr-ul fals
+    îl arată „working”."""
     vechi, sosit = m.fals.retine or (lambda ctx: False), {}
 
     def retine(ctx):
@@ -108,6 +108,20 @@ def test_tasta_de_oprire_vine_din_agenti_yaml(m):
     tine(m, "mediu", "critic")
     ruleaza(m)
     assert ("mediu", "ctrl+c") in m.fals.taste and ("mediu", "esc") not in m.fals.taste
+
+
+# ---------- limita numără timpul lucrat, nu timpul de la trimiterea sarcinii (văzut pe viu, 24.11.2026) ----------
+def test_un_prompt_pierdut_nu_se_scade_din_timpul_criticului(m):
+    """Pe viu: grok a pierdut primul prompt, a început abia după ghiont și a fost oprit după 5 secunde de lucru."""
+    m.fals.pierd_primul = {"mediu"}
+    tine(m, "mediu", "critic", 290)                         # lucrează 290 s de la primirea sarcinii: sub limita de 300
+    assert ruleaza(m) == ([], ["mediu"])
+
+
+def test_asteptarea_fara_lucru_nu_se_numara(m):
+    m.fals.stare_agent["mediu"] = "idle"                    # herdr îl vede inactiv: sarcina a primit-o, dar n-a început
+    m.fals.tacuti = {"mediu"}
+    assert ruleaza(m, timp_critic=30) == ([("a~critic0", "mediu", "tacut")], ["tare"])   # tăcere, nu lentoare
 
 
 # ---------- după prima oprire, rularea ține minte cine e lent ----------
