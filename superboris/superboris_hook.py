@@ -25,7 +25,8 @@ CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 
 def curata(p):
     """Textul scris de utilizator: fără blocurile generate de sistem; codul e înlocuit cu spații."""
-    p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1>", " ", p, flags=re.S | re.I)
+    # eticheta de închidere poate purta și ea atribute: textul lipit vine ca <pasted_content id="x">…</pasted_content id="x">
+    p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1\b[^>]*>", " ", p, flags=re.S | re.I)
     p = re.sub(r"<task-notification\b.*", " ", p, flags=re.S | re.I)  # bloc rămas neînchis: tot ce urmează
     return re.sub(COD, lambda m: " " * len(m[0]), p)
 
