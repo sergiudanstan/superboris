@@ -2039,7 +2039,7 @@ def raport_reguli(folder=None):
         R = [l[2:] for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("- ")]
         tokeni = sum(len(r) for r in R) // 4
         mult = len(R) > REGULI_MAX or tokeni > TOKENI_MAX
-        L.append(f"- `{f.name}`: {len(R)} reguli, ~{tokeni} tokeni" + (" — de consolidat" if mult else ""))
+        L.append(f"- `{f.name}`: {len(R)} {'regulă' if len(R) == 1 else 'reguli'}, ~{tokeni} tokeni" + (" — de consolidat" if mult else ""))
         if mult:
             de_facut.append(f.name)
         W = [set(re.findall(r"[^\W\d_]{5,}", re.sub(r"_\([^)]*\)_\s*$", "", r).lower())) for r in R]
