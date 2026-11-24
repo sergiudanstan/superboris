@@ -85,7 +85,7 @@ Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_
 
 ## De știut înainte de folosire
 
-- **Implicit, agenții lucrează fără sandbox și fără confirmări.** Cu `sandbox: true` în `rulare`, codex și agy pornesc izolați (scriu doar în folderul rulării); cu `sandbox: strict`, agenții fără sandbox (claude, grok, vibe, opencode, qwen) nu mai pornesc deloc. Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
+- **Implicit, agenții lucrează fără sandbox și fără confirmări.** Cu `sandbox: true` în `rulare`, codex și agy pornesc izolați (scrierea în afara folderului rulării e refuzată; la codex, `/tmp` rămâne permis); cu `sandbox: strict`, toți ceilalți agenți (claude, grok, vibe, opencode, qwen, gemini, hermes) nu mai pornesc deloc. Rețeaua rămâne deschisă. Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
 - **Nodurile paralele scriu în același director.** O modificare greșită a unui agent poate atinge munca altuia; de aceea fiecare fișier are un singur nod proprietar, iar testele de acceptare stau în `protejat`.
 - **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic.
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu.

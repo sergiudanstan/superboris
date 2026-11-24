@@ -42,7 +42,7 @@ def test_agentul_fara_sandbox_e_anuntat_dar_lucreaza(m):
     neacoperiti = {e["agent"] for e in m.ev("sandbox_neacoperit")}
     assert "slab" in neacoperiti and "izo" not in neacoperiti
     retro = (m.gd / "retro.md").read_text(encoding="utf-8")
-    assert "## Sandbox" in retro and "- mod: pilot" in retro and "neacoperiți (au lucrat fără sandbox): " in retro
+    assert "## Sandbox" in retro and "- mod: pilot" in retro and "- au pornit fără sandbox: slab\n" in retro
 
 
 def test_in_modul_strict_agentul_fara_sandbox_nu_mai_porneste(m):
@@ -50,14 +50,16 @@ def test_in_modul_strict_agentul_fara_sandbox_nu_mai_porneste(m):
     m.agenti(rutare={"mecanic": ["slab", "izo"]})
     assert m.run() == 0
     assert m.ev("aprobat", agent="izo") and not m.ev("start", agent="slab")
-    assert all(e["exclus"] for e in m.ev("sandbox_neacoperit"))
-    assert "- mod: strict" in (m.gd / "retro.md").read_text(encoding="utf-8")
+    assert "slab" in m.ev("sandbox_strict")[0]["exclusi"] and "izo" not in m.ev("sandbox_strict")[0]["exclusi"]
+    assert not m.ev("sandbox_neacoperit")
+    retro = (m.gd / "retro.md").read_text(encoding="utf-8")
+    assert "- mod: strict" in retro and "- excluși din lanțuri și din echipă: " in retro
 
 
 def test_anuntul_se_face_o_singura_data_pe_agent(m):
     pregateste(m, sandbox=True)
     assert m.run() == 0
-    m.R.anunta_sandbox()  # bucla runner-ului reintră aici la fiecare „reia”
+    m.R.porneste("slab", "slab · încă unul")
     assert len(m.ev("sandbox_neacoperit", agent="slab")) == 1
 
 
@@ -105,3 +107,42 @@ def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write", "-a", "never", "--add-dir", str(m.gd)]
     assert R.args_agent("agy")[-1] == "--sandbox" and "--dangerously-skip-permissions" in R.args_agent("agy")
     assert R.args_agent("grok") == ["--always-approve"]
+
+
+def test_strict_tine_si_pentru_agentul_numit_direct_in_nod(m):
+    """Găsit la revizie: `slab2` nu e în niciun lanț, deci excluderea făcută o dată, la pornire, nu-l vedea."""
+    pregateste(m, sandbox="strict")
+    m.scrie([{**A, "agenti": ["slab2"]}], sandbox="strict")
+    assert m.run() == 0
+    assert not m.ev("start", agent="slab2") and m.ev("aprobat", agent="izo")
+
+
+def test_in_strict_nodul_fara_niciun_agent_cu_sandbox_esueaza_cu_motivul_in_jurnal(m):
+    pregateste(m, sandbox="strict")
+    m.agenti(rutare={"mecanic": ["slab", "mediu"]})
+    assert m.run() == 2
+    assert not m.ev("start")
+    assert "sandbox strict" in m.ev("niciun_agent_disponibil")[0]["motiv"]
+
+
+def test_strict_tine_si_pentru_agentul_care_isi_recapata_cota_in_timpul_rularii(m):
+    pregateste(m, sandbox="strict")
+    R = graf.Rulare(m.gfile)
+    R.sa["slab"] = {"epuizat_pana": "2000-01-01T00:00:00"}  # cota i-a revenit
+    assert not R.disponibil("slab") and R.disponibil("izo")
+    with pytest.raises(RuntimeError, match="sandbox strict"):
+        R.porneste("slab", "slab · x")
+    assert not m.fals.taburi
+
+
+def test_in_pilot_agentul_numit_direct_in_nod_e_si_el_anuntat(m):
+    pregateste(m, sandbox=True)
+    m.scrie([{**A, "agenti": ["slab2"]}], sandbox=True)
+    assert m.run() == 0
+    assert [e["agent"] for e in m.ev("sandbox_neacoperit")] == ["slab2"]
+
+
+def test_fara_optiune_niciun_agent_nu_e_exclus_sau_anuntat(m):
+    pregateste(m)
+    R = graf.Rulare(m.gfile)
+    assert R.disponibil("slab") and not R.fara_sandbox("slab")
