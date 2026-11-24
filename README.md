@@ -59,6 +59,10 @@ cd ~/code/superboris && python3 -m pytest -q
 
 Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu deschid taburi și nu consumă cotă. Orice schimbare în `graf.py` sau în hook vine cu testul ei.
 
+## Livrare
+
+Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `python3 livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie independentă a exact ultimului commit); `python3 livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
+
 ## Structură
 
 ```
@@ -83,7 +87,7 @@ Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_
 
 ## De știut înainte de folosire
 
-- **Agenții lucrează fără sandbox și fără confirmări.** Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
+- **Implicit, agenții lucrează fără sandbox și fără confirmări.** Cu `sandbox: true` în `rulare`, codex și agy pornesc izolați (scrierea în afara folderului rulării e refuzată; la codex, `/tmp` rămâne permis); cu `sandbox: strict`, toți ceilalți agenți (claude, grok, vibe, opencode, qwen, gemini, hermes) nu mai pornesc deloc. Rețeaua rămâne deschisă. Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
 - **Nodurile paralele scriu în același director.** O modificare greșită a unui agent poate atinge munca altuia; de aceea fiecare fișier are un singur nod proprietar, iar testele de acceptare stau în `protejat`.
 - **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic.
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu.
