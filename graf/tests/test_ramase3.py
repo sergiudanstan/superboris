@@ -1,0 +1,124 @@
+"""Runda 3: `protejat` pe foldere mari fără conținutul în memorie (M1) și plannerul reluat după ce Meta i-a
+modificat sau scos un nod (M2)."""
+import tracemalloc
+
+import yaml
+
+import graf
+
+
+def nd(i, dep=None, **kw):
+    n = {"id": i, "tip": "mecanic", "brief": f"Lucrează la {i}."}
+    if dep:
+        n["depinde_de"] = dep
+    return {**n, **kw}
+
+
+# ---------- M1: instantaneul lui `protejat` stă pe disc, nu în memorie ----------
+def test_m1_instantaneul_unui_folder_mare_nu_tine_continutul_in_memorie(m):
+    (m.dir / "date").mkdir()
+    for k in range(4):
+        (m.dir / "date" / f"f{k}.bin").write_bytes(bytes([k]) * 2_000_000)   # 8 MB în total
+    m.scrie([nd("n")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    tracemalloc.start()
+    copie = R.instantaneu({"id": "n", "protejat": ["date/"]})
+    _, varf = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert sorted(copie) == [f"date/f{k}.bin" for k in range(4)]
+    assert varf < 1_000_000, f"vârf de memorie {varf} octeți pentru 8 MB protejați"
+
+
+def test_m1_restaureaza_din_copia_de_pe_disc(m):
+    (m.dir / "date").mkdir()
+    f, g = m.dir / "date" / "a.bin", m.dir / "date" / "b.bin"
+    f.write_bytes(b"a" * 100_000)
+    g.write_bytes(b"b" * 10)
+    m.scrie([nd("n")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    copie = R.instantaneu({"id": "n", "protejat": ["date/"]})
+    f.write_bytes(b"stricat")                     # modificat
+    g.unlink()                                    # șters
+    assert sorted(R.restaureaza(copie, "n")) == ["date/a.bin", "date/b.bin"]
+    assert f.read_bytes() == b"a" * 100_000 and g.read_bytes() == b"b" * 10
+    assert R.restaureaza(copie, "n") == []        # control: după restaurare nu mai e nimic de restaurat
+
+
+def test_m1_copia_de_pe_disc_se_sterge_la_sfarsitul_nodului(m):
+    (m.dir / "date").mkdir()
+    (m.dir / "date" / "t.txt").write_text("t\n", encoding="utf-8")
+
+    def strica(ctx):
+        (ctx.dir / "date" / "t.txt").write_text("stricat\n", encoding="utf-8")
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+    m.fals.builderi["a"] = strica
+    m.scrie([nd("a", iesiri=["a.txt"], protejat=["date/"], verificare="test -f a.txt", critic=0, max_iter=2)])
+    m.run()
+    assert (m.dir / "date" / "t.txt").read_text(encoding="utf-8") == "t\n"
+    assert len(m.ev("fisiere_protejate_modificate", nod="a")) >= 1
+    assert not (m.gd / "instantanee").exists() or not any((m.gd / "instantanee").iterdir())
+
+
+# ---------- M2: plannerul reluat după ce Meta i-a modificat sau scos un nod ----------
+PLANNER = {"id": "plan", "tip": "planner", "brief": "Planifică.", "iesiri": ["_graf/graf_nou/plan.yaml"],
+           "verificare": "true", "max_iter": 3}
+
+
+def _fragment():
+    return yaml.safe_dump([nd("x", verificare="test -f x.txt", critic=0, iesiri=["x.txt"]),
+                           nd("y", verificare="test -f y.txt", critic=0, iesiri=["y.txt"])], allow_unicode=True)
+
+
+def _aplicat(m):
+    m.scrie([PLANNER])
+    R = graf.Rulare(m.gfile, descopera=False)
+    f = m.gd / "graf_nou" / "plan.yaml"
+    f.write_text(_fragment(), encoding="utf-8")
+    assert R.adauga_graf_nou("plan") is None and set(R.noduri) == {"plan", "x", "y"}
+    return R, f
+
+
+def test_m2_nodul_modificat_de_meta_nu_da_id_duplicat_la_reluarea_plannerului(m):
+    R, _ = _aplicat(m)
+    R.aplica_meta([{"actiune": "modifica", "nod": "x", "brief": "Varianta lui Meta."}], "plan")
+    assert R.adauga_graf_nou("plan") is None
+    assert R.noduri["x"]["brief"] == "Varianta lui Meta."          # rămâne versiunea lui Meta
+    assert len(m.ev("graf_nou")) == 1
+
+
+def test_m2_nodul_scos_de_meta_nu_revine_la_reluarea_plannerului(m):
+    R, _ = _aplicat(m)
+    R.aplica_meta([{"actiune": "sterge", "nod": "x"}], "plan")
+    assert R.adauga_graf_nou("plan") is None
+    assert "x" not in R.noduri and "x" not in R.stare["noduri"]
+
+
+def test_m2_un_fragment_cu_alta_definitie_ramane_eroare(m):
+    R, f = _aplicat(m)                                              # control: regula din runda 2 rămâne
+    R.aplica_meta([{"actiune": "modifica", "nod": "x", "brief": "Varianta lui Meta."}], "plan")
+    f.write_text(_fragment().replace("x.txt", "alta.txt"), encoding="utf-8")
+    assert "id duplicat x" in R.adauga_graf_nou("plan")
+
+
+def test_m2_amprenta_supravietuieste_reluarii_rularii(m):
+    R, _ = _aplicat(m)
+    R.aplica_meta([{"actiune": "modifica", "nod": "x", "brief": "Varianta lui Meta."}], "plan")
+    R.salveaza()
+    R2 = graf.Rulare(m.gfile, descopera=False, resume=True)
+    assert R2.adauga_graf_nou("plan") is None and R2.noduri["x"]["brief"] == "Varianta lui Meta."
+
+
+def test_m2_pe_viu_meta_modifica_x_si_reia_plannerul(m):
+    def scrie(ctx):
+        (ctx.gd / "graf_nou" / "plan.yaml").write_text(_fragment(), encoding="utf-8")
+    m.fals.builderi["plan"] = scrie
+    m.scrie([PLANNER], meta="mereu")
+    m.fals.meta = [{"decizie": "reia", "motiv": "t", "actiuni": [
+        {"actiune": "modifica", "nod": "x", "brief": "Varianta lui Meta."},
+        {"actiune": "reia", "nod": "plan"}]}]
+    assert m.run() == 0
+    assert m.ev("fragment_respins") == [] and m.ev("eroare") == []
+    assert len(m.ev("start", nod="plan")) >= 2
+    st = m.stare()
+    assert {i: st["noduri"][i]["status"] for i in ("plan", "x", "y")} == {"plan": "aprobat", "x": "aprobat", "y": "aprobat"}
+    assert next(n for n in st["noduri_extra"] if n["id"] == "x")["brief"] == "Varianta lui Meta."
