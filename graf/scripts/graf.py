@@ -38,7 +38,6 @@ import contextlib
 import datetime as dt
 import errno
 import filecmp
-import fnmatch
 import hashlib
 import json
 import locale
@@ -904,6 +903,7 @@ class Rulare:
             self.stare["sarcina"] = r["sarcina"]  # sarcina din yaml câștigă: poate fi precizată între porniri
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
+        self.delte = []   # schimbările lui self.sa încă nesalvate: salveaza() le reaplică peste starea de pe disc
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api"))
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
@@ -912,12 +912,44 @@ class Rulare:
 
     # ---------- stare și jurnal ----------
     def salveaza(self):
-        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală."""
+        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală.
+        stare_agenti.json e comun tuturor rulărilor: sub zăvorul de fișier se recitește de pe disc și i se aplică doar
+        schimbările acestei rulări, ca să nu se piardă ale celorlalte."""
         with self.lock:
-            for f, d in ((self.sf, self.stare), (self.saf, self.sa)):
-                tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-                inlocuieste(tmp, f)
+            tmp = {f: f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp") for f in (self.sf, self.saf)}
+            tmp[self.sf].write_text(json.dumps(self.stare, indent=1, ensure_ascii=False), encoding="utf-8")
+            inlocuieste(tmp[self.sf], self.sf)
+            with open(SKILL / "stare_agenti.json.lock", "a+", encoding="utf-8") as lf, zavor(lf):
+                sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
+                for d in self.delte:
+                    self.aplica_delta(sa, d)
+                tmp[self.saf].write_text(json.dumps(sa, indent=1, ensure_ascii=False), encoding="utf-8")
+                inlocuieste(tmp[self.saf], self.saf)
+                self.delte, self.sa = [], sa
+
+    @staticmethod
+    def aplica_delta(sa, d):
+        """O schimbare a stării agenților, pe subcâmp: în memorie pe loc, apoi la salvare peste starea de pe disc."""
+        fel, a = d[0], d[1]
+        if fel == "rutare":
+            sa.setdefault("_rutare_meta", {}).update(a)
+            return
+        v = sa.setdefault(a, {})
+        if fel == "stat":
+            s = v.setdefault("stat", {}).setdefault(d[2], {})
+            s[d[3]] = s.get(d[3], 0) + 1
+        elif fel == "durata":
+            l = v.setdefault("durate", {}).setdefault(d[2], [])
+            l.append(d[3])
+            del l[:-8]
+        else:  # epuizat
+            v["epuizat_pana"], v["mesaj"] = d[2], d[3]
+
+    def noteaza(self, *d):
+        """Aplică schimbarea pe self.sa și o ține minte pentru salveaza()."""
+        with self.lock:
+            self.aplica_delta(self.sa, d)
+            self.delte.append(d)
 
     def semn(self, nume):
         """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
@@ -929,17 +961,12 @@ class Rulare:
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
 
     def stat(self, agent, tip, cheie):
-        with self.lock:
-            s = self.sa.setdefault(agent, {}).setdefault("stat", {}).setdefault(tip, {})
-            s[cheie] = s.get(cheie, 0) + 1
+        self.noteaza("stat", agent, tip, cheie)
 
     # ---------- Agents: descoperire automată a modelelor ----------
     def tine_minte_durata(self, agent, tip, secunde):
         """Câte secunde de lucru i-a luat agentului o sarcină de felul `tip` (ultimele 8 se păstrează)."""
-        with self.lock:
-            d = self.sa.setdefault(agent, {}).setdefault("durate", {}).setdefault(tip, [])
-            d.append(max(1, round(secunde)))
-            del d[:-8]
+        self.noteaza("durata", agent, tip, max(1, round(secunde)))
 
     def durata(self, agent, tip):
         """Durata obișnuită (mediana) a agentului pe felul acesta de sarcină, sau None fără cel puțin trei măsurători."""
@@ -1127,8 +1154,7 @@ class Rulare:
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
             for a in grup:
-                self.sa.setdefault(a, {})["epuizat_pana"] = pana.isoformat(timespec="seconds")
-                self.sa[a]["mesaj"] = (m[-1].strip() if m else "")[:200]
+                self.noteaza("epuizat", a, pana.isoformat(timespec="seconds"), (m[-1].strip() if m else "")[:200])
 
     def kind(self, agent):
         return self.cfg["agenti"][agent]["kind"]
@@ -1479,7 +1505,7 @@ class Rulare:
         t0 = ultima = time.time()
         impins, activ, prev = False, False, None
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
-        ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere briefful. Altfel continuă."
+        ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
             time.sleep(POLL)
             if gata.exists():
@@ -1536,14 +1562,25 @@ class Rulare:
                 or r.suffix in (".pyc", ".pyo")
                 or (not doar_cache and len(r.parts) == 1 and (r.suffix == ".log" or r.name in ("analiza.out", "runner.out"))))
 
+    def fisiere_din_dir(self):
+        """Fișierele din folderul rulării, fără să coboare în .git, node_modules, cache-uri Python și _graf."""
+        for radacina, foldere, fisiere in os.walk(self.dir):
+            foldere[:] = [d for d in foldere if d not in {".git", "node_modules", "__pycache__", ".pytest_cache"}
+                          and Path(radacina, d) != self.gd]
+            for nume in fisiere:
+                yield Path(radacina) / nume
+
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
         # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
         # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
-        iesiri = {self.dir / i for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
-        mod = [cale(p.relative_to(self.dir)) for p in self.dir.rglob("*")
-               if p.is_file() and p.stat().st_mtime >= start and (p in iesiri or (
-                   self.gd not in p.parents and not self.cache_sau_log(p)))]
+        iesiri = {os.path.normpath(self.dir / i): None for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
+        mod = [cale(p.relative_to(self.dir)) for p in self.fisiere_din_dir()
+               if os.path.normpath(p) not in iesiri and p.is_file() and p.stat().st_mtime >= start
+               and not self.cache_sau_log(p)]
+        # ieșirile declarate se verifică direct: pot sta în afara dir (`../…`) sau în _graf, tăiat din traversare
+        mod += [cale(os.path.relpath(p, self.dir)) for p in iesiri
+                if os.path.isfile(p) and os.stat(p).st_mtime >= start]
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
@@ -2092,7 +2129,7 @@ class Rulare:
         """Fișierele modificate în nod (în afara _graf) nu au voie să conțină secrete (NIS2)."""
         start = dt.datetime.fromisoformat(start_iso).timestamp()
         gasite = []
-        for p in self.dir.rglob("*"):
+        for p in self.fisiere_din_dir():
             if (p.is_file() and self.gd not in p.parents and not self.cache_sau_log(p, doar_cache=True)
                     and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
@@ -2259,12 +2296,14 @@ class Rulare:
             secrete = self.scaneaza_secrete(s["start"])
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
-            if secrete and not atinse:
-                atinse = []
-                self.log(nid, "secret_in_cod", agent=ses[0], fisiere=secrete)
             if secrete:
+                self.log(nid, "secret_in_cod", agent=ses[0], fisiere=secrete)
                 ok, out = False, (f"Securitate: în {', '.join(secrete)} apare ceva ce arată a cheie, parolă sau token. "
                                   "Scoate secretul din fișier și citește-l din variabile de mediu (regulile NIS2).")
+                if atinse:
+                    out += (f" Ai modificat și fișiere protejate (teste de acceptare / contracte): {', '.join(atinse)}. "
+                            "Au fost restaurate. Repară codul, nu testele.")
+                    self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
             elif atinse:
                 ok, out = False, ("Ai modificat fișiere protejate (teste de acceptare / contracte): "
                                   f"{', '.join(atinse)}. Au fost restaurate. Repară codul, nu testele.")
@@ -2543,7 +2582,7 @@ class Rulare:
             if resetate or noi:
                 self.deblocheaza()
             if rutare:
-                self.sa.setdefault("_rutare_meta", {}).update(rutare)
+                self.noteaza("rutare", dict(rutare))
             if schimbat:
                 self.scrie_plan_efectiv()
                 self.forma("meta")
@@ -2749,7 +2788,7 @@ class Rulare:
         return 0 if toate else 2
 
     def retro(self):
-        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
+        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
 
         def minute(a, b):
             return (dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60

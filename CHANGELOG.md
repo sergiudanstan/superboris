@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-11-27
+
+Optimization and verification of the runner, the hook and the planner rules, from the `optimizare` branch. 0.2.23,
+which 0.2.24 reserved for this branch, stays unused: main shipped 0.2.24 first and the version does not go down.
+
+### Fixed
+- The secret scanner and the handover note (`log/<nod>.preluare.N.md`) walk the run folder with `os.walk` and prune
+  `.git`, `node_modules`, Python caches and `_graf` instead of `rglob("*")` over everything; declared outputs outside
+  the folder (`../…`) or inside `_graf` are still listed in the handover note.
+- A secret together with a modified protected file now logs both events (`secret_in_cod` and
+  `fisiere_protejate_modificate`) and tells the builder about both; before, the protected files were dropped.
+- The retro skips blank lines in `log/evenimente.jsonl` instead of failing on them.
+- `stare_agenti.json` is merged under a file lock (`graf/stare_agenti.json.lock`): each run re-reads the file and
+  applies only its own changes, so counters from simultaneous runs add up instead of overwriting each other.
+- The `superboris` hook removes system blocks in linear time: `citeste()` on 5,000 unclosed tags went from 1.27 s
+  to 0.015 s, on 20,000 from 19.7 s to 0.064 s (Python 3.15, same results as before).
+
+### Changed
+- The planner's learned rules are merged from 14 into 4 (`graf/templates/reguli_planner.md`), without dropping a
+  requirement.
+- The builder brief lists every agent a question can go to (`CATRE:` codex, grok, agy, opencode, qwen, vibe or
+  claude), not only codex, grok and opencode.
+- grok and opencode are out of the routing chains (`graf/agenti.yaml`): they were slow (a critique took 14 min at
+  grok against about a minute at codex, Gemini and vibe). They stay defined and can still be named with `agenti:`.
+
 ## [0.2.24] - 2026-11-26
 
 0.2.23 is reserved for the open PR from the `optimizare` branch.
