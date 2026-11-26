@@ -125,7 +125,12 @@ class HerdrFals:
     def __call__(self, *a, raw=False, check=True):
         with self.l:
             self.apeluri.append(a)
-            r = self._apel(a)
+            try:
+                r = self._apel(a)
+            except RuntimeError:
+                if check:
+                    raise
+                r = None  # ca `graf.herdr(..., check=False)`: eroarea herdr nu urcă
             for x in [x for x in self._retinute if not self.retine(x[0])]:
                 self._retinute.remove(x)
                 x[1]()
