@@ -242,6 +242,11 @@ arăta în `retro.md`, la rândul „Paralelism”).
 - Un tipar care începe cu `*` (`*/a.py`) față de un folder literal (`src`) nu e văzut ca suprapus; regula de folder
   merge doar pentru folderele literale.
 
+- Hook-ul cuvântului magic (`superboris/superboris_hook.py`) se declanșează și pe un mesaj venit de la altă sesiune
+  Claude (`<cross-session-message …>`): pe 26.11, ~17:00, mesajul sesiunii de audit („nu ating superboris…”) a dat
+  `SUPERBORIS ACTIVAT`, deși utilizatorul nu scrisese nimic. Nu s-a pornit nimic. Filtrul acoperă notificările de
+  sarcini și textul lipit, nu și mesajele între sesiuni; reparația, cu test, într-o rundă separată.
+
 ### Amânat / decizia utilizatorului
 
 - **Meta-Agentul pe drumul critic** (`meta: mereu` ține nodurile din aval; 0,5–9 min pe muchie, ~22 min la fanuc).
@@ -290,3 +295,5 @@ arăta în `retro.md`, la rândul „Paralelism”).
   intrarea lor, a mea devine 0.2.13. Regulile învățate mutate de ambele ramuri apar o singură dată. Suita: 466
   trecute, 1 sărit, pe 3.13 și 3.14; `test_paralelism.py`: 104; `check_versions.py`: OK. Cerut sesiunii de audit
   (sara-a9) să nu îmbine #24 (Dependabot) până intră #23.
+- 2026-11-26 17:00 — văzut pe viu: hook-ul cuvântului magic activat de un mesaj între sesiuni (notat la „Găsite,
+  nefăcute”); nu s-a pornit nimic.
