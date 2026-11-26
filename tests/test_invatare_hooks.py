@@ -487,6 +487,14 @@ def test_start_pune_offsetul_la_sfarsit(tr):
     assert blocheaza(stop(tr))
 
 
+def test_start_cu_registrul_ocupat_initializeaza_totusi_starea(tr, monkeypatch):
+    """Revizia PR #31, runda 3: TimeoutError din `I.sesiune` (registrul ocupat 2 s) oprea pe tăcute tot restul pornirii."""
+    scrie(tr, [uman("a"), asistent("b")])
+    monkeypatch.setattr(I, "sesiune", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("registru")))
+    start(tr)
+    assert stare()["offset"] == tr.stat().st_size
+
+
 def test_start_nu_atinge_starea_existenta(tr):
     scrie(tr, [uman("a")])
     stop(tr)

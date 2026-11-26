@@ -37,8 +37,9 @@ library only, macOS and Windows). 0.2.21 is PR #33.
 - `reguli_securitate.md` stays hand-written: the registry refuses `superboris:securitate`.
 
 ### Changed
-- The Meta-Agent no longer duplicates a learned rule: a rule that comes back (similarity >= 0.15, the threshold of
-  the rules report) is recorded as a broken lesson.
+- The Meta-Agent no longer duplicates a learned rule: a rule that comes back (similarity >= 0.15 to a rule of the
+  same role, the threshold of the rules report) is recorded as a broken lesson; matching and writing hold their own
+  lock, so two Meta nodes with the same rule write it once.
 - `graf.py reguli` uses the same similarity as the registry.
 
 ## [0.2.21] - 2026-11-26
