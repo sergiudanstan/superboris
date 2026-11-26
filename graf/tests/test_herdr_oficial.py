@@ -117,3 +117,38 @@ def test_dialogul_de_incredere_al_lui_agy_nu_primeste_tastele_lui_claude(m, monk
     except RuntimeError:
         pass
     assert [k for a, k in m.fals.taste if a == "agyt"] == []
+
+
+def test_agentul_idle_care_a_lucrat_si_isi_misca_ecranul_nu_e_tacut(m):
+    """Din revizia independentă și din skill-ul oficial: agy și grok pot fi idle cât lucrează în fundal.
+    Mișcarea ecranului se ignoră doar la un agent nevăzut lucrând (ecranul de pornire)."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.tacuti, m.fals.stare_agent["lent"] = {"lent"}, "idle"
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("lent", "lent · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    assert R.trimite(pane, "lent", f"Citește și execută integral sarcina din {brief}.") == "trimis"
+    citiri, orig = [0], m.fals._apel
+
+    def apel(a):                                            # lucrează în fundal 200 s: ecranul se mișcă, herdr zice idle
+        if a[:2] == ("agent", "read"):
+            citiri[0] += 1
+            if citiri[0] == 40:
+                gata.write_text("GATA\n", encoding="utf-8")
+            m.fals.panouri[pane]["text"] += "."
+        return orig(a)
+
+    m.fals._apel = apel
+    assert R.asteapta(pane, "lent", gata, 0, a_lucrat=True)[0] == "gata"
+
+
+def test_promptul_cu_activitate_vazuta_conteaza_ca_lucru(m):
+    """`agent prompt --wait` reușit = herdr a văzut tura pornind. Agentul care termină repede fără fișierul gata
+    primește ghiontul, nu e predat ca tăcut."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.tacuti, m.fals.stare_agent["lent"] = {"lent"}, "done"
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("predare", de_la="lent", motiv="tacut")
+    assert any("creează fișierul" in t for a, t in m.fals.comenzi if a == "lent")   # a primit întâi ghiontul
