@@ -17,8 +17,8 @@ Rezultatul e un folder în `~/Downloads/<nume>/` cu lucrarea, plus `_graf/`, und
 
 Metoda pornește de la trei lucruri văzute în lucrul cu agenți:
 
-1. **Rulările ratate au pierdut timp pe o sarcină înțeleasă greșit, descoperită târziu.** De aceea analiza vine prima, ca la un analist de business care lucrează câteva zile înainte de proiect.
-2. **Un model care își verifică propria lucrare o aprobă.** De aceea „gata” înseamnă o comandă care iese cu 0 (teste, build, capturi verificate), scrisă înainte de lucru, iar criticul vine din altă familie de model decât autorul.
+1. **Primele două rulări reale (22.11.2026) au pierdut timp pe o analiză făcută târziu, în mijlocul lucrului.** De aceea analiza vine prima, ca la un analist de business care lucrează câteva zile înainte de proiect.
+2. **Un model care își verifică propria lucrare o aprobă.** De aceea, acolo unde nodul are `verificare`, „gata” înseamnă o comandă care iese cu 0 (teste, build, capturi verificate), scrisă înainte de lucru, iar criticul vine din altă familie de model decât autorul.
 3. **Cotele abonamentelor se termină în mijlocul lucrului.** De aceea, când un agent rămâne fără tokeni, sarcina trece automat la altul, pe abonamente, nu pe plăți la token (cu excepția opencode, de mai sus).
 
 Numele vine de la Boris Cherny, care conduce Claude Code: „My job is to write loops.” superboris pune o buclă pe fiecare nod și leagă buclele într-un graf. Ce a spus el și ce i se atribuie greșit: [docs/REFERINTE.md](docs/REFERINTE.md).
@@ -34,11 +34,11 @@ flowchart LR
     EX --> CS[Critic de sistem] --> R[Rezultat + retro]
 ```
 
-1. **Analiza.** Trei analiști lucrează în paralel, pe trei familii de model: cerințele (codex), partea tehnică (Gemini) și riscurile (vibe). O sinteză cu critic produce `_graf/analiza/ANALIZA.md`. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` hotărăsc explicit.
+1. **Analiza.** Trei analiști lucrează în paralel, pe trei familii de model; implicit, cerințele pe codex, partea tehnică pe Gemini și riscurile pe vibe (un agent epuizat sau prea lent e înlocuit din lanțul `analiza`). O sinteză cu critic produce `_graf/analiza/ANALIZA.md`. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` hotărăsc explicit.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml`: noduri, adică bucăți de lucru cu fișierele lor (`iesiri`), dependențele dintre ele (`depinde_de`) și, pe fiecare nod, o `verificare`. Claude rulează fiecare verificare înainte s-o pună în plan: pe lucrarea corectă trebuie să iasă 0, pe una greșită dar plauzibilă, nenul.
 3. **Revizia planului.** Doi critici din alte familii decât Anthropic judecă planul: fiecare cerință trebuie să ajungă la un nod și la o verificare, iar fiecare nod trebuie să-și merite locul. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (la `superboris auto`, nu se oprește).
 4. **Execuția.** Nodurile independente rulează în paralel (implicit până la 6 taburi). Pe fiecare nod: builderul lucrează, verificarea rulează, apoi unul sau mai mulți critici din altă familie judecă lucrarea. Ce e respins se reia imediat pe următorul model, mai puternic, din lanțul nodului (`graf/agenti.yaml`, de la slab la puternic), până la `max_iter` încercări. Un critic prea lent e înlocuit cu unul rapid; pragul de „lent” se adaptează la viteza măsurată a fiecărui agent. Meta-Agentul poate adăuga, rescrie sau reasigna noduri pe parcurs.
-5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată ce a mers și cât a costat, iar greșelile repetate devin reguli scrise (`graf/templates/reguli_*.md`), citite la următorul plan.
+5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata pe nod, escaladările, predările și timpul consumat de Meta-Agent, iar greșelile repetate devin reguli scrise (`graf/templates/reguli_*.md`), citite la următorul plan.
 
 Un nod, așa cum apare în plan (exemplul complet: `graf/templates/graf_exemplu.yaml`):
 
