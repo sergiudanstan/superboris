@@ -144,7 +144,7 @@ flowchart LR
 - Criticii respectă **proporționalitatea**: blochează aprobarea doar pentru ce ar da un rezultat greșit la folosirea reală. Restul trece la observații, după APROBAT. Fără regula asta, plannerul intră în spirală de supra-inginerie: observat pe 22.11, 20+ min pentru un script de 50 de linii.
 
 ## REGULA DE PREDARE (tokeni epuizați), obligatorie
-- Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut” (idle fără fișierul gata, după un ghiont). Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
+- Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut”: 90 s fără să fi fost văzut lucrând (sarcina nu se retrimite niciodată, ca în skill-ul oficial herdr) sau idle fără fișierul gata după un singur ghiont. Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
 - Agentul e marcat epuizat în `stare_agenti.json` până la ora de reset citită din mesaj (implicit 5 h). Primul agent disponibil din lanț preia sarcina într-un tab nou, cu `log/<nod>.preluare.N.md` (fișierele modificate, ultimele 80 de linii, „continuă, nu reîncepe”).
 - Tot predare e și înlocuirea unui critic prea lent (motivul `lent`, vezi „Verificarea încrucișată”); în `retro.md` apare la „Predări”.
 - Predarea nu consumă din `max_iter`. Când tot lanțul e epuizat, nodul ajunge la Claude (mereu ultimul). Dacă nici Claude nu poate, rularea se oprește curat și se reia cu `resume`.
@@ -155,7 +155,7 @@ flowchart LR
   - claude-haiku / claude-sonnet / claude (opus);
   - codex-luna / codex-terra / codex (sol) / codex-astra;
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
-  - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, ca agy.
+  - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, prin panou (herdr nu are kind `vibe`). agy pornește prin `herdr agent start`, ca ceilalți.
 - `stare_agenti.json`, `modele_descoperite.json`, `echipe.json` (taburile de echipă deschise de runner): scrise de runner (nu intră în git).
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
 - O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
