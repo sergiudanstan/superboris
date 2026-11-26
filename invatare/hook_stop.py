@@ -51,7 +51,12 @@ PUTERNICI = re.compile(
     # („să nu uităm”, „să nu pierdem timpul”). Măsurat pe 251 de transcrieri reale: nicio corectură pierdută.
     r"|(?:^|[.!?\n,;:]\s*|(?<!\w)(?:si|apoi|dar|te rog)\s+)retine(?:ti)?(?!\w)"
     r"|(?:^|[.!?\n]\s*)sa nu(?!\w)(?!\s+(?:mai\s+)?\w+(?:am|em|im)(?!\w))")
-SLABE = re.compile(r"(?<!\w)(?:gresit|wrong|repet|i said|de ce ai|nu vreau|nu ma tot|de ce nu (?:ai|e|este))(?!\w)")
+SLABE = re.compile(r"(?<!\w)(?:gresit|wrong|repet|i said|de ce ai|nu vreau|nu ma tot|de ce nu (?:ai|e|este)"
+                   # nemulțumirea de ritm: pe 1024 de mesaje umane reale (26.11.2026), 8 din 9 potriviri cereau alt ritm
+                   # sau altă repartizare a agenților; a noua cita un răspuns („ai zis că nu e ok”), de aici excluderea
+                   # citărilor („zis/spus/zici/zic că”); „prea încet/lent” și la feminin și plural
+                   r"|(?<!zis ca )(?<!spus ca )(?<!zici ca )(?<!zic ca )nu(?: e| este|-i) ok"
+                   r"|prea (?:incet[ei]?|inceata|lent[aei]?)|mai repede)(?!\w)")
 SLAB_EXCLUS = re.compile(r"(?<!\w)(?:am zis gresit|am gresit|scuze|my bad|i meant)(?!\w)")
 SLAB_DOAR_SCURT = re.compile(r"(?<!\w)(?:gresit|wrong)(?!\w)")
 GRESEALA = re.compile(r"(?<!\w)(?:corectura\s*:|greselile mele|greseala mea)(?!\w)")

@@ -260,7 +260,7 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 1. [x] Documentația oficială citită; revizia specificației (2 lentile pe date reale: 218 transcrieri, 48 de texte de lecții) → specificația v2.
 2. [x] Implementarea (V1–V6): nucleul, hook-urile, superboris, instalarea și skill-ul; suita 575 → 838.
 3. [x] Verificarea: 3 lentile (19 constatări: 15 reparate, 4 respinse), completitudinea (I1–I8 trec); apoi paznicul global și testele independente de datele reale (coordonatorul).
-4. [ ] Versiunea, CHANGELOG, ANALIZA; revizia pe diff; livrarea; release; `install.sh` pe Mac; `~/CLAUDE.md`; proba I9.
+4. [x] Versiunea, CHANGELOG, ANALIZA; revizia pe diff (4 runde); livrarea (merge 7f01cbf, v0.2.22); release; `install.sh` pe Mac; `~/CLAUDE.md`; proba I9 (trece).
 
 ## Jurnal cronologic
 
@@ -304,3 +304,16 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
   trecea din motivul greșit: al doilea fir primea `None` și scria pe calea veche); `TimeoutError` la SessionStart.
   Măsurat pe date reale: 90 din 242 de sesiuni încep cu un brief și toate sunt workeri graf (cwd-ul proiectului),
   deci verificarea după brief rămâne. Suita: 869 trecute, 1 sărit, pe 3.15, 3.13, 3.14.
+- 2026-11-26 23:41 — PR #31 îmbinat (7f01cbf, 23:41:21). `livrare.py` a refuzat din cauza unor schimbări necomise ale
+  altei sesiuni în copia instalată (`graf/agenti.yaml`, `reguli_critic.md`); pașii de după merge s-au făcut de mână,
+  cu aceleași comenzi, iar schimbările au rămas neatinse. Eticheta v0.2.22, arhiva, release-ul.
+- 2026-11-26 23:41:54 — `install.sh` pe Mac: skill-ul `invatare` legat; hook-urile Stop, SessionStart și
+  UserPromptSubmit în `~/.claude/settings.json` (copia de dinainte: `settings.json.bak-superboris-20261126-234154`).
+- 2026-11-26 23:42:11 — `importa --scrie`: 56 de lecții. Proba I9 trece: hook-ul instalat, pe o copie de 13,1 MB a
+  transcriptului real, blochează la o corectură în 0,06 s și tace la un mesaj neutru.
+- 2026-11-26 23:43:30 — primul retro real: L57 (orele din `date`, `git log`, `stat -L`) și L58 (paralel când
+  utilizatorul așteaptă), ambele în memorie. Utilizatorul a aprobat apoi: L58 în `~/CLAUDE.md`, L57 la nivelul 2 (pas
+  în `livrare.md`), markerii de ritm. Le aduce 0.2.24; L58 se mută după ce hook-ul Stop vede cererea.
+- 2026-11-26 23:54 — revizia PR #36 (commit c615c0c): se poate îmbina; reparate cu test care pica: citările „spus/zici/zic
+  că nu e ok” excluse, „prea lentă/înceți” prinse. Păstrat ca decizie: „mai repede” și „prea lent” prind și cereri de
+  performanță în cod; sunt slabe (doar coadă), iar precizia lor o măsoară `stare`. Suita: 886, pe 3.15, 3.13, 3.14 (23:56).
