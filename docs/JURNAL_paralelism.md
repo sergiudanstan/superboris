@@ -54,8 +54,9 @@ Funcția `probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, 
   → listă). Funcția nu aruncă pe tipuri ciudate.
 - **Normalizarea căii (`norm`):** `\` → `/`; `~` expandat; o cale absolută sub `dir` devine relativă (comparație fără
   majuscule, inclusiv `C:/...`); `posixpath.normpath`; fără `./`; `casefold()`. Suprapunerea se face pe căi
-  normalizate: egalitate; `.` acoperă tot; `fnmatch.fnmatchcase` într-un sens sau în celălalt (`*` trece de `/`, ca
-  în `restaureaza`); folder-părinte (`web` acoperă `web/index.html`). Același rezultat pe macOS și Windows.
+  normalizate: egalitate; `.` acoperă tot; intersecția celor două tipare (`*` trece de `/`, ca în `restaureaza`;
+  `?` e un caracter; `[` e literal, ca în rutele Next.js); folder-părinte literal (`web` acoperă `web/index.html`
+  și `web/*.html`; un tipar nu e luat drept folder, altfel `src/*.py` și `src/*.js` s-ar suprapune). Același rezultat pe macOS și Windows.
 - **Ordinea:** `a` și `b` sunt neordonate dacă niciunul nu e strămoșul celuilalt prin `depinde_de`.
 - **Muchiile (regula 1), pentru nodul `n` și fiecare `d` din `depinde_de`, fără muchiile spre nodurile din `exceptii`:**
   - `strict` și `n` fără cheia `intrari` → eroare: „depinde de …, dar nu are `intrari`”. Fără `strict`: un singur
@@ -205,8 +206,10 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat).
 5. [x] Commit-urile de cod, push (2f01bb6 cod, f031c2e text, 42e69a0 versiune).
 6. [x] Revizie independentă, runda 1 (pe 42e69a0): „se poate face merge”, 0 defecte blocante, 7 observații minore,
-       toate verificate pe cod și respinse cu motiv (lista e în comentariul de pe PR #23). Commit-ul cu jurnalul
-       încheiat cere runda 2; raportul `Revizuit: <sha>` ajunge pe PR după ea.
+       toate verificate pe cod și respinse cu motiv (lista e în comentariul de pe PR #23). Runda 2 (pe c3a25ff):
+       un defect real, două glob-uri care se intersectează (`src/*.py` și `src/a*`) nu erau văzute ca scriere comună,
+       reparat cu test, împreună cu citirea nodurilor sub lock în `raport_forma`; 4 observații minore respinse cu
+       motiv; o notă (interpretorul din comenzile generate). Runda 3 judecă diff-ul cu reparațiile.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
@@ -235,6 +238,11 @@ arăta în `retro.md`, la rândul „Paralelism”).
 - `restaureaza` (graf.py ~1650) restaurează la copia veche un fișier scris între timp de un nod vecin deja aprobat,
   deci îi strică lucrarea și respinge nodul curent pe nedrept (reprodus de revizie). Poarta nouă îl previne pe
   planurile validate; reparația la runtime rămâne pentru o rundă separată.
+
+- Comenzile generate de runner conțin calea absolută a interpretorului (`sys.executable`): o rulare reluată pe altă
+  mașină sau după dezinstalarea acelui Python are nevoie de verificările regenerate (observație din revizia 2).
+- Un tipar care începe cu `*` (`*/a.py`) față de un folder literal (`src`) nu e văzut ca suprapus; regula de folder
+  merge doar pentru folderele literale.
 
 ### Amânat / decizia utilizatorului
 
@@ -266,3 +274,6 @@ arăta în `retro.md`, la rândul „Paralelism”).
 - 2026-11-26 15:50 — revizie independentă, runda 1, pe 42e69a0: „se poate face merge”, 7 observații minore,
   respinse cu motiv după verificare pe cod.
 - 2026-11-26 15:55 — reverificare finală C1–C12 (tabelul de mai sus); jurnalul încheiat; urmează runda 2 a reviziei.
+- 2026-11-26 16:10 — revizie independentă, runda 2, pe c3a25ff: un defect real (glob × glob), reparat cu test; la
+  reparație, primul fix dădea fals-pozitiv `src/*.py` × `src/*.js` (prins de același test), corectat. Suita: 445
+  trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și 3.14; C8 refăcut pe copii, aceleași rezultate.

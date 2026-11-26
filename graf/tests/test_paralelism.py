@@ -574,3 +574,44 @@ def test_exemplul_si_textele_planului_folosesc_intrari_si_resurse(m, tmp_path, c
         assert "intrari" in text and "resurse" in text, fisier.name
     assert "`resursa`" not in (sablon / "planner_extra.md").read_text(encoding="utf-8")
     assert "un nod separat, ÎNAINTE de implementare" not in (radacina / "SKILL.md").read_text(encoding="utf-8")
+
+
+# ---------- revizia independentă, runda 2 ----------
+@pytest.mark.parametrize("a, b, se_suprapun", [
+    ("src/*.py", "src/a*", True),              # amândouă acoperă src/a.py
+    ("tests/test_*.py", "tests/*_api.py", True),
+    ("src/*.py", "src/*.js", False),           # niciun fișier nu se termină și în .py, și în .js
+    ("web", "web/*.html", True),               # folder literal față de un tipar din el
+    ("src/a.py", "src/*.js", False),           # fișierul nu e luat drept folder
+    ("app/[id]/p.tsx", "app/i/p.tsx", False),  # `[` e literal (rutele Next.js), nu clasă de caractere
+    ("app/[id]/p.tsx", "app/[id]/p.tsx", True),
+    ("web", "webx/a", False),
+])
+def test_suprapuse_intersecteaza_doua_tipare(a, b, se_suprapun):
+    assert graf.suprapuse(a, b) is se_suprapun and graf.suprapuse(b, a) is se_suprapun
+
+
+def test_doua_globuri_care_se_intersecteaza_sunt_scriere_comuna():
+    r = P([nd("a", iesiri=["src/*.py"]), nd("b", iesiri=["src/a*"])])
+    assert any("scriu același fișier" in e for e in r["erori"])
+    r = P([nd("a", protejat=["tests/test_*.py"], iesiri=["a.py"]), nd("b", iesiri=["tests/*_api.py"])])
+    assert any("are în `protejat`" in e for e in r["erori"])
+    r = P([nd("a", iesiri=["src/*.py"]), nd("b", ["a"], intrari=["src/a*"], iesiri=["b.py"])], strict=True)
+    assert r["erori"] == []                    # muchia e justificată: b citește ce scrie a
+
+
+def test_raport_forma_citeste_nodurile_sub_lock(m):
+    m.scrie([nd("a", iesiri=["a.py"])])
+    R = graf.Rulare(m.gfile, descopera=False)
+
+    class Pazit(dict):                          # nodurile se citesc doar ținând lock-ul rulării
+        def items(self):
+            assert R.lock._is_owned(), "self.noduri citit fără lock"
+            return super().items()
+
+        def __iter__(self):
+            assert R.lock._is_owned(), "self.noduri citit fără lock"
+            return super().__iter__()
+
+    R.noduri = Pazit(R.noduri)
+    assert R.raport_forma() is not None
