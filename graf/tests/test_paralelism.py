@@ -94,7 +94,11 @@ def test_perechile_legate_sau_ordonate_tranzitiv_sunt_ok():
     b = nd("b", ["a"], intrari=["f.py"], iesiri=["g.py"])
     assert P([a, b, c], strict=True)["erori"] == []                       # a și c ordonate prin b
     c_liber = dict(c, depinde_de=[])
-    assert len(P([a, b, c_liber], strict=True)["erori"]) == 2             # perturbare: scoase din lanț, scrierea și resursa pică
+    erori = P([a, b, c_liber], strict=True)["erori"]                      # perturbare: c scos din lanț
+    assert len(erori) == 4                                                # scrierea, resursa și citirile în ambele sensuri
+    for text in ("a și c pot rula deodată și scriu același fișier", "a și c pot rula deodată și au aceeași resursă",
+                 "c citește ce scrie b", "b citește ce scrie c"):
+        assert any(text in e for e in erori), text
 
 
 def test_regula_2_nu_arunca_pe_cicluri_si_dependente_inexistente():
@@ -638,3 +642,30 @@ def test_valideaza_pe_graful_principal_nu_creeaza_foldere(m, tmp_path):
                                 allow_unicode=True), encoding="utf-8")
     assert m.cli("valideaza", g) == 0
     assert sorted(p.name for p in curat.iterdir()) == ["graf.yaml"]
+
+
+# ---------- revizia independentă, runda 4 ----------
+def test_citirea_fara_muchie_spre_producator_e_eroare():
+    """`b` citește ce scrie `a`, dar nu depinde de el: ar rula deodată și ar citi un fișier pe jumătate scris."""
+    r = P([nd("a", iesiri=["calc.py"]), nd("b", intrari=["calc.py"], iesiri=["README.md"])], strict=True)
+    assert any("b citește ce scrie a" in e for e in r["erori"]) and r["latime"] == [2]
+    r = P([nd("a", iesiri=["calc.py"]), nd("b", ["a"], intrari=["calc.py"], iesiri=["README.md"])], strict=True)
+    assert r["erori"] == []                    # perturbare: cu muchia, totul e în regulă
+
+
+def test_muchia_doar_de_ordine_primeste_indicatia_de_reparatie():
+    r = P([nd("a", iesiri=["x.py"]), nd("b", ["a"], intrari=["x.py"], iesiri=["b.md"]),
+           nd("c", ["b"], intrari=["x.py"], iesiri=["c.py"])], strict=True)
+    assert any("c depinde de b" in e and "strămoș" in e for e in r["erori"])
+
+
+def test_meta_nu_respinge_scrierea_peste_un_nod_deja_aprobat(m):
+    """Un nod aprobat nu mai rulează: Meta poate adăuga un nod care îi repară ieșirea fără să fie respins."""
+    m.scrie([nd("readme", iesiri=["README.md"]), nd("z", iesiri=["z.py"])])
+    R = graf.Rulare(m.gfile)
+    R.stare["noduri"]["readme"]["status"] = "aprobat"
+    assert R.aplica_meta([{"actiune": "adauga", "noduri": [nd("fix", iesiri=["README.md"])]}], "z") is not None
+    m.scrie([nd("readme", iesiri=["README.md"]), nd("z", iesiri=["z.py"])])  # perturbare: readme încă rulează
+    R = graf.Rulare(m.gfile)
+    with pytest.raises(ValueError, match="scriu același fișier"):
+        R.aplica_meta([{"actiune": "adauga", "noduri": [nd("fix", iesiri=["README.md"])]}], "z")
