@@ -163,3 +163,34 @@ def test_m1_un_glob_cu_puncte_nu_scrie_copia_in_afara_folderului_ei(m):
     copie = R.instantaneu({"id": "n", "protejat": ["../afara.txt"]})
     baza = R.dir_instantaneu("n").resolve()
     assert copie and all(baza in Path(v).resolve().parents for v in copie.values())
+
+
+# ---------- revizia 3 pe diff ----------
+def test_m1_firul_vechi_al_nodului_nu_sterge_copia_firului_nou(m):
+    """Meta reia nodul: bucla poate porni firul nou înainte ca cel vechi să-și șteargă copia la ieșire."""
+    import threading
+    (m.dir / "t.txt").write_text("t\n", encoding="utf-8")
+    m.scrie([nd("a")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    copie = R.instantaneu({"id": "a", "protejat": ["t.txt"]})            # firul nou
+    vechi = threading.Thread(target=R.sterge_instantaneu, args=("a",))   # ieșirea firului vechi
+    vechi.start()
+    vechi.join()
+    (m.dir / "t.txt").write_text("stricat\n", encoding="utf-8")
+    assert R.restaureaza(copie, "a") == ["t.txt"] and (m.dir / "t.txt").read_text(encoding="utf-8") == "t\n"
+    R.sterge_instantaneu("a")                                            # control: firul nou își șterge copia
+    assert not any(Path(v).exists() for v in copie.values())
+
+
+def test_m1_rescrierea_cu_aceeasi_marime_si_mtime_se_vede(m):
+    import os
+    f = m.dir / "t.txt"
+    f.write_text("AAAA\n", encoding="utf-8")
+    m.scrie([nd("a")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    copie = R.instantaneu({"id": "a", "protejat": ["t.txt"]})
+    st = f.stat()
+    assert R.restaureaza(copie, "a") == []                               # comparația „la fel” intră în cache
+    f.write_text("BBBB\n", encoding="utf-8")
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))                     # `cp -p`, `touch -r`: mtime păstrat
+    assert R.restaureaza(copie, "a") == ["t.txt"]

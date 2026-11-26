@@ -2103,12 +2103,19 @@ class Rulare:
         nume = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(nid))
         return self.gd / "instantanee" / f"{nume}-{hashlib.sha1(str(nid).encode()).hexdigest()[:8]}"
 
+    def sterge_instantaneu(self, nid):
+        """Șterge copia firului curent pentru `nid`. Fiecare fir are folderul lui: când Meta reia nodul, bucla poate
+        porni firul nou înainte ca cel vechi să iasă, iar cel vechi nu-i șterge copia."""
+        shutil.rmtree(self.dir_instantaneu(nid) / str(threading.get_ident()), ignore_errors=True)
+        with contextlib.suppress(OSError):
+            self.dir_instantaneu(nid).rmdir()  # doar dacă a rămas gol
+
     def instantaneu(self, n):
         """Copia fișierelor din `protejat` (glob-uri relative la dir), luată înainte ca builderul să lucreze. O intrare
         care e folder existent sau se termină cu `/` ocrotește tot folderul (`folder/**/*`). Copia stă pe disc, în
         `_graf/instantanee/<nod>/`, nu în memorie: un folder protejat poate avea date mari. Întoarce {rel: copia}."""
-        copie, baza = {}, self.dir_instantaneu(n.get("id", "_"))
-        shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o pornire întreruptă a aceluiași nod
+        copie, baza = {}, self.dir_instantaneu(n.get("id", "_")) / str(threading.get_ident())
+        shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
         for g in n.get("protejat", []):
             if str(g).endswith(("/", "\\")) or (self.dir / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
@@ -2118,7 +2125,7 @@ class Rulare:
             for p in self.dir.glob(g):
                 # nicio intrare nu ia copiile (`**/*` s-ar copia în ele la nesfârșit) și nici starea runner-ului, când
                 # `_graf` e un subfolder al rulării; folderul întreg nu ia nici cache-ul de unelte (ca la R5)
-                if baza.parent in p.parents or (self.gd != self.dir and self.gd in p.parents) \
+                if self.gd / "instantanee" in p.parents or (self.gd != self.dir and self.gd in p.parents) \
                         or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
                     continue
                 rel = cale(p.relative_to(self.dir))
@@ -2163,6 +2170,7 @@ class Rulare:
             iesiri_vecini = [x for i, m in self.noduri.items()
                              if i != nid and i not in stramosi and stari.get(i, "asteapta") not in ("asteapta", "blocat")
                              for x in lista(m.get("iesiri"))]
+        filecmp.clear_cache()  # cache-ul ține după mărime și mtime: o rescriere cu mtime păstrat ar trece drept „la fel”
         for rel, copia in list(copie.items()):
             p = self.dir / rel
             la_fel = p.is_file() and filecmp.cmp(p, copia, shallow=False)
@@ -2300,7 +2308,7 @@ class Rulare:
                 self.log(nid, "eroare", err=repr(e)[:300])
                 self.salveaza()
             finally:
-                shutil.rmtree(self.dir_instantaneu(nid), ignore_errors=True)
+                self.sterge_instantaneu(nid)
 
     # ---------- revizia planului scris de Claude ----------
     def revizuieste_planul(self):
@@ -2609,6 +2617,7 @@ class Rulare:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
         if self.descoperite["adaugate"] or self.invalid:
             self.log("_modele", "descoperire", adaugate=len(self.descoperite["adaugate"]), invalide=sorted(self.invalid))
+        shutil.rmtree(self.gd / "instantanee", ignore_errors=True)  # copii rămase de la un proces oprit; niciun fir încă
         fire = {}
         while True:
             with self.lock:
