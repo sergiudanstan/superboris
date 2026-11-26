@@ -275,6 +275,8 @@ Revizia 3 pe diff: o cursă reală, găsită la citire. Când Meta reia nodul, b
 
 Suita: 559 → 597 de teste (cu 0.2.18 și 0.2.19 îmbinate), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
 
+**v0.2.21 (26.11.2026): Claude preia când un agent nu merge.** La proba pe viu a integrărilor (`~/Downloads/proba_integrari_herdr`), qwen și agy au mers din prima, iar grok, pornit odată cu ei, a dat `prompt_fara_activitate` și apoi „tăcut”; nodul lui, cu `doar: true`, a picat fără rezervă. Utilizatorul a cerut ca în asemenea cazuri să preia Claude, cu Opus sau Sonnet, imediat, și la nodurile cu listă impusă. Acum o predare din motive de „nu merge” (tăcut, epuizat, blocat, închis, pornire eșuată) încearcă întâi lista `preluare` din `agenti.yaml`, apoi lanțul. Regula familiilor rămâne strictă la critici. Abaterea de la „Claude-ul utilizatorului stă la urmă” e voită și limitată la preluare. Testele noi (8) pică pe 0.2.20.
+
 ## 5. Ce a rămas
 
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.

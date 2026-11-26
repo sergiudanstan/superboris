@@ -1,0 +1,84 @@
+"""Când un agent nu merge (nu pornește, tace, rămâne fără tokeni), preia imediat Claude: lista `preluare` din
+agenti.yaml, pe tip de sarcină (Sonnet, apoi Opus; Opus întâi la judecată și planner). Cerut de utilizator pe
+26.11.2026, după proba pe viu în care grok a tăcut și nodul cu `doar: true` a picat. Claude preia și la nodurile
+cu listă impusă. Escaladarea după o lucrare respinsă și înlocuirea criticului lent rămân pe lanțurile lor."""
+import json
+
+A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
+PRELUARE = {"implicit": ["tare"], "judecata": ["jude", "tare"]}
+
+
+def porniti(m):
+    return [a[a.index("--label") + 1].split(" · ")[0] for a in m.fals.apeluri if a[:2] == ("tab", "create")]
+
+
+def test_agentul_epuizat_e_preluat_de_claude_nu_de_urmatorul_din_lant(m):
+    m.agenti(preluare=PRELUARE)
+    m.fals.epuizati = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert porniti(m) == ["slab", "tare"]                      # fără preluare ar fi venit `mediu`
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tare"
+    assert m.ev("preluare_claude", de_la="slab", agent="tare")
+
+
+def test_fara_sectiunea_preluare_ramane_lantul(m):
+    m.fals.epuizati = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare_claude")
+
+
+def test_la_nodul_cu_lista_impusa_claude_preia_cand_lista_cade(m):
+    m.agenti(preluare=PRELUARE)
+    m.fals.epuizati = {"slab"}
+    m.scrie([dict(A, agenti=["slab"], doar=True)])
+    assert m.run() == 0                                        # înainte: nod eșuat, „niciun agent disponibil”
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tare"
+    assert m.ev("preluare_in_afara_listei", agent="tare")
+
+
+def test_judecata_ia_lista_ei(m):
+    m.agenti(preluare=PRELUARE, rutare={"judecata": ["slab", "mediu", "tare", "jude"]})
+    m.fals.epuizati = {"slab"}
+    m.scrie([dict(A, tip="judecata")])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "jude"
+
+
+def test_claude_epuizat_si_el_trece_la_urmatorul_claude_apoi_la_lant(m):
+    m.agenti(preluare={"implicit": ["tare", "jude"]})
+    m.fals.epuizati = {"slab", "tare"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "jude"
+    assert [e["agent"] for e in m.ev("preluare_claude")] == ["tare", "jude"]
+
+
+def test_criticul_cazut_nu_e_inlocuit_de_un_claude_din_familia_builderului(m):
+    m.agenti(preluare={"implicit": ["slab2", "tare"]}, rutare={"critic": ["mediu", "jude", "tare"]})
+    m.fals.epuizati = {"mediu"}
+    m.scrie([dict(A, critic=1)])                               # builder: slab (familia alfa), ca și slab2
+    assert m.run() == 0
+    critici = [p[0] for p in m.fals.prompturi if p[1] == "critic"]
+    assert "slab2" not in critici and critici[-1] == "tare"     # slab2 e din familia builderului: sărit
+
+
+def test_pornirea_esuata_e_preluata_de_claude(m, monkeypatch):
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    m.agenti(agenti={"lent": {"kind": "grok", "plata": "test", "familie": "zeta", "args": []}},
+             rutare={"mecanic": ["lent", "slab", "mediu"]}, preluare=PRELUARE)
+    m.fals.erori_start["lent"] = ["agent_not_ready"] * 10
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tare"   # nu `slab`, următorul din lanț
+
+
+def test_starea_predarii_spune_cine_a_preluat(m):
+    m.agenti(preluare=PRELUARE)
+    m.fals.epuizati = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    e = m.ev("preluare_claude")[0]
+    assert e["motiv"] == "epuizat" and e["nod"] == "a"
+    assert json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))["predari"][0]["de_la"] == "slab"
