@@ -275,8 +275,22 @@ Revizia 3 pe diff: o cursă reală, găsită la citire. Când Meta reia nodul, b
 
 Suita: 559 → 597 de teste (cu 0.2.18 și 0.2.19 îmbinate), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
 
+**v0.2.22 (26.11.2026): învățare recursivă.** Al treilea skill, `invatare/`, cerut de utilizator („recursive learning implementat în tine aici”): un singur sistem pentru sesiunile Claude Code și pentru superboris; lecții și din greșelile proprii; hook-urile și testele de escaladare doar cu acordul utilizatorului. Ținta, specificația, criteriile I1–I9 și dovezile sunt în `docs/JURNAL_invatare.md`. Versiunea 0.2.21 e a PR-urilor #32 și #33.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Registru de lecții cu patru destinații și scara text → pas de procedură → hook/test | pe 26.11 regula scrisă „paralelizează ce e independent” n-a ținut până n-a devenit poartă în cod: o lecție încălcată din nou trebuie urcată, nu rescrisă | teste pe copii ale fișierelor reale; 20 de procese simultane: 20 de ancore distincte |
+| Hook-ul `Stop`: markeri aleși din transcrieri reale, câmpurile structurate ale transcriptului, trepte (blocare / coadă), fail-open | markerii scriși din cap prindeau 0 din corecturile reale; rezumatul de compactare și nodurile graf dădeau fals-pozitive | 218 transcrieri reale măsurate (pe loc, fără copiere); recall și precizie pe cazurile reale ca teste |
+| Paznicul destinației `~/CLAUDE.md`: doar dintr-o corectură văzută de hook în sesiune | revizia de siguranță: altfel un text din pagini sau unelte ajungea în fișierul încărcat de toate sesiunile, declarat „corectura” | test cu și fără corectura văzută, cu una veche de 2 zile și prin linia de comandă |
+| Măsurarea: expunere, precizie pe marker, efectul escaladărilor; propuneri automate de lecții despre procedura de învățare | fără numitor, „recursiv” rămânea pe hârtie | teste pe evenimente; efectul nu se afișează ca cifră sub 5 sesiuni |
+| Meta-Agentul nu mai dublează o regulă; `graf.py reguli` cu aceeași asemănare | regulile repetate erau dovezi de încălcare pierdute | rulări cu herdr fals; fișierele din repo neatinse |
+
+Specificația a trecut prin două lentile independente pe date reale (22 de observații, 5 blocante), implementarea prin trei lentile (19 constatări: 15 reparate cu test, 4 respinse) și printr-un critic de completitudine; coordonatorul a mai adăugat paznicul global (respins inițial de reparator ca „decizie de specificație”) și testele care nu mai depind de numărul lecțiilor reale. Suita: 575 → 838 de teste (cu cele aduse de 0.2.20), verzi pe Python 3.15, 3.13 și 3.14. Pe parcurs a căzut limita de 5 ore a abonamentului: verificarea a fost reluată după.
+
 ## 5. Ce a rămas
 
+- **Învățarea n-a închis încă bucla pe date reale**: registrul pornește la instalare; primele încălcări, escaladări și măsurători vin din sesiunile următoare. Detectarea unei încălcări repetate depinde de retro (Claude o recunoaște, cu candidatele date de hook), nu e automată.
+- **Hook-urile învățării nu au rulat încă pe Windows**: lacătul portabil și căile sunt probate doar simulat; `$HOME` în comanda hook-ului presupune un shell de tip sh.
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.
 - **Sesiunile agy deschise de om prin aliasul `agy`** rămân invizibile pentru herdr (`agent list` nu le arată): wrapper-ul `agy_click.py` e procesul din prim-plan.
 - **Izolare cu `git worktree` pentru noduri paralele**: nefăcută, la decizia utilizatorului (26.11). Nodurile paralele împart directorul; din 0.2.15 `valideaza` respinge scrierile comune, iar din 0.2.17 runner-ul raportează criticilor scrierile în afara `iesiri`. Scrierile nedeclarate ale unui vecin rămân neocrotite.

@@ -258,8 +258,8 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 ### De făcut
 
 1. [x] Documentația oficială citită; revizia specificației (2 lentile pe date reale: 218 transcrieri, 48 de texte de lecții) → specificația v2.
-2. [ ] Implementarea (V1–V6), cu testele întâi.
-3. [ ] Verificarea: suitele, transcriptul real (I8), perturbări.
+2. [x] Implementarea (V1–V6): nucleul, hook-urile, superboris, instalarea și skill-ul; suita 575 → 838.
+3. [x] Verificarea: 3 lentile (19 constatări: 15 reparate, 4 respinse), completitudinea (I1–I8 trec); apoi paznicul global și testele independente de datele reale (coordonatorul).
 4. [ ] Versiunea, CHANGELOG, ANALIZA; revizia pe diff; livrarea; release; `install.sh` pe Mac; `~/CLAUDE.md`; proba I9.
 
 ## Jurnal cronologic
@@ -272,3 +272,13 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 - 2026-11-26 17:58 — implementarea pornită ca workflow `wf_0e10641e-b0f`: nucleul, apoi hook-urile, superboris și instalarea în paralel; 3 verificatori, reparații, completitudine.
 - 2026-11-26 ~18:16 — workflow-ul încheiat parțial: nucleul și hook-urile cu rapoarte; superboris și instalarea au lucrat, dar rapoartele finale au căzut (format); verificarea și completitudinea n-au rulat (limita de 5 ore a abonamentului).
 - 2026-11-26 22:21 — reluat: suita 758 trecute, 1 sărit pe 3.15, 3.13, 3.14; diff-urile lui graf.py și install.sh citite de mine; verificarea pornită din nou.
+- 2026-11-26 22:45 — verificarea încheiată (ora fișierului de ieșire): 19 constatări, 15 reparate cu test, 4 respinse; I1–I8 trec; suita 808.
+- 2026-11-26 22:46–22:54 — coordonatorul (commit-urile de la 22:54): paznicul destinației global (corectura văzută de hook în sesiune, `--sesiune`;
+  cererea explicită „pune-o în CLAUDE.md” e semnal), efectul afișat doar de la 5 sesiuni, testele pe corpusul real
+  numără din fișiere, regulile într-o copie fixă (`tests/date/reguli/`). Între timp a sosit un mesaj destinat altei
+  sesiuni (un runner graf repornit): în sesiunea asta nu rulează niciun runner; lecția lui (runner-ul cu
+  `trap '' INT`) o trece sesiunea aceea în `graf/SKILL.md`.
+- 2026-11-26 22:58 — merge `origin/main` (0.2.20, PR #30): conflicte în `install.sh` (hook-ul superboris prin uv),
+  `CLAUDE.md`, `tests/test_install.py`, rezolvate păstrând ambele părți; suita 838 trecute, 1 sărit, pe 3.15, 3.13,
+  3.14. Versiunea 0.2.22 (0.2.21 e luată de PR-urile #32 și #33).
+- 2026-11-26 22:59 — a treia oară azi o oră scrisă din cap în jurnal (22:46, 22:5x), corectată din ora fișierului și a commit-urilor: lecția se repetă, deci după instalare intră prima prin retro, cu propunere de escaladare (mecanism: ora o pune unealta, nu eu).
