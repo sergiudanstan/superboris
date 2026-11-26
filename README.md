@@ -144,7 +144,7 @@ docs/JURNAL_*.md         jurnalele de lucru ale schimbărilor mari (arhivă dup�
 
 ## Politică
 
-Abonamente, fără plăți noi. Agenții care plătesc pe token și cei care ar folosi o cheie API din mediu sunt excluși. **O excepție e activă în configurația din acest repo:** opencode rulează pe credite DeepSeek plătite (`permis_explicit` în `graf/agenti.yaml`) și e primul în lanțul sarcinilor mecanice. Ca să n-o ai, scrie `permite_api: false` în `rulare` sau șterge `permis_explicit` din `agenti.yaml`.
+Abonamente, fără plăți noi. Agenții care plătesc pe token și cei care ar folosi o cheie API din mediu sunt excluși. **O excepție e activă în configurația din acest repo:** opencode rulează pe credite DeepSeek plătite (`permis_explicit` în `graf/agenti.yaml`); din 26.11.2026 nu mai stă în niciun lanț (era lent) și lucrează doar pe nodurile care îl cer cu `agenti: [opencode]`. Ca să n-o ai, scrie `permite_api: false` în `rulare` sau șterge `permis_explicit` din `agenti.yaml`.
 
 Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`). Contextul trimis analiștilor ajunge la modele din afara mașinii: fără secrete și fără date personale.
 

@@ -91,7 +91,7 @@ Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `
 
 ## Ce face Claude
 1. **Analiza** (pasul 0), dacă sarcina o merită. Rulează în fundal (`run_in_background`) și e urmărită pe jurnal, nu doar la ieșire.
-2. **Planul** (pasul 1) și `graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1`, tot în fundal.
+2. **Planul** (pasul 1) și runner-ul, tot în fundal, cu SIGINT ignorat: `( trap '' INT; exec python3 -u …/graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1 )`. Altfel întreruperea turei lui Claude oprește și runner-ul (văzut pe viu pe 26.11.2026).
    - Regulile de proiect din memorie (de exemplu „doar claude/codex/grok” la Adam) se transmit prin `agenti: [...]` plus `doar: true` pe noduri.
 3. **Exit 3** = aprobare (vezi pasul 1). După „da”: `resume`.
 4. **Exit 0** = toate nodurile sunt aprobate și criticul de sistem a dat APROBAT. Claude verifică el însuși, după domeniu, și abia apoi raportează: rulează testele; un livrabil web îl deschide în Chrome (extensia) și îi folosește interfața; la film și imagini privește cadre-cheie; la documente privește paginile randate.
@@ -122,7 +122,7 @@ flowchart LR
     M[Meta-Agent] -. adaptează graful / reasignează .-> G
     M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, grok, Gemini (`agy-hydrogen`), vibe, opencode. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), vibe. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
@@ -132,7 +132,7 @@ flowchart LR
 - **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
-- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Lanțul `critic` începe cu recenzenții care s-au dovedit și rapizi, și buni: codex, Gemini, vibe; grok vine după ei.
+- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Lanțul `critic` începe cu recenzenții care s-au dovedit și rapizi, și buni: codex, Gemini, vibe; grok și opencode nu mai sunt în lanțuri din 26.11.2026 (erau lenți).
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
