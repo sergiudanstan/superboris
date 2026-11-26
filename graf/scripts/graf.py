@@ -642,7 +642,9 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
                 W.append(f"muchia {i} → {d} nu se poate verifica: {d} nu are `iesiri` și nici `resurse`")
             elif not (ating(c["intrari"] + c["iesiri"], cd["iesiri"]) or comun(i, d)):
                 E.append(f"nodul {i} depinde de {d}, dar nu citește niciun fișier produs de {d} (`intrari`) și nu "
-                         f"împarte o `resurse` cu el: pune în `intrari` un fișier din `iesiri` ale lui {d} sau scoate muchia")
+                         f"împarte o `resurse` cu el: pune în `intrari` un fișier din `iesiri` ale lui {d} sau scoate muchia "
+                         f"(un fișier al unui strămoș mai îndepărtat nu justifică muchia directă; dacă muchia e doar de "
+                         f"ordine, dă-i lui {d} o ieșire pe care {i} o citește sau o resursă comună)")
     if fara_intrari:
         W.append(f"{len(fara_intrari)} noduri au `depinde_de` fără `intrari` ({', '.join(fara_intrari)}): "
                  "muchiile lor nu se pot verifica")
@@ -672,12 +674,15 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     return {"erori": E, "avertismente": W, "latime": latime}
 
 
-def siguranta_perechi(noduri, dir, noi=None):
+def siguranta_perechi(noduri, dir, noi=None, ignora=()):
     """Regula 2: două noduri neordonate (niciunul strămoșul celuilalt prin `depinde_de`) nu scriu același fișier,
-    nu își calcă `protejat` și nu împart o resursă (`resurse`). Întoarce erorile; `noi` = doar perechile care ating un nod din el."""
+    nu își calcă `protejat`, nu citesc unul ce scrie celălalt (`intrari` peste `iesiri`) și nu împart o resursă
+    (`resurse`). Întoarce erorile; `noi` = doar perechile care ating un nod din el; `ignora` = noduri care nu mai
+    rulează (aprobate), ale căror perechi nu se judecă, dar prin care ordinea se păstrează."""
     nd = {str(i): n for i, n in (noduri or {}).items() if isinstance(n, dict)}
     noi = None if noi is None else {str(n["id"]) if isinstance(n, dict) and "id" in n else str(n) for n in noi}
-    f = {i: {c: [norm(x, dir) for x in lista(n.get(c))] for c in ("iesiri", "protejat")}
+    ignora = {str(i) for i in ignora}
+    f = {i: {c: [norm(x, dir) for x in lista(n.get(c))] for c in ("iesiri", "protejat", "intrari")}
          | {"resurse": {x.casefold() for x in lista(n.get("resurse"))}, "dep": [d for d in lista(n.get("depinde_de")) if d in nd]}
          for i, n in nd.items()}
     memo = {}
@@ -694,13 +699,17 @@ def siguranta_perechi(noduri, dir, noi=None):
     ids = list(nd)
     for k, a in enumerate(ids):
         for b in ids[k + 1:]:
-            if (noi is not None and a not in noi and b not in noi) or a in stram(b) or b in stram(a):
+            if (noi is not None and a not in noi and b not in noi) or a in ignora or b in ignora \
+                    or a in stram(b) or b in stram(a):
                 continue
             if any(suprapuse(x, y) for x in f[a]["iesiri"] for y in f[b]["iesiri"]):
                 E.append(f"{a} și {b} pot rula deodată și scriu același fișier (`iesiri` suprapuse): leagă-le cu `depinde_de`")
             for x, y in ((a, b), (b, a)):
                 if any(suprapuse(p, q) for p in f[x]["protejat"] for q in f[y]["iesiri"]):
                     E.append(f"{x} are în `protejat` ceva ce {y} scrie, iar cele două pot rula deodată: leagă-le cu `depinde_de`")
+                if any(suprapuse(p, q) for p in f[x]["intrari"] for q in f[y]["iesiri"]):
+                    E.append(f"{x} citește ce scrie {y} (`intrari` peste `iesiri`), dar cele două pot rula deodată: "
+                             f"adaugă {y} în `depinde_de` lui {x}")
             if f[a]["resurse"] & f[b]["resurse"]:
                 E.append(f"{a} și {b} pot rula deodată și au aceeași resursă ({', '.join(sorted(f[a]['resurse'] & f[b]['resurse']))}): "
                          "leagă-le cu `depinde_de`")
@@ -2245,8 +2254,10 @@ class Rulare:
             self.verifica_graf(tot)
             atinse = resetate | {n["id"] for n in noi}
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
-                vechi = set(siguranta_perechi(self.noduri, self.dir, atinse))  # hazardurile preexistente nu se judecă
-                erori = [e for e in siguranta_perechi(tot, self.dir, atinse) if e not in vechi]
+                # nodurile aprobate care nu se reiau nu mai rulează: perechile cu ele nu se judecă
+                gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} - atinse
+                vechi = set(siguranta_perechi(self.noduri, self.dir, atinse, gata))  # hazardurile preexistente nu se judecă
+                erori = [e for e in siguranta_perechi(tot, self.dir, atinse, gata) if e not in vechi]
                 if erori:
                     raise ValueError("paralelism: " + "; ".join(erori))
             # aplicare (doar după validarea întregului graf)

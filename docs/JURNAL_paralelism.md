@@ -70,6 +70,8 @@ Funcția `probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, 
   - `iesiri` suprapuse → eroare: scriu același fișier în același timp;
   - `protejat` al unuia suprapus cu `iesiri` ale celuilalt → eroare (incidentul fanuc din 22.11);
   - aceeași resursă → eroare: trebuie legate cu `depinde_de`.
+  - `intrari` ale unuia suprapuse cu `iesiri` ale celuilalt → eroare: ar citi un fișier pe jumătate scris (revizia 4);
+  - la Meta, perechile cu un nod deja aprobat (și nereluat) nu se judecă: nodul acela nu mai rulează (revizia 4).
 - **Avertismente de formă (regula 3):**
   - **graf lanț:** ≥ 3 noduri de lucru (fără cele din `exceptii`), lățimea maximă 1 și cel puțin o muchie care nu e scriere comună sau resursă comună;
   - **poate fi împărțit:** un nod `T` are doi dependenți neordonați ale căror `intrari` folosesc părți nevide și
@@ -297,3 +299,10 @@ arăta în `retro.md`, la rândul „Paralelism”).
   (sara-a9) să nu îmbine #24 (Dependabot) până intră #23.
 - 2026-11-26 17:00 — văzut pe viu: hook-ul cuvântului magic activat de un mesaj între sesiuni (notat la „Găsite,
   nefăcute”); nu s-a pornit nimic.
+- 2026-11-26 17:20 — revizie independentă, runda 4, pe ceda597: niciun blocant; două goluri reale, reparate cu test
+  care a picat întâi: citirea fără muchie spre producător (`b` citește ce scrie `a` fără `depinde_de`, poarta zicea
+  OK) și Meta respins lângă un nod deja aprobat; plus indicația de reparație în mesajul muchiei doar de ordine. Un
+  test vechi al meu număra erorile (2) și a trecut la cele 4 erori anume. Respinse cu motiv: `*.py` × `Makefile`
+  (prețul documentat), `iesiri` ca șir (comportament vechi), comentariul despre `restaureaza` (corect). Suita: 469
+  trecute, 1 sărit, pe 3.13 și 3.14; C8 pe copii neschimbat. Actions nu rulează pe repo: facturarea contului
+  blochează joburile („recent account payments have failed”), deci CI-ul și release.yml pică fără să pornească.
