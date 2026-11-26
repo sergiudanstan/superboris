@@ -100,3 +100,20 @@ def test_golirea_contextului_asteapta_fara_until_repetat(m):
     asteptari = apeluri(m, "agent", "wait")
     assert asteptari and all("--until" not in a for a in asteptari)
     assert ("lent", "/new") in m.fals.comenzi
+
+
+def test_dialogul_de_incredere_al_lui_agy_nu_primeste_tastele_lui_claude(m, monkeypatch):
+    """Din revizia independentă: `down` + `enter` sunt pentru dialogul lui claude. La agy, `down` mută selecția de pe
+    „Yes, I trust this folder”: dacă pornirea cade cu dialogul pe ecran, agy nu primește nicio tastă."""
+    monkeypatch.setattr(graf, "WINDOWS", False)
+    m.agenti(agenti={"agyt": AGY})
+    m.fals.banner["agyt"] = "Do you trust the contents of this project?\n> Yes, I trust this folder"
+    m.fals.erori_start["agyt"] = ["agent_not_ready"]
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    try:
+        R.porneste("agyt", "agyt · a")
+        raise AssertionError("pornirea trebuia să cadă")
+    except RuntimeError:
+        pass
+    assert [k for a, k in m.fals.taste if a == "agyt"] == []
