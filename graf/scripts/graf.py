@@ -1069,27 +1069,35 @@ class Rulare:
         incet = {a for a, d in durate.items() if d and d >= self.timp_critic and d > LENT_FACTOR * cel_mai_bun}
         return sorted(baza, key=lambda a: (self.penalizare(a, tip), a in incet))
 
-    def alege(self, n, tip, exclude, fara_familii=()):
-        for strict in (True, False):
-            for a in self.lant(n, tip):
+    def alege(self, n, tip, exclude, fara_familii=(), lista=None):
+        """Primul agent disponibil din lanț. `lista` (preluarea de către Claude) înlocuiește lanțul și ține strict
+        regula familiilor: criticul unui nod construit de Claude nu e tot Claude."""
+        for strict in ((True,) if lista is not None else (True, False)):
+            for a in (self.lant(n, tip) if lista is None else lista):
                 if a not in exclude and self.disponibil(a) and not (strict and self.familie(a) in fara_familii):
                     return a
             if not fara_familii:
                 return None
 
-    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True):
+    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True, lista=None):
         """Ca `alege`, pentru sarcini care rulează în paralel și trebuie judecate de agenți diferiți.
         `grup` = {sarcină: agentul ei}: `nid` nu primește niciodată agentul altei sarcini din grup și,
         cât există alternativă, nici familia lui. Alegerea și notarea ei se fac împreună, sub lacăt;
         altfel două fire ar alege același agent. `noteaza=False` doar întreabă cine ar fi ales."""
         with self.lock:
             altii = {a for i, a in grup.items() if i != nid}
-            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii})
+            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii}, lista)
             if noteaza:
                 grup.pop(nid, None)
                 if agent:
                     grup[nid] = agent
             return agent
+
+    def lista_preluare(self, tip):
+        """Cine preia când agentul n-a mers (secțiunea `preluare` din agenti.yaml): lista tipului sau `implicit`.
+        Fără secțiune, nimic: predarea merge la următorul din lanț."""
+        p = self.cfg.get("preluare") or {}
+        return [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
@@ -1558,18 +1566,30 @@ class Rulare:
         lant, cu_limita = tip, bool(self.timp_critic) and tip in ("critic", "analiza")
         produs = [Path(p) for p in produs] or ([self.dir / x for x in n.get("iesiri", [])] if tip == "analiza" else [])
 
-        def alege(lant, exclude, noteaza=True):
+        def alege(lant, exclude, noteaza=True, lista=None):
             def unul(exclude):
-                return (self.alege(n, lant, exclude, fara_familii) if grup is None
-                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza))
+                return (self.alege(n, lant, exclude, fara_familii, lista) if grup is None
+                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza, lista))
+            if lista is not None:
+                return unul(exclude)
             if tip != "critic":
                 return unul(exclude)
             # cei opriți pentru lentoare: niciodată ca înlocuitori rapizi; critici doar dacă nu mai e altul
             return unul(exclude | self.lenti) or (unul(exclude) if lant != "rapid" else None)
         Path(gata).unlink(missing_ok=True)  # un „gata” rămas de la o încercare veche (nod reluat) ar păcăli așteptarea
+        cazut = None  # (agentul, motivul) când agentul de dinainte n-a mers: preia întâi Claude (`preluare`)
         while True:
             if sesiune is None:
-                agent = alege(lant, exclude)
+                agent = None
+                if cazut and (claude := self.lista_preluare(tip)):
+                    # ca la înlocuirea criticului lent: un agent oprit pentru lentoare nu mai primește critici
+                    agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
+                    if agent:
+                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent)
+                        if n.get("doar") and agent not in lista(n.get("agenti")):
+                            self.log(nid, "preluare_in_afara_listei", agent=agent, lista=lista(n.get("agenti")))
+                cazut = None
+                agent = agent or alege(lant, exclude)
                 if not agent and lant != tip:  # agenții rapizi s-au terminat: înapoi la lanțul obișnuit
                     lant = tip
                     agent = alege(lant, exclude)
@@ -1587,6 +1607,7 @@ class Rulare:
                 except Exception as e:
                     self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
                     self.nu_pornesc.add(agent)  # nu-l mai încercăm în rularea asta
+                    cazut = (agent, "pornire_esuata")
                     continue
                 sesiune = (agent, pane, tab)
                 text = f"Citește și execută integral sarcina din {cale(brief)}."
@@ -1661,6 +1682,8 @@ class Rulare:
             self.salveaza()
             self.elibereaza(tab)
             sesiune, mesaj = None, None
+            if rez != "lent":  # criticul lent nu „nu merge”: îl înlocuiește lanțul `rapid`, ca până acum
+                cazut = (agent, rez)
 
     # ---------- briefuri ----------
     def sablon(self, nume, **v):
