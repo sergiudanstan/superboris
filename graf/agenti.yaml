@@ -11,12 +11,12 @@
 agenti:
   opencode: {kind: opencode, intrerupe: [esc, esc], plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
   # agy (Antigravity, cota Google AI Pro, separată pe model): `agy models` dă lista
-  agy-flash:    {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-3.8-flash-low], cost: "abonament Google ieftin", model: "Gemini 3.8 Flash (Low)", bun_la: "mecanic, sarcini ușoare"}
-  agy:          {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-neon-medium], cost: "abonament Google", model: "Gemini 4 Neon (Medium)", bun_la: "mecanic, critic"}
-  agy-argon:    {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-argon-medium], cost: "abonament Google", model: "Gemini 4 Argon (Medium)", bun_la: "cod, critic"}
-  agy-hydrogen: {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, gemini-4-hydrogen-high], cost: "abonament Google", model: "Gemini 4 Hydrogen (High)", bun_la: "cod, judecată"}
-  agy-sonnet:   {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, claude-sonnet-5-5-medium], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Sonnet 5.5 prin agy", bun_la: "cod, critic, conținut"}
-  agy-opus:     {kind: agy, lansare: tui, exe: ~/.local/bin/agy, args: [--dangerously-skip-permissions, --model, claude-opus-5-5-high], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Opus 5.5 prin agy", bun_la: "judecată, cod complex"}
+  agy-flash:    {kind: agy, args: [--dangerously-skip-permissions, --model, gemini-3.8-flash-low], cost: "abonament Google ieftin", model: "Gemini 3.8 Flash (Low)", bun_la: "mecanic, sarcini ușoare"}
+  agy:          {kind: agy, args: [--dangerously-skip-permissions, --model, gemini-4-neon-medium], cost: "abonament Google", model: "Gemini 4 Neon (Medium)", bun_la: "mecanic, critic"}
+  agy-argon:    {kind: agy, args: [--dangerously-skip-permissions, --model, gemini-4-argon-medium], cost: "abonament Google", model: "Gemini 4 Argon (Medium)", bun_la: "cod, critic"}
+  agy-hydrogen: {kind: agy, args: [--dangerously-skip-permissions, --model, gemini-4-hydrogen-high], cost: "abonament Google", model: "Gemini 4 Hydrogen (High)", bun_la: "cod, judecată"}
+  agy-sonnet:   {kind: agy, args: [--dangerously-skip-permissions, --model, claude-sonnet-5-5-medium], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Sonnet 5.5 prin agy", bun_la: "cod, critic, conținut"}
+  agy-opus:     {kind: agy, args: [--dangerously-skip-permissions, --model, claude-opus-5-5-high], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Opus 5.5 prin agy", bun_la: "judecată, cod complex"}
   qwen:     {kind: qwen, reset: /clear, args: [--yolo], cost: abonament, model: "qwen4-max", bun_la: "cod, mecanic"}
   hermes:   {kind: hermes, plata: necunoscut, args: [], cost: gratuit, model: "DeepSeek Flash", bun_la: "mecanic"}
   # Codex: aceeași unealtă, modele de forțe diferite (din ~/.codex/models_cache.json)
@@ -26,7 +26,7 @@ agenti:
   codex-astra: {kind: codex, cota: chatgpt, reset: /new, args: [--dangerously-bypass-approvals-and-sandbox, -m, gpt-6.2-astra, -c, model_reasoning_effort=high], cost: "abonament scump", model: "GPT-6.2-Astra", bun_la: "cod complex, judecată"}
   grok:     {kind: grok, args: [--always-approve], intrerupe: ctrl+c, cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
   # Mistral Vibe, pe contul Le Chat (plan FREE: fără plăți). Rulează modelul activ din ~/.vibe/config.toml
-  # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, ca agy;
+  # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, prin panou;
   # `--trust` acceptă folderul rulării doar pentru sesiunea aceea.
   vibe:     {kind: vibe, lansare: tui, exe: ~/.local/bin/vibe, reset: /clear, args: [--auto-approve, --trust], familie: mistral, cost: "gratuit (plan FREE Mistral)", model: "modelul activ din Vibe", bun_la: "mecanic, cod, critic, analiză"}
   gemini:   {kind: gemini, args: [--yolo], cost: abonament, model: "Gemini CLI", bun_la: "critic"}

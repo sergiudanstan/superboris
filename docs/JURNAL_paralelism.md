@@ -1,4 +1,4 @@
-# Jurnal de lucru — paralelism în planuri (v0.2.12)
+# Jurnal de lucru — paralelism în planuri (v0.2.13)
 
 Ramura `paralelism-plan`, worktree `~/code/superboris-paralelism`. Fișierul ăsta ține ținta, criteriile, ce e făcut și ce
 rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
@@ -172,7 +172,7 @@ Respinse sau amânate:
 | C10 | Evenimentul `forma` după revizia planului, după `graf_nou` și după `aplica_meta`; `graf_propus.md` începe cu lățimea; criticii planului primesc raportul; `intrari` în `plan_efectiv.yaml`; Meta cu scriere comună → `meta_decizie_invalida` | teste |
 | C11 | `graf_exemplu.yaml` trece prin `valideaza` fără avertismente; numele `intrari` și `resurse` apar în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`, `brief_meta.md` și `CAMPURI_NOD` | test mecanic |
 | C12 | S4: suita trece și cu `python3` din PATH = Homebrew 3.15 fără PyYAML (azi pică 8 teste) | suita rulată cu PATH-ul obișnuit |
-| C13 | Versiunea 0.2.12 (după 0.2.11 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
+| C13 | Versiunea 0.2.13 (după 0.2.11 și 0.2.12 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
 | C14 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi și verde | `gh release view`, `git -C ~/code/superboris log -1`, suita din copia instalată |
 
 Netestabil aici: o rulare pe Windows real. Testele simulează căile de Windows; proba pe o mașină Windows rămâne
@@ -200,7 +200,8 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
        aliasurile de cale în ambele sensuri și avertismentele lângă erori (fiecare cu test care a picat întâi), C8 pe
        copii, suita pe 3 interpretoare.
 4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat); după merge-ul lui `main`
-       (0.2.11, PR #21) versiunea a devenit 0.2.12, cu intrare în `CHANGELOG.md`.
+       (0.2.11, PR #21) versiunea a devenit 0.2.12, iar după #22 (alt 0.2.12, herdr-oficial) 0.2.13, cu intrare
+       în `CHANGELOG.md`.
 5. [x] Commit-urile de cod, push (2f01bb6 cod, f031c2e text, 42e69a0 versiune).
 6. [x] Revizie independentă, runda 1 (pe 42e69a0): „se poate face merge”, 0 defecte blocante, 7 observații minore,
        toate verificate pe cod și respinse cu motiv (lista e în comentariul de pe PR #23). Runda 2 (pe c3a25ff):
@@ -210,9 +211,9 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-9. [ ] Release pe GitHub pe eticheta v0.2.12, cu arhiva.
+9. [ ] Release pe GitHub pe eticheta v0.2.13, cu arhiva.
 10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
-        release) și au dovada în PR #23, în release-ul v0.2.12 și în raportul final din conversație.
+        release) și au dovada în PR #23, în release-ul v0.2.13 și în raportul final din conversație.
 
 ### Reverificare finală (26.11, 15:55, pe 42e69a0)
 
@@ -284,3 +285,8 @@ arăta în `retro.md`, la rândul „Paralelism”).
   reparații, fiecare cu test care a picat întâi. Suita: 453 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și
   3.14; `check_versions.py`: OK. Mesajul commit-ului 4ee454e a pierdut textul dintre backtick-uri (interpretat de
   shell); rescrierea istoriei cu force-push a fost refuzată de clasificator, deci mesajul corect stă în raportul de pe PR.
+- 2026-11-26 16:55 — `main` a avansat iar: PR #22 (herdr-oficial, tot 0.2.12) îmbinat de altă sesiune. Al doilea
+  merge `origin/main`: conflicte doar în `CHANGELOG.md` și `docs/ANALIZA.md` (ambele cu o intrare 0.2.12); păstrată
+  intrarea lor, a mea devine 0.2.13. Regulile învățate mutate de ambele ramuri apar o singură dată. Suita: 466
+  trecute, 1 sărit, pe 3.13 și 3.14; `test_paralelism.py`: 104; `check_versions.py`: OK. Cerut sesiunii de audit
+  (sara-a9) să nu îmbine #24 (Dependabot) până intră #23.
