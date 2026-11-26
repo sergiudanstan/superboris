@@ -13,7 +13,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - Weak learning markers for dissatisfaction with pace ("nu e ok", "prea încet/lent", "mai repede"), measured on
   1,024 real short user messages: 8 of 9 matches asked for a different pace or agent allocation; the ninth quoted an
-  answer ("ai zis că nu e ok") and is excluded. Weak means queued for the next prompt, without an extra retro turn.
+  answer ("ai zis că nu e ok"), so quotes (zis/spus/zici/zic că) are excluded; inflected forms ("prea lentă") count.
+  Weak means queued for the next prompt, without an extra retro turn.
 - Delivery procedure (`.claude/commands/livrare.md`, step 1): times written in the journal and in the PR report are
   checked against `git log` before committing (lesson L57, raised to level 2 with the user's approval).
 

@@ -749,12 +749,14 @@ def test_recall_nemultumiri_slabe(t):
 @pytest.mark.parametrize("t", ["span more agents, lucreaza mai repede, nu e ok, prea incet lucrezi",
                                "grok e prea încet, dă-i tot la un claude",
                                "folosește mai mulți agenți claude ca să terminăm mai repede implementarea",
-                               "nu e ok cum arată acum", "e prea lent așa"])
+                               "nu e ok cum arată acum", "e prea lent așa",
+                               "e prea lentă funcția", "sunt prea înceți agenții"])          # revizia #36: și formele flexionate
 def test_recall_nemultumirea_de_ritm(t):
     assert H.clasifica(t) == "slab"
 
 
-@pytest.mark.parametrize("t", ["ai testat deja și ai zis că nu e ok", "totul e ok", "merge repede acum", "e ok așa?"])
+@pytest.mark.parametrize("t", ["ai testat deja și ai zis că nu e ok", "totul e ok", "merge repede acum", "e ok așa?",
+                               "ai spus că nu e ok", "zici că nu e ok"])                      # revizia #36: și alte citări
 def test_ritm_contraexemple(t):
     assert H.clasifica(t) is None
 
