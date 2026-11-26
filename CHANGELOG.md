@@ -14,6 +14,7 @@ The three items left open after 0.2.17. (0.2.19 is taken by PR #29.)
 - `protejat: [folder/]` no longer holds every protected file in memory: the snapshot is copied to
   `_graf/instantanee/<node>/` and compared file by file, then removed when the node ends. Peak memory
   for an 8 MB protected folder went from the folder's size to under 1 MB.
+  No `protejat` entry takes the runner's own `_graf` folder any more (a `**/*` glob used to).
 - A planner re-run after the Meta-Agent changed or removed one of its nodes no longer gets
   "duplicate id" feedback. The runner remembers the definition it applied from each fragment; the
   same definition is skipped and Meta's version stays. A different definition is still an error.
