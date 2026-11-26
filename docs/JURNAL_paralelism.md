@@ -1,4 +1,4 @@
-# Jurnal de lucru — paralelism în planuri (v0.2.14)
+# Jurnal de lucru — paralelism în planuri (v0.2.15)
 
 Ramura `paralelism-plan`, worktree `~/code/superboris-paralelism`. Fișierul ăsta ține ținta, criteriile, ce e făcut și ce
 rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
@@ -174,7 +174,7 @@ Respinse sau amânate:
 | C10 | Evenimentul `forma` după revizia planului, după `graf_nou` și după `aplica_meta`; `graf_propus.md` începe cu lățimea; criticii planului primesc raportul; `intrari` în `plan_efectiv.yaml`; Meta cu scriere comună → `meta_decizie_invalida` | teste |
 | C11 | `graf_exemplu.yaml` trece prin `valideaza` fără avertismente; numele `intrari` și `resurse` apar în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`, `brief_meta.md` și `CAMPURI_NOD` | test mecanic |
 | C12 | S4: suita trece și cu `python3` din PATH = Homebrew 3.15 fără PyYAML (azi pică 8 teste) | suita rulată cu PATH-ul obișnuit |
-| C13 | Versiunea 0.2.14 (după 0.2.11, 0.2.12 și 0.2.13 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
+| C13 | Versiunea 0.2.15 (după 0.2.11–0.2.14 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
 | C14 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi și verde | `gh release view`, `git -C ~/code/superboris log -1`, suita din copia instalată |
 
 Netestabil aici: o rulare pe Windows real. Testele simulează căile de Windows; proba pe o mașină Windows rămâne
@@ -213,9 +213,9 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-9. [ ] Release pe GitHub pe eticheta v0.2.14, cu arhiva.
+9. [ ] Release pe GitHub pe eticheta v0.2.15, cu arhiva.
 10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
-        release) și au dovada în PR #23, în release-ul v0.2.14 și în raportul final din conversație.
+        release) și au dovada în PR #23, în release-ul v0.2.15 și în raportul final din conversație.
 
 ### Reverificare finală (26.11, 15:55, pe 42e69a0)
 
@@ -247,7 +247,9 @@ arăta în `retro.md`, la rândul „Paralelism”).
 - Hook-ul cuvântului magic (`superboris/superboris_hook.py`) se declanșează și pe un mesaj venit de la altă sesiune
   Claude (`<cross-session-message …>`): pe 26.11, ~17:00, mesajul sesiunii de audit („nu ating superboris…”) a dat
   `SUPERBORIS ACTIVAT`, deși utilizatorul nu scrisese nimic. Nu s-a pornit nimic. Filtrul acoperă notificările de
-  sarcini și textul lipit, nu și mesajele între sesiuni; reparația, cu test, într-o rundă separată.
+  sarcini și textul lipit, nu și mesajele între sesiuni; reparația, cu test, într-o rundă separată. PR #26 (0.2.14,
+  altă sesiune) a acoperit `<agent-message>`, nu și cazul ăsta; ipoteză neprobată: blocul `<system-reminder id=…>`
+  se închide cu `</system-reminder id=…>`, iar închiderea cu `id` e recunoscută doar la `pasted_content`.
 
 ### Amânat / decizia utilizatorului
 
@@ -315,3 +317,6 @@ estimate, nu citite de pe ceas (unele până la 17:20); au fost corectate pe 26.
   altă sesiune), deci versiunea și eticheta 0.2.13 erau luate. Al treilea merge `origin/main`: conflicte doar în
   `CHANGELOG.md` și `docs/ANALIZA.md`; intrarea lor rămâne 0.2.13, a mea devine 0.2.14. Orele din cronologie,
   estimate până acum, corectate după commit-uri.
+- 2026-11-26 16:03 — runda 6 a reviziei, pe 617617b: niciun blocant; raportul pus pe PR; `livrare.py --proba` verde.
+- 2026-11-26 16:04 — `livrare.py` refuză: în minutul dintre probă și livrare a intrat PR #26 (hook, 0.2.14, altă
+  sesiune). Al patrulea merge `origin/main`, aceleași două fișiere de istoric; versiunea devine 0.2.15.
