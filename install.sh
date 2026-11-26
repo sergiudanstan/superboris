@@ -98,7 +98,7 @@ if command -v herdr >/dev/null 2>&1; then
                 S="$HOME/.agents/skills/herdr"
                 if [ ! -f "$S/SKILL.md" ]; then
                         mkdir -p "$S"
-                        if herdr --skill >"$S/SKILL.md.tmp" 2>/dev/null; then
+                        if herdr --skill >"$S/SKILL.md.tmp" 2>/dev/null && [ -s "$S/SKILL.md.tmp" ]; then
                                 mv "$S/SKILL.md.tmp" "$S/SKILL.md"
                                 echo "scris:  $S/SKILL.md (herdr --skill)"
                         else
