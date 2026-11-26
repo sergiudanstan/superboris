@@ -194,3 +194,14 @@ def test_un_skill_herdr_gol_nu_se_instaleaza(tmp_path):
     assert r.returncode == 0, r.stderr
     assert not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
     assert not list((tmp_path / "home").rglob("SKILL.md*"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uv-ul fals e un script sh")
+def test_un_uv_care_nu_porneste_hook_ul_lasa_python3(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "uv").write_text("#!/bin/sh\necho 'error: no interpreter found' >&2\nexit 2\n", encoding="utf-8")
+    (bin_ / "uv").chmod(0o755)
+    r = instaleaza(tmp_path / "home", f"{bin_}{os.pathsep}{fara_uv()}")
+    assert r.returncode == 0, r.stderr
+    assert hookuri(tmp_path / "home") == [f"python3 {HOOK}"]

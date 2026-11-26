@@ -1,6 +1,7 @@
 """Runda 3: `protejat` pe foldere mari fără conținutul în memorie (M1) și plannerul reluat după ce Meta i-a
 modificat sau scos un nod (M2)."""
 import tracemalloc
+from pathlib import Path
 
 import yaml
 
@@ -140,3 +141,25 @@ def test_m1_nodurile_care_difera_doar_prin_majuscule_au_copii_separate(m):
     m.scrie([nd("n")])
     R = graf.Rulare(m.gfile, descopera=False)
     assert R.dir_instantaneu("Build").name.lower() != R.dir_instantaneu("build").name.lower()
+
+
+# ---------- revizia 2 pe diff ----------
+def test_m1_cu_graf_yaml_in_folderul_rularii_protejat_tot_ocroteste(m):
+    """`graf.yaml` direct în folderul rulării: `_graf` (gd) e chiar folderul rulării, deci nu se poate sări întreg."""
+    (m.dir / "a.txt").write_text("a\n", encoding="utf-8")
+    g = m.dir / "graf.yaml"
+    g.write_text(yaml.safe_dump({"rulare": {"nume": "t", "dir": str(m.dir), "echipa": [], "meta": "niciodata"},
+                                 "noduri": [nd("n")]}), encoding="utf-8")
+    R = graf.Rulare(g, descopera=False)
+    assert R.gd == R.dir
+    for _ in range(2):
+        assert sorted(R.instantaneu({"id": "n", "protejat": ["a.txt", "**/*.txt"]})) == ["a.txt"]
+
+
+def test_m1_un_glob_cu_puncte_nu_scrie_copia_in_afara_folderului_ei(m):
+    (m.dir.parent / "afara.txt").write_text("x\n", encoding="utf-8")
+    m.scrie([nd("n")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    copie = R.instantaneu({"id": "n", "protejat": ["../afara.txt"]})
+    baza = R.dir_instantaneu("n").resolve()
+    assert copie and all(baza in Path(v).resolve().parents for v in copie.values())

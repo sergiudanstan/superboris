@@ -2116,13 +2116,14 @@ class Rulare:
             else:
                 folder = False
             for p in self.dir.glob(g):
-                # nicio intrare nu ia starea runner-ului (`_graf`, unde stă și copia: `**/*` s-ar copia în ea la
-                # nesfârșit); folderul întreg nu ia nici cache-ul de unelte (ca la R5)
-                if self.gd in p.parents or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
+                # nicio intrare nu ia copiile (`**/*` s-ar copia în ele la nesfârșit) și nici starea runner-ului, când
+                # `_graf` e un subfolder al rulării; folderul întreg nu ia nici cache-ul de unelte (ca la R5)
+                if baza.parent in p.parents or (self.gd != self.dir and self.gd in p.parents) \
+                        or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
                     continue
                 rel = cale(p.relative_to(self.dir))
                 if p.is_file() and rel not in copie:
-                    copie[rel] = baza / rel
+                    copie[rel] = baza / str(len(copie))  # numerotată: `rel` poate avea `..`
                     copie[rel].parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(p, copie[rel])
         return copie
