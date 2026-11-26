@@ -30,7 +30,7 @@ arată lățimea grafului și concurența măsurată. Totul merge identic pe mac
     testele unui modul execută cod din altul. Testele de integrare (pagina peste cinematică) stau la nodul care
     consumă și depind de modulul consumat;
   - **muchie = fișier:** pentru fiecare `depinde_de`, nodul trece în `intrari` un fișier al dependenței. Fără fișier,
-    ambele noduri primesc aceeași `resursa` (gpu, licență CAD, port). `intrari` nu se inventează;
+    ambele noduri primesc aceeași resursă în `resurse` (gpu, licență CAD, port). `intrari` nu se inventează;
   - `critic: 2` doar la nodul de teste cu cel mai mare cost al greșelii; lățimea unui nivel ≤ `max_taburi`.
 - `SKILL.md`, pasul 1, înainte de „Apoi `graf.py run`”: Claude rulează `graf.py valideaza <graf.yaml>` și repară
   erorile. Un avertisment „graf lanț” sau „poate fi împărțit” fie se rezolvă, fie primește motivul în `decizii.md`.
@@ -70,7 +70,7 @@ Funcția `probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, 
   - `protejat` al unuia suprapus cu `iesiri` ale celuilalt → eroare (incidentul fanuc din 22.11);
   - aceeași resursă → eroare: trebuie legate cu `depinde_de`.
 - **Avertismente de formă (regula 3):**
-  - **graf lanț:** ≥ 3 noduri, lățimea maximă 1 și cel puțin o muchie care nu e scriere comună sau resursă comună;
+  - **graf lanț:** ≥ 3 noduri de lucru (fără cele din `exceptii`), lățimea maximă 1 și cel puțin o muchie care nu e scriere comună sau resursă comună;
   - **poate fi împărțit:** un nod `T` are doi dependenți neordonați ale căror `intrari` folosesc părți nevide și
     disjuncte din `iesiri(T)`. Mesajul spune ce citește fiecare;
   - lățimea maximă > `max_taburi`.
@@ -87,7 +87,8 @@ Unde se folosește:
   - **fragmentul**, altfel (ca azi, cu plannerul = `f.stem`): `tot` refăcut, `noi` = nodurile fragmentului,
     `exceptii = {f.stem}` ∪ plannerii, `strict=True`.
 
-  Erorile dau `INVALID` (exit ≠ 0, fără traceback), iar avertismentele se tipăresc după „OK:”, cu exit 0.
+  Erorile dau `INVALID` (exit ≠ 0, fără traceback), împreună cu avertismentele, ca plannerul să vadă tot dintr-o
+  singură rulare. Fără erori, avertismentele se tipăresc după „OK:”, cu exit 0.
 - **La rulare** (helperul `forma(declanșator)`, într-un `try/except` care loghează `forma_eroare`): evenimentul
   `forma` se scrie după revizia planului și înainte de poarta de aprobare, după `adauga_graf_nou` (sub lock) și după
   `aplica_meta` cu schimbări. Conține lățimea și erorile și avertismentele, cu `strict=False`, iar `exceptii` sunt
@@ -95,7 +96,8 @@ Unde se folosește:
   `graf_propus.md` începe cu lățimea și avertismentele, ca utilizatorul să le vadă la aprobare.
 - **`aplica_meta`:** după `verifica_graf(tot)`, doar regula 2 (siguranța), pe perechile care ating nodurile adăugate
   sau modificate de decizie. O eroare → `ValueError`, adică `meta_decizie_invalida`, ca la orice decizie invalidă.
-  Regula 1 nu se aplică la Meta, ca rulările vechi reluate să nu-și piardă deciziile.
+  Regula 1 nu se aplică la Meta, ca rulările vechi reluate să nu-și piardă deciziile. Se resping doar hazardurile
+  noi: unul care exista deja în graful dinainte (fanuc) nu blochează un `reia` simplu.
 
 ### S3. Măsura în retro
 
@@ -103,7 +105,7 @@ Funcția pură `concurenta(evenimente, ids)` lucrează pe ordinea liniilor din j
 dă doar ponderea de timp:
 
 - **Segmentul:** se deschide la primul `start` cu `nod.split('~')[0] == id` după verdictul anterior și se închide la
-  următorul `aprobat`/`esuat` cu `nod == id`.
+  următorul `aprobat`/`esuat`/`eroare` cu `nod == id` (`eroare` = nodul a căzut cu excepție).
 - **Evenimentul nou `pornire`** (scris la începutul fiecărui `run()`) închide toate segmentele deschise. Intervalul
   dinaintea lui nu se socotește activ, ca timpul mort al unui runner oprit să nu intre în calcul.
 - **Rezultatul:** `minute_nod` (suma segmentelor), `minute_activ` (timpul cu ≥ 1 segment deschis),
@@ -194,11 +196,13 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 
 ### De făcut (în ordine)
 
-1. [ ] S2 + S3 + S4 în `graf.py`, cu testele întâi (pică înainte, trec după), în `graf/tests/test_paralelism.py`.
-2. [ ] S1 în `planner_extra.md`, `SKILL.md`, `brief_meta.md`, `graf_exemplu.yaml`, `README.md`.
-3. [ ] Verificare: suita întreagă (și cu PATH-ul obișnuit), cele 17 grafuri cu noduri (pe copii), perturbări,
-       consecvența documentației; reparațiile găsite.
-4. [ ] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md`.
+1. [x] S2 + S3 + S4 în `graf.py`, cu testele întâi, în `graf/tests/test_paralelism.py` (89 de cazuri; pe codul vechi
+       picau 75 din 76 la prima versiune a fișierului).
+2. [x] S1 în `planner_extra.md`, `SKILL.md`, `brief_meta.md`, `graf_exemplu.yaml`, `README.md`.
+3. [x] Verificare: 3 lentile (12 constatări: 10 reparate cu test, 1 respinsă), critic de completitudine, apoi eu:
+       aliasurile de cale în ambele sensuri și avertismentele lângă erori (fiecare cu test care a picat întâi), C8 pe
+       copii, suita pe 3 interpretoare.
+4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat).
 5. [ ] Commit-urile de cod, push.
 6. [ ] Revizie independentă (subagent nou, doar diff-ul), reparații, raportul `Revizuit: <sha>` pe PR.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
@@ -231,3 +235,12 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 - 2026-11-26 14:49 — PR draft #23 deschis (commit-ul cu jurnalul și regulile).
 - 2026-11-26 14:57 — revizia specificației: 3 lentile, 28 de observații (4 blocante), fără erori de agent.
 - 2026-11-26 15:05 — specificația v2 + criteriile C1–C14; utilizatorul cere să meargă pe Windows și pe Mac.
+- 2026-11-26 15:12 — commit 7eea7e2 (specificația v2) urcat; implementarea pornită ca workflow `wf_656911b6-d2c`:
+  cod + text în paralel, 3 verificatori, reparații, critic de completitudine.
+- 2026-11-26 15:28 — workflow-ul încheiat: 7 agenți, fără erori; implementare + 12 constatări de verificare.
+- 2026-11-26 15:40 — reparațiile mele: `norm` cu aliasuri în ambele sensuri, avertismentele tipărite și lângă erori,
+  justificarea avertismentelor fără `decizii.md` pe fluxul fără analiză. C8 pe copii: 29 de cazuri, 0 excepții, erori
+  doar „fără `intrari`” + cele 3 hazarduri reale de la fanuc; perturbarea five-bar întoarce rezultatul. Concurența pe
+  jurnale reale: fanuc 1,31 (maximă 3), five-bar 1,16. Suita: 435 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 și
+  3.13 în PATH) și 3.14. Corectură: cifra 1,12 pentru fanuc, spusă de mine utilizatorului din revizie, nu se reproduce;
+  măsura nouă dă 1,31 pe jurnalul vechi, fără marcaje `pornire`.
