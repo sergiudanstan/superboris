@@ -456,17 +456,20 @@ def test_alta_eroare_de_pornire_nu_se_reincearca(m, monkeypatch):
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and m.fals.erori_start["lent"] == []
 
 
-# ---------- primul prompt pierdut de un agent abia pornit se retrimite repede ----------
-def test_primul_prompt_pierdut_se_retrimite_in_20_de_secunde(m):
+# ---------- sarcina nu se retrimite niciodată (skill-ul oficial herdr, 26.11.2026) ----------
+def test_promptul_pierdut_nu_se_retrimite_iar_sarcina_se_preda(m):
+    """Skill-ul oficial herdr: un prompt care nu pare să fi ajuns nu se trimite din nou orbește. Agentul care n-a
+    lucrat deloc e „tăcut”, iar sarcina trece la următorul din lanț."""
     m.fals.pierd_primul = {"slab"}
     m.scrie([dict(A, critic=0)])
     assert m.run() == 0
-    assert m.stare()["noduri"]["a"]["agent_final"] == "slab" and not m.ev("predare")
+    assert m.fals.brieful("builder", "a") == ["a.1.md"]          # slab l-a pierdut; „mediu” l-a primit la predare
+    assert [(e["de_la"], e["motiv"]) for e in m.ev("predare")] == [("slab", "tacut")]
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu"
 
 
-def test_retrimiterea_vine_inaintea_ghiontului_de_la_90_de_secunde(m):
-    """Așteptarea e chemată direct, într-un singur fir: ceasul virtual e comun tuturor firelor, deci timpul
-    unei rulări întregi depinde și de bucla planificatorului (testul vechi pica pe o mașină încărcată)."""
+def test_agentul_care_n_a_lucrat_deloc_nu_primeste_nici_ghiontul(m):
+    """Așteptarea e chemată direct, într-un singur fir: ceasul virtual e comun tuturor firelor."""
     m.fals.pierd_primul = {"slab"}
     m.scrie([dict(A, critic=0)])
     R = graf.Rulare(m.gfile)
@@ -474,23 +477,44 @@ def test_retrimiterea_vine_inaintea_ghiontului_de_la_90_de_secunde(m):
     brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
     R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")   # agentul îl pierde
     t0 = m.ceas.time()
-    assert R.asteapta(pane, "slab", gata, 0, brief)[0] == "gata"
-    assert m.ceas.time() - t0 < 60        # înainte: abia ghiontul de la 90 s îl trezea
+    assert R.asteapta(pane, "slab", gata, 0)[0] == "tacut"
+    assert 90 <= m.ceas.time() - t0 < 120                    # nicio retrimitere la 20 s, niciun ghiont la 90 s
+    assert m.fals.comenzi == []
 
 
-def test_retrimiterea_nu_se_lasa_pacalita_de_ecranul_de_pornire(m):
-    """Pe viu (24.11.2026): ecranul lui grok se mai mișca după pornire, deci „nu s-a mișcat nimic în 20 s” era
-    fals și promptul pierdut aștepta ghiontul de la 90 s. Dacă herdr spune că agentul n-a lucrat deloc, se retrimite."""
+def test_ecranul_de_pornire_care_se_misca_nu_tine_loc_de_lucru(m):
+    """Pe viu (24.11.2026): ecranul lui grok se mai mișca după pornire. Când herdr îl vede idle și n-a fost văzut
+    lucrând, e tăcut, oricât s-ar mișca ecranul; nu primește ghiontul, care e doar pentru cine a lucrat."""
     m.fals.pierd_primul, m.fals.ecran_miscator = {"slab"}, {"slab"}
     m.fals.stare_agent["slab"] = "idle"
     m.scrie([dict(A, critic=0)])
     R = graf.Rulare(m.gfile)
     pane, _ = R.porneste("slab", "slab · a")
     brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
-    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")   # agentul îl pierde
-    t0 = m.ceas.time()
-    assert R.asteapta(pane, "slab", gata, 0, brief)[0] == "gata"
-    assert m.ceas.time() - t0 < 60
+    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")
+    assert R.asteapta(pane, "slab", gata, 0)[0] == "tacut"
+    assert m.fals.comenzi == []
+
+
+def test_agentul_vazut_lucrand_primeste_un_singur_ghiont_fara_sarcina(m):
+    m.fals.tacuti = {"slab"}
+    m.scrie([dict(A, critic=0)])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("slab", "slab · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "slab", f"Citește și execută integral sarcina din {brief}.")
+    citiri, orig = [0], m.fals._apel
+
+    def apel(a):                                            # ecranul se mișcă la primele citiri: a lucrat
+        if a[:2] == ("pane", "read") and citiri[0] < 3:
+            citiri[0] += 1
+            m.fals.panouri[pane]["text"] += "lucrez..."
+        return orig(a)
+
+    m.fals._apel = apel
+    assert R.asteapta(pane, "slab", gata, 0)[0] == "tacut"
+    assert len(m.fals.comenzi) == 1 and "creează fișierul" in m.fals.comenzi[0][1]
+    assert str(brief) not in m.fals.comenzi[0][1]             # ghiontul nu retrimite sarcina
 
 
 # ====================== găsite la revizia adversarială a ramurii ======================

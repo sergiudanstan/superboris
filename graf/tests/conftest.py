@@ -104,6 +104,7 @@ class HerdrFals:
         self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
         self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
         self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
+        self.fara_activitate = set()  # agenți la care `agent prompt --wait` dă agent_prompt_stalled (promptul ajunge)
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
@@ -118,10 +119,12 @@ class HerdrFals:
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
         self.retine = None       # funcție(ctx) -> True cât timp răspunsul la acel prompt trebuie ținut pe loc
         self._retinute = []      # (ctx, răspunde) pentru răspunsurile ținute; se dau la primul apel herdr de după
+        self.apeluri = []        # argumentele fiecărui apel herdr, în ordine
 
     # ----- protocolul herdr -----
     def __call__(self, *a, raw=False, check=True):
         with self.l:
+            self.apeluri.append(a)
             r = self._apel(a)
             for x in [x for x in self._retinute if not self.retine(x[0])]:
                 self._retinute.remove(x)
@@ -133,6 +136,15 @@ class HerdrFals:
 
     def _apel(self, a):
         c = a[:2]
+        if c in (("agent", "read"), ("agent", "get"), ("agent", "send-keys")):
+            # ca herdr: comenzile `agent` cer un agent în panou; altfel sunt cele de panou
+            if a[2] in self.morti or a[2] in self.iesiti:
+                raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
+            r = self._apel(("pane",) + a[1:])
+            return {"agent": r["pane"]} if c[1] == "get" else r
+        if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.fara_activitate:
+            self._prompt(self.panouri[a[2]], a[3])
+            raise RuntimeError('herdr: {"error":{"code":"agent_prompt_stalled","message":"no agent activity"}}')
         if c == ("tab", "create"):
             self.n += 1
             tab, pane, label = f"wT:t{self.n}", f"wT:p{self.n}", self._opt(a, "--label")
@@ -171,6 +183,8 @@ class HerdrFals:
             raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
         if c == ("pane", "run"):
             p = self.panouri[a[2]]
+            if a[3].startswith("unalias "):  # comandă de shell dinaintea lui `agent start`: nu pornește nimic
+                return ""
             if not p["pornit"]:
                 p["pornit"] = True  # prima comandă e pornirea agentului
                 p["comanda"] = a[3]
@@ -221,8 +235,6 @@ class HerdrFals:
         if p["agent"] in self.pierd_primul:
             self.pierd_primul.discard(p["agent"])
             return
-        if "Dacă nu ai primit încă sarcina" in text and p.get("primit"):
-            return  # ghiont către un agent care are deja sarcina
         p["primit"] = True
         p.pop("stare", None)     # o sarcină nouă: agentul lucrează din nou
         bp = Path(m[1])

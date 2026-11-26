@@ -111,11 +111,12 @@ def test_tasta_de_oprire_vine_din_agenti_yaml(m):
 
 
 # ---------- limita numără timpul lucrat, nu timpul de la trimiterea sarcinii (văzut pe viu, 24.11.2026) ----------
-def test_un_prompt_pierdut_nu_se_scade_din_timpul_criticului(m):
-    """Pe viu: grok a pierdut primul prompt, a început abia după ghiont și a fost oprit după 5 secunde de lucru."""
+def test_criticul_care_a_pierdut_promptul_e_tacut_nu_lent(m):
+    """Pe viu (24.11.2026): grok a pierdut primul prompt. Sarcina nu se retrimite (skill-ul oficial herdr): criticul
+    care n-a lucrat deloc e „tăcut”, iar critica trece la altul; timpul în care a stat nu-l face „lent”."""
     m.fals.pierd_primul = {"mediu"}
-    tine(m, "mediu", "critic", 290)                         # lucrează 290 s de la primirea sarcinii: sub limita de 300
-    assert ruleaza(m) == ([], ["mediu"])
+    tine(m, "mediu", "critic", 290)
+    assert ruleaza(m) == ([("a~critic0", "mediu", "tacut")], ["tare"])
 
 
 def test_asteptarea_fara_lucru_nu_se_numara(m):
