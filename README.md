@@ -1,5 +1,7 @@
 # superboris
 
+> **In English, briefly:** two Claude Code skills that run a task as a graph of LLM agents from several model families (OpenAI codex, Gemini, Grok, Mistral, Qwen, DeepSeek, Claude) in herdr terminal tabs. An analyst team writes the analysis first, Claude writes the plan, and the runner executes each node as a loop of builder → deterministic check → critics from a different model family → escalation to a stronger model. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
+
 Două skill-uri pentru Claude Code care rulează o sarcină ca graf de agenți LLM în taburi herdr:
 
 - **`graf/`** — motorul. `scripts/graf.py` deschide singur taburi cu agenți din mai multe familii de model (codex, grok, agy/Gemini, opencode, qwen, vibe/Mistral, claude) și rulează pe fiecare nod bucla builder → verificare deterministă → critici din altă familie → escaladare la un model mai puternic.
@@ -106,7 +108,7 @@ Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu de
 
 ## CI și versiuni
 
-`.github/workflows/ci.yml` rulează testele (Python 3.13; 3.14 fără a bloca merge-ul), verificarea că `plugin.json` și `CHANGELOG.md` au aceeași versiune și un job `security audit` (`pip-audit` pe `.github/requirements-ci.lock`, cu hash-uri, plus `zizmor` pe workflow-uri). La o etichetă `v*`, `release.yml` refuză publicarea dacă eticheta, manifestul și changelog-ul nu coincid, apoi creează release-ul GitHub cu o arhivă a sursei. Atestările de proveniență nu sunt disponibile pentru repo-uri private pe planul GitHub Free și nu se produc. Dependabot propune lunar actualizări grupate. Versionarea e SemVer; eticheta o pune `livrare.py` (vezi mai jos). Notă: Actions pe repo-uri private nu pornesc cât timp facturarea contului e blocată; verificările se rulează local.
+`.github/workflows/ci.yml` rulează testele (Python 3.13; 3.14 fără a bloca merge-ul), verificarea că `plugin.json` și `CHANGELOG.md` au aceeași versiune și un job `security audit` (`pip-audit` pe `.github/requirements-ci.lock`, cu hash-uri, plus `zizmor` pe workflow-uri). La o etichetă `v*`, `release.yml` refuză publicarea dacă eticheta, manifestul și changelog-ul nu coincid, apoi creează release-ul GitHub cu o arhivă a sursei. Atestările de proveniență nu sunt disponibile pentru repo-uri private pe planul GitHub Free și nu se produc. Dependabot propune lunar actualizări grupate. Versionarea e SemVer; eticheta o pune `livrare.py` (vezi mai jos). Notă: Actions pe repo-uri private nu pornesc cât timp facturarea contului e blocată, de aceea workflow-urile `CI` și `Release` sunt dezactivate (26.11.2026) și verificările se rulează local. După deblocare: `gh workflow enable CI && gh workflow enable Release`.
 
 Vezi și [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) și [CHANGELOG.md](CHANGELOG.md).
 
@@ -127,6 +129,7 @@ tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, ve
 .github/                 CI, release, Dependabot, lock-ul cu hash-uri
 docs/REFERINTE.md        ce a spus Boris Cherny, ce nu a spus, practicile din spatele metodei
 docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat de la v0.2 încoace
+docs/JURNAL_*.md         jurnalele de lucru ale schimbărilor mari (arhivă după livrare)
 ```
 
 `graf/stare_agenti.json`, `graf/modele_descoperite.json` și `graf/echipe.json` sunt stare de rulare și nu intră în git. Regulile învățate de Meta-Agent (`graf/templates/reguli_*.md`) intră: se comit după rulări.
