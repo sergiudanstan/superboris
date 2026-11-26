@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.22] - 2026-11-26
+
+Recursive learning for Claude Code sessions and for superboris runs, as a third skill (`invatare/`, standard
+library only, macOS and Windows). 0.2.21 is PR #33.
+
+### Added
+- A lesson registry (`~/.claude/invatare/registru.jsonl`, append-only events under a portable lock) with four
+  destinations: `~/CLAUDE.md` `#lessons`, the auto-memory directory (feedback memories + index), superboris learned
+  rules, and the learning procedure itself (`invatare/SKILL.md`, "Lecții despre învățare").
+- An escalation ladder: a lesson broken a second time goes from text to a mandatory procedure step, then to a hook
+  or test; steps 2 and 3 only with the user's approval. A level-3 lesson broken again needs a repair.
+- Measurement: sessions (exposure), retro outcomes per marker (precision) and the effect of each escalation; when a
+  marker is mostly wrong or an escalation does not help, `stare` proposes a lesson about the learning procedure.
+- A `Stop` hook that finds the user's corrections (markers chosen from real transcripts), own mistakes and refused
+  actions, and asks for a short retro in the same session; weaker signals queue and are handed over at the next
+  prompt (`UserPromptSubmit` hook). A `SessionStart` hook records exposure and reminds what needs escalating, at
+  most once a day. Graf worker sessions are excluded (`INVATARE_OPRIT=1`, set by graf.py when it starts agents).
+- `importa` links the existing lessons (`#lessons`, feedback memories, learned rules) to the registry without
+  touching the files.
+
+### Security
+- `~/CLAUDE.md` only takes lessons from a correction the `Stop` hook saw in a message the user typed in the
+  current session (`--sesiune`, checked against `CLAUDE_CODE_SESSION_ID`), within 6 hours, and each correction
+  authorizes a single lesson (the `adauga` event records which one). Text from tools or web pages cannot get there
+  by being declared a correction. An explicit request in chat ("pune-o în CLAUDE.md") counts as such a message.
+  The lesson's wording is not tied to the correction's, so a model misled during the retro could still spend that
+  one authorization; the correction's quote stays next to the lesson in the registry. It is a procedural barrier,
+  not a security boundary: a model with shell access can write the hook's session state itself.
+- `reguli_securitate.md` stays hand-written: the registry refuses `superboris:securitate`.
+
+### Changed
+- The Meta-Agent no longer duplicates a learned rule: a rule that comes back (similarity >= 0.15 to a rule of the
+  same role, the threshold of the rules report) is recorded as a broken lesson; matching and writing hold their own
+  lock, so two Meta nodes with the same rule write it once.
+- `graf.py reguli` uses the same similarity as the registry.
+
 ## [0.2.21] - 2026-11-26
 
 ### Changed

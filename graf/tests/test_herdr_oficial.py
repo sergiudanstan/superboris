@@ -25,6 +25,7 @@ def test_agy_din_agenti_yaml_porneste_prin_herdr_nu_ca_tui():
 
 def test_agy_porneste_cu_agent_start_dupa_ce_aliasul_e_scos(m, monkeypatch):
     """Pe viu: aliasul `agy` (wrapper-ul agy_click.py) punea agy sub Python și `agent start` expira."""
+    monkeypatch.setenv("SHELL", "/bin/zsh")
     monkeypatch.setattr(graf, "WINDOWS", False)
     m.agenti(agenti={"agyt": AGY})
     m.scrie([A])
@@ -32,7 +33,7 @@ def test_agy_porneste_cu_agent_start_dupa_ce_aliasul_e_scos(m, monkeypatch):
     pane, _ = R.porneste("agyt", "agyt · a")
     pornire = [a[:3] for a in m.fals.apeluri if a[:2] in (("pane", "run"), ("agent", "start"))]
     assert pornire == [("pane", "run", pane), ("agent", "start", pornire[1][2])]
-    assert apeluri(m, "pane", "run")[0][3] == "unalias agy 2>/dev/null"
+    assert apeluri(m, "pane", "run")[0][3] == "unalias agy 2>/dev/null; export INVATARE_OPRIT=1"
     start = apeluri(m, "agent", "start")[0]
     assert start[start.index("--kind") + 1] == "agy" and start[start.index("--") + 1:] == ("--model", "x")
 
