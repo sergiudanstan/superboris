@@ -2088,8 +2088,10 @@ class Rulare:
         return sorted(gasite)[:20]
 
     def dir_instantaneu(self, nid):
-        """Folderul copiei lui `protejat` pentru nodul `nid`; id-ul (scris și de planner) nu poate ieși din `_graf`."""
-        return self.gd / "instantanee" / "".join(c if c.isalnum() or c in "-_" else "_" for c in str(nid))
+        """Folderul copiei lui `protejat` pentru nodul `nid`; id-ul (scris și de planner) nu poate ieși din `_graf`, iar
+        sufixul din amprentă desparte `Build` de `build` pe un disc fără majuscule (APFS, NTFS)."""
+        nume = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(nid))
+        return self.gd / "instantanee" / f"{nume}-{hashlib.sha1(str(nid).encode()).hexdigest()[:8]}"
 
     def instantaneu(self, n):
         """Copia fișierelor din `protejat` (glob-uri relative la dir), luată înainte ca builderul să lucreze. O intrare
@@ -2104,8 +2106,9 @@ class Rulare:
             else:
                 folder = False
             for p in self.dir.glob(g):
-                # folderul întreg nu ia starea runner-ului (`_graf`) și nici cache-ul de unelte (ca la R5)
-                if folder and (self.gd in p.parents or self.FARA_RAPORT & set(p.relative_to(self.dir).parts)):
+                # nicio intrare nu ia starea runner-ului (`_graf`, unde stă și copia: `**/*` s-ar copia în ea la
+                # nesfârșit); folderul întreg nu ia nici cache-ul de unelte (ca la R5)
+                if self.gd in p.parents or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
                     continue
                 rel = cale(p.relative_to(self.dir))
                 if p.is_file() and rel not in copie:

@@ -122,3 +122,21 @@ def test_m2_pe_viu_meta_modifica_x_si_reia_plannerul(m):
     st = m.stare()
     assert {i: st["noduri"][i]["status"] for i in ("plan", "x", "y")} == {"plan": "aprobat", "x": "aprobat", "y": "aprobat"}
     assert next(n for n in st["noduri_extra"] if n["id"] == "x")["brief"] == "Varianta lui Meta."
+
+
+# ---------- revizia 1 pe diff ----------
+def test_m1_globul_recursiv_nu_ia_copia_si_nici_starea_runner_ului(m):
+    (m.dir / "a.txt").write_text("a\n", encoding="utf-8")
+    (m.dir / "sub").mkdir()
+    (m.dir / "sub" / "b.txt").write_text("b\n", encoding="utf-8")
+    m.scrie([nd("n")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    (m.gd / "x.txt").write_text("starea runner-ului\n", encoding="utf-8")
+    for _ in range(2):                    # a doua oară, copia primei runde există deja sub `_graf`
+        assert sorted(R.instantaneu({"id": "n", "protejat": ["**/*.txt"]})) == ["a.txt", "sub/b.txt"]
+
+
+def test_m1_nodurile_care_difera_doar_prin_majuscule_au_copii_separate(m):
+    m.scrie([nd("n")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    assert R.dir_instantaneu("Build").name.lower() != R.dir_instantaneu("build").name.lower()
