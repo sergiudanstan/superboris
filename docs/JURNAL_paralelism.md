@@ -1,4 +1,4 @@
-# Jurnal de lucru — paralelism în planuri (v0.2.13)
+# Jurnal de lucru — paralelism în planuri (v0.2.14)
 
 Ramura `paralelism-plan`, worktree `~/code/superboris-paralelism`. Fișierul ăsta ține ținta, criteriile, ce e făcut și ce
 rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
@@ -174,7 +174,7 @@ Respinse sau amânate:
 | C10 | Evenimentul `forma` după revizia planului, după `graf_nou` și după `aplica_meta`; `graf_propus.md` începe cu lățimea; criticii planului primesc raportul; `intrari` în `plan_efectiv.yaml`; Meta cu scriere comună → `meta_decizie_invalida` | teste |
 | C11 | `graf_exemplu.yaml` trece prin `valideaza` fără avertismente; numele `intrari` și `resurse` apar în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`, `brief_meta.md` și `CAMPURI_NOD` | test mecanic |
 | C12 | S4: suita trece și cu `python3` din PATH = Homebrew 3.15 fără PyYAML (azi pică 8 teste) | suita rulată cu PATH-ul obișnuit |
-| C13 | Versiunea 0.2.13 (după 0.2.11 și 0.2.12 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
+| C13 | Versiunea 0.2.14 (după 0.2.11, 0.2.12 și 0.2.13 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
 | C14 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi și verde | `gh release view`, `git -C ~/code/superboris log -1`, suita din copia instalată |
 
 Netestabil aici: o rulare pe Windows real. Testele simulează căile de Windows; proba pe o mașină Windows rămâne
@@ -213,9 +213,9 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-9. [ ] Release pe GitHub pe eticheta v0.2.13, cu arhiva.
+9. [ ] Release pe GitHub pe eticheta v0.2.14, cu arhiva.
 10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
-        release) și au dovada în PR #23, în release-ul v0.2.13 și în raportul final din conversație.
+        release) și au dovada în PR #23, în release-ul v0.2.14 și în raportul final din conversație.
 
 ### Reverificare finală (26.11, 15:55, pe 42e69a0)
 
@@ -263,46 +263,55 @@ arăta în `retro.md`, la rândul „Paralelism”).
 
 ## Jurnal cronologic
 
-- 2026-11-26 14:46 — worktree creat, regulile învățate aplicate, jurnalul scris.
-- 2026-11-26 14:49 — PR draft #23 deschis (commit-ul cu jurnalul și regulile).
-- 2026-11-26 14:57 — revizia specificației: 3 lentile, 28 de observații (4 blocante), fără erori de agent.
-- 2026-11-26 15:05 — specificația v2 + criteriile C1–C14; utilizatorul cere să meargă pe Windows și pe Mac.
-- 2026-11-26 15:12 — commit 7eea7e2 (specificația v2) urcat; implementarea pornită ca workflow `wf_656911b6-d2c`:
+Orele sunt cele ale commit-urilor și ale rezultatelor agenților. Până la 16:00, intrările de după 15:00 aveau ore
+estimate, nu citite de pe ceas (unele până la 17:20); au fost corectate pe 26.11, la 16:01.
+
+- 2026-11-26 14:47 — worktree creat, regulile învățate aplicate, jurnalul scris.
+- 2026-11-26 14:48 — PR draft #23 deschis (commit-ul cu jurnalul și regulile).
+- 2026-11-26 14:56 — revizia specificației: 3 lentile, 28 de observații (4 blocante), fără erori de agent.
+- 2026-11-26 15:02 — specificația v2 + criteriile C1–C14; utilizatorul cere să meargă pe Windows și pe Mac.
+- 2026-11-26 15:03 — commit 7eea7e2 (specificația v2) urcat; implementarea pornită ca workflow `wf_656911b6-d2c`:
   cod + text în paralel, 3 verificatori, reparații, critic de completitudine.
-- 2026-11-26 15:28 — workflow-ul încheiat: 7 agenți, fără erori; implementare + 12 constatări de verificare.
-- 2026-11-26 15:40 — reparațiile mele: `norm` cu aliasuri în ambele sensuri, avertismentele tipărite și lângă erori,
+- 2026-11-26 ~15:19 — workflow-ul încheiat: 7 agenți, fără erori; implementare + 12 constatări de verificare.
+- 2026-11-26 15:19–15:25 — reparațiile mele: `norm` cu aliasuri în ambele sensuri, avertismentele tipărite și lângă erori,
   justificarea avertismentelor fără `decizii.md` pe fluxul fără analiză. C8 pe copii: 29 de cazuri, 0 excepții, erori
   doar „fără `intrari`” + cele 3 hazarduri reale de la fanuc; perturbarea five-bar întoarce rezultatul. Concurența pe
   jurnale reale: fanuc 1,31 (maximă 3), five-bar 1,16. Suita: 435 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 și
   3.13 în PATH) și 3.14. Corectură: cifra 1,12 pentru fanuc, spusă de mine utilizatorului din revizie, nu se reproduce;
   măsura nouă dă 1,31 pe jurnalul vechi, fără marcaje `pornire`.
-- 2026-11-26 15:50 — revizie independentă, runda 1, pe 42e69a0: „se poate face merge”, 7 observații minore,
+- 2026-11-26 15:27 — revizie independentă, runda 1, pe 42e69a0: „se poate face merge”, 7 observații minore,
   respinse cu motiv după verificare pe cod.
-- 2026-11-26 15:55 — reverificare finală C1–C12 (tabelul de mai sus); jurnalul încheiat; urmează runda 2 a reviziei.
-- 2026-11-26 16:10 — revizie independentă, runda 2, pe c3a25ff: un defect real (glob × glob), reparat cu test; la
+- 2026-11-26 15:29 — reverificare finală C1–C12 (tabelul de mai sus); jurnalul încheiat; urmează runda 2 a reviziei.
+- 2026-11-26 15:31–15:35 — revizie independentă, runda 2, pe c3a25ff: un defect real (glob × glob), reparat cu test; la
   reparație, primul fix dădea fals-pozitiv `src/*.py` × `src/*.js` (prins de același test), corectat. Suita: 445
   trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și 3.14; C8 refăcut pe copii, aceleași rezultate.
-- 2026-11-26 16:25 — revizie independentă, runda 3, pe 4ee454e: blocant — `main` a avansat cu PR #21 (0.2.11,
+- 2026-11-26 15:39 — revizie independentă, runda 3, pe 4ee454e: blocant — `main` a avansat cu PR #21 (0.2.11,
   îmbinat de altă sesiune în timpul rundei) și ramura intra în conflict în `graf.py` (aceleași trei comenzi
   generate, reparate și în `main` cu `python_curent`) și `plugin.json`. Plus două reale: folder literal × tipar
   (`web` × `*.html`) nevăzut ca suprapus și `valideaza` pe `graf.yaml` care crea foldere lângă el; două minore
   respinse (mascarea pe pereche la Meta, deja respinsă în runda 2; regulile învățate din PR).
-- 2026-11-26 16:40 — merge `origin/main` (fără rebase, fără force-push): păstrat `python_curent` din `main`, scos
+- 2026-11-26 15:45–15:47 — merge `origin/main` (fără rebase, fără force-push): păstrat `python_curent` din `main`, scos
   `python()`; versiunea 0.2.12 + intrare în `CHANGELOG.md` (cerută de `tests/test_versions.py` din `main`); cele două
   reparații, fiecare cu test care a picat întâi. Suita: 453 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și
   3.14; `check_versions.py`: OK. Mesajul commit-ului 4ee454e a pierdut textul dintre backtick-uri (interpretat de
   shell); rescrierea istoriei cu force-push a fost refuzată de clasificator, deci mesajul corect stă în raportul de pe PR.
-- 2026-11-26 16:55 — `main` a avansat iar: PR #22 (herdr-oficial, tot 0.2.12) îmbinat de altă sesiune. Al doilea
+- 2026-11-26 15:49 — `main` a avansat iar: PR #22 (herdr-oficial, tot 0.2.12) îmbinat de altă sesiune. Al doilea
   merge `origin/main`: conflicte doar în `CHANGELOG.md` și `docs/ANALIZA.md` (ambele cu o intrare 0.2.12); păstrată
   intrarea lor, a mea devine 0.2.13. Regulile învățate mutate de ambele ramuri apar o singură dată. Suita: 466
   trecute, 1 sărit, pe 3.13 și 3.14; `test_paralelism.py`: 104; `check_versions.py`: OK. Cerut sesiunii de audit
   (sara-a9) să nu îmbine #24 (Dependabot) până intră #23.
-- 2026-11-26 17:00 — văzut pe viu: hook-ul cuvântului magic activat de un mesaj între sesiuni (notat la „Găsite,
+- 2026-11-26 15:50 — văzut pe viu: hook-ul cuvântului magic activat de un mesaj între sesiuni (notat la „Găsite,
   nefăcute”); nu s-a pornit nimic.
-- 2026-11-26 17:20 — revizie independentă, runda 4, pe ceda597: niciun blocant; două goluri reale, reparate cu test
+- 2026-11-26 15:53–15:57 — revizie independentă, runda 4, pe ceda597: niciun blocant; două goluri reale, reparate cu test
   care a picat întâi: citirea fără muchie spre producător (`b` citește ce scrie `a` fără `depinde_de`, poarta zicea
   OK) și Meta respins lângă un nod deja aprobat; plus indicația de reparație în mesajul muchiei doar de ordine. Un
   test vechi al meu număra erorile (2) și a trecut la cele 4 erori anume. Respinse cu motiv: `*.py` × `Makefile`
   (prețul documentat), `iesiri` ca șir (comportament vechi), comentariul despre `restaureaza` (corect). Suita: 469
   trecute, 1 sărit, pe 3.13 și 3.14; C8 pe copii neschimbat. Actions nu rulează pe repo: facturarea contului
   blochează joburile („recent account payments have failed”), deci CI-ul și release.yml pică fără să pornească.
+- 2026-11-26 15:58 — revizie independentă, runda 5, pe 8f03a73: niciun blocant, 4 observații minore lăsate pentru
+  o rundă viitoare (lista e pe PR #23). Raportul `Revizuit: 8f03a73…` pus pe PR la 15:59.
+- 2026-11-26 16:00 — `livrare.py --proba` refuză: `main` avansase cu PR #25 (README, 0.2.13, îmbinat la 15:59 de
+  altă sesiune), deci versiunea și eticheta 0.2.13 erau luate. Al treilea merge `origin/main`: conflicte doar în
+  `CHANGELOG.md` și `docs/ANALIZA.md`; intrarea lor rămâne 0.2.13, a mea devine 0.2.14. Orele din cronologie,
+  estimate până acum, corectate după commit-uri.
