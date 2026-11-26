@@ -1,4 +1,4 @@
 pip-audit
-pytest>=8.0
+pytest>=9.2.0
 pyyaml
 zizmor
