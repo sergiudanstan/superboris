@@ -1,0 +1,4 @@
+pip-audit
+pytest>=8.0
+pyyaml
+zizmor

@@ -5,6 +5,8 @@ Două skill-uri pentru Claude Code care rulează o sarcină ca graf de agenți L
 - **`graf/`** — motorul. `scripts/graf.py` deschide singur taburi cu agenți din mai multe familii de model (codex, grok, agy/Gemini, opencode, qwen, vibe/Mistral, claude) și rulează pe fiecare nod bucla builder → verificare deterministă → critici din altă familie → escaladare la un model mai puternic.
 - **`superboris/`** — cuvântul magic. Un hook `UserPromptSubmit` activează metoda când scrii `superboris <sarcina>`, iar un mod colorează cuvântul în câmpul de scriere.
 
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e în `superboris/.claude-plugin/plugin.json`, istoricul în [CHANGELOG.md](CHANGELOG.md).
+
 ```mermaid
 flowchart LR
     S[superboris sarcina] --> AN[Analiști: cerințe, tehnic, risc]
@@ -54,10 +56,21 @@ Rezultatul unei rulări stă în `~/Downloads/<nume>/`, iar tot ce ține de rula
 ## Teste
 
 ```bash
-cd ~/code/superboris && python3 -m pytest -q
+cd ~/code/superboris
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r .github/requirements-ci.lock
+PATH="$PWD/.venv/bin:$PATH" python -B -m pytest
 ```
 
+`PATH` trebuie să înceapă cu venv-ul: comenzile de verificare ale runner-ului apelează `python3`, iar acela are nevoie de PyYAML (altfel testele analizei pică cu codul 2). Pe un Python care are deja PyYAML, `python3 -m pytest -q` ajunge.
+
 Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu deschid taburi și nu consumă cotă. Orice schimbare în `graf.py` sau în hook vine cu testul ei.
+
+## CI și versiuni
+
+`.github/workflows/ci.yml` rulează testele (Python 3.13; 3.14 fără a bloca merge-ul), verificarea că `plugin.json` și `CHANGELOG.md` au aceeași versiune și un job `security audit` (`pip-audit` pe `.github/requirements-ci.lock`, cu hash-uri, plus `zizmor` pe workflow-uri). La o etichetă `v*`, `release.yml` refuză publicarea dacă eticheta, manifestul și changelog-ul nu coincid, apoi creează release-ul GitHub cu o arhivă a sursei. Atestările de proveniență nu sunt disponibile pentru repo-uri private pe planul GitHub Free și nu se produc. Dependabot propune lunar actualizări grupate. Versionarea e SemVer; eticheta o pune `livrare.py` (vezi mai jos). Notă: Actions pe repo-uri private nu pornesc cât timp facturarea contului e blocată; verificările se rulează local.
+
+Vezi și [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) și [CHANGELOG.md](CHANGELOG.md).
 
 ## Livrare
 
@@ -72,7 +85,8 @@ graf/agenti.yaml         agenții și lanțurile pe tip de sarcină (slab → pu
 graf/templates/          briefuri, șabloanele analiștilor, regulile învățate (reguli_*.md)
 graf/tests/              rulări întregi cu herdr fals
 superboris/              SKILL.md, hook-ul, modul de culori
-tests/                   hook-ul, paritatea cu modul, install.sh
+tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea
+.github/                 CI, release, Dependabot, lock-ul cu hash-uri
 docs/REFERINTE.md        ce a spus Boris Cherny, ce nu a spus, practicile din spatele metodei
 docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat de la v0.2 încoace
 ```

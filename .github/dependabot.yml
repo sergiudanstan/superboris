@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # CI toolchain and the runner's one runtime dependency (PyYAML), hash-locked.
+  - package-ecosystem: pip
+    directory: /.github
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      python-deps:
+        patterns: ["*"]
+    labels: [dependencies]
+    commit-message:
+      prefix: "deps"
+
+  # Workflow actions are pinned to commit SHAs; Dependabot updates them while keeping the pin.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: "ci"

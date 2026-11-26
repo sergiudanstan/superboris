@@ -124,6 +124,12 @@ def cale(p):
     return Path(p).as_posix()
 
 
+def python_curent():
+    """Interpretorul care rulează runner-ul, pentru comenzile pe care le generează: `python3` din PATH poate fi
+    alt Python, fără PyYAML."""
+    return shlex.quote(cale(sys.executable))
+
+
 def cale_exe(exe):
     """Executabilul unui agent din agenti.yaml (~/.local/bin/agy). Dacă acolo nu e nimic, cel cu același nume din
     PATH: pe Windows agy și vibe se instalează în altă parte (agy în %LOCALAPPDATA%\\agy\\bin)."""
@@ -468,7 +474,7 @@ def graf_analiza(gfile):
     def nod(i, fisier, fel, agenti, **kw):
         f = ad / fisier
         return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
-                "verificare": f"{python()} {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
+                "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
                               + (f" --lentila {fel}" if fel != "sinteza" else ""),
                 "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
@@ -498,12 +504,6 @@ def model_din(args):
     for i, x in enumerate(args):
         if x in ("-m", "--model") and i + 1 < len(args):
             return args[i + 1]
-
-
-def python():
-    """Interpretorul cu care rulează graf.py, pentru comenzile generate: `python3` din PATH poate fi altul (pe macOS
-    3.15 fără PyYAML, pe Windows aliasul din WindowsApps)."""
-    return shlex.quote(cale(sys.executable or "python3"))
 
 
 # ---------- poarta de paralelism: fără efecte, pe date ----------
@@ -1623,7 +1623,7 @@ class Rulare:
         except RuntimeError:
             bash = ""
         return (f" Pe Windows verificările rulează în Git Bash{bash}, nu în PowerShell, cmd sau WSL: pe a unui nod o "
-                f"rulezi exact ca runner-ul cu `python3 \"{cale(SCRIPT)}\" verifica \"{cale(self.gfile)}\" "
+                f"rulezi exact ca runner-ul cu `{python_curent()} \"{cale(SCRIPT)}\" verifica \"{cale(self.gfile)}\" "
                 f"{nid or '<nod>'}`. Fișierele sunt UTF-8: în Windows PowerShell le citești cu "
                 "`Get-Content -Encoding UTF8`, iar livrabilele nu le scrii cu `>` sau `Out-File` (ies UTF-16).")
 
@@ -1649,7 +1649,7 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{python()} {shlex.quote(cale(SCRIPT))} valideaza "
+                                      VALIDEAZA=f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza "
                                                 f"{shlex.quote(cale(self.gd / 'graf_nou' / (nid + '.yaml')))}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -2447,7 +2447,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"{python()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
+                     "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = Rulare(gd / "graf.yaml")
