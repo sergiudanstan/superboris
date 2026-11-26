@@ -64,6 +64,12 @@ SISTEM = [  # text pe care nu l-a scris utilizatorul
     ('<pasted_content id="4e4d">\no recenzie\n</pasted_content id="4e4d">\n<pasted_content id="4e4d">\nSuperboris e solid.\n'
      '</pasted_content id="4e4d">\n\n altul zice', None),
     ('<pasted_content id="4e4d">\nun articol oarecare\n</pasted_content id="4e4d">\nsuperboris fă un rezumat din el', DA),
+    # raportul unui subagent ajunge ca prompt (văzut pe 26.11.2026: a activat metoda și a citit „fara aprobare”)
+    ('Another Claude session sent a message:\n<agent-message from="aa057164c7712f97b">\n[Subagent hand-back] '
+     "The text below is the final report.\n  Revizie: hook-ul superboris pornește fără aprobare.\n</agent-message>\n\n"
+     'That "other Claude session" is an agent working inside this same session.', None),
+    ('Another Claude session sent a message:\n<agent-message from="x">\n  superboris auto, bloc rămas neînchis', None),
+    ('<agent-message from="x">\n  raport\n</agent-message>\nsuperboris fă pasul următor', DA),
 ]
 
 
