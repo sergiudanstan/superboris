@@ -563,9 +563,14 @@ def _intersectie(p, q):
 
 def suprapuse(a, b):
     """Două căi normalizate (sau tipare) care pot fi același fișier: egale, `.` (tot), tipare care se intersectează
-    sau o cale fără `*`/`?` care e folderul celeilalte (`web` și `web/index.html` sau `web/*.html`). Un tipar nu e
-    tratat ca folder: altfel `src/*.py` și `src/*.js` s-ar suprapune prin `src/x.py/a.js`."""
-    folder = lambda x, y: not any(c in x for c in "*?") and y.startswith(x + "/")
+    sau o cale fără `*`/`?` care e folderul celeilalte (`web` și `web/index.html`, `web/*.html` sau `*.html`).
+    O cale literală fără punct în ultimul nume (`web`, `src/sub`) poate fi folder și față de un tipar; una cu punct
+    (`src/a.py`) e fișier. Un tipar nu e tratat ca folder: altfel `src/*.py` și `src/*.js` s-ar suprapune prin
+    `src/x.py/a.js`. Prețul prudenței: `Makefile` față de `*.py` iese suprapus."""
+    def folder(x, y):
+        if any(c in x for c in "*?"):
+            return False
+        return y.startswith(x + "/") or ("." not in x.rsplit("/", 1)[-1] and _intersectie(x + "/*", y))
     return a == b or "." in (a, b) or _intersectie(a, b) or folder(a, b) or folder(b, a)
 
 
@@ -2545,17 +2550,24 @@ def main(a):
         try:
             doc = yaml.safe_load(citeste_text(f))
             principal = f.name == "graf.yaml" or (isinstance(doc, dict) and "rulare" in doc)
-            R = Rulare(f if principal else f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
             if principal:
-                # graful principal: nodurile din yaml (cele de la planner vin la rulare); plannerii sunt excepții
-                R.verifica_graf(R.din_yaml)
-                if not R.din_yaml:
+                # graful principal, citit direct din yaml: validarea nu scrie nimic lângă el (`Rulare` ar crea
+                # briefs/, gata/, log/…); nodurile de la planner vin la rulare; plannerii sunt excepții
+                g = doc if isinstance(doc, dict) else {}
+                rul = g.get("rulare") or {}
+                dir_ = Path(os.path.expanduser(str(rul.get("dir", f.parent.parent)))).resolve()
+                din_yaml = {n["id"]: n for n in (g.get("noduri") or [])}
+                R = Rulare.__new__(Rulare)
+                R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+                R.verifica_graf(din_yaml)
+                if not din_yaml:
                     print("OK: 0 noduri (nodurile vin de la planner)")
                     sys.exit(0)
-                r = probleme_paralelism(R.din_yaml, R.dir, exceptii={i for i, n in R.din_yaml.items() if n.get("tip") == "planner"},
-                                        strict=True, max_taburi=R.max_taburi)
-                mesaj = f"OK: {len(R.din_yaml)} noduri valide: {list(R.din_yaml)}"
+                r = probleme_paralelism(din_yaml, dir_, exceptii={i for i, n in din_yaml.items() if n.get("tip") == "planner"},
+                                        strict=True, max_taburi=rul.get("max_taburi", 6))
+                mesaj = f"OK: {len(din_yaml)} noduri valide: {list(din_yaml)}"
             else:
+                R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
                 noi = R.fragment(f, f.stem)
                 fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
                 if fara:

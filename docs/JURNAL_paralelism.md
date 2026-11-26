@@ -1,4 +1,4 @@
-# Jurnal de lucru — paralelism în planuri (v0.2.10+10)
+# Jurnal de lucru — paralelism în planuri (v0.2.12)
 
 Ramura `paralelism-plan`, worktree `~/code/superboris-paralelism`. Fișierul ăsta ține ținta, criteriile, ce e făcut și ce
 rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
@@ -118,14 +118,10 @@ dă doar ponderea de timp:
 
 ### S4. Interpretorul din comenzile generate (macOS + Windows)
 
-Comenzile pe care le rulează runner-ul sau plannerul în shell (verificarea analiștilor `verifica_analiza`, comanda
-`VALIDEAZA` din brieful plannerului, verificarea nodului `plan` din `auto`) folosesc `shlex.quote(cale(sys.executable))`
-în loc de `python3`. Motivele:
-
-- pe macOS `python3` din PATH e azi 3.15 fără PyYAML;
-- pe Windows `python3` poate fi aliasul din WindowsApps (codul o spune deja la `bash_windows`).
-
-Nota pentru Windows din `pe_windows` și comenzile din `SKILL.md` rămân neschimbate în runda asta.
+Comenzile pe care le rulează runner-ul sau plannerul în shell (`verifica_analiza`, `VALIDEAZA`, nodul `plan` din
+`auto`) folosesc interpretorul runner-ului în loc de `python3` din PATH (pe macOS 3.15 fără PyYAML, pe Windows
+posibil aliasul din WindowsApps). **A intrat în `main` în paralel, prin PR #21 (0.2.11, `python_curent`)**; la
+merge s-a păstrat varianta din `main`, iar testele C12 din `test_paralelism.py` o acoperă și pe ea.
 
 ## Revizia specificației (26.11, 3 lentile independente, 28 de observații)
 
@@ -176,7 +172,7 @@ Respinse sau amânate:
 | C10 | Evenimentul `forma` după revizia planului, după `graf_nou` și după `aplica_meta`; `graf_propus.md` începe cu lățimea; criticii planului primesc raportul; `intrari` în `plan_efectiv.yaml`; Meta cu scriere comună → `meta_decizie_invalida` | teste |
 | C11 | `graf_exemplu.yaml` trece prin `valideaza` fără avertismente; numele `intrari` și `resurse` apar în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`, `brief_meta.md` și `CAMPURI_NOD` | test mecanic |
 | C12 | S4: suita trece și cu `python3` din PATH = Homebrew 3.15 fără PyYAML (azi pică 8 teste) | suita rulată cu PATH-ul obișnuit |
-| C13 | Versiunea 0.2.10+10, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
+| C13 | Versiunea 0.2.12 (după 0.2.11 din `main`), intrare în `CHANGELOG.md`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
 | C14 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi și verde | `gh release view`, `git -C ~/code/superboris log -1`, suita din copia instalată |
 
 Netestabil aici: o rulare pe Windows real. Testele simulează căile de Windows; proba pe o mașină Windows rămâne
@@ -203,7 +199,8 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 3. [x] Verificare: 3 lentile (12 constatări: 10 reparate cu test, 1 respinsă), critic de completitudine, apoi eu:
        aliasurile de cale în ambele sensuri și avertismentele lângă erori (fiecare cu test care a picat întâi), C8 pe
        copii, suita pe 3 interpretoare.
-4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat).
+4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat); după merge-ul lui `main`
+       (0.2.11, PR #21) versiunea a devenit 0.2.12, cu intrare în `CHANGELOG.md`.
 5. [x] Commit-urile de cod, push (2f01bb6 cod, f031c2e text, 42e69a0 versiune).
 6. [x] Revizie independentă, runda 1 (pe 42e69a0): „se poate face merge”, 0 defecte blocante, 7 observații minore,
        toate verificate pe cod și respinse cu motiv (lista e în comentariul de pe PR #23). Runda 2 (pe c3a25ff):
@@ -213,9 +210,9 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-9. [ ] Release pe GitHub pe eticheta v0.2.10+10, cu arhiva.
+9. [ ] Release pe GitHub pe eticheta v0.2.12, cu arhiva.
 10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
-        release) și au dovada în PR #23, în release-ul v0.2.10+10 și în raportul final din conversație.
+        release) și au dovada în PR #23, în release-ul v0.2.12 și în raportul final din conversație.
 
 ### Reverificare finală (26.11, 15:55, pe 42e69a0)
 
@@ -277,3 +274,13 @@ arăta în `retro.md`, la rândul „Paralelism”).
 - 2026-11-26 16:10 — revizie independentă, runda 2, pe c3a25ff: un defect real (glob × glob), reparat cu test; la
   reparație, primul fix dădea fals-pozitiv `src/*.py` × `src/*.js` (prins de același test), corectat. Suita: 445
   trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și 3.14; C8 refăcut pe copii, aceleași rezultate.
+- 2026-11-26 16:25 — revizie independentă, runda 3, pe 4ee454e: blocant — `main` a avansat cu PR #21 (0.2.11,
+  îmbinat de altă sesiune în timpul rundei) și ramura intra în conflict în `graf.py` (aceleași trei comenzi
+  generate, reparate și în `main` cu `python_curent`) și `plugin.json`. Plus două reale: folder literal × tipar
+  (`web` × `*.html`) nevăzut ca suprapus și `valideaza` pe `graf.yaml` care crea foldere lângă el; două minore
+  respinse (mascarea pe pereche la Meta, deja respinsă în runda 2; regulile învățate din PR).
+- 2026-11-26 16:40 — merge `origin/main` (fără rebase, fără force-push): păstrat `python_curent` din `main`, scos
+  `python()`; versiunea 0.2.12 + intrare în `CHANGELOG.md` (cerută de `tests/test_versions.py` din `main`); cele două
+  reparații, fiecare cu test care a picat întâi. Suita: 453 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 în PATH) și
+  3.14; `check_versions.py`: OK. Mesajul commit-ului 4ee454e a pierdut textul dintre backtick-uri (interpretat de
+  shell); rescrierea istoriei cu force-push a fost refuzată de clasificator, deci mesajul corect stă în raportul de pe PR.
