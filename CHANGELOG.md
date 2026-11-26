@@ -13,7 +13,8 @@ What was left open after 0.2.15. (0.2.16 is taken by the docs-only PR #28.)
 ### Fixed
 - The magic-word hook no longer activates on a message from another Claude session
   (`<cross-session-message from=…>`, which reaches the hook as a prompt of its own). A person who
-  mentions the tag and then types the word still activates it.
+  mentions the bare tag, or quotes it in backticks, and then types the word still activates it; the
+  full form with `from=` written in plain prose cuts the rest of the message, as for `agent-message`.
 - `restaureaza` no longer reverts a protected file written meanwhile by a parallel node that has
   already started, finished or failed. It used to protect only running neighbours, matched paths with
   `fnmatch` and missed folders, `./`, case, absolute paths and `[id]` routes. The current node was

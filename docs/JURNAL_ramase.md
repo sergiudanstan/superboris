@@ -222,3 +222,4 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
   reparat în `suprapuse` cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe 3.15, 3.13, 3.14; grafurile
   reale pe copii neschimbate.
 - 2026-11-26 17:13 — versiunea 0.2.17 (PR #28 deschis de altă sesiune își luase 0.2.16), CHANGELOG, ANALIZA; suita 559/1 pe 3.15, 3.13, 3.14.
+- 2026-11-26 17:15 — revizia pe diff, runda 1, pe 5148c30: niciun blocant; formularea despre hook din CHANGELOG/ANALIZA îngustată (eticheta goală sau în backtick-uri); observația `web/` × `web` în avertismentul „poate fi împărțit” respinsă (mulțimile comparate vin din aceeași listă `iesiri`).
