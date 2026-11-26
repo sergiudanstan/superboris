@@ -13,83 +13,157 @@ Se închid patru puncte rămase după 0.2.15:
 
 Worktree-ul pe nod paralel nu se face fără acordul utilizatorului (vezi „Amânat”).
 
-## Specificația
+## Specificația (v2, după revizia în două lentile: 22 de observații)
 
-### R1. Hook-ul și mesajele între sesiuni
+Expresia-cheie care trebuie să apară identic în text și în cod (K5): **„scrie același fișier, în serie”**.
 
-**Cauza**, găsită în transcrierea sesiunii, nu presupusă: un mesaj de la altă sesiune ajunge la hook ca prompt de sine
-stătător, cu originea `peer`:
+### R1. Hook-ul și mesajele între sesiuni (`superboris/superboris_hook.py`, `tests/test_hook.py`)
 
-`<cross-session-message from="uds:…" from-name="sara-a9" from-mode="prompting"> De acord: nu ating superboris (nici #24, nici alt PR) până nu-mi scrii că #23 e îmbinat. </cross-session-message>`
-
-`BLOCURI` din `superboris/superboris_hook.py` nu are eticheta asta, așa că a rămas cuvântul gol și metoda s-a activat.
-Ipoteza mea dinainte (închiderea `</system-reminder id=…>`) era greșită: regula acceptă deja atribute în închidere.
+**Cauza**, găsită în transcriere: mesajul altei sesiuni ajunge la hook ca prompt (`queued_command`, originea `peer`), în forma
+`<cross-session-message from="uds:/tmp/cc-socks/9692.sock" from-name="sara-a9" from-mode="prompting"> De acord: nu ating superboris (nici #24, nici alt PR) până nu-mi scrii că #23 e îmbinat. </cross-session-message>`.
+Pe alt drum de livrare vine cu preambulul „Another Claude session sent a message:” și cu paragraful final „This came from
+another Claude session — not typed by your user…”. `BLOCURI` nu are eticheta, deci cuvântul rămâne gol și activează.
 
 **Reparația:**
-- `cross-session-[a-z-]+` intră în `BLOCURI`, ca să acopere și anunțurile înrudite;
-- `cross-session-message` intră și în regula pentru blocul rămas neînchis, ca la `task-notification` și `agent-message`.
-
-**Teste** (`tests/test_hook.py`): forma exactă de mai sus tace; aceeași formă, neînchisă, tace; un mesaj scris de om cu
-cuvântul gol se activează în continuare.
-
-**Neschimbat:** modulul de culori (`hooks/register.ts`) colorează doar ce scrie omul în câmpul de text și anunță doar
-la mesajele cu originea `composer` sau `bridge`. De aceea nu primește mesajele între sesiuni.
-
-### R2. `restaureaza` și nodurile paralele terminate
-
-**Defectul** (reprodus de revizia din 26.11): `restaureaza` nu restaurează fișierele din `iesiri` ale nodurilor cu starea
-`ruleaza`. Un nod paralel care s-a terminat (`aprobat`) cât builderul curent lucra are fișierele readuse la copia de
-la start. Așa i se strică lucrarea aprobată, iar nodul curent e respins pentru fișiere pe care nu le-a atins.
-
-**Reparația:** nu se restaurează un fișier din `iesiri` ale unui nod care **putea rula în același timp** cu nodul
-curent (nu e nici strămoș, nici descendent prin `depinde_de`) și **a pornit deja** (starea nu e `asteapta` și nici
-`blocat`). Fișierele strămoșilor rămân protejate; ăsta e rostul lui `protejat` (testele scrise de `teste_<modul>`).
+- doar `cross-session-message` intră în `BLOCURI` (fără wildcard, ca la `agent-message`);
+- în regula pentru blocul neînchis intră doar cu atributul `from=`: `<cross-session-message\s[^>]*\bfrom=.*`. Un om
+  care pomenește eticheta goală (`<cross-session-message>`) și apoi scrie cuvântul magic e activat în continuare.
 
 **Teste:**
-- vecinul paralel aprobat în timpul lucrului: fișierul lui rămâne cu conținutul nou, iar nodul curent nu e respins;
-- perturbare: același fișier scris de un strămoș e restaurat și numărat ca atins;
-- testul existent din incidentul fanuc rămâne verde.
+- tac: forma exactă din transcriere; forma cu preambul și coadă; forma neînchisă (cu preambul și cu `from=`);
+- activează (`DA`): proza unui om care pomenește eticheta goală, în backticks sau nu, urmată de „superboris fă …”; un
+  mesaj al omului scris după un mesaj de la altă sesiune.
 
-### R3. Fragmentele de planner verificate înaintea aprobării
+Modulul de culori nu se schimbă: anunță doar la originea `composer` sau `bridge`.
 
-**Azi:** `adauga_graf_nou` citește fragmentul abia după aprobare, iar o eroare de structură aruncă în firul nodului. Regula 2
-(siguranța perechilor) nu se aplică deloc la rulare.
+### R2. `restaureaza` și vecinii paraleli (`graf.py`)
 
-**Reparația:** în bucla nodului, după ce verificarea a trecut și înaintea criticilor, dacă există `graf_nou/<nid>.yaml`:
-- **structura** (`fragment()`: id, cicluri, dependențe) și **regula 2** se verifică doar pe perechile care ating
-  nodurile noi. Nodurile deja aprobate nu se judecă (ca la Meta);
-- **o eroare** se tratează ca o verificare picată: feedbackul spune ce să repare, iar lucrarea urcă la modelul următor,
-  ca de obicei. Regula 1 (`intrari` obligatorii) rămâne doar în `valideaza`, ca rulările vechi să meargă.
+**Ce e R2:** e plasă de siguranță. Pe un plan validat, regula 2 (din `valideaza` și din R3) interzice deja perechea
+„`protejat` al unuia × `iesiri` ale unui nod neordonat”. R2 acoperă rulările vechi, grafurile nevalidate și deciziile
+Meta lângă noduri aprobate.
 
-**Teste:** un planner care scrie doi frați cu aceeași ieșire e respins cu mesajul regulii 2; la încercarea următoare,
-cu fragmentul reparat, nodurile intră în graf. Un fragment cu un ciclu dă feedback, nu excepție în fir.
+**Defectul**, reprodus pe codul de azi: sunt ocrotite doar fișierele vecinilor cu starea `ruleaza`. În plus, potrivirea
+`fnmatch` pe căi neprelucrate ratează folderele (`out`, `out/`), `./`, majusculele, căile absolute și rutele `[id]`. Un
+vecin `aprobat`, `coordonare` sau `esuat` își vede fișierul readus la copia de la start, iar nodul curent e respins de
+patru ori pentru fișiere pe care nu le-a atins.
 
-### R4. Observațiile minore
+**Reparația:**
+- **metodă nouă `stramosi(nid)`:** strămoșii prin `depinde_de`, cu protecție la cicluri, ca în `siguranta_perechi`;
+- **vecinul care se ocrotește:** orice nod care nu e strămoș al lui `nid` și a cărui stare nu e `asteapta` sau `blocat`.
+  Clauza „descendent” se scoate: un descendent nu poate porni înaintea nodului curent;
+- **potrivirea canonică (`al_vecinului`):** `r = norm(rel, dir)`, `x = norm(g, dir).rstrip("/")` pentru `g` din
+  `lista(iesiri)`. Fișierul e al vecinului dacă `x == "."`, `r == x`, `_intersectie(r, x)` sau `x` fără `*`/`?` și
+  `r.startswith(x + "/")`. Nu se folosește `suprapuse`, a cărei euristică de folder ar ocroti `Makefile` față de `*.py`;
+- **sub lock:** nodurile și stările se copiază sub `self.lock`, ca în `raport_forma`;
+- **fișierul șters de vecin:** dacă fișierul lipsește acum și e al unui vecin, nu se recreează; iese din copie.
 
-**Se repară:**
-- (r5#1) Textul plannerului (`planner_extra.md`, `SKILL.md`) spune că o muchie se justifică și prin scrierea în serie
-  a aceluiași fișier.
-- (r5#2) `valideaza` pe `graf.yaml` respinge un `id` duplicat; azi al doilea îl înlocuia pe primul fără niciun semn.
-- (r5#3) Un nod fără `id` dă un mesaj clar, cu poziția lui, nu `INVALID: 'id'`.
-- (r5#4, r6#1) Folderul scris cu `/` la sfârșit (`release-1.2/`, `.github/`) e folder sigur în regula de suprapunere,
-  chiar dacă numele are punct. Convenția apare și în textul plannerului.
+**Limite rămase** (notate, nereparate):
+- scrierile nedeclarate ale vecinului nu sunt ocrotite;
+- nu se desparte scrierea nodului curent de a vecinului pe același fișier (asta previne regula 2);
+- la reluarea unei rulări, copia se ia din disc.
 
-**Rămân respinse, cu motivul din PR #23:**
-- `casefold` pe Linux (deliberat, pentru același rezultat pe macOS și Windows);
-- `*.py` × `Makefile` (prețul prudenței);
-- `iesiri` scris ca șir (comportament vechi);
-- mascarea pe pereche la Meta (perechea era deja nesigură);
-- excepția nodurilor care au scris fragmente la `forma` (intenționată).
+**Teste** (test nou de rulare, ca testul de incident fanuc, care azi nu există):
+- **matrice pe starea vecinului:** `ruleaza`, `aprobat`, `coordonare`, `esuat` → fișierul vecinului rămâne, nodul
+  curent e aprobat, iar evenimentul `protejat_scris_de_nod_paralel` apare. `asteapta`, `blocat` → restaurat, nodul
+  curent respins. Pe codul vechi pică doar `aprobat`, `coordonare` și `esuat`; celelalte rânduri sunt de control;
+- **strămoș** (direct și tranzitiv) `aprobat` sau `ruleaza` → restaurat;
+- **formele de cale:** `out`, `out/`, `./out/b.txt`, `Out/B.txt`, `app/[id]/page.tsx`, `out/*` → ocrotite;
+- **fișierul șters de vecin** nu reapare.
+
+**`instantaneu` (tint5):** o intrare din `protejat` care e folder sau se termină cu `/` se ia ca `folder/**`. Azi
+`protejat: [tests/]` nu ocrotește nimic. Test cu `shared` și `shared/`.
+
+### R3. Fragmentele de planner verificate înaintea aprobării (`graf.py`)
+
+**Azi:** pe fluxul `graf.py auto`, verificarea nodului `plan` e chiar `valideaza` pe fragment. Un planner cu altă
+verificare își vede însă fragmentul citit abia după aprobare: structura greșită aruncă în firul nodului (`esuat` fără
+feedback), iar regula 2 nu se aplică.
+
+**Reparația:**
+- **`verifica_fragment(nid)` → `(ok, mesaj)`:**
+  - sub `self.lock`, `fragment()` plus regula 2 doar pe perechile care ating nodurile noi, cu
+    `ignora = {noduri aprobate} | {nid}`. Plannerul nu rulează odată cu nodurile lui, iar nodurile aprobate nu mai
+    rulează. Diferența față de `valideaza` (care judecă și perechile cu noduri aprobate) e deliberată;
+  - orice excepție (YAML rupt, listă de șiruri, `id` listă, `depinde_de` număr) devine un mesaj scris pentru planner,
+    cu tipul erorii, nu o excepție în fir;
+  - elementele care nu sunt mapări se resping cu un mesaj clar;
+  - `depinde_de` și `iesiri` se normalizează cu `lista()` înainte de `verifica_graf`.
+- **Locul în `nod()`:** în ramura finală, imediat după `ok, out = self.verifica(n)`, dacă `ok` și fișierul
+  `graf_nou/<nid>.yaml` există. Ramură proprie înaintea lui `elif not ok`:
+  - evenimentul `fragment_respins`;
+  - `stat(..., "verificari_picate")`;
+  - feedbackul „## Fragmentul de graf e respins la iterația {it}\n{mesaj}\nRepară fragmentul, apoi rulează `valideaza`.”;
+  - escaladare ca de obicei.
+- **La aprobare, `adauga_graf_nou`:** refă aceeași verificare sub lock și **întoarce textul erorii** în loc să arunce.
+  Dacă Meta a schimbat graful între timp, `nod()` primește feedbackul „## Fragmentul de graf e respins la aprobare”,
+  escaladează și continuă bucla. Nodul se aprobă doar fără eroare.
+- **`fragment()` idempotent:** un nod identic cu cel deja din graf (după `setdefault`) se sare, fiindcă e deja aplicat.
+  Același `id` cu altă definiție dă eroarea „id duplicat X (există în graf cu altă definiție)”. Fără noduri noi nu se
+  scrie nimic și nu se loghează `graf_nou`. Fișierul rămâne pe disc: e ieșirea plannerului.
+
+**Teste** (plannerul are `verificare: "true"`, ca să se probeze R3, nu `valideaza`):
+- doi frați cu aceeași ieșire → `fragment_respins`; la încercarea a doua, fragmentul reparat → nodurile intră;
+- YAML rupt, listă de șiruri, ciclu → feedback, nu excepție;
+- cursa cu Meta (fragmentul valid la verificare, invalid la aprobare) → feedback la aprobare;
+- Meta `reia` pe planner cu același fragment → nicio eroare de duplicat;
+- testul `Pazit` (citire sub lock) pe noul cod.
+
+### R4. Observațiile minore (`graf.py`, text)
+
+- **(r5#1, tint10) Scrierea în serie justifică muchia.** Expresia-cheie apare în mesajul regulii 1 din `graf.py`, în
+  `planner_extra.md` și în `SKILL.md`. În `planner_extra.md` se corectează cele două fraze care spuneau contrariul:
+  „O muchie fără fișier consumat se justifică doar printr-o resursă comună” și „Fără fișier, ambele noduri primesc
+  aceeași resursă”.
+- **(r5#2, r5#3, tint3) Funcția `noduri_din_lista(lista)`:** parcurge lista cu poziția și aruncă
+  `ValueError("nodul de la poziția {k} nu are `id`")` sau `ValueError("id duplicat {i} la pozițiile {j} și {k}")`.
+  O folosesc `valideaza` (→ `INVALID`) și `Rulare.__init__`. Acolo aruncă doar cu `reia=True` (`run`, `resume`);
+  `status`, `arata` și `verifica` merg mai departe ca azi.
+- **(r5#4, r6#1, tint4) Folderul scris cu `/`:**
+  - `norm` păstrează `/` final pe o cale literală care se termina cu `/` sau `\` (nu pe `.` și nu pe tipare);
+  - `suprapuse` scoate `/` înainte de comparații și, când a fost explicit, aplică regula de folder fără condiția „fără
+    punct în ultimul nume”. Astfel `web/` ≡ `web`, `release-1.2/` × `*.md` și `.github/` × `*.yml` se suprapun, iar
+    `web/` × `webx/a` nu;
+  - `_acopera_tot` primește calea fără `/` final;
+  - textul plannerului: un folder se scrie cu `/` la sfârșit, mai ales când numele are punct. La `protejat`, `folder/`
+    ocrotește tot folderul (R2, `instantaneu`).
+
+### R5. Scrierea în afara ieșirilor declarate (`graf.py`)
+
+Alternativa aprobată de utilizator în locul worktree-ului.
+
+- **Când:** după ce verificarea și fragmentul au trecut, înaintea criticilor. Se iau fișierele din folderul rulării
+  modificate de la pornirea nodului (`mtime ≥ s["start"]`).
+- **Ce se exclude:**
+  - folderele `_graf`, `.git`, `__pycache__`, `.pytest_cache`, `node_modules`, `.venv`, `venv`, `.mypy_cache`,
+    `.ruff_cache` și fișierele `.DS_Store`;
+  - fișierele din `iesiri` ale oricărui nod (potrivire canonică, ca la R2);
+  - totul, dacă nodul nu are `iesiri`: nu e nimic de comparat.
+- **Ce rămâne:** cel mult 20 de fișiere, care intră în evenimentul `scriere_in_afara_iesirilor` și se adaugă la ieșirea
+  verificării pe care o văd criticii: „Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: … —
+  judecă dacă nodul a scris unde nu trebuia.”
+- **Fără respingere automată:** după ora modificării nu se poate ști care dintre două noduri paralele a scris fișierul.
+
+**Teste:**
+- un fișier nedeclarat → evenimentul și textul din brieful criticului;
+- doar fișiere declarate → nimic;
+- fișierul declarat al unui nod paralel → nu apare;
+- un nod fără `iesiri` → nimic.
+
+### Ordinea și conflictele
+
+Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și comparația cu `origin/main`, chiar înainte de
+`livrare.py --proba`. Proba se repetă dacă `main` s-a mișcat.
 
 ## Criterii de acceptare
 
 | # | Criteriu | Proba |
 |---|---|---|
 | K1 | Mesajul între sesiuni (forma exactă din transcriere, închisă și neînchisă) nu activează hook-ul; mesajul omului cu cuvântul gol îl activează | `tests/test_hook.py`: pică înainte, trece după |
-| K2 | `restaureaza` nu atinge fișierele unui vecin paralel pornit; restaurează în continuare ce scrie un strămoș | test nou + perturbare; testul fanuc existent verde |
-| K3 | Fragmentul cu scriere comună sau cu structură greșită e respins ca verificare picată, cu feedback; cel reparat intră | test de rulare cu herdr fals |
-| K4 | `valideaza`: `id` duplicat → `INVALID`; nod fără `id` → mesaj cu poziția; `release-1.2/` × `*.md` → suprapuse | teste |
-| K5 | Textul plannerului: scrierea în serie justifică muchia; folderul se scrie cu `/` | test mecanic pe text |
+| K2 | `restaureaza` nu atinge fișierele unui vecin pornit, în toate formele de cale; restaurează ce scrie un strămoș; `protejat: [folder/]` ocrotește | matricea de stări + formele de cale (pică pe codul vechi doar rândurile marcate) |
+| K3 | Fragmentul greșit (scriere comună, YAML rupt, tip greșit, ciclu) dă `fragment_respins` și feedback, nu excepție; cel reparat intră; cursa cu Meta și `reia` pe planner merg | teste de rulare cu herdr fals, plannerul cu `verificare: "true"` |
+| K4 | `id` duplicat sau lipsă → `INVALID` cu poziția la `valideaza` și eroare la `run`; `web/` ≡ `web`; `release-1.2/` × `*.md` suprapuse; `web/` × `webx/a` nu | teste |
+| K5 | Expresia „scrie același fișier, în serie” în mesajul regulii 1, `planner_extra.md` și `SKILL.md`; frazele contrare au dispărut; convenția cu `/` e scrisă | test mecanic pe text și pe mesaj |
+| K9 | R5: fișierul nedeclarat apare în jurnal și la critici; cel declarat (al oricui) nu; nodul fără `iesiri` nu raportează | teste |
 | K6 | Suita trece pe Python 3.15 (`python3` din PATH), 3.13 și 3.14; `check_versions.py` trece | rulat |
 | K7 | Versiunea următoare după `main` (azi 0.2.15 → 0.2.16), CHANGELOG, `docs/ANALIZA.md` | `livrare.py --proba` |
 | K8 | Revizie independentă pe diff (cât e nevoie), raport pe PR, merge, tag, release cu arhiva, copia instalată la zi | `gh release view`, suita din copia instalată |
@@ -103,7 +177,7 @@ cu fragmentul reparat, nodurile intră în graf. Un fragment cu un ciclu dă fee
 
 ### De făcut
 
-1. [ ] Revizia specificației (lentile independente), apoi specificația corectată.
+1. [x] Revizia specificației (2 lentile, 22 de observații, 1 blocant), apoi specificația v2 (+ R5, cerut de utilizator).
 2. [ ] R1 (hook + teste), R2–R4 (`graf.py` + teste + text), cu testele întâi.
 3. [ ] Verificare: suita pe 3.15/3.13/3.14, perturbări, consecvența documentației.
 4. [ ] Versiunea, CHANGELOG, ANALIZA; commit-uri, push, PR draft de la primul commit verde.
@@ -111,7 +185,7 @@ cu fragmentul reparat, nodurile intră în graf. Un fragment cu un ciclu dă fee
 
 ### Amânat / decizia utilizatorului
 
-- **Worktree pe nod paralel:** nu se face fără acordul utilizatorului. Motivele:
+- **Worktree pe nod paralel:** utilizatorul a acceptat (16:37) alternativa propusă, R5, în locul lui. Motivele:
   - folderele rulărilor (`~/Downloads/<sarcina>`) de obicei nu sunt repo-uri git;
   - ar cere reîmbinarea rezultatelor după aprobare;
   - codex în sandbox nu poate face `git commit`;
@@ -126,3 +200,6 @@ cu fragmentul reparat, nodurile intră în graf. Un fragment cu un ciclu dă fee
 
 - 2026-11-26 16:31 — cauza R1 găsită în transcriere; copia instalată adusă la `origin/main` (doar #24, CI).
 - 2026-11-26 16:34 — worktree `ramase-runda2` din 024477a; suita de bază verde pe 3.13 și 3.15.
+- 2026-11-26 16:35 — PR draft #27; revizia specificației pornită (2 lentile).
+- 2026-11-26 16:37 — utilizatorul: „rezolvă toate” → R1–R4 + R5 (îngrădirea scrierii) în locul worktree-ului.
+- 2026-11-26 16:45 — revizia specificației: 22 de observații (blocant: potrivirea fnmatch în `restaureaza`); specificația v2.
