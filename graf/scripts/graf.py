@@ -1561,7 +1561,8 @@ class Rulare:
             if sesiune is None:
                 agent = None
                 if cazut and (claude := self.lista_preluare(tip)):
-                    agent = alege(lant, exclude, lista=claude)
+                    # ca la înlocuirea criticului lent: un agent oprit pentru lentoare nu mai primește critici
+                    agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
                     if agent:
                         self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent)
                         if n.get("doar") and agent not in lista(n.get("agenti")):

@@ -11,7 +11,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - When an agent does not work (silent, out of tokens, blocked, closed, or fails to start), Claude takes
   over at once instead of the next agent in the chain: the new `preluare` section of `agenti.yaml`
-  lists who, per task type (Sonnet then Opus; Opus first for `judecata` and `planner`). It also takes
+  lists who, per task type (Sonnet then Opus; Opus first for `judecata`, `planner` and `analiza`;
+  `claude-opus-xhigh` then Opus for the Meta-Agent). A Claude stopped as slow takes over no critic. It also takes
   over nodes with `doar: true` (event `preluare_in_afara_listei`), which used to fail. A critic stays
   from another family than the builder: when the builder is Claude, or both Claudes are out, the chain
   takes over as before. A slow critic (`rapid`) and rejected work (escalation) keep their own chains.
