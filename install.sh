@@ -137,6 +137,9 @@ if [ "$PORNESTE" = python3 ]; then
 fi
 [ -z "$lipsa" ] || echo "atenție: lipsesc:$lipsa"
 
+# fără uv, SKILL-urile pornesc runner-ul cu `python3 -u`, care cere regula lui
+[ "$PORNESTE" = python3 ] && PERMISIUNE_U=$',\n  "Bash(python3 -u ~/.claude/skills/graf/scripts/graf.py *)"' || PERMISIUNE_U=""
+
 cat <<TXT
 
 Gata. Deschide o sesiune nouă de Claude Code într-un workspace herdr și scrie: superboris <sarcina>
@@ -144,7 +147,7 @@ Gata. Deschide o sesiune nouă de Claude Code într-un workspace herdr și scrie
 Opțional, ca runner-ul să nu ceară permisiuni la fiecare pas, adaugă în ~/.claude/settings.json, la
 permissions.allow:
   "Bash(herdr *)",
-  "Bash($PORNESTE ~/.claude/skills/graf/scripts/graf.py *)"
+  "Bash($PORNESTE ~/.claude/skills/graf/scripts/graf.py *)"$PERMISIUNE_U
 Agenții folosiți (codex, grok, agy, opencode, qwen, vibe) trebuie instalați și autentificați pe abonamentele
 tale; cei care lipsesc sunt săriți. Lista și lanțurile sunt în graf/agenti.yaml.
 TXT

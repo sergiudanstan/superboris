@@ -110,7 +110,8 @@ def test_fara_uv_hook_ul_porneste_cu_python3(tmp_path):
     r = instaleaza(tmp_path, fara_uv())
     assert r.returncode == 0, r.stderr
     assert hookuri(tmp_path) == [f"python3 {HOOK}"]
-    assert f"Bash(python3 ~/.claude/skills/graf/scripts/graf.py *)" in r.stdout
+    assert "Bash(python3 ~/.claude/skills/graf/scripts/graf.py *)" in r.stdout
+    assert "Bash(python3 -u ~/.claude/skills/graf/scripts/graf.py *)" in r.stdout   # forma din SKILL fără uv
 
 
 @pytest.mark.skipif(not shutil.which("uv"), reason="cere uv")
