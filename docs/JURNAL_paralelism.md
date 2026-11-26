@@ -203,13 +203,32 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
        aliasurile de cale în ambele sensuri și avertismentele lângă erori (fiecare cu test care a picat întâi), C8 pe
        copii, suita pe 3 interpretoare.
 4. [x] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md` (+ „Ce a rămas” actualizat).
-5. [ ] Commit-urile de cod, push.
-6. [ ] Revizie independentă (subagent nou, doar diff-ul), reparații, raportul `Revizuit: <sha>` pe PR.
+5. [x] Commit-urile de cod, push (2f01bb6 cod, f031c2e text, 42e69a0 versiune).
+6. [x] Revizie independentă, runda 1 (pe 42e69a0): „se poate face merge”, 0 defecte blocante, 7 observații minore,
+       toate verificate pe cod și respinse cu motiv (lista e în comentariul de pe PR #23). Commit-ul cu jurnalul
+       încheiat cere runda 2; raportul `Revizuit: <sha>` ajunge pe PR după ea.
 7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
 8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
 9. [ ] Release pe GitHub pe eticheta v0.2.10+10, cu arhiva.
-10. [ ] Reverificare finală: recitesc fiecare criteriu C1–C14 și scriu dovada lângă el.
+10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
+        release) și au dovada în PR #23, în release-ul v0.2.10+10 și în raportul final din conversație.
+
+### Reverificare finală (26.11, 15:55, pe 42e69a0)
+
+| # | Rezultat | Dovada |
+|---|---|---|
+| C1 | trece | șirul vechi „un nod separat” există pe `origin/main` (SKILL.md:55 și :140, planner_extra.md:20), deci grep-ul merge; în HEAD nu mai apare (în afară de aserțiunea testului) |
+| C2–C7 | trec | secțiunile C2–C7 din `graf/tests/test_paralelism.py`: verzi; pe codul vechi picau |
+| C8 | trece | 29 de cazuri pe copii (20 de foldere + 9 variante `plan_efectiv`): 0 excepții; erori doar „fără `intrari`” și cele 3 hazarduri reale de la fanuc; five-bar cu `intrari` corecte → OK, cu un fișier greșit → `INVALID` |
+| C9 | trece | doi builderi ținuți până sosesc amândouă briefurile → maximă 2; testul pică dacă nodurile devin dependente; lanț → 1; teste pe evenimente sintetice |
+| C10 | trece | secțiunea C10: `forma` după plan, `graf_nou` și Meta; `graf_propus.md`; raportul la critici; `intrari` în `plan_efectiv.yaml`; Meta respinge doar hazardurile noi |
+| C11 | trece | `test_exemplul_si_textele_planului_folosesc_intrari_si_resurse` + câmpurile în `CAMPURI_NOD` |
+| C12 | trece | suita cu `python3` = 3.15 (fără PyYAML) în PATH: 435 trecute, 1 sărit (pe `main`: 8 eșecuri); mutația înapoi la `python3` → 17 eșecuri |
+| întreg | trece | `test_paralelism.py`: 89 trecute; suita: 435 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 și 3.13 în PATH) și 3.14 |
+
+Neprobat: Windows real; o rulare cu agenți reali în herdr pe un plan cu teste pe modul (prima rulare reală o va
+arăta în `retro.md`, la rândul „Paralelism”).
 
 ### Găsite, nefăcute
 
@@ -244,3 +263,6 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
   jurnale reale: fanuc 1,31 (maximă 3), five-bar 1,16. Suita: 435 trecute, 1 sărit, pe 3.13 (cu `python3` 3.15 și
   3.13 în PATH) și 3.14. Corectură: cifra 1,12 pentru fanuc, spusă de mine utilizatorului din revizie, nu se reproduce;
   măsura nouă dă 1,31 pe jurnalul vechi, fără marcaje `pornire`.
+- 2026-11-26 15:50 — revizie independentă, runda 1, pe 42e69a0: „se poate face merge”, 7 observații minore,
+  respinse cu motiv după verificare pe cod.
+- 2026-11-26 15:55 — reverificare finală C1–C12 (tabelul de mai sus); jurnalul încheiat; urmează runda 2 a reviziei.
