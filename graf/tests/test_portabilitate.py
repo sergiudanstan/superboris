@@ -285,3 +285,12 @@ def test_comenzile_generate_tin_caile_cu_spatii_intre_ghilimele(m, tmp_path):
         {"id": "plan", "tip": "planner", "brief": "Construiește graful."}]}), encoding="utf-8")
     text = graf.citeste_text(graf.Rulare(gd / "graf.yaml").scrie_brief("plan", 1, 1, ""))
     assert f"valideaza '{graf.cale(gd)}/graf_nou/plan.yaml'" in text
+
+
+def test_comenzile_generate_de_runner_folosesc_interpretorul_lui_nu_python3_din_path():
+    """Fără PyYAML pe `python3` din PATH, verificările analizei picau (12 teste). Comanda generată trebuie să
+    pornească cu interpretorul care rulează runner-ul, citat ca să reziste la spații în cale."""
+    import shlex
+    cmd = f"{graf.python_curent()} x"
+    assert shlex.split(cmd)[0] == graf.cale(sys.executable)
+    assert not cmd.startswith("python3 ")

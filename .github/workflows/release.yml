@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: verify and publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release and upload the archive
+      # No id-token / attestations: artifact attestations (build provenance, SBOM
+      # attest) are not available for private repositories on the GitHub Free plan,
+      # so they are deliberately left out. Add them if the repo goes public or
+      # the plan changes.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Refuse to release if the tag, the manifest and the changelog disagree
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/check_versions.py
+          tag="${GITHUB_REF_NAME#v}"
+          declared=$(python3 -c "import json;print(json.load(open('superboris/.claude-plugin/plugin.json'))['version'])")
+          if [ "$tag" != "$declared" ]; then
+            echo "tag $GITHUB_REF_NAME does not match declared version $declared" >&2
+            exit 1
+          fi
+          if ! grep -qF "## [$declared]" CHANGELOG.md; then
+            echo "CHANGELOG.md has no section for $declared" >&2
+            exit 1
+          fi
+
+      - name: Build source archive
+        run: |
+          set -euo pipefail
+          mkdir dist
+          # HEAD, not the tag name: a shallow checkout may not carry the tag
+          # object, and HEAD is the exact commit being released either way.
+          git archive --format=tar.gz --prefix="superboris-${GITHUB_REF_NAME}/" \
+            -o "dist/superboris-${GITHUB_REF_NAME}-source.tar.gz" HEAD
+
+      - name: Publish release with assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "See CHANGELOG.md for details." \
+            dist/*
