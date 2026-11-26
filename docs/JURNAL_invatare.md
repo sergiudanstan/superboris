@@ -282,3 +282,12 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
   `CLAUDE.md`, `tests/test_install.py`, rezolvate păstrând ambele părți; suita 838 trecute, 1 sărit, pe 3.15, 3.13,
   3.14. Versiunea 0.2.22 (0.2.21 e luată de PR-urile #32 și #33).
 - 2026-11-26 22:59 — a treia oară azi o oră scrisă din cap în jurnal (22:46, 22:5x), corectată din ora fișierului și a commit-urilor: lecția se repetă, deci după instalare intră prima prin retro, cu propunere de escaladare (mecanism: ora o pune unealta, nu eu).
+- 2026-11-26 23:02 — revizia independentă pe diff (commit e6f97eb, 22:59): niciun blocant; 2 medii, 9 minore.
+- 2026-11-26 23:02–23:17 — reparate cu test care pica întâi: (1) paznicul global: o corectură = o lecție (consumată
+  sub lacătul `fisiere`, evenimentul `adauga` o poartă în `corectura`), fereastra 24 → 6 ore, doar sesiunea curentă;
+  defect nou găsit pe drum: registrul citea `CLAUDE_SESSION_ID`, Claude Code exportă `CLAUDE_CODE_SESSION_ID`;
+  (2) corectura repetată: deduplicare după uuid; (3) filtrul superboris încărcat o dată; (4) „reține” imperativ,
+  „să nu” fără persoana I plural, măsurat pe 251 de transcrieri reale (11 → 11 semnale puternice; singurul caz
+  pierdut la prima formă, „învață și reține”, recuperat); (5) pragul Meta 0,10 → 0,15; (6) hook-ul de prompt
+  citește întâi starea. Rămase și notate în ANALIZA: 7–11 (rare sau fără pagubă) și moștenirea `INVATARE_OPRIT`
+  prin `herdr agent start`, nedovedită pe viu. Suita: 854 trecute, 1 sărit, pe 3.15, 3.13, 3.14.

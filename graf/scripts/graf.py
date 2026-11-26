@@ -2531,8 +2531,9 @@ class Rulare:
 
     def regula_meta(self, rol, regula, nid):
         """Regula învățată de Meta-Agent: scrisă în reguli_<rol>.md ca până acum, dar nedublată. Dacă există deja una cu
-        J >= 0,10 (registrul invatare sau același fișier), regula nu se mai scrie: `incalcare` pe lecția din registru,
-        altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul registrului ocupat peste 2 s → ca până acum."""
+        J >= INRUDITE (0,15; registrul invatare sau același fișier), regula nu se mai scrie: `incalcare` pe lecția din
+        registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul registrului ocupat peste 2 s → ca
+        până acum."""
         fisier = SKILL / "templates" / f"reguli_{rol}.md"
         I = _invatare()
         try:
@@ -2547,7 +2548,7 @@ class Rulare:
             gasite += [(j, 1, i) for i, j, _ in I.potriveste(regula, 1, I.corpus_fisiere(
                 claude_md=gol, memorie=gol, reguli=fisier.parent)) if i.startswith(prefix)]
             gasite.sort(key=lambda x: (-x[0], x[1]))
-            if gasite and gasite[0][0] >= I.J_REFUZ:
+            if gasite and gasite[0][0] >= INRUDITE:  # pragul raportului: sub el, perechile de cuvinte generice
                 j, _, i = gasite[0]
                 if i in lectii and lectii[i]["status"] != "retras":
                     I.incalcare(i, regula, self.nume)
@@ -2833,7 +2834,8 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
 
 # INRUDITE: pragul de afișare al perechilor, recalibrat pentru asemănarea din `invatare` (rădăcini de 6 litere): la 0,10
 # trec perechile construite din cuvinte generice (verifică, fiecare, comandă); la 0,15 rămâne perechea reală din
-# reguli_planner.md (J = 0,16). Pragul de refuz al lui `invatare adauga` (J_REFUZ) e altă mărime.
+# reguli_planner.md (J = 0,16). Tot el spune când o regulă nouă a Meta-Agentului dublează una veche (regula_meta).
+# Pragul de refuz al lui `invatare adauga` (J_REFUZ) e altă mărime.
 REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.15
 _INVATARE = []
 
