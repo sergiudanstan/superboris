@@ -12,8 +12,8 @@ Documentation and repository hygiene only; apart from the version bump, no chang
 the hook or the skills.
 
 ### Changed
-- `docs/JURNAL_paralelism.md` is marked as an archive and its delivery steps are ticked; the
-  README lists the `docs/JURNAL_*.md` journals under "Structură".
+- `docs/JURNAL_paralelism.md` and `docs/JURNAL_ramase.md` are marked as archives and their delivery
+  steps are ticked; the README lists the `docs/JURNAL_*.md` journals under "Structură".
 - CONTRIBUTING says that `main` protection is kept by the process (not available on GitHub Free)
   and how a release is made by hand while Actions cannot start; GitHub releases were added for
   `v0.2.12`–`v0.2.14`, and `v0.2.11` got its archive.
