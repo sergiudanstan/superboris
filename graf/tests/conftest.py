@@ -380,6 +380,7 @@ def m(tmp_path, monkeypatch):
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
         self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
+    monkeypatch.setenv("HERDR_ENV", "1")  # runner-ul pornește doar într-un panou herdr (skill-ul oficial)
     for cheie in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY",
                   "MISTRAL_API_KEY"):
         monkeypatch.delenv(cheie, raising=False)  # politica de cost exclude agenții cu cheie API în mediu
