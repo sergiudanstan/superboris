@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-11-26
+
+Plans now run in parallel where the work splits. The runner already started every node whose
+dependencies were approved, but in 9 real runs the average node concurrency was 1.00–1.51: in
+5 of 6 plans with tests, a single `teste` node was the root of everything.
+
+### Added
+- Node fields `intrari` (files of other nodes that a node reads) and `resurse` (things only one
+  node may use at a time: a GPU, a CAD licence, a port).
+- `graf.py valideaza` also accepts a whole `graf.yaml` (without touching the folder it is in).
+  It rejects (`INVALID`) an edge with no consumed file and no shared resource, a node with
+  dependencies but no `intrari`, and any two nodes that can run at the same time but write the
+  same file, have `protejat` over the other's `iesiri`, read a file the other writes, or share a
+  resource. It warns about a
+  chain graph, a node that can be split, and a width above `max_taburi`. Two path patterns
+  overlap when some path matches both; paths compare the same way on macOS and Windows.
+- `forma` and `pornire` events in the run log; the plan width at the top of `graf_propus.md`;
+  the deterministic report in the plan critics' brief.
+- `retro.md` reports the measured concurrency (per-attempt segments, restarts excluded).
+
+### Changed
+- Acceptance tests are written per module (`teste_<modul>` → `<modul>`, `protejat` holding only
+  that module's tests); a single `teste` node remains for a single module.
+- Meta-Agent decisions that create a new write conflict between parallel nodes are rejected;
+  hazards that already existed in the graph, and nodes already approved, do not block them.
+- Planner, SKILL and Meta texts and `graf_exemplu.yaml` follow the new form.
+
+### Notes
+- Not yet run on real Windows: Windows paths are simulated in the tests.
+
 ## [0.2.14] - 2026-11-26
 
 ### Fixed

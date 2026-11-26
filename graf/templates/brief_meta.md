@@ -41,8 +41,8 @@ motiv: "o frază"
 actiuni:                                     # gol la continua
   - actiune: reia          # reia un nod (și unul aprobat) cu câmpuri noi
     nod: X
-    brief: "..."           # opțional, oricare dintre: tip, brief, agenti, doar, depinde_de, iesiri,
-    agenti: [codex-astra]  #   verificare, critic, protejat, max_iter, escaladare
+    brief: "..."           # opțional, oricare dintre: tip, brief, agenti, doar, depinde_de, iesiri, intrari,
+    agenti: [codex-astra]  #   resurse, verificare, critic, protejat, max_iter, escaladare
   - actiune: modifica      # schimbă un nod care n-a pornit încă
     nod: Y
     verificare: "..."
@@ -68,6 +68,7 @@ Reguli:
 - La `plan_initial`, citește observațiile criticilor asupra planului scris de Claude. Aplică doar ce e corect și important (`modifica`, `adauga`, `imparte`, `sterge`); dacă planul e bun, `continua`.
 - La `critic_sistem`, transformă observațiile în noduri de reparație (`adauga` sau `reia`).
 - Respectă politica: doar abonamente, fără credite API sau plăți, plus regulile de securitate NIS2. Nu adăuga agenți plătiți pe token.
+- Câmpurile `intrari` (fișierele altor noduri pe care nodul le citește) și `resurse` (ce poate folosi un singur nod odată: gpu, licență, port) fac parte din definiția nodului. Orice muchie `depinde_de` adăugată cere un fișier în `intrari` sau o resursă comună; două noduri neordonate nu scriu același fișier și nu împart o resursă.
 - Folosește doar agenți din lista de mai sus. Nu slăbi verificările ca să treacă.
 - `sablon` doar pentru lecții generale, care ar ajuta și alte sarcini.
 
