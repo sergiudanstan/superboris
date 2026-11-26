@@ -297,3 +297,10 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
   `invatare/SKILL.md`, CHANGELOG și ANALIZA; destinațiile fără paznic, respinse ca decizie de proiect
   (`reguli_securitate.md` e deja refuzat). Suita: 855 trecute, 1 sărit, pe 3.15, 3.13, 3.14.
 - 2026-11-26 23:23 — a patra oară azi o oră scrisă din cap (23:21 în loc de 23:19, ora fișierului de ieșire), corectată înainte de commit; intră în retro împreună cu celelalte trei.
+- 2026-11-26 23:27 — a treia revizie pe diff (commit bfe5967, 23:25, după merge-ul cu 0.2.21): niciun blocant; 8
+  constatări.
+- 2026-11-26 23:27–23:34 — reparat cu test care pica: regula Meta comparată doar cu lecțiile `superboris:<rol>`;
+  lacăt propriu pentru potrivire și scriere; `_invatare()` sub lacăt (cursă găsită de testul de paralelism, care
+  trecea din motivul greșit: al doilea fir primea `None` și scria pe calea veche); `TimeoutError` la SessionStart.
+  Măsurat pe date reale: 90 din 242 de sesiuni încep cu un brief și toate sunt workeri graf (cwd-ul proiectului),
+  deci verificarea după brief rămâne. Suita: 869 trecute, 1 sărit, pe 3.15, 3.13, 3.14.

@@ -131,6 +131,65 @@ def test_regula_doar_vag_inrudita_se_scrie_si_nu_numara_incalcare(m):
     assert I.lectii()[id_]["incalcari"] == 0 and not m.ev("dublura_evitata")
 
 
+def test_lectiile_altor_destinatii_din_registru_nu_blocheaza_regula_meta(m):
+    """Revizia PR #31, runda 3: regula Meta se compara cu tot registrul; o lecție globală sau a altui rol, asemănătoare,
+    o arunca și primea o „încălcare” pe care n-o făcuse nimeni."""
+    g = I.adauga(REGULA, "global", "corectura", "t", doar_registru=True, fisier="CLAUDE.md")
+    c = I.adauga(REGULA + " Și la critici.", "superboris:critic", "rulare", "t", nou=True, doar_registru=True,
+                 fisier=str(fisier(m, "critic")))
+    rand_meta(m)
+    assert REGULA in fisier(m).read_text(encoding="utf-8")
+    L = I.lectii()
+    assert L[g]["incalcari"] == 0 and L[c]["incalcari"] == 0 and len(L) == 3
+
+
+def test_doua_reguli_identice_in_paralel_se_scriu_o_singura_data(m, monkeypatch):
+    """Runda 3: potrivirea ieșise de sub lacăt, așa că două noduri Meta cu aceeași regulă, în paralel, treceau amândouă
+    de potrivire și o scriau de două ori. Bariera ține firele împreună doar dacă nu le oprește un lacăt."""
+    import threading
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    assert graf._invatare() is I            # modulul încărcat dinainte: aici se probează doar lacătul regulilor
+    bariera = threading.Barrier(2, timeout=1.0)
+    real = I.potriveste
+
+    def potriveste(*a, **k):
+        r = real(*a, **k)
+        try:
+            bariera.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return r
+    monkeypatch.setattr(I, "potriveste", potriveste)
+    fire = [threading.Thread(target=R.regula_meta, args=("builder", REGULA, "a")) for _ in range(2)]
+    for f in fire:
+        f.start()
+    for f in fire:
+        f.join(10)
+    assert fisier(m).read_text(encoding="utf-8").count(REGULA) == 1
+
+
+def test_invatare_incarcat_din_doua_fire_deodata_nu_da_none(monkeypatch):
+    """Găsit de testul de mai sus: `_invatare()` punea întâi None în cache și abia apoi importa; un al doilea fir intrat
+    în acel moment primea None și scria regula pe calea veche (fără potrivire și fără registru)."""
+    import threading
+    import time as _t
+
+    class Lent(list):                        # lărgește fereastra dintre prima scriere în cache și import
+        def append(self, x):
+            super().append(x)
+            _t.sleep(0.2)
+    monkeypatch.setattr(graf, "_INVATARE", Lent())
+    rez = []
+    fire = [threading.Thread(target=lambda: rez.append(graf._invatare())) for _ in range(2)]
+    for f in fire:
+        f.start()
+        _t.sleep(0.05)
+    for f in fire:
+        f.join(10)
+    assert rez == [I, I]
+
+
 def test_registru_corupt_regula_se_scrie_ca_azi(m, monkeypatch):
     def strica(*a, **k):
         raise OSError("registru corupt")

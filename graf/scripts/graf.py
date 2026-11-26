@@ -2554,40 +2554,45 @@ class Rulare:
 
     def regula_meta(self, rol, regula, nid):
         """Regula învățată de Meta-Agent: scrisă în reguli_<rol>.md ca până acum, dar nedublată. Dacă există deja una cu
-        J >= INRUDITE (0,15; registrul invatare sau același fișier), regula nu se mai scrie: `incalcare` pe lecția din
-        registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul registrului ocupat peste 2 s → ca
-        până acum."""
-        fisier = SKILL / "templates" / f"reguli_{rol}.md"
-        I = _invatare()
-        try:
-            if I is None:
-                raise ImportError("invatare")
-            with I.cu_lacat("fisiere", 2.0):  # sondă: dacă registrul e ocupat, adauga ar aștepta zeci de secunde
-                pass
-            lectii = I.lectii()
-            gasite = [(j, 0, i) for i, j, _ in I.potriveste(regula, 1)]
-            gol = fisier.parent / "_nu_exista"  # fără ~/CLAUDE.md și fără memorii reale în corpus
-            prefix = f"reguli_{rol}.md#"
-            gasite += [(j, 1, i) for i, j, _ in I.potriveste(regula, 1, I.corpus_fisiere(
-                claude_md=gol, memorie=gol, reguli=fisier.parent)) if i.startswith(prefix)]
-            gasite.sort(key=lambda x: (-x[0], x[1]))
-            if gasite and gasite[0][0] >= INRUDITE:  # pragul raportului: sub el, perechile de cuvinte generice
-                j, _, i = gasite[0]
-                if i in lectii and lectii[i]["status"] != "retras":
-                    I.incalcare(i, regula, self.nume)
-                else:
-                    self.log(nid or "_meta", "dublura_evitata", rol=rol, regula=regula[:200], seamana=i,
-                             jaccard=round(j, 2))
-                return
-        except Exception:
-            I = None
-        with self.lock, open(fisier, "a", encoding="utf-8") as f:
-            f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
-        if I is not None:
+        J >= INRUDITE (0,15; lecțiile `superboris:<rol>` din registrul invatare sau același fișier), regula nu se mai
+        scrie: `incalcare` pe lecția din registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul
+        registrului ocupat peste 2 s → ca până acum. Potrivirea, scrierea și înregistrarea stau împreună sub
+        _LACAT_REGULI (alt lacăt decât self.lock, ca rulările să nu aștepte registrul)."""
+        with _LACAT_REGULI:
+            fisier = SKILL / "templates" / f"reguli_{rol}.md"
+            I = _invatare()
             try:
-                I.adauga(regula, f"superboris:{rol}", "rulare", self.nume, nou=True, doar_registru=True, fisier=str(fisier))
+                if I is None:
+                    raise ImportError("invatare")
+                with I.cu_lacat("fisiere", 2.0):  # sondă: dacă registrul e ocupat, adauga ar aștepta zeci de secunde
+                    pass
+                lectii = I.lectii()
+                # doar regulile aceluiași rol: o lecție globală, de memorie sau a altui rol nu e dublura ei
+                unde = f"superboris:{rol}"
+                gasite = [(j, 0, i) for i, j, _ in I.potriveste(regula, 1, [
+                    (i, l["text"]) for i, l in lectii.items() if l["unde"] == unde and l["status"] != "retras"])]
+                gol = fisier.parent / "_nu_exista"  # fără ~/CLAUDE.md și fără memorii reale în corpus
+                prefix = f"reguli_{rol}.md#"
+                gasite += [(j, 1, i) for i, j, _ in I.potriveste(regula, 1, I.corpus_fisiere(
+                    claude_md=gol, memorie=gol, reguli=fisier.parent)) if i.startswith(prefix)]
+                gasite.sort(key=lambda x: (-x[0], x[1]))
+                if gasite and gasite[0][0] >= INRUDITE:  # pragul raportului: sub el, perechile de cuvinte generice
+                    j, _, i = gasite[0]
+                    if i in lectii and lectii[i]["status"] != "retras":
+                        I.incalcare(i, regula, self.nume)
+                    else:
+                        self.log(nid or "_meta", "dublura_evitata", rol=rol, regula=regula[:200], seamana=i,
+                                 jaccard=round(j, 2))
+                    return
             except Exception:
-                pass
+                I = None
+            with self.lock, open(fisier, "a", encoding="utf-8") as f:
+                f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            if I is not None:
+                try:
+                    I.adauga(regula, f"superboris:{rol}", "rulare", self.nume, nou=True, doar_registru=True, fisier=str(fisier))
+                except Exception:
+                    pass
 
     def deblocheaza(self):
         """Nodurile blocate de un eșec revin în așteptare dacă dependențele lor nu mai sunt eșuate."""
@@ -2861,24 +2866,28 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
 # Pragul de refuz al lui `invatare adauga` (J_REFUZ) e altă mărime.
 REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.15
 _INVATARE = []
+_LACAT_INVATARE = threading.Lock()  # al doilea fir așteaptă importul, nu primește None
+_LACAT_REGULI = threading.Lock()    # regula_meta: potrivirea și scrierea împreună, în afara lui self.lock
 
 
 def _invatare():
     """Modulul `invatare` (biblioteca standard, din folderul-frate al skill-ului graf), sau None dacă nu se găsește:
     graf.py merge și fără el. Se caută lângă skill (instalat: ~/.claude/skills/invatare) și lângă scriptul real
     (depozit: invatare/)."""
-    if not _INVATARE:
-        _INVATARE.append(None)
-        for d in (SKILL.parent / "invatare", SCRIPT.parent.parent.parent / "invatare"):
-            if (d / "invatare.py").is_file():
-                try:
-                    if str(d) not in sys.path:
-                        sys.path.insert(0, str(d))
-                    import invatare
-                    _INVATARE[0] = invatare
-                    break
-                except Exception:
-                    continue
+    with _LACAT_INVATARE:
+        if not _INVATARE:
+            m = None
+            for d in (SKILL.parent / "invatare", SCRIPT.parent.parent.parent / "invatare"):
+                if (d / "invatare.py").is_file():
+                    try:
+                        if str(d) not in sys.path:
+                            sys.path.insert(0, str(d))
+                        import invatare
+                        m = invatare
+                        break
+                    except Exception:
+                        continue
+            _INVATARE.append(m)
     return _INVATARE[0]
 
 

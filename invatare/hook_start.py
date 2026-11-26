@@ -99,7 +99,10 @@ def ruleaza(inp):
     sid = H.id_sigur(inp.get("session_id"))
     if not sid or H.este_worker(inp, cale if cale and os.path.isfile(cale) else None):
         return None
-    I.sesiune(sid, inp.get("cwd") or "")
+    try:
+        I.sesiune(sid, inp.get("cwd") or "")
+    except (TimeoutError, OSError):
+        pass  # registrul ocupat: se pierde expunerea acestei porniri, nu și restul pornirii
     try:
         with I.cu_lacat(f"sesiune-{sid}", 2.0):
             if H.incarca_stare(sid) is None:
