@@ -38,6 +38,7 @@ import hashlib
 import json
 import locale
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -467,7 +468,7 @@ def graf_analiza(gfile):
     def nod(i, fisier, fel, agenti, **kw):
         f = ad / fisier
         return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
-                "verificare": f"python3 {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
+                "verificare": f"{python()} {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
                               + (f" --lentila {fel}" if fel != "sinteza" else ""),
                 "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
@@ -497,6 +498,214 @@ def model_din(args):
     for i, x in enumerate(args):
         if x in ("-m", "--model") and i + 1 < len(args):
             return args[i + 1]
+
+
+def python():
+    """Interpretorul cu care rulează graf.py, pentru comenzile generate: `python3` din PATH poate fi altul (pe macOS
+    3.15 fără PyYAML, pe Windows aliasul din WindowsApps)."""
+    return shlex.quote(cale(sys.executable or "python3"))
+
+
+# ---------- poarta de paralelism: fără efecte, pe date ----------
+def lista(x):
+    """Câmp de nod ca listă de șiruri: listă, șir sau lipsă (None). Tipurile ciudate nu aruncă."""
+    if x is None:
+        return []
+    if isinstance(x, (list, tuple, set, frozenset, dict)):
+        x = [i for i in x]
+    else:
+        x = [x]
+    return [str(i).strip() for i in x if i is not None and str(i).strip()]
+
+
+def norm(p, dir_=None):
+    """Calea în formă canonică, ca două scrieri ale aceluiași fișier să se compare egal pe macOS și pe Windows:
+    `\\` → `/`, `~` expandat, calea absolută de sub `dir_` devine relativă (fără majuscule, inclusiv `C:/...`),
+    fără `./` și `..`, totul cu `casefold()`."""
+    s = str(p).strip().replace("\\", "/")
+    if s.startswith("~"):
+        s = os.path.expanduser(s).replace("\\", "/")
+    s = posixpath.normpath(s).casefold() if s else "."
+    if dir_ is not None:
+        d = posixpath.normpath(os.path.expanduser(str(dir_).replace("\\", "/")).replace("\\", "/")).casefold().rstrip("/")
+        # aliasuri ale aceluiași folder, în ambele sensuri: `/private/tmp/x` (macOS, după `resolve`) = `/tmp/x`;
+        # `C:/u/p` = `/c/u/p` (Git Bash)
+        prefixe = [d] + ([d[len("/private"):]] if d.startswith("/private/") else [f"/private{d}"] if d.startswith("/") else []) \
+            + ([f"/{d[0]}{d[2:]}"] if re.match(r"[a-z]:/", d) else [f"{d[1]}:{d[2:]}"] if re.match(r"/[a-z]/", d) else [])
+        for d in prefixe:
+            if s == d:
+                return "."
+            if s.startswith(d + "/"):
+                s = s[len(d) + 1:]
+                break
+    return s or "."
+
+
+def suprapuse(a, b):
+    """Două căi normalizate care pot fi același fișier: egale, `.` (tot), glob într-un sens sau în celălalt
+    (`*` trece de `/`, ca în `restaureaza`) sau folder-părinte."""
+    return (a == b or "." in (a, b) or fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a)
+            or a.startswith(b + "/") or b.startswith(a + "/"))
+
+
+def _acopera_tot(c):
+    return c in (".", "*", "**", "**/*")
+
+
+def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_taburi=None):
+    """Porțile de paralelism ale unui graf, fără efecte: `{"erori": [...], "avertismente": [...], "latime": [...]}`.
+    Regula 1 (muchie = fișier sau resursă), regula 2 (perechile neordonate nu scriu același lucru), regula 3
+    (avertismente de formă). `noi` limitează raportarea la nodurile date și la perechile care le ating."""
+    nd = {str(i): n for i, n in (noduri or {}).items() if isinstance(n, dict)}
+    noi = None if noi is None else {str(n["id"]) if isinstance(n, dict) and "id" in n else str(n) for n in noi}
+    exceptii = {str(e) for e in exceptii}
+    campuri = {i: {c: [norm(x, dir) for x in lista(n.get(c))] for c in ("iesiri", "intrari", "protejat")}
+               | {"resurse": [x.casefold() for x in lista(n.get("resurse"))],
+                  "dep": [d for d in lista(n.get("depinde_de")) if d in nd]} for i, n in nd.items()}
+    E, W = [], []
+    vazut = lambda *ids: noi is None or any(i in noi for i in ids)
+
+    stramosi = {}
+
+    def stram(i, drum=()):
+        if i not in stramosi:
+            r = set()
+            for d in campuri[i]["dep"]:
+                if d not in drum and d != i:
+                    r |= {d} | stram(d, drum + (i,))
+            stramosi[i] = r
+        return stramosi[i]
+    ordonate = lambda a, b: a in stram(b) or b in stram(a)
+    ating = lambda xs, ys: any(suprapuse(x, y) for x in xs for y in ys)
+    comun = lambda a, b: bool(set(campuri[a]["resurse"]) & set(campuri[b]["resurse"]))
+
+    # nivelurile: 1 + nivelul maxim al dependențelor
+    nivel = {}
+
+    def niv(i, drum=()):
+        if i not in nivel:
+            nivel[i] = 1 + max([niv(d, drum + (i,)) for d in campuri[i]["dep"] if d not in drum and d != i] or [0])
+        return nivel[i]
+    for i in nd:
+        niv(i)
+    latime = [sum(1 for v in nivel.values() if v == k) for k in range(1, max(nivel.values(), default=0) + 1)]
+
+    # regula 1: muchia are un fișier sau o resursă
+    analiza = bool(nd) and all(n.get("tip") == "analiza" for n in nd.values())
+    fara_intrari = []
+    for i, n in nd.items():
+        if not vazut(i):
+            continue
+        c = campuri[i]
+        if any(_acopera_tot(x) for x in c["intrari"]) and any(i in campuri[j]["dep"] for j in nd):
+            E.append(f"nodul {i} are `intrari` care acoperă tot, dar alte noduri depind de el: doar un nod final "
+                     "(integrarea) poate citi tot")
+        deps = [d for d in c["dep"] if d not in exceptii]
+        if not deps:
+            continue
+        if "intrari" not in n:
+            if not analiza:
+                if strict:
+                    E.append(f"nodul {i} depinde de {', '.join(deps)}, dar nu are `intrari`")
+                else:
+                    fara_intrari.append(i)
+            continue
+        for d in deps:
+            cd = campuri[d]
+            if not cd["iesiri"] and not cd["resurse"]:
+                W.append(f"muchia {i} → {d} nu se poate verifica: {d} nu are `iesiri` și nici `resurse`")
+            elif not (ating(c["intrari"] + c["iesiri"], cd["iesiri"]) or comun(i, d)):
+                E.append(f"nodul {i} depinde de {d}, dar nu citește niciun fișier produs de {d} (`intrari`) și nu "
+                         f"împarte o `resurse` cu el: pune în `intrari` un fișier din `iesiri` ale lui {d} sau scoate muchia")
+    if fara_intrari:
+        W.append(f"{len(fara_intrari)} noduri au `depinde_de` fără `intrari` ({', '.join(fara_intrari)}): "
+                 "muchiile lor nu se pot verifica")
+    E += siguranta_perechi(nd, dir, noi)
+
+    # regula 3: forma
+    libere = [(i, d) for i in nd for d in campuri[i]["dep"] if d not in exceptii
+              and not (ating(campuri[i]["iesiri"], campuri[d]["iesiri"]) or comun(i, d))]
+    de_lucru = [i for i in nd if i not in exceptii]  # plannerul exceptat nu face parte din lanț
+    lat_lucru = [sum(1 for i in de_lucru if nivel[i] == k) for k in range(1, len(latime) + 1)]
+    if len(de_lucru) >= 3 and lat_lucru and max(lat_lucru) == 1 and libere:
+        W.append(f"graf lanț: {len(de_lucru)} noduri, lățimea 1 pe fiecare nivel: ce nu depinde de fapt de altceva poate "
+                 "rula în paralel; împarte nodurile sau scrie de ce lanțul e necesar (decizii.md sau un comentariu în fragment)")
+    for t in nd:
+        dependenti = [j for j in nd if t in campuri[j]["dep"]]
+        for k, a in enumerate(dependenti):
+            for b in dependenti[k + 1:]:
+                if ordonate(a, b) or not vazut(t, a, b):
+                    continue
+                pa = {x for x in campuri[t]["iesiri"] if ating([x], campuri[a]["intrari"])}
+                pb = {x for x in campuri[t]["iesiri"] if ating([x], campuri[b]["intrari"])}
+                if pa and pb and not pa & pb:
+                    W.append(f"{t} poate fi împărțit: {a} citește {', '.join(sorted(pa))}, iar {b} citește "
+                             f"{', '.join(sorted(pb))}, părți diferite ale ieșirilor lui {t}")
+    if max_taburi and latime and max(latime) > max_taburi:
+        W.append(f"lățimea maximă {max(latime)} depășește max_taburi {max_taburi}")
+    return {"erori": E, "avertismente": W, "latime": latime}
+
+
+def siguranta_perechi(noduri, dir, noi=None):
+    """Regula 2: două noduri neordonate (niciunul strămoșul celuilalt prin `depinde_de`) nu scriu același fișier,
+    nu își calcă `protejat` și nu împart o resursă (`resurse`). Întoarce erorile; `noi` = doar perechile care ating un nod din el."""
+    nd = {str(i): n for i, n in (noduri or {}).items() if isinstance(n, dict)}
+    noi = None if noi is None else {str(n["id"]) if isinstance(n, dict) and "id" in n else str(n) for n in noi}
+    f = {i: {c: [norm(x, dir) for x in lista(n.get(c))] for c in ("iesiri", "protejat")}
+         | {"resurse": {x.casefold() for x in lista(n.get("resurse"))}, "dep": [d for d in lista(n.get("depinde_de")) if d in nd]}
+         for i, n in nd.items()}
+    memo = {}
+
+    def stram(i, drum=()):
+        if i not in memo:
+            r = set()
+            for d in f[i]["dep"]:
+                if d not in drum and d != i:
+                    r |= {d} | stram(d, drum + (i,))
+            memo[i] = r
+        return memo[i]
+    E = []
+    ids = list(nd)
+    for k, a in enumerate(ids):
+        for b in ids[k + 1:]:
+            if (noi is not None and a not in noi and b not in noi) or a in stram(b) or b in stram(a):
+                continue
+            if any(suprapuse(x, y) for x in f[a]["iesiri"] for y in f[b]["iesiri"]):
+                E.append(f"{a} și {b} pot rula deodată și scriu același fișier (`iesiri` suprapuse): leagă-le cu `depinde_de`")
+            for x, y in ((a, b), (b, a)):
+                if any(suprapuse(p, q) for p in f[x]["protejat"] for q in f[y]["iesiri"]):
+                    E.append(f"{x} are în `protejat` ceva ce {y} scrie, iar cele două pot rula deodată: leagă-le cu `depinde_de`")
+            if f[a]["resurse"] & f[b]["resurse"]:
+                E.append(f"{a} și {b} pot rula deodată și au aceeași resursă ({', '.join(sorted(f[a]['resurse'] & f[b]['resurse']))}): "
+                         "leagă-le cu `depinde_de`")
+    return E
+
+
+def concurenta(evenimente, ids):
+    """Paralelismul măsurat din jurnal. Ordinea liniilor spune cine rulează odată cu cine, `t` doar ponderea de timp.
+    Un segment al nodului se deschide la primul `start` (al nodului sau al criticilor lui, `nod~critic0`) după
+    verdictul anterior și se închide la `aprobat`/`esuat`/`eroare`; evenimentul `pornire` le închide pe toate, iar
+    intervalul dinaintea lui nu se socotește activ (timpul mort al unui runner oprit)."""
+    ids, deschise = set(ids), set()
+    minute_nod = minute_activ = 0.0
+    maxima, ultima = 0, None
+    for e in evenimente:
+        t = dt.datetime.fromisoformat(e["t"])
+        if ultima is not None and e["ev"] != "pornire":
+            minute = max(0.0, (t - ultima).total_seconds() / 60)  # ceasul local poate merge înapoi (ora de iarnă)
+            minute_nod += minute * len(deschise)
+            minute_activ += minute if deschise else 0
+        ultima = t
+        nod = str(e.get("nod", ""))
+        if e["ev"] == "pornire":
+            deschise.clear()
+        elif e["ev"] == "start" and nod.split("~")[0] in ids:
+            deschise.add(nod.split("~")[0])
+        elif e["ev"] in ("aprobat", "esuat", "eroare") and nod in ids:  # `eroare`: nodul a căzut cu excepție (`nod_sigur`)
+            deschise.discard(nod)
+        maxima = max(maxima, len(deschise))
+    return {"minute_nod": minute_nod, "minute_activ": minute_activ, "maxima": maxima,
+            "medie": minute_nod / minute_activ if minute_activ else "-"}
 
 
 class Rulare:
@@ -534,7 +743,8 @@ class Rulare:
         self.max_meta = r.get("max_meta", 12)
         self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
         self.meta_lock = threading.Lock()
-        self.sem = threading.Semaphore(r.get("max_taburi", 6))
+        self.max_taburi = r.get("max_taburi", 6)
+        self.sem = threading.Semaphore(self.max_taburi)
         self.lock = threading.RLock()
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
@@ -1332,7 +1542,7 @@ class Rulare:
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text(encoding="utf-8")) if f.exists() else "")
 
     CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare")
+                   "max_iter", "escaladare", "intrari", "resurse")
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
@@ -1349,6 +1559,34 @@ class Rulare:
         """Regulile învățate pentru planificare: criticii planului judecă și după ele."""
         f = SKILL / "templates" / "reguli_planner.md"
         return ("\n## Reguli învățate pentru planuri (planul trebuie să le respecte)\n" + f.read_text(encoding="utf-8")) if f.exists() else ""
+
+    def raport_forma(self, strict=False):
+        """Lățimea și problemele de paralelism ale grafului efectiv (`probleme_paralelism`), sau None dacă nu s-au
+        putut calcula. Excepții de la regula muchiilor: plannerii și nodurile care au scris fragmente."""
+        try:
+            exceptii = {i for i, n in self.noduri.items() if n.get("tip") == "planner"}
+            exceptii |= {f.stem for f in (self.gd / "graf_nou").glob("*.yaml")}
+            return probleme_paralelism(self.noduri, self.dir, exceptii=exceptii, strict=strict, max_taburi=self.max_taburi)
+        except Exception as e:
+            self.log("_graf", "forma_eroare", err=repr(e)[:300])
+            return None
+
+    def text_forma(self):
+        """Raportul determinist al grafului pentru criticii planului, cu regula de judecat pentru nodul de teste unic."""
+        r = self.raport_forma()
+        if not r:
+            return ""
+        lista_ = lambda x: "".join(f"\n  - {e}" for e in x) or " niciuna"
+        return (f"\n\nRaportul determinist al planului (`graf.py valideaza`): lățime pe nivel {r['latime']}; "
+                f"erori:{lista_(r['erori'])}; avertismente:{lista_(r['avertismente'])}\n"
+                "Regula: un nod de teste unic e serializare doar dacă implementările pe care le deblochează sunt în "
+                "fișiere diferite și independente; nodurile care scriu același fișier sau împart o resursă rămân în serie.")
+
+    def forma(self, declansator):
+        """Scrie în jurnal evenimentul `forma`; nu oprește niciodată rularea."""
+        r = self.raport_forma()
+        if r:
+            self.log("_graf", "forma", declansator=declansator, **r)
 
     def pe_windows(self, nid=None):
         """Ce trebuie să știe pe Windows un agent al cărui panou e PowerShell (gol pe macOS și Linux): unde rulează
@@ -1388,7 +1626,7 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"python3 {shlex.quote(cale(SCRIPT))} valideaza "
+                                      VALIDEAZA=f"{python()} {shlex.quote(cale(SCRIPT))} valideaza "
                                                 f"{shlex.quote(cale(self.gd / 'graf_nou' / (nid + '.yaml')))}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -1577,6 +1815,7 @@ class Rulare:
                 self.pauza = True
             self.scrie_plan_efectiv()
             self.salveaza()
+            self.forma("graf_nou")
         self.log(nid, "graf_nou", noduri=[n["id"] for n in noi])
 
     # ---------- un nod ----------
@@ -1807,7 +2046,7 @@ class Rulare:
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
                 "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
                 "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
-                "niciuna se contopește cu vecinul.",
+                "niciuna se contopește cu vecinul." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
                 VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
                 ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
@@ -1929,6 +2168,12 @@ class Rulare:
                 else:
                     raise ValueError(f"acțiune necunoscută {act}")
             self.verifica_graf(tot)
+            atinse = resetate | {n["id"] for n in noi}
+            if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
+                vechi = set(siguranta_perechi(self.noduri, self.dir, atinse))  # hazardurile preexistente nu se judecă
+                erori = [e for e in siguranta_perechi(tot, self.dir, atinse) if e not in vechi]
+                if erori:
+                    raise ValueError("paralelism: " + "; ".join(erori))
             # aplicare (doar după validarea întregului graf)
             schimbat = bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
             self.noduri = tot
@@ -1953,6 +2198,7 @@ class Rulare:
                 self.sa.setdefault("_rutare_meta", {}).update(rutare)
             if schimbat:
                 self.scrie_plan_efectiv()
+                self.forma("meta")
             return schimbat
 
     def deblocheaza(self):
@@ -1999,6 +2245,7 @@ class Rulare:
     # ---------- planificatorul ----------
     def run(self):
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
+        self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
         self.scrie_plan_efectiv()
         while True:
             cod = self.run_o_data()
@@ -2013,7 +2260,7 @@ class Rulare:
         self.stare["oprire"] = "aprobare"  # doar după această oprire `resume` înseamnă „aprob”
         self.salveaza()
         self.scrie_plan_efectiv()
-        (self.gd / "graf_propus.md").write_text(self.mermaid(), encoding="utf-8")
+        (self.gd / "graf_propus.md").write_text(self.text_propus() + self.mermaid(), encoding="utf-8")
         self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
         return 3
 
@@ -2024,6 +2271,7 @@ class Rulare:
             self.formeaza_echipa()
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
             self.revizuieste_planul()
+        self.forma("plan")
         if self.cere_aprobare():
             return self.opreste_pentru_aprobare()
         if self.interzis_cost:
@@ -2081,6 +2329,14 @@ class Rulare:
              "| nod | status | iterații | durată | agenți (builder, critici, preluări) |", "|---|---|---|---|---|"]
         for i, s in self.stare["noduri"].items():
             L.append(f"| {i} | {s['status']} | {s['iter']} | {durata(i)} | {' → '.join(s['agenti'])} |")
+        try:
+            c = concurenta(ev, [i for i in self.stare["noduri"] if not i.startswith("_")])
+            medie = c["medie"] if c["medie"] == "-" else f"{c['medie']:.2f}"
+            L.append(f"\nParalelism: lățime pe nivel {probleme_paralelism(self.noduri, self.dir)['latime']}; "
+                     f"concurență medie {medie}, maximă {c['maxima']} ({c['minute_nod']:.1f} min-nod în "
+                     f"{c['minute_activ']:.1f} min cu cel puțin un nod activ)")
+        except Exception as e:
+            L.append(f"\nParalelism: nu s-a putut calcula ({e!r})")
         cs = self.stare.get("critic_sistem")
         if cs and cs.get("graf") != self.judecat():
             L.append(f"\nCritic de sistem: verdictul dat de {cs['agent']} nu mai acoperă graful de acum (nod adăugat, "
@@ -2134,6 +2390,15 @@ class Rulare:
                 "din repo; fiecare cerință veche se regăsește în cele noi sau e scoasă cu motiv)."]
         (self.gd / "retro.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
+    def text_propus(self):
+        """Primele rânduri din graf_propus.md: lățimea și avertismentele, ca utilizatorul să le vadă la aprobare."""
+        r = self.raport_forma()
+        if not r:
+            return ""
+        L = [f"Lățime pe nivel: {r['latime']}"]
+        L += [f"- eroare: {e}" for e in r["erori"]] + [f"- avertisment: {w}" for w in r["avertismente"]]
+        return "\n".join(L) + "\n\n"
+
     def mermaid(self):
         L = ["```mermaid", "flowchart LR"]
         for i, n in self.noduri.items():
@@ -2159,7 +2424,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"python3 {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
+                     "verificare": f"{python()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = Rulare(gd / "graf.yaml")
@@ -2252,15 +2517,39 @@ def main(a):
         sys.exit(0 if ok else 1)
     if cmd == "valideaza" and len(a) == 2:
         f = Path(a[1]).resolve()
-        R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
+        if not f.is_file():
+            sys.exit(f"INVALID: fișierul nu există: {f}")
         try:
-            noi = R.fragment(f, f.stem)
-            fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
-            if fara:
-                sys.exit(f"noduri fără verificare și fără critic: {fara}")
-            print(f"OK: {len(noi)} noduri valide: {[n['id'] for n in noi]}")
+            doc = yaml.safe_load(citeste_text(f))
+            principal = f.name == "graf.yaml" or (isinstance(doc, dict) and "rulare" in doc)
+            R = Rulare(f if principal else f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
+            if principal:
+                # graful principal: nodurile din yaml (cele de la planner vin la rulare); plannerii sunt excepții
+                R.verifica_graf(R.din_yaml)
+                if not R.din_yaml:
+                    print("OK: 0 noduri (nodurile vin de la planner)")
+                    sys.exit(0)
+                r = probleme_paralelism(R.din_yaml, R.dir, exceptii={i for i, n in R.din_yaml.items() if n.get("tip") == "planner"},
+                                        strict=True, max_taburi=R.max_taburi)
+                mesaj = f"OK: {len(R.din_yaml)} noduri valide: {list(R.din_yaml)}"
+            else:
+                noi = R.fragment(f, f.stem)
+                fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
+                if fara:
+                    sys.exit(f"noduri fără verificare și fără critic: {fara}")
+                tot = {**R.noduri, **{n["id"]: n for n in noi}}
+                r = probleme_paralelism(tot, R.dir, noi={n["id"] for n in noi},
+                                        exceptii={f.stem} | {i for i, n in tot.items() if n.get("tip") == "planner"},
+                                        strict=True, max_taburi=R.max_taburi)
+                mesaj = f"OK: {len(noi)} noduri valide: {[n['id'] for n in noi]}"
+            if r["erori"]:  # avertismentele vin și ele, ca plannerul să vadă tot dintr-o singură rulare
+                sys.exit("INVALID:\n" + "\n".join([f"- {x}" for x in r["erori"]]
+                                                  + [f"AVERTISMENT: {w}" for w in r["avertismente"]]))
         except Exception as e:
             sys.exit(f"INVALID: {e}")
+        print(mesaj)
+        for w in r["avertismente"]:
+            print(f"AVERTISMENT: {w}")
         sys.exit(0)
     if cmd not in ("arata", "run", "resume", "status") or len(a) != 2:
         sys.exit(__doc__)
