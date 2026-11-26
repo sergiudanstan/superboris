@@ -16,8 +16,9 @@ The method uses what herdr 0.9.5 offers beyond tabs and agents, with the officia
   integration is outdated or missing. The runner relies on the `working`/`idle`/`blocked` state those
   integrations report. It does not install them: that rewrites the agent's own configuration.
 - `herdr notification show` when the run stops for approval (sound `request`) and when it finishes,
-  with every node approved or not (`done`). A notification that fails or hangs (10 s limit) never
-  stops the run; a run that crashes sends none.
+  with every node approved or not (`done`). The analysis phase does not notify (Claude goes on with
+  the plan by itself). A notification that fails or hangs (10 s limit) never stops the run; a run that
+  crashes sends none. `herdr integration status` has the same 10 s limit.
 - `install.sh` writes the official herdr skill with `herdr --skill` into `~/.agents/skills/herdr` and
   links it into `~/.claude/skills/herdr` when herdr is installed and no herdr skill exists yet.
 - `graf/SKILL.md` and `superboris/SKILL.md`: load the herdr skill, check `HERDR_ENV`, `herdr status`

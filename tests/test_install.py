@@ -149,3 +149,12 @@ def test_un_herdr_fara_skill_nu_strica_instalarea(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "herdr --skill" in r.stdout and not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
     assert not list((tmp_path / "home").rglob("SKILL.md.tmp"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_skill_herdr_gol_nu_se_instaleaza(tmp_path):
+    env = cu_herdr_fals(tmp_path, text="")
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
+    assert not list((tmp_path / "home").rglob("SKILL.md*"))

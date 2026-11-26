@@ -878,6 +878,7 @@ class Rulare:
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
+        self.notificari = True  # analiza nu sună: după ea, Claude continuă singur cu planul
         self.politica_cost(r.get("permite_api"))
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
@@ -2531,8 +2532,8 @@ class Rulare:
         agenti.yaml: starea `working`/`idle` pe care se sprijină runner-ul vine din ele. Se notează, nu se instalează:
         `herdr integration install` rescrie configurația agentului."""
         try:
-            text = herdr("integration", "status", raw=True, check=False) or ""
-        except Exception:  # herdr lipsă din PATH: pornirea cade oricum mai încolo, cu mesajul ei
+            text = herdr("integration", "status", raw=True, check=False, timeout=10) or ""
+        except Exception:  # herdr lipsă sau blocat: pornirea cade oricum mai încolo, cu mesajul ei
             return
         stari = {}
         for rand in text.splitlines():
@@ -2547,6 +2548,8 @@ class Rulare:
 
     def notifica(self, corp, sunet):
         """Anunțul herdr (colțul ecranului, cu sunet): rularea așteaptă omul sau s-a terminat. Nu oprește nimic."""
+        if not self.notificari:
+            return
         try:
             herdr("notification", "show", f"superboris: {self.nume}", "--body", corp, "--sound", sunet, check=False,
                   timeout=10)
@@ -2784,7 +2787,9 @@ def main(a):
     if cmd == "analiza" and len(a) == 2:
         g = graf_analiza(a[1])
         print(f"analiza: {g}", flush=True)
-        cod = Rulare(g).run()
+        R = Rulare(g)
+        R.notificari = False
+        cod = R.run()
         f = g.parent / "ANALIZA.md"
         print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)
         sys.exit(cod)

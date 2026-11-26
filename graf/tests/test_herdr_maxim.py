@@ -102,3 +102,23 @@ def test_notificarea_are_limita_de_timp(m, monkeypatch):
     m.scrie([A])
     assert m.run() == 0
     assert vazute and all(t and t <= 15 for t in vazute)
+
+
+def test_analiza_nu_suna_claude_continua_singur_cu_planul(m):
+    from test_analiza import _analiza
+    assert _analiza(m) == 0
+    assert not notificari(m)
+
+
+def test_verificarea_integrarilor_are_limita_de_timp(m, monkeypatch):
+    vazute = []
+
+    def cu_timp(*a, **k):
+        if a[:2] == ("integration", "status"):
+            vazute.append(k.get("timeout"))
+        return fals(*a, **{c: v for c, v in k.items() if c != "timeout"})
+    fals = m.fals
+    monkeypatch.setattr(graf, "herdr", cu_timp)
+    m.scrie([A])
+    assert m.run() == 0
+    assert vazute == [10]
