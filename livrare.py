@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pytest", "pyyaml"]
+# ///
 """livrare.py — livrează ramura curentă a acestui repo: verificări, merge, instalare, etichetă, arhivă.
 
-  python3 livrare.py --proba        doar verificările; nu schimbă nimic
-  python3 livrare.py [--zip DIR]    verificări, apoi: merge la PR, aducerea copiei instalate la zi (fast-forward),
+  uv run --script livrare.py --proba        doar verificările; nu schimbă nimic (sau python3 livrare.py …)
+  uv run --script livrare.py [--zip DIR]    verificări, apoi: merge la PR, aducerea copiei instalate la zi (fast-forward),
                                     eticheta v<versiune>, arhiva în DIR, ștergerea worktree-ului și a ramurii
 
 Se rulează din worktree-ul ramurii, care are un PR deschis. Refuză livrarea dacă: lucrul nu e comis și urcat, repo-ul
