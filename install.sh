@@ -58,10 +58,15 @@ for s in graf superboris; do
         echo "legat:  $tinta -> $REPO/$s"
 done
 
-python3 - "$SETTINGS" <<'PY'
+# Cu uv, scripturile pornesc prin `uv run --script`: Python-ul și dependențele vin din antetul PEP 723, nu din
+# `python3` din PATH (o versiune nouă din brew vine fără PyYAML). Fără uv rămâne `python3`.
+if command -v uv >/dev/null 2>&1; then PORNESTE="uv run --script"; else PORNESTE="python3"; fi
+
+python3 - "$SETTINGS" "$PORNESTE" <<'PY'
 import json, os, shutil, sys, time
 f = os.path.realpath(sys.argv[1])  # dacă settings.json e o legătură (dotfiles), se scrie în fișierul adevărat
-comanda = "python3 ~/.claude/skills/superboris/superboris_hook.py"
+hook = "~/.claude/skills/superboris/superboris_hook.py"
+comanda, cunoscute = f"{sys.argv[2]} {hook}", {f"python3 {hook}", f"uv run --script {hook}"}
 exista = os.path.exists(f)
 d = json.load(open(f)) if exista else {}
 if not isinstance(d.get("hooks"), dict):
@@ -69,14 +74,20 @@ if not isinstance(d.get("hooks"), dict):
 if not isinstance(d["hooks"].get("UserPromptSubmit"), list):
     d["hooks"]["UserPromptSubmit"] = []
 intrari = d["hooks"]["UserPromptSubmit"]
-if any("superboris_hook.py" in h.get("command", "") for g in intrari for h in g.get("hooks", [])):
+ale_noastre = [h for g in intrari for h in g.get("hooks", []) if "superboris_hook.py" in h.get("command", "")]
+# o comandă scrisă de mână (alt Python, altă cale) rămâne cum e; doar formele scrise de install.sh trec pe `comanda`
+de_schimbat = [h for h in ale_noastre if h.get("command") in cunoscute - {comanda}]
+if ale_noastre and not de_schimbat:
     print("ok:     hook-ul superboris e deja în", f)
 else:
     if exista:
         copie = f"{f}.bak-superboris-{time.strftime('%Y%m%d-%H%M%S')}"
         shutil.copy2(f, copie)
         print("copie: ", copie)
-    intrari.append({"hooks": [{"type": "command", "command": comanda, "timeout": 10}]})
+    for h in de_schimbat:
+        h["command"] = comanda
+    if not ale_noastre:
+        intrari.append({"hooks": [{"type": "command", "command": comanda, "timeout": 10}]})
     tmp = f + ".tmp"
     with open(tmp, "w") as g:
         json.dump(d, g, indent=2, ensure_ascii=False)
@@ -84,23 +95,25 @@ else:
     if exista:
         shutil.copymode(f, tmp)  # aceleași drepturi ca fișierul de dinainte
     os.replace(tmp, f)
-    print("adăugat: hook-ul UserPromptSubmit în", f)
+    print("schimbat: hook-ul UserPromptSubmit pornește cu", comanda, "în", f) if de_schimbat else \
+        print("adăugat: hook-ul UserPromptSubmit în", f)
 PY
 
 lipsa=""
 command -v herdr >/dev/null 2>&1 || lipsa="$lipsa herdr"
-python3 -c "import yaml" 2>/dev/null || lipsa="$lipsa PyYAML(pip install pyyaml)"
+if [ "$PORNESTE" = python3 ]; then
+        python3 -c "import yaml" 2>/dev/null || lipsa="$lipsa PyYAML(pip install pyyaml; sau instalează uv)"
+fi
 [ -z "$lipsa" ] || echo "atenție: lipsesc:$lipsa"
 
-cat <<'TXT'
+cat <<TXT
 
 Gata. Deschide o sesiune nouă de Claude Code într-un workspace herdr și scrie: superboris <sarcina>
 
 Opțional, ca runner-ul să nu ceară permisiuni la fiecare pas, adaugă în ~/.claude/settings.json, la
 permissions.allow:
   "Bash(herdr *)",
-  "Bash(python3 ~/.claude/skills/graf/scripts/graf.py *)",
-  "Bash(python3 -u ~/.claude/skills/graf/scripts/graf.py *)"
+  "Bash($PORNESTE ~/.claude/skills/graf/scripts/graf.py *)"
 Agenții folosiți (codex, grok, agy, opencode, qwen, vibe) trebuie instalați și autentificați pe abonamentele
 tale; cei care lipsesc sunt săriți. Lista și lanțurile sunt în graf/agenti.yaml.
 TXT

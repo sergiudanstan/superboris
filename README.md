@@ -56,20 +56,20 @@ Agenții lucrează implicit fără sandbox și fără confirmări; citește [De 
 
 ## Instalare
 
-Cerințe: Claude Code, herdr, Python 3 cu PyYAML, și agenții pe care vrei să-i folosești, instalați și autentificați pe abonamentele tale (cei care lipsesc sunt săriți).
+Cerințe: Claude Code, herdr, [uv](https://docs.astral.sh/uv/) (sau Python 3.10+ cu PyYAML), și agenții pe care vrei să-i folosești, instalați și autentificați pe abonamentele tale (cei care lipsesc sunt săriți).
 
 ```bash
 git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 ~/code/superboris/install.sh
 ```
 
-`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic.
+`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic. Cu `uv` în PATH, hook-ul pornește cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723 al scriptului, deci o versiune nouă de `python3` (de exemplu din Homebrew, fără PyYAML) nu-l mai strică; un hook vechi scris de `install.sh` cu `python3` trece pe `uv`.
 
 ### Windows
 
 Aceiași pași, în Git Bash (vine cu Git for Windows; e și shell-ul Bash al lui Claude Code). Ce e altfel:
 
-- `python3` trebuie să fie în PATH (îl pune Python install manager); hook-ul și runner-ul citesc și scriu UTF-8 și fără `PYTHONUTF8`.
+- `uv` sau `python3` trebuie să fie în PATH (`python3` îl pune Python install manager); hook-ul și runner-ul citesc și scriu UTF-8 și fără `PYTHONUTF8`.
 - Fără Developer Mode, Windows nu permite legături simbolice: `install.sh` face joncțiuni, care se poartă la fel (ce aduce `git pull` în repo ajunge direct în skill).
 - Verificările nodurilor sunt comenzi POSIX și rulează în Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, altfel `Git\bin\bash.exe`), niciodată în WSL (nici prin lansatorul `bash.exe` din `WindowsApps`). La depășirea timpului se oprește tot ce au pornit, printr-un Job Object.
 - Agenții lucrează în panouri PowerShell, unde o verificare POSIX nu poate fi rulată direct: brieful le dă comanda `graf.py verifica <graf.yaml> <nod>`, care o rulează exact ca runner-ul.
@@ -100,7 +100,7 @@ python3 -m venv .venv
 PATH="$PWD/.venv/bin:$PATH" python -B -m pytest
 ```
 
-`PATH` trebuie să înceapă cu venv-ul: comenzile de verificare ale runner-ului apelează `python3`, iar acela are nevoie de PyYAML (altfel testele analizei pică cu codul 2). Pe un Python care are deja PyYAML, `python3 -m pytest -q` ajunge.
+Cu uv, fără venv: `uv run --no-project --with pytest --with pyyaml python -B -m pytest`. Altfel, `PATH` trebuie să înceapă cu venv-ul: comenzile de verificare ale runner-ului apelează `python3`, iar acela are nevoie de PyYAML (altfel testele analizei pică cu codul 2). Pe un Python care are deja PyYAML, `python3 -m pytest -q` ajunge.
 
 Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu deschid taburi și nu consumă cotă. Orice schimbare în `graf.py` sau în hook vine cu testul ei.
 
@@ -112,7 +112,7 @@ Vezi și [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) și [CHA
 
 ## Livrare
 
-Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `python3 livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie independentă a exact ultimului commit); `python3 livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
+Schimbările la skill se fac într-un worktree, pe ramură, cu PR. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `uv run --script livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie independentă a exact ultimului commit); `uv run --script livrare.py --zip <folder>` face apoi merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, pașii sunt comanda `/livrare`; curățarea regulilor învățate e `/curata-reguli`. `CLAUDE.md` ține comenzile și capcanele repo-ului.
 
 ## Structură
 

@@ -13,7 +13,8 @@ python3 -m venv .venv
 PATH="$PWD/.venv/bin:$PATH" python -B -m pytest
 ```
 
-Put the venv first on `PATH`: the runner's verification commands call `python3`, which must be an
+With uv, no venv is needed: `uv run --no-project --with pytest --with pyyaml python -B -m pytest`.
+Otherwise, put the venv first on `PATH`: the runner's verification commands call `python3`, which must be an
 interpreter that has PyYAML. Without it, the analysis tests fail with exit code 2.
 
 ## Rules
