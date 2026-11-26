@@ -4,7 +4,7 @@ Două skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`) și `sup
 
 ## Comenzi
 
-- Toate testele (offline, pe un herdr fals, ~10 s): `python3 -B -m pytest`, cu un Python care are pytest și PyYAML (pe Mac-ul autorului `python3` din Homebrew e 3.15, fără ele: `python3.14 -B -m pytest`)
+- Toate testele (offline, pe un herdr fals, ~10 s): `python3 -B -m pytest`; dacă `python3` nu are pytest și PyYAML, cu un interpretor care le are (de exemplu `python3.14 -B -m pytest`)
 - Un singur test: `python3 -B -m pytest graf/tests/test_viteza.py -k nume`
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `python3 graf/scripts/graf.py reguli`

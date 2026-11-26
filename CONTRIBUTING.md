@@ -36,7 +36,8 @@ version. After merge, `python3 livrare.py` (via `/livrare`) tags `vX.Y.Z` on the
 `release.yml` then checks that the tag, the manifest and the changelog agree and publishes a GitHub
 release with a source archive. Tags are never moved or deleted.
 
-While GitHub Actions cannot start on this account (billing), `release.yml` does not run: the
+While GitHub Actions cannot start on this account (billing), the `CI` and `Release` workflows are
+disabled (`gh workflow enable CI && gh workflow enable Release` turns them back on) and `release.yml` does not run: the
 release is created by hand with `gh release create vX.Y.Z <archive> --notes-file <changelog section>`,
 with the archive `livrare.py --zip` wrote (`git archive` of the tag). Every tag from `v0.2.11` on
 has a release; the earlier tags have none (see the end of [CHANGELOG.md](CHANGELOG.md)).
