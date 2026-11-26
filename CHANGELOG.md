@@ -29,6 +29,12 @@ owner's standard for project hygiene.
 - Declared version moved from `0.2.10+8` to `0.2.11` (plain SemVer, so the release tag and the
   changelog heading can be matched exactly).
 
+### Fixed
+- The verification commands the runner generates (`verifica_analiza`, `valideaza`, and the hint
+  given to builders) now start with the interpreter that runs the runner (`sys.executable`)
+  instead of whatever `python3` is on `PATH`. With a `python3` that lacks PyYAML, 12 analysis
+  tests failed because the analysts' verification step could not import `yaml`.
+
 ## Earlier versions
 
 `v0.2.0` through `v0.2.10+8` were tagged on 2026-11-24 before this changelog existed. What changed
