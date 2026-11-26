@@ -66,8 +66,15 @@ for s in graf superboris invatare; do
         echo "legat:  $tinta -> $REPO/$s"
 done
 
-# interpretorul din comenzile hook-urilor: `python3`; pe Windows, unde python3 poate lipsi sau poate fi doar
-# stub-ul din Microsoft Store, primul care chiar rulează (python, apoi py)
+# Cu uv, hook-ul superboris pornește prin `uv run --script`: Python-ul și dependențele vin din antetul PEP 723, nu din
+# `python3` din PATH (o versiune nouă din brew vine fără PyYAML). Fără uv rămâne `python3`.
+# uv trebuie și să pornească hook-ul (Python 3.10+ găsit sau descărcat), altfel hook-ul ar tăcea la fiecare prompt.
+PORNESTE="python3"
+if command -v uv >/dev/null 2>&1 && echo '{"prompt": ""}' | uv run --quiet --script "$REPO/superboris/superboris_hook.py" >/dev/null 2>&1; then
+        PORNESTE="uv run --script"
+fi
+# Hook-urile învățării folosesc doar biblioteca standard: pornesc cu `python3` (~20 ms, fără uv); pe Windows, unde
+# python3 poate lipsi sau poate fi doar stub-ul din Microsoft Store, cu primul care chiar rulează (python, apoi py).
 PY=python3
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
@@ -77,35 +84,53 @@ MINGW* | MSYS* | CYGWIN*)
         ;;
 esac
 
-python3 - "$SETTINGS" "$PY" <<'PYS'
+python3 - "$SETTINGS" "$PORNESTE" "$PY" <<'PYS'
 import json, os, shutil, sys, time
 f = os.path.realpath(sys.argv[1])  # dacă settings.json e o legătură (dotfiles), se scrie în fișierul adevărat
-py = sys.argv[2]
+hook = "~/.claude/skills/superboris/superboris_hook.py"
+comanda, cunoscute = f"{sys.argv[2]} {hook}", {f"python3 {hook}", f"uv run --script {hook}"}
+py = sys.argv[3]
 exista = os.path.exists(f)
 mtime = os.stat(f).st_mtime_ns if exista else None
 d = json.load(open(f, encoding="utf-8")) if exista else {}
 if not isinstance(d.get("hooks"), dict):
     d["hooks"] = {}
-# (eveniment, matcher, comanda, script după care se recunoaște hook-ul); hook-urile învățării au gardă: dacă ținta
-# legăturii lipsește (copie fără invatare/), ies 0 — exit 2 al lui python ar bloca Stop și ar bloca promptul
+schimbat = False
+# 1. hook-ul cuvântului magic: o comandă scrisă de mână (alt Python, altă cale) rămâne cum e; doar formele scrise de
+#    install.sh trec pe `comanda`
+if not isinstance(d["hooks"].get("UserPromptSubmit"), list):
+    d["hooks"]["UserPromptSubmit"] = []
+intrari = d["hooks"]["UserPromptSubmit"]
+ale_noastre = [h for g in intrari for h in g.get("hooks", []) if "superboris_hook.py" in h.get("command", "")]
+de_schimbat = [h for h in ale_noastre if h.get("command") in cunoscute - {comanda}]
+if ale_noastre and not de_schimbat:
+    print("ok:     hook-ul superboris e deja în", f)
+else:
+    for h in de_schimbat:
+        h["command"] = comanda
+    if not ale_noastre:
+        intrari.append({"hooks": [{"type": "command", "command": comanda, "timeout": 10}]})
+    schimbat = True
+    print("schimbat: hook-ul superboris pornește cu", comanda) if de_schimbat else \
+        print("adăugat: hook-ul superboris în UserPromptSubmit")
+# 2. hook-urile învățării (eveniment, matcher, comanda, script după care se recunoaște hook-ul), cu gardă: dacă ținta
+#    legăturii lipsește (copie fără invatare/), ies 0 — exit 2 al lui python ar bloca Stop și ar bloca promptul
 dorite = [
-    ("UserPromptSubmit", None, "python3 ~/.claude/skills/superboris/superboris_hook.py", "superboris_hook.py"),
     ("Stop", None, f'[ -f "$HOME/.claude/skills/invatare/hook_stop.py" ] && {py} "$HOME/.claude/skills/invatare/hook_stop.py" || exit 0', "invatare/hook_stop.py"),
     ("SessionStart", "startup", f'[ -f "$HOME/.claude/skills/invatare/hook_start.py" ] && {py} "$HOME/.claude/skills/invatare/hook_start.py" || exit 0', "invatare/hook_start.py"),
     ("UserPromptSubmit", None, f'[ -f "$HOME/.claude/skills/invatare/hook_prompt.py" ] && {py} "$HOME/.claude/skills/invatare/hook_prompt.py" || exit 0', "invatare/hook_prompt.py"),
 ]
-schimbat = False
-for ev, matcher, comanda, cheie in dorite:
+for ev, matcher, cmd, cheie in dorite:
     if not isinstance(d["hooks"].get(ev), list):
         d["hooks"][ev] = []
-    intrari = d["hooks"][ev]
-    if any(cheie in h.get("command", "") for g in intrari for h in g.get("hooks", [])):
+    lst = d["hooks"][ev]
+    if any(cheie in h.get("command", "") for g in lst for h in g.get("hooks", [])):
         print(f"ok:     hook-ul {cheie} e deja în {ev}")
         continue
-    grup = {"hooks": [{"type": "command", "command": comanda, "timeout": 10}]}
+    grup = {"hooks": [{"type": "command", "command": cmd, "timeout": 10}]}
     if matcher:
         grup = {"matcher": matcher, **grup}
-    intrari.append(grup)
+    lst.append(grup)
     schimbat = True
     print(f"adăugat: hook-ul {cheie} în {ev}")
 if schimbat:
@@ -154,18 +179,22 @@ fi
 
 lipsa=""
 command -v herdr >/dev/null 2>&1 || lipsa="$lipsa herdr"
-python3 -c "import yaml" 2>/dev/null || lipsa="$lipsa PyYAML(pip install pyyaml)"
+if [ "$PORNESTE" = python3 ]; then
+        python3 -c "import yaml" 2>/dev/null || lipsa="$lipsa PyYAML(pip install pyyaml; sau instalează uv)"
+fi
 [ -z "$lipsa" ] || echo "atenție: lipsesc:$lipsa"
 
-cat <<'TXT'
+# fără uv, SKILL-urile pornesc runner-ul cu `python3 -u`, care cere regula lui
+[ "$PORNESTE" = python3 ] && PERMISIUNE_U=$',\n  "Bash(python3 -u ~/.claude/skills/graf/scripts/graf.py *)"' || PERMISIUNE_U=""
+
+cat <<TXT
 
 Gata. Deschide o sesiune nouă de Claude Code într-un workspace herdr și scrie: superboris <sarcina>
 
 Opțional, ca runner-ul să nu ceară permisiuni la fiecare pas, adaugă în ~/.claude/settings.json, la
 permissions.allow:
   "Bash(herdr *)",
-  "Bash(python3 ~/.claude/skills/graf/scripts/graf.py *)",
-  "Bash(python3 -u ~/.claude/skills/graf/scripts/graf.py *)"
+  "Bash($PORNESTE ~/.claude/skills/graf/scripts/graf.py *)"$PERMISIUNE_U
 Agenții folosiți (codex, grok, agy, opencode, qwen, vibe) trebuie instalați și autentificați pe abonamentele
 tale; cei care lipsesc sunt săriți. Lista și lanțurile sunt în graf/agenti.yaml.
 TXT

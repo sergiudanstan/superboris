@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-11-26
+
+The three items left open after 0.2.17. (0.2.19 is PR #29.)
+
+### Fixed
+- `protejat: [folder/]` no longer holds every protected file in memory: the snapshot is copied to
+  `_graf/instantanee/<node>/` and compared file by file, then removed when the node ends. Peak memory
+  for an 8 MB protected folder went from the folder's size to under 1 MB.
+  No `protejat` entry takes the runner's own `_graf` folder any more (a `**/*` glob used to).
+- A planner re-run after the Meta-Agent changed or removed one of its nodes no longer gets
+  "duplicate id" feedback. The runner remembers the definition it applied from each fragment; the
+  same definition is skipped and Meta's version stays. A different definition is still an error.
+
+### Changed
+- `graf.py`, the hook and `livrare.py` declare their Python (>=3.10) and packages in a PEP 723
+  header, so `uv run --script` runs them without relying on `python3` from PATH or its packages.
+  The skills call the runner with `uv run --script`; `install.sh` registers the hook with uv when
+  it is on PATH (and moves a hook it wrote earlier with `python3`), otherwise keeps `python3`.
+
 ## [0.2.19] - 2026-11-26
 
 The method uses what herdr 0.9.5 offers beyond tabs and agents, with the official herdr skill as the reference.

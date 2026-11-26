@@ -4,15 +4,17 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 
 ## Comenzi
 
-- Toate testele (offline, pe un herdr fals, ~10 s): `python3 -B -m pytest`; dacă `python3` nu are pytest și PyYAML, cu un interpretor care le are (de exemplu `python3.14 -B -m pytest`)
-- Un singur test: `python3 -B -m pytest graf/tests/test_viteza.py -k nume`
+- Toate testele (offline, pe un herdr fals, ~10 s): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
+  (sau `python3 -B -m pytest`, pe un Python care are PyYAML și pytest, de exemplu `python3.14`)
+- Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
 - Manifestul modului: `claude plugin validate superboris`
-- Regulile învățate: `python3 graf/scripts/graf.py reguli`
+- Regulile învățate: `uv run --script graf/scripts/graf.py reguli`
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 
 ## Capcane
 
+- `graf.py`, hook-ul și `livrare.py` își declară Python-ul și pachetele în antetul PEP 723: cine adaugă un `import` din afara bibliotecii standard îl trece și acolo (`tests/test_uv.py`).
 - `~/.claude/skills/graf`, `…/superboris` și `…/invatare` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR.
 - Testele folosesc un ceas virtual împărțit între fire: nu pune limite de sus pe timpul virtual al unei rulări întregi.
 - O reparație intră cu un test care pică înainte de ea; „0 schimbări” nu dovedește că o cale merge.
