@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.2.14] - 2026-11-26
+## [0.2.15] - 2026-11-26
 
 Plans now run in parallel where the work splits. The runner already started every node whose
 dependencies were approved, but in 9 real runs the average node concurrency was 1.00–1.51: in
@@ -35,6 +35,12 @@ dependencies were approved, but in 9 real runs the average node concurrency was 
 
 ### Notes
 - Not yet run on real Windows: Windows paths are simulated in the tests.
+
+## [0.2.14] - 2026-11-26
+
+### Fixed
+- The magic-word hook ignores subagent reports (`<agent-message …>` blocks, closed or not). On 26.11 a
+  subagent's review that mentioned the word activated the method and read "fără aprobare" as an option.
 
 ## [0.2.13] - 2026-11-26
 
