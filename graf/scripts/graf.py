@@ -100,8 +100,9 @@ PERSPECTIVE = {
 }
 
 
-def herdr(*a, raw=False, check=True):
-    r = subprocess.run(["herdr", *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+def herdr(*a, raw=False, check=True, timeout=None):
+    r = subprocess.run(["herdr", *a], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout)
     if check and r.returncode:
         # motivul întâi: apelanții taie mesajul la 200 de caractere, iar comanda (cu flagurile agentului) e lungă
         raise RuntimeError(f"herdr: {(r.stderr or r.stdout).strip()[:300]} [{' '.join(a)[:120]}]")
@@ -2529,8 +2530,12 @@ class Rulare:
         """Integrările herdr (hook-urile prin care agentul își raportează starea) învechite sau lipsă la agenții din
         agenti.yaml: starea `working`/`idle` pe care se sprijină runner-ul vine din ele. Se notează, nu se instalează:
         `herdr integration install` rescrie configurația agentului."""
+        try:
+            text = herdr("integration", "status", raw=True, check=False) or ""
+        except Exception:  # herdr lipsă din PATH: pornirea cade oricum mai încolo, cu mesajul ei
+            return
         stari = {}
-        for rand in (herdr("integration", "status", raw=True, check=False) or "").splitlines():
+        for rand in text.splitlines():
             m = re.match(r"([a-z][a-z0-9-]*)(?: \([^)]*\))?: (current|outdated|not installed)\b", rand.strip())
             if m:
                 stari[m[1]] = m[2]
@@ -2543,7 +2548,8 @@ class Rulare:
     def notifica(self, corp, sunet):
         """Anunțul herdr (colțul ecranului, cu sunet): rularea așteaptă omul sau s-a terminat. Nu oprește nimic."""
         try:
-            herdr("notification", "show", f"superboris: {self.nume}", "--body", corp, "--sound", sunet, check=False)
+            herdr("notification", "show", f"superboris: {self.nume}", "--body", corp, "--sound", sunet, check=False,
+                  timeout=10)
         except Exception:
             pass
 

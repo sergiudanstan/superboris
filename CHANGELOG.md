@@ -15,8 +15,9 @@ The method uses what herdr 0.9.5 offers beyond tabs and agents, with the officia
   `herdr integration install …` command) for agents installed on the machine whose herdr state
   integration is outdated or missing. The runner relies on the `working`/`idle`/`blocked` state those
   integrations report. It does not install them: that rewrites the agent's own configuration.
-- `herdr notification show` when the run stops for approval (sound `request`) and when it ends
-  (`done`). A failing notification never stops the run.
+- `herdr notification show` when the run stops for approval (sound `request`) and when it finishes,
+  with every node approved or not (`done`). A notification that fails or hangs (10 s limit) never
+  stops the run; a run that crashes sends none.
 - `install.sh` writes the official herdr skill with `herdr --skill` into `~/.agents/skills/herdr` and
   links it into `~/.claude/skills/herdr` when herdr is installed and no herdr skill exists yet.
 - `graf/SKILL.md` and `superboris/SKILL.md`: load the herdr skill, check `HERDR_ENV`, `herdr status`

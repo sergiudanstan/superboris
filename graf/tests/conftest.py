@@ -123,7 +123,7 @@ class HerdrFals:
         self.apeluri = []        # argumentele fiecărui apel herdr, în ordine
 
     # ----- protocolul herdr -----
-    def __call__(self, *a, raw=False, check=True):
+    def __call__(self, *a, raw=False, check=True, timeout=None):
         with self.l:
             self.apeluri.append(a)
             try:

@@ -76,3 +76,29 @@ def test_o_notificare_care_esueaza_nu_opreste_rularea(m, monkeypatch):
     monkeypatch.setattr(graf, "herdr", cade)
     m.scrie([A])
     assert m.run() == 0
+
+
+def test_fara_herdr_in_path_verificarea_integrarilor_nu_opreste_pornirea(m, monkeypatch):
+    def lipsa(*a, **k):
+        if a[:2] == ("integration", "status"):
+            raise FileNotFoundError("herdr")
+        return fals(*a, **k)
+    fals = m.fals
+    monkeypatch.setattr(graf, "herdr", lipsa)
+    m.scrie([A])
+    assert m.run() == 0
+
+
+def test_notificarea_are_limita_de_timp(m, monkeypatch):
+    """Un `notification show` care ar aștepta închiderea anunțului nu ține runner-ul agățat."""
+    vazute = []
+
+    def cu_timp(*a, **k):
+        if a[:2] == ("notification", "show"):
+            vazute.append(k.get("timeout"))
+        return fals(*a, **{c: v for c, v in k.items() if c != "timeout"})
+    fals = m.fals
+    monkeypatch.setattr(graf, "herdr", cu_timp)
+    m.scrie([A])
+    assert m.run() == 0
+    assert vazute and all(t and t <= 15 for t in vazute)

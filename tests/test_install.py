@@ -136,3 +136,16 @@ def test_fara_herdr_nu_se_scrie_niciun_skill_herdr(tmp_path):
                        capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     assert not (tmp_path / ".claude" / "skills" / "herdr").exists() and "herdr" in r.stdout  # „atenție: lipsesc: herdr”
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_herdr_fara_skill_nu_strica_instalarea(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "herdr").write_text("#!/bin/sh\necho 'unknown option --skill' >&2\nexit 2\n", encoding="utf-8")
+    (bin_ / "herdr").chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    assert "herdr --skill" in r.stdout and not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
+    assert not list((tmp_path / "home").rglob("SKILL.md.tmp"))

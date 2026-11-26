@@ -98,11 +98,19 @@ if command -v herdr >/dev/null 2>&1; then
                 S="$HOME/.agents/skills/herdr"
                 if [ ! -f "$S/SKILL.md" ]; then
                         mkdir -p "$S"
-                        herdr --skill >"$S/SKILL.md.tmp" && mv "$S/SKILL.md.tmp" "$S/SKILL.md"
-                        echo "scris:  $S/SKILL.md (herdr --skill)"
+                        if herdr --skill >"$S/SKILL.md.tmp" 2>/dev/null; then
+                                mv "$S/SKILL.md.tmp" "$S/SKILL.md"
+                                echo "scris:  $S/SKILL.md (herdr --skill)"
+                        else
+                                rm -f "$S/SKILL.md.tmp"
+                                rmdir "$S" 2>/dev/null || true
+                                echo "atenție: herdr --skill nu merge cu acest herdr (actualizează-l); skill-ul herdr nu e instalat"
+                        fi
                 fi
-                leaga "$S" "$H"
-                echo "legat:  $H -> $S"
+                if [ -f "$S/SKILL.md" ]; then
+                        leaga "$S" "$H"
+                        echo "legat:  $H -> $S"
+                fi
         fi
 fi
 
