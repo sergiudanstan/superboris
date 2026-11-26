@@ -4,7 +4,7 @@
 
 Două skill-uri pentru Claude Code care rulează o sarcină ca graf de agenți LLM în taburi herdr:
 
-- **`graf/`** — motorul. `scripts/graf.py` deschide singur taburi cu agenți din mai multe familii de model (codex, grok, agy/Gemini, opencode, qwen, vibe/Mistral, claude) și rulează pe fiecare nod bucla builder → verificare deterministă → critici din altă familie → escaladare la un model mai puternic.
+- **`graf/`** — motorul. `scripts/graf.py` deschide singur taburi cu agenți din mai multe familii de model (codex, agy/Gemini, qwen, vibe/Mistral, claude) și rulează pe fiecare nod bucla builder → verificare deterministă → critici din altă familie → escaladare la un model mai puternic.
 - **`superboris/`** — cuvântul magic. Un hook `UserPromptSubmit` activează metoda când scrii `superboris <sarcina>`, iar un mod colorează cuvântul în câmpul de scriere.
 
 **Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e în `superboris/.claude-plugin/plugin.json`, istoricul în [CHANGELOG.md](CHANGELOG.md).

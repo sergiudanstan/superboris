@@ -831,7 +831,7 @@ class Rulare:
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
-        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
+        self.echipa_cfg = r.get("echipa", ["codex", "agy", "qwen", "vibe"])  # fără grok și opencode (26.11.2026)
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
