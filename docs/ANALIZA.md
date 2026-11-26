@@ -271,7 +271,7 @@ Revizia 1 pe diff: un glob recursiv (`**/*.txt`) își copia propria copie de su
 
 Revizia 2 pe diff (după îmbinarea lui 0.2.19): cu `graf.yaml` direct în folderul rulării (`_graf` = folderul rulării), excluderea lui `_graf` din revizia 1 lăsa `protejat` fără nimic; acum se sare mereu doar folderul copiilor, iar `_graf` doar când e subfolder. Copiile sunt numerotate, deci un `protejat` cu `..` nu mai scrie în afara folderului lor. `install.sh` trece hook-ul pe uv doar dacă uv chiar îl pornește (altfel hook-ul ar tăcea la fiecare prompt). Toate trei, cu test care a picat întâi. Lăsate: dependențele din antet nu sunt fixate pe versiune și hash (CI-ul are `requirements-ci.lock`; uv ia ultimul PyYAML la prima rulare, apoi din cache); CI nu are uv, deci testele cu uv se sar acolo; `filecmp` cu aceeași mărime și același `mtime` (încercat, fără caz concret).
 
-Suita: 559 → 595 de teste (după îmbinarea lui 0.2.18; înainte de 0.2.19), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
+Suita: 559 → 595 de teste (cu 0.2.18 și 0.2.19 îmbinate), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
 
 ## 5. Ce a rămas
 
