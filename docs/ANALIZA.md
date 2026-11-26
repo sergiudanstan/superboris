@@ -209,7 +209,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | Planul scris de Claude avea verificări prea slabe (treceau un script fără rând nou la sfârșit sau cu cod de ieșire nenul): le-au prins ambii critici. | Regulă nouă în `reguli_planner.md`, cu ce e altfel pe Windows (`$(...)` taie doar `\r\n` de la sfârșit; `bash` din PATH-ul unui agent poate fi WSL). |
 | La revizia independentă: un fișier UTF-16 trunchiat (agent oprit la jumătatea unui `>`) scăpa de scanerul de secrete; în modul UTF-8 al Python, rezerva pentru `Set-Content` ar fi citit UTF-8 în loc de pagina ANSI. | Scanerul decodează UTF-16 cu înlocuire; rezerva folosește `locale.getencoding()`. |
 
-**v0.2.10+9 (26.11.2026): herdr ca în skill-ul oficial.** Runner-ul a fost comparat cu skill-ul oficial herdr (`herdr --skill`, herdr 0.9.5), iar acolo unde se abătea, s-a aliniat la el. Proba pe viu dinainte: qwen, codex și opencode porniți cu `agent start`, întrebați cu `agent prompt --wait` și citiți cu `agent read`. Toți au răspuns corect.
+**v0.2.12 (26.11.2026): herdr ca în skill-ul oficial.** Runner-ul a fost comparat cu skill-ul oficial herdr (`herdr --skill`, herdr 0.9.5), iar acolo unde se abătea, s-a aliniat la el. Proba pe viu dinainte: qwen, codex și opencode porniți cu `agent start`, întrebați cu `agent prompt --wait` și citiți cu `agent read`. Toți au răspuns corect.
 
 | Ce s-a văzut | Ce face acum |
 |---|---|
