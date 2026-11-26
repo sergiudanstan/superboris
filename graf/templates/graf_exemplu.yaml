@@ -1,23 +1,54 @@
 # Exemplu: ~/Downloads/<sarcina>/_graf/graf.yaml
+# Forma pe module: teste_<modul> → <modul>, apoi un nod final. Verificare: graf.py valideaza graf.yaml
 rulare:
   nume: exemplu            # numele rulării (retro, briefuri)
   dir: ~/Downloads/exemplu # unde lucrează agenții
-  sarcina: Un modul calc.py cu add și mul, cu teste și README.   # o citesc analiștii, criticii și Meta-Agentul
+  sarcina: Două module, calc.py (add, mul) și fmt.py (afișare), cu teste și README.   # o citesc analiștii, criticii și Meta-Agentul
   max_taburi: 6            # workspace-ul herdr e cel al sesiunii (HERDR_WORKSPACE_ID)
 noduri:
-  - id: cod
+  - id: teste_calc
     tip: cod               # rutare din agenti.yaml: codex → grok → ...
     brief: |
-      Scrie calc.py cu funcțiile add/mul și test_calc.py cu pytest.
-    iesiri: [calc.py, test_calc.py]
-    verificare: python3 -m pytest -q
-    critic: true           # după verificare, alt model judecă lucrarea
+      Scrie tests/test_calc.py cu teste pytest pentru add și mul din calc.py (încă inexistent).
+    iesiri: [tests/test_calc.py]
+    verificare: python3 -m pytest -q tests/test_calc.py 2>&1 | grep -q "No module named 'calc'"   # testele trebuie să pice chiar pe modulul lipsă
+    critic: 1              # după verificare, alt model judecă lucrarea
+  - id: calc
+    tip: cod
+    depinde_de: [teste_calc]
+    brief: |
+      Scrie calc.py cu funcțiile add și mul, astfel încât tests/test_calc.py să treacă. Nu modifica testele.
+    intrari: [tests/test_calc.py]      # muchia = fișier: testele pe care le citește
+    iesiri: [calc.py]
+    protejat: [tests/test_calc*]       # doar testele modulului, nu tests/**
+    verificare: python3 -m pytest -q tests/test_calc.py
+    critic: 1
     max_iter: 3
-  - id: readme
+  - id: teste_fmt
+    tip: cod
+    brief: |
+      Scrie tests/test_fmt.py cu teste pytest pentru funcția afiseaza(x) din fmt.py (încă inexistent).
+    iesiri: [tests/test_fmt.py]
+    verificare: python3 -m pytest -q tests/test_fmt.py 2>&1 | grep -q "No module named 'fmt'"   # testele trebuie să pice chiar pe modulul lipsă
+    critic: 1
+  - id: fmt
+    tip: cod
+    depinde_de: [teste_fmt]
+    brief: |
+      Scrie fmt.py cu funcția afiseaza, astfel încât tests/test_fmt.py să treacă. Nu modifica testele.
+    intrari: [tests/test_fmt.py]
+    iesiri: [fmt.py]
+    protejat: [tests/test_fmt*]
+    verificare: python3 -m pytest -q tests/test_fmt.py
+    critic: 1
+    max_iter: 3
+  - id: integrare             # nodul final: citește rezultatele ambelor module
     tip: mecanic
-    depinde_de: [cod]
-    brief: Scrie README.md care descrie funcțiile din calc.py, cu un exemplu.
+    depinde_de: [calc, fmt]
+    brief: Scrie README.md care descrie funcțiile din calc.py și fmt.py, cu un exemplu.
+    intrari: [calc.py, fmt.py]
     iesiri: [README.md]
-    verificare: grep -q add README.md
+    verificare: grep -q add README.md && python3 -m pytest -q
   # nod cu lanț de agenți impus: agenti: [opencode, agy]
+  # resurse: [gpu] pe două noduri care nu pot rula deodată (apoi legate cu depinde_de)
   # nod planner: tip: planner — poate scrie noduri noi în _graf/graf_nou/<id>.yaml
