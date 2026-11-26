@@ -93,6 +93,12 @@ Cuvântul activează metoda doar scris ca atare. Între ghilimele, backtick-uri 
 
 Rezultatul unei rulări stă în `~/Downloads/<nume>/`, iar tot ce ține de rulare în `_graf/`: `analiza/ANALIZA.md`, `plan_efectiv.yaml`, `briefs/`, `raspunsuri/`, `log/evenimente.jsonl`, `retro.md`.
 
+## Învățare
+
+`invatare/` (doar biblioteca standard Python) face ca sesiunile Claude Code să învețe din corecturile utilizatorului și din greșelile proprii: lecția se scrie în locul potrivit (`~/CLAUDE.md`, memorie, `reguli_<rol>.md` sau skill-ul `invatare`), iar una care se încalcă din nou urcă pe scara text → pas de procedură → hook sau test, cu acordul tău pentru treptele 2 și 3. `install.sh` leagă skill-ul în `~/.claude/skills/invatare` și înregistrează hook-urile `Stop`, `SessionStart` și `UserPromptSubmit`. Procedura e în `invatare/SKILL.md`, registrul în `~/.claude/invatare/registru.jsonl`.
+
+**Întrerupător:** creează fișierul `~/.claude/invatare/oprit` sau pornește sesiunea cu `INVATARE_OPRIT=1`: hook-urile ies fără să facă nimic. Agenții pornați de `graf.py` rulează oricum cu `INVATARE_OPRIT=1`. Hook-urile nu apelează modele; judecata e a lui Claude, în sesiune.
+
 ## Teste
 
 ```bash
@@ -125,6 +131,7 @@ graf/agenti.yaml         agenții și lanțurile pe tip de sarcină (slab → pu
 graf/templates/          briefuri, șabloanele analiștilor, regulile învățate (reguli_*.md)
 graf/tests/              rulări întregi cu herdr fals
 superboris/              SKILL.md, hook-ul, modul de culori
+invatare/                invatare.py (registru, asemănare, CLI), SKILL.md, hook-urile învățării
 tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea
 .github/                 CI, release, Dependabot, lock-ul cu hash-uri
 docs/REFERINTE.md        ce a spus Boris Cherny, ce nu a spus, practicile din spatele metodei

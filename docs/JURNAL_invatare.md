@@ -238,7 +238,7 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 
 | # | Criteriu | Proba |
 |---|---|---|
-| I1 | `adauga` scrie corect în fiecare destinație (global doar pentru `corectura`; memorie + index cu frontmatterul real; superboris cu ancora înaintea semnăturii; invatare); evenimentul apare doar după verificarea scrierii; restul fișierului e neatins; `importa` pe copii ale fișierelor reale dă 10 + 12 + 26 de lecții, fără să le schimbe | teste pe copii |
+| I1 | `adauga` scrie corect în fiecare destinație (global doar pentru `corectura`; memorie + index cu frontmatterul real; superboris cu ancora înaintea semnăturii; invatare); evenimentul apare doar după verificarea scrierii; restul fișierului e neatins; `importa` pe copii ale fișierelor reale dă 10 + 12 + 17 de lecții (26 cu securitatea, doar în corpusul de potrivire), fără să le schimbe | teste pe copii |
 | I2 | Potrivirea pe corpusul real (48 de texte): perechile înrudite apar candidate, iar dublura reală (memoria „fără plăți” ↔ regula de securitate) e găsită; `incalcare` numără; escaladarea și repararea; refuzul fără `--nou` doar la J ≥ 0,10; `stare` propune automat lecții `invatare` după precizie și efect | teste |
 | I3 | 20 de procese care adaugă deodată în registru și într-o copie de `~/CLAUDE.md` → 20 de evenimente și 20 de rânduri-ancoră distincte, cu id-uri unice | test cu procese |
 | I4 | Hook-ul `Stop`: teste de recall pe corecturile reale și de precizie pe contraexemple; rezumatul de compactare, mesajele de sistem și sugestiile acceptate nu sunt corecturi; treptele (blocare / coadă); ordinea stare → tipărire; offsetul (fără stare = tura curentă, fișier rescris); limitele; worker → exit 0; `stop_hook_active`, întrerupătorul, excepția și timeout-ul → exit 0 | teste |
@@ -269,3 +269,6 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 - 2026-11-26 17:46 — PR draft #31; documentația oficială: formatul hook-urilor confirmat, `autoDreamEnabled` nedocumentat.
 - 2026-11-26 17:57 — revizia specificației: 22 de observații, 5 blocante (markeri cu recall 0 pe date reale, rezumatul de compactare, registrul gol, nodurile graf, pragul de asemănare); specificația v2.
 - 2026-11-26 17:57 — corectură: intrarea de mai sus purta ora 18:05, scrisă din cap; ora reală e 17:57 (a doua oară azi: caz real pentru retro-ul de după instalare).
+- 2026-11-26 17:58 — implementarea pornită ca workflow `wf_0e10641e-b0f`: nucleul, apoi hook-urile, superboris și instalarea în paralel; 3 verificatori, reparații, completitudine.
+- 2026-11-26 ~18:16 — workflow-ul încheiat parțial: nucleul și hook-urile cu rapoarte; superboris și instalarea au lucrat, dar rapoartele finale au căzut (format); verificarea și completitudinea n-au rulat (limita de 5 ore a abonamentului).
+- 2026-11-26 22:21 — reluat: suita 758 trecute, 1 sărit pe 3.15, 3.13, 3.14; diff-urile lui graf.py și install.sh citite de mine; verificarea pornită din nou.

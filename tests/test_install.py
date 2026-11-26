@@ -19,19 +19,39 @@ def legatura(p):
     return p.is_symlink() or (os.name == "nt" and p.is_junction())
 
 
-def hookuri(home):
+def hookuri(home, ev="UserPromptSubmit"):
     d = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    return [h["command"] for g in d["hooks"]["UserPromptSubmit"] for h in g["hooks"]]
+    return [h["command"] for g in d["hooks"][ev] for h in g["hooks"]]
+
+
+def _cu_garda(h):
+    f = f'$HOME/.claude/skills/invatare/hook_{h}.py'
+    return f'[ -f "{f}" ] && python3 "{f}" || exit 0'
+
+
+PROMPT = ['python3 ~/.claude/skills/superboris/superboris_hook.py', _cu_garda("prompt")]
+STOP = _cu_garda("stop")
+START = _cu_garda("start")
 
 
 def test_instalare_pe_o_masina_goala(tmp_path):
     r = instaleaza(tmp_path)
     assert r.returncode == 0, r.stderr
-    for s in ("graf", "superboris"):
+    for s in ("graf", "superboris", "invatare"):
         leg = tmp_path / ".claude" / "skills" / s
         assert legatura(leg) and leg.resolve() == (REPO / s).resolve()
         assert (leg / "SKILL.md").exists()
-    assert hookuri(tmp_path) == ["python3 ~/.claude/skills/superboris/superboris_hook.py"]
+    assert hookuri(tmp_path) == PROMPT
+
+
+def test_hook_urile_invatarii_au_forma_ceruta(tmp_path):
+    assert instaleaza(tmp_path).returncode == 0
+    d = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
+    assert hookuri(tmp_path, "Stop") == [STOP] and hookuri(tmp_path, "SessionStart") == [START]
+    assert d["SessionStart"][0]["matcher"] == "startup" and "matcher" not in d["Stop"][0]
+    for ev in ("Stop", "SessionStart", "UserPromptSubmit"):
+        for g in d[ev]:
+            assert all(h["type"] == "command" and h["timeout"] == 10 for h in g["hooks"])
 
 
 def test_a_doua_rulare_nu_schimba_nimic(tmp_path):
@@ -40,7 +60,7 @@ def test_a_doua_rulare_nu_schimba_nimic(tmp_path):
     r = instaleaza(tmp_path)
     assert r.returncode == 0 and "ok:" in r.stdout
     assert (tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8") == inainte
-    assert len(hookuri(tmp_path)) == 1
+    assert len(hookuri(tmp_path)) == 2 and len(hookuri(tmp_path, "Stop")) == 1 and len(hookuri(tmp_path, "SessionStart")) == 1
     assert not list((tmp_path / ".claude").glob("settings.json.bak-superboris-*"))   # nimic de salvat la prima scriere
 
 
@@ -53,8 +73,9 @@ def test_setarile_existente_raman_si_se_face_o_copie(tmp_path):
     (c / "settings.json").write_text(json.dumps(vechi), encoding="utf-8")
     assert instaleaza(tmp_path).returncode == 0
     d = json.loads((c / "settings.json").read_text(encoding="utf-8"))
-    assert d["model"] == "opus" and d["permissions"] == vechi["permissions"] and d["hooks"]["Stop"] == vechi["hooks"]["Stop"]
-    assert hookuri(tmp_path) == ["echo alt-hook", "python3 ~/.claude/skills/superboris/superboris_hook.py"]
+    assert d["model"] == "opus" and d["permissions"] == vechi["permissions"]
+    assert hookuri(tmp_path) == ["echo alt-hook", *PROMPT]
+    assert hookuri(tmp_path, "Stop") == ["echo stop", STOP] and d["hooks"]["Stop"][0] == vechi["hooks"]["Stop"][0]
     copii = list(c.glob("settings.json.bak-superboris-*"))
     assert len(copii) == 1 and json.loads(copii[0].read_text(encoding="utf-8")) == vechi
 
@@ -90,8 +111,32 @@ def test_settings_care_nu_e_json_opreste_instalarea_inainte_de_orice_schimbare(t
     (c / "settings.json").write_text('{ // comentariu\n  "model": "opus" }', encoding="utf-8")
     r = instaleaza(tmp_path)
     assert r.returncode != 0 and "settings.json" in r.stderr and "Traceback" not in r.stderr
-    assert not (c / "skills" / "graf").exists() and not (c / "skills" / "superboris").exists()
+    assert not any((c / "skills" / s).exists() for s in ("graf", "superboris", "invatare"))
     assert (c / "settings.json").read_text(encoding="utf-8").startswith("{ // comentariu")
+
+
+def test_a_doua_rulare_cu_hook_urile_existente_nu_schimba_nimic_si_nu_face_copie(tmp_path):
+    c = tmp_path / ".claude"
+    c.mkdir()
+    (c / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo stop"}]}]}}),
+                                     encoding="utf-8")
+    assert instaleaza(tmp_path).returncode == 0
+    dupa_prima = (c / "settings.json").read_text(encoding="utf-8")
+    copii = sorted(c.glob("settings.json.bak-superboris-*"))
+    r = instaleaza(tmp_path)
+    assert r.returncode == 0 and "adăugat" not in r.stdout and "copie" not in r.stdout
+    assert (c / "settings.json").read_text(encoding="utf-8") == dupa_prima
+    assert sorted(c.glob("settings.json.bak-superboris-*")) == copii and len(copii) == 1
+
+
+def test_un_hook_al_invatarii_deja_prezent_nu_se_dubleaza(tmp_path):
+    c = tmp_path / ".claude"
+    c.mkdir()
+    propriu = 'py "/altundeva/invatare/hook_stop.py"'
+    (c / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": propriu}]}]}}),
+                                     encoding="utf-8")
+    assert instaleaza(tmp_path).returncode == 0
+    assert hookuri(tmp_path, "Stop") == [propriu] and hookuri(tmp_path, "SessionStart") == [START]
 
 
 # ---------- skill-ul oficial herdr ----------
@@ -158,3 +203,32 @@ def test_un_skill_herdr_gol_nu_se_instaleaza(tmp_path):
     assert r.returncode == 0, r.stderr
     assert not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
     assert not list((tmp_path / "home").rglob("SKILL.md*"))
+
+
+def test_repo_fara_invatare_nu_leaga_si_nu_inregistreaza_nimic(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for f in ("install.sh",):
+        (repo / f).write_text((REPO / f).read_text(encoding="utf-8"), encoding="utf-8")
+    for s in ("graf", "superboris"):
+        (repo / s).mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    r = subprocess.run(["bash", str(repo / "install.sh")], env={**os.environ, "HOME": str(home)},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode != 0 and "invatare/hook_stop.py" in r.stderr
+    assert not (home / ".claude").exists()
+
+
+@pytest.mark.parametrize("h", ["stop", "start", "prompt"])
+def test_hook_cu_legatura_atarnata_iese_0(tmp_path, h):
+    """Ținta legăturii lipsește: fără gardă python ar ieși cu 2 (exit 2 pe Stop = blocare)."""
+    comanda = {"stop": STOP, "start": START, "prompt": PROMPT[1]}[h]
+    (tmp_path / ".claude" / "skills").mkdir(parents=True)
+    os.symlink(tmp_path / "nu-exista", tmp_path / ".claude" / "skills" / "invatare")
+    r = subprocess.run(["sh", "-c", comanda], env={**os.environ, "HOME": str(tmp_path)}, input="{}",
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
+    fara = subprocess.run(["sh", "-c", comanda.split(" && ")[1].split(" || ")[0]], env={**os.environ, "HOME": str(tmp_path)},
+                          input="{}", capture_output=True, text=True)
+    assert fara.returncode == 2                      # fără gardă: exact defectul
