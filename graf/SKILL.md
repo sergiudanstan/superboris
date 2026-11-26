@@ -73,6 +73,13 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
   - Runner-ul scanează fișierele modificate după secrete (chei, tokenuri, chei private) și respinge lucrarea.
   - Jurnalul `log/evenimente.jsonl` e pista de audit.
 
+## Herdr: întâi skill-ul oficial
+Skill-ul oficial herdr (`~/.claude/skills/herdr`, scris de `herdr --skill`, pus de `install.sh`) e etalonul: unde runner-ul se abate de la el, runner-ul greșește. Excepțiile alese de utilizator: pornirea lui codex și câte un tab pe agent (topologia grafului).
+- **Înainte de orice rulare**, Claude încarcă skill-ul `herdr` și verifică `test "${HERDR_ENV:-}" = 1`. În afara unui panou herdr nu pornește nimic și îi spune utilizatorului.
+- `herdr status`: versiunile clientului și ale serverului. O comandă herdr nouă se folosește doar dacă serverul o are. După un update herdr, skill-ul oficial se regenerează cu `herdr --skill`.
+- `herdr integration status --outdated-only`: integrările prin care agenții își raportează starea (`working`, `idle`, `blocked`), pe care se sprijină runner-ul. Runner-ul le verifică și el la pornire și notează în jurnal `integrari_herdr` cu comanda de reparare, pentru agenții instalați pe mașină. Claude le arată utilizatorului și rulează `herdr integration install <agent>` doar cu acordul lui, pentru că rescrie configurația agentului.
+- Runner-ul anunță prin `herdr notification show` oprirea pentru aprobare (sunetul `request`) și sfârșitul rulării (`done`).
+
 ## Echipa: pornești doar Claude, restul se deschide singur
 - Runner-ul lucrează în workspace-ul herdr al sesiunii Claude (`HERDR_WORKSPACE_ID`), nu într-unul fix.
 - La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen`, `vibe` (`rulare.echipa`). Taburile noi se deschid în același timp, iar un agent fără tokeni e sărit. Runner-ul refolosește doar taburile de echipă deschise de el (le ține minte în `echipe.json`): pe ale aceleiași rulări și pe ale rulărilor al căror proces s-a încheiat, golite înainte de prima sarcină (la agenții cu `reset`). Un tab cu același nume pe care nu l-a deschis el, de exemplu sesiunea ta de codex, nu e atins: echipa își deschide tabul ei, numit `codex · <rulare>`. Două rulări în același spațiu au echipe separate. Dacă agentul dintr-un tab de echipă a ieșit, tabul e scos din echipă (`tab_fara_agent` în jurnal) și agentul primește unul nou.

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.20] - 2026-11-26
 
-The three items left open after 0.2.17. (0.2.19 is taken by PR #29.)
+The three items left open after 0.2.17. (0.2.19 is PR #29.)
 
 ### Fixed
 - `protejat: [folder/]` no longer holds every protected file in memory: the snapshot is copied to
@@ -24,6 +24,24 @@ The three items left open after 0.2.17. (0.2.19 is taken by PR #29.)
   header, so `uv run --script` runs them without relying on `python3` from PATH or its packages.
   The skills call the runner with `uv run --script`; `install.sh` registers the hook with uv when
   it is on PATH (and moves a hook it wrote earlier with `python3`), otherwise keeps `python3`.
+
+## [0.2.19] - 2026-11-26
+
+The method uses what herdr 0.9.5 offers beyond tabs and agents, with the official herdr skill as the reference.
+
+### Added
+- At start the runner reads `herdr integration status` and logs `integrari_herdr` (with the
+  `herdr integration install …` command) for agents installed on the machine whose herdr state
+  integration is outdated or missing. The runner relies on the `working`/`idle`/`blocked` state those
+  integrations report. It does not install them: that rewrites the agent's own configuration.
+- `herdr notification show` when the run stops for approval (sound `request`) and when it finishes,
+  with every node approved or not (`done`). The analysis phase does not notify (Claude goes on with
+  the plan by itself). A notification that fails or hangs (10 s limit) never stops the run; a run that
+  crashes sends none. `herdr integration status` has the same 10 s limit.
+- `install.sh` writes the official herdr skill with `herdr --skill` into `~/.agents/skills/herdr` and
+  links it into `~/.claude/skills/herdr` when herdr is installed and no herdr skill exists yet.
+- `graf/SKILL.md` and `superboris/SKILL.md`: load the herdr skill, check `HERDR_ENV`, `herdr status`
+  and the integrations before any run.
 
 ## [0.2.18] - 2026-11-26
 

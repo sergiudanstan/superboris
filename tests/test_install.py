@@ -128,3 +128,69 @@ def test_cu_uv_hook_ul_vechi_python3_trece_pe_uv_si_comanda_scrisa_de_mana_raman
     assert "Bash(uv run --script ~/.claude/skills/graf/scripts/graf.py *)" in r.stdout
     r = instaleaza(tmp_path)                                    # a doua oară: nimic de schimbat
     assert "ok:" in r.stdout and len(hookuri(tmp_path)) == 2
+
+
+# ---------- skill-ul oficial herdr ----------
+def cu_herdr_fals(tmp_path, text="---\nname: herdr\n---\n# Herdr\n"):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    h = bin_ / "herdr"
+    h.write_text(f"#!/bin/sh\n[ \"$1\" = --skill ] && printf '%s' '{text}'\n", encoding="utf-8")
+    h.chmod(0o755)
+    return {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+
+
+def ruleaza(env):
+    return subprocess.run(["bash", str(REPO / "install.sh")], env=env, capture_output=True, text=True, encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_skill_ul_oficial_herdr_e_scris_si_legat(tmp_path):
+    env = cu_herdr_fals(tmp_path)
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    leg = tmp_path / "home" / ".claude" / "skills" / "herdr"
+    assert legatura(leg) and (leg / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: herdr")
+    r = ruleaza(env)
+    assert r.returncode == 0 and f"ok:     {leg}" in r.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_skill_herdr_existent_nu_e_atins(tmp_path):
+    env = cu_herdr_fals(tmp_path)
+    propriu = tmp_path / "home" / ".claude" / "skills" / "herdr"
+    propriu.mkdir(parents=True)
+    (propriu / "SKILL.md").write_text("al meu", encoding="utf-8")
+    assert ruleaza(env).returncode == 0
+    assert (propriu / "SKILL.md").read_text(encoding="utf-8") == "al meu" and not propriu.is_symlink()
+    assert not (tmp_path / "home" / ".agents").exists()
+
+
+def test_fara_herdr_nu_se_scrie_niciun_skill_herdr(tmp_path):
+    cale = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "herdr").exists())
+    r = subprocess.run(["bash", str(REPO / "install.sh")], env={**os.environ, "HOME": str(tmp_path), "PATH": cale},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / ".claude" / "skills" / "herdr").exists() and "herdr" in r.stdout  # „atenție: lipsesc: herdr”
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_herdr_fara_skill_nu_strica_instalarea(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "herdr").write_text("#!/bin/sh\necho 'unknown option --skill' >&2\nexit 2\n", encoding="utf-8")
+    (bin_ / "herdr").chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    assert "herdr --skill" in r.stdout and not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
+    assert not list((tmp_path / "home").rglob("SKILL.md.tmp"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_skill_herdr_gol_nu_se_instaleaza(tmp_path):
+    env = cu_herdr_fals(tmp_path, text="")
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()
+    assert not list((tmp_path / "home").rglob("SKILL.md*"))
