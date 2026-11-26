@@ -615,3 +615,26 @@ def test_raport_forma_citeste_nodurile_sub_lock(m):
 
     R.noduri = Pazit(R.noduri)
     assert R.raport_forma() is not None
+
+
+# ---------- revizia independentă, runda 3 ----------
+@pytest.mark.parametrize("a, b, se_suprapun", [
+    ("web", "*.html", True),                   # web/index.html e scris de amândouă
+    ("src/sub", "src/*.py", True),             # src/sub/x.py
+    ("src/a.py", "src/*.js", False),           # numele cu punct e fișier, nu folder
+    ("web", "webx/*.html", False),
+])
+def test_folderul_literal_fata_de_un_tipar(a, b, se_suprapun):
+    assert graf.suprapuse(a, b) is se_suprapun and graf.suprapuse(b, a) is se_suprapun
+    r = P([nd("x", iesiri=[a]), nd("y", iesiri=[b])])
+    assert any("scriu același fișier" in e for e in r["erori"]) is se_suprapun
+
+
+def test_valideaza_pe_graful_principal_nu_creeaza_foldere(m, tmp_path):
+    curat = tmp_path / "curat"
+    curat.mkdir()
+    g = curat / "graf.yaml"
+    g.write_text(yaml.safe_dump({"rulare": {"dir": str(curat)}, "noduri": lant(2, verificare="true")},
+                                allow_unicode=True), encoding="utf-8")
+    assert m.cli("valideaza", g) == 0
+    assert sorted(p.name for p in curat.iterdir()) == ["graf.yaml"]
