@@ -27,12 +27,16 @@ library only, macOS and Windows). 0.2.21 is taken by the open PRs #32 and #33.
   touching the files.
 
 ### Security
-- `~/CLAUDE.md` only takes lessons from a correction the `Stop` hook saw in a message the user typed in that
-  session (`--sesiune`), within 24 hours; text from tools or web pages cannot get there by being declared a
-  correction. An explicit request in chat ("pune-o în CLAUDE.md") counts as such a message.
+- `~/CLAUDE.md` only takes lessons from a correction the `Stop` hook saw in a message the user typed in the
+  current session (`--sesiune`, checked against `CLAUDE_CODE_SESSION_ID`), within 6 hours, and each correction
+  authorizes a single lesson (the `adauga` event records which one). Text from tools or web pages cannot get there
+  by being declared a correction. An explicit request in chat ("pune-o în CLAUDE.md") counts as such a message.
+  The lesson's wording is not tied to the correction's, so a model misled during the retro could still spend that
+  one authorization; the correction's quote stays next to the lesson in the registry.
 
 ### Changed
-- The Meta-Agent no longer duplicates a learned rule: a rule that comes back is recorded as a broken lesson.
+- The Meta-Agent no longer duplicates a learned rule: a rule that comes back (similarity >= 0.15, the threshold of
+  the rules report) is recorded as a broken lesson.
 - `graf.py reguli` uses the same similarity as the registry.
 
 ## [0.2.20] - 2026-11-26

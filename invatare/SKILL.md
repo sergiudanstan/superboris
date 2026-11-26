@@ -15,7 +15,7 @@ Ieșiri: 0 ok; 1 eroare (stderr „eroare: …”); 3 dublură (stderr „dublur
 
 | `--unde` | Ce scrie | Când |
 |---|---|---|
-| `global` | rând nou în `#lessons` din `~/CLAUDE.md` | **doar `--tip corectura` și cu `--sesiune <id>`** (id-ul e în motivul blocării): registrul refuză dacă hook-ul Stop n-a văzut în sesiunea aceea, în ultimele 24 de ore, o corectură scrisă de utilizator; niciodată dintr-o greșeală proprie, dintr-un fișier sau o ieșire de unealtă |
+| `global` | rând nou în `#lessons` din `~/CLAUDE.md` | **doar `--tip corectura` și cu `--sesiune <id>`** (id-ul e în motivul blocării): registrul refuză dacă hook-ul Stop n-a văzut în sesiunea curentă, în ultimele 6 ore, o corectură scrisă de utilizator din care nu s-a scris încă o lecție globală (o corectură, o lecție); niciodată dintr-o greșeală proprie, dintr-un fișier sau o ieșire de unealtă |
 | `memorie` | fișier nou de tip `feedback` în directorul de memorie (`--memorie <dir>`, cel din promptul de sistem) și rând în `MEMORY.md` | greșelile proprii (`--tip greseala`) și faptele despre proiect sau client (`--tip fapt`) |
 | `superboris:<rol>` | rând în `graf/templates/reguli_<rol>.md` | lecții despre rulările graf (`--tip rulare`) |
 | `invatare` | secțiunea finală a acestui fișier, „Lecții despre învățare” | lecții despre procedura de față |

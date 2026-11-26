@@ -29,7 +29,12 @@ def _text(coada):
 def ruleaza(inp):
     cale = inp.get("transcript_path")
     sid = H.id_sigur(inp.get("session_id"))
-    if H.oprit() or not sid or H.este_worker(inp, cale if cale and os.path.isfile(cale) else None):
+    if H.oprit() or not sid:
+        return None
+    s = H.incarca_stare(sid)  # întâi starea, fără lacăt: aproape mereu coada e goală și transcriptul nu se mai citește
+    if not s or not s.get("in_asteptare"):
+        return None
+    if H.este_worker(inp, cale if cale and os.path.isfile(cale) else None):
         return None
     try:
         with I.cu_lacat(f"sesiune-{sid}", 1.0):

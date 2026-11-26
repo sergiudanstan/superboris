@@ -118,6 +118,19 @@ def test_perturbare_regula_diferita_nu_e_oprita(m):
     assert sorted(l["incalcari"] for l in I.lectii().values()) == [0, 0]
 
 
+def test_regula_doar_vag_inrudita_se_scrie_si_nu_numara_incalcare(m):
+    """Revizia PR #31: dublura regulii Meta se judeca la J_REFUZ (0,10), sub pragul de înrudire al raportului (0,15):
+    o regulă doar vag înrudită era aruncată și număra o încălcare a celei vechi."""
+    veche = "Testele protejate nu scriu capturi sub globul protejat."
+    vaga = ("Testele de integrare pornesc serviciul local, așteaptă portul, verifică răspunsul, apoi opresc procesul "
+            "și curăță folderul temporar al capturilor.")
+    assert I.J_REFUZ <= I.asemanare(veche, vaga)[0] < graf.INRUDITE
+    id_ = I.adauga(veche, "superboris:builder", "rulare", "t", skill=m.skill)
+    rand_meta(m, regula=vaga)
+    assert vaga in fisier(m).read_text(encoding="utf-8")
+    assert I.lectii()[id_]["incalcari"] == 0 and not m.ev("dublura_evitata")
+
+
 def test_registru_corupt_regula_se_scrie_ca_azi(m, monkeypatch):
     def strica(*a, **k):
         raise OSError("registru corupt")

@@ -41,11 +41,16 @@ PUTERNICI = re.compile(
     r"(?<!\w)(?:nu asa|am mai zis|ti-am zis|ai uitat|din nou repet|like i said|i told you|you forgot|that's not"
     r"|am vrut sa zic"
     # cereri explicite de memorare și interdicții (corecturile din care ies lecții), nu doar reproșuri
-    r"|sa memorezi|tine minte|retine(?:ti)?|pe viitor|nu te autorizez|please remember|remember (?:this|that)"
+    r"|sa memorezi|tine minte|pe viitor|nu te autorizez|please remember|remember (?:this|that)"
     r"|from now on|(?:don't|do not) ever|never again"
     # cererea explicită de a pune lecția în CLAUDE.md: acordul pentru destinația global, dat în chat
     r"|(?:pune|scrie|adauga|trece|add|put|write)\w*(?:-\w+)?\b[^.!?\n]{0,40}\bclaude\.md"
-    r")(?!\w)|(?:^|[.!?\n]\s*)sa nu(?!\w)")
+    r")(?!\w)"
+    # „reține” doar ca imperativ: la început de propoziție („Reține că…”, „ok, reține”) sau după „și/apoi/dar/te rog”
+    # („învață și reține”), nu „ce reține acest cod”; „să nu” la început de propoziție, dar nu la persoana I plural
+    # („să nu uităm”, „să nu pierdem timpul”). Măsurat pe 251 de transcrieri reale: nicio corectură pierdută.
+    r"|(?:^|[.!?\n,;:]\s*|(?<!\w)(?:si|apoi|dar|te rog)\s+)retine(?:ti)?(?!\w)"
+    r"|(?:^|[.!?\n]\s*)sa nu(?!\w)(?!\s+(?:mai\s+)?\w+(?:am|em|im)(?!\w))")
 SLABE = re.compile(r"(?<!\w)(?:gresit|wrong|repet|i said|de ce ai|nu vreau|nu ma tot|de ce nu (?:ai|e|este))(?!\w)")
 SLAB_EXCLUS = re.compile(r"(?<!\w)(?:am zis gresit|am gresit|scuze|my bad|i meant)(?!\w)")
 SLAB_DOAR_SCURT = re.compile(r"(?<!\w)(?:gresit|wrong)(?!\w)")
@@ -64,16 +69,22 @@ def norm(s):
 
 # ---------------------------------------------------------------- mesajul uman
 
+_CURATA = []  # curata() din hook-ul superboris, încărcată o singură dată pe proces (sau None)
+
+
 def _curata_superboris():
-    """curata() din hook-ul superboris (rezerva pentru transcripte fără origin.kind); None dacă nu se găsește."""
-    try:
-        cale = Path(__file__).resolve().parent.parent / "superboris" / "superboris_hook.py"
-        spec = importlib.util.spec_from_file_location("superboris_hook_invatare", cale)
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        return m.curata
-    except Exception:
-        return None
+    """curata() din hook-ul superboris (rezerva pentru transcripte fără origin.kind), încărcată o singură dată; None
+    dacă nu se găsește."""
+    if not _CURATA:
+        try:
+            cale = Path(__file__).resolve().parent.parent / "superboris" / "superboris_hook.py"
+            spec = importlib.util.spec_from_file_location("superboris_hook_invatare", cale)
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            _CURATA.append(m.curata)
+        except Exception:
+            _CURATA.append(None)
+    return _CURATA[0]
 
 
 def text_mesaj(d):
@@ -214,9 +225,16 @@ def _greseli_proprii(t):
     return out
 
 
+def _cheie_uman(d, t):
+    """Cheia de deduplicare a unui mesaj uman: uuid-ul liniei (aceeași linie recitită după o stare invalidă are același
+    uuid, un mesaj repetat mai târziu are altul); fără uuid, textul."""
+    u = d.get("uuid")
+    return f"u:{u}" if isinstance(u, str) and u else "u:" + " ".join(norm(t).split())[:80]
+
+
 def semnale_pana(linii, limita=None):
     """(evenimentele, numărul de linii procesate): se oprește după prima linie încheiată peste `limita` (secunde pe
-    ceasul monotonic), dar procesează cel puțin una. Evenimentele, în ordine: ('u', tip, text) | ('a', cheie) |
+    ceasul monotonic), dar procesează cel puțin una. Evenimentele, în ordine: ('u', tip, text, cheie) | ('a', cheie) |
     ('r', id) | ('e',)."""
     ev, unelte, k = [], {}, 0
     sfarsit = time.monotonic() + limita if limita is not None else None
@@ -240,7 +258,7 @@ def semnale_pana(linii, limita=None):
             if t is not None:
                 c = clasifica(t)
                 if c:
-                    ev.append(("u", c, t))
+                    ev.append(("u", c, t, _cheie_uman(d, t)))
                 continue
             cont = (d.get("message") or {}).get("content")
             if isinstance(cont, list):
@@ -364,8 +382,8 @@ def _motiv(noi, coada, sid=None):
     if cand:
         linii.append("Lecții candidate pentru încălcare: " + ", ".join(cand[:3]) + ".")
     if sid and umane:
-        linii.append(f"Sesiunea: {sid}. O lecție din aceste corecturi poate merge în ~/CLAUDE.md cu "
-                     f"`invatare.py adauga --unde global --tip corectura --sesiune {sid} …`.")
+        linii.append(f"Sesiunea: {sid}. Fiecare corectură poate da o singură lecție în ~/CLAUDE.md, în "
+                     f"{I.CORECTURA_ORE} ore: `invatare.py adauga --unde global --tip corectura --sesiune {sid} …`.")
     linii.append(INSTRUCTIUNE)
     return "\n".join(linii)
 
@@ -377,13 +395,15 @@ def decide(stare, ev, acum_ts, sid=None):
     noi, n_ref, n_slabe, puternic, eroare_dupa_greseala, greseala = [], 0, 0, False, False, False
     for e in ev:
         if e[0] == "u":
-            cheie = "u:" + " ".join(norm(e[2]).split())[:80]
+            cheie = e[3] if len(e) > 3 and e[3] else "u:" + " ".join(norm(e[2]).split())[:80]
             if cheie in vazute:
                 continue
             vazute.append(cheie)
             noi.append({"tip": e[1], "text": _citat(e[2])})
-            # dovada pentru paznicul destinației global (invatare.corectura_umana): doar din mesaje umane
-            s["corecturi_umane"] = (list(s.get("corecturi_umane") or []) + [{"t": acum_ts, "text": _citat(e[2])}])[-20:]
+            # dovada pentru paznicul destinației global (invatare.corectura_nefolosita): doar din mesaje umane, cu
+            # cheia mesajului, ca fiecare corectură să autorizeze o singură lecție
+            s["corecturi_umane"] = (list(s.get("corecturi_umane") or [])
+                                    + [{"t": acum_ts, "text": _citat(e[2]), "id": cheie}])[-20:]
             puternic |= e[1] == "puternic"
             n_slabe += e[1] == "slab"
         elif e[0] == "a":

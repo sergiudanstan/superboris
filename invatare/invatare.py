@@ -28,6 +28,7 @@ MEMORIE_RANDURI, MEMORIE_OCTETI = 180, 20 * 1024
 N_SESIUNI = 5             # sesiuni de expunere după escaladare, pentru efect
 N_EXPUNERE = 10           # sesiuni de expunere pentru „eficientă”
 RETRO_MIN, PRECIZIE_MIN = 5, 0.30
+CORECTURA_ORE = 6         # o corectură văzută de hook autorizează o lecție în ~/CLAUDE.md atâtea ore
 LECTII_MAX = 10           # rânduri în #lessons, peste ele doar informare
 TIPURI = ("corectura", "greseala", "rulare", "fapt")
 REZULTATE = ("lectie", "incalcare", "fals", "nimic")
@@ -210,11 +211,17 @@ def evenimente():
     return ev
 
 
+def sesiune_curenta():
+    """Id-ul sesiunii Claude Code din care rulează comanda: Claude Code îl pune în CLAUDE_CODE_SESSION_ID;
+    INVATARE_SESIUNE îl înlocuiește (teste, rulări de mână)."""
+    return os.environ.get("INVATARE_SESIUNE") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+
+
 def scrie_eveniment(ev):
     """O linie JSON adăugată sub lacătul `registru`; adaugă `t` și `sesiune` dacă lipsesc."""
     ev = dict(ev)
     ev.setdefault("t", _t())
-    ev.setdefault("sesiune", os.environ.get("INVATARE_SESIUNE") or os.environ.get("CLAUDE_SESSION_ID") or "")
+    ev.setdefault("sesiune", sesiune_curenta())
     linie = (json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8")
     with cu_lacat("registru"):
         cale = _registru()
@@ -522,22 +529,37 @@ def _scrie_invatare(id, text, skill):
     return str(f)
 
 
-def corectura_umana(sesiune, ore=24):
-    """True dacă hook-ul Stop a văzut, în sesiunea dată, o corectură scrisă de utilizator în ultimele `ore` ore
-    (`sesiuni/<id>.json`, câmpul `corecturi_umane`). E paznicul destinației global: un text venit din unelte sau din
-    pagini nu poate ajunge în ~/CLAUDE.md doar pentru că modelul îl declară „corectura”."""
-    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sesiune or ""))[:100]
-    if not sid.strip("._"):
-        return False
+def _sid(sesiune):
+    s = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sesiune or ""))[:100]
+    return s if s.strip("._") else ""
+
+
+def corectura_nefolosita(sesiune, ore=CORECTURA_ORE, ev=None):
+    """Prima corectură scrisă de utilizator pe care hook-ul Stop a văzut-o în sesiunea dată, în ultimele `ore` ore
+    (`sesiuni/<id>.json`, câmpul `corecturi_umane`), și din care nu s-a scris încă o lecție globală:
+    {"sesiune", "id", "t", "text"} sau None. E paznicul destinației global: un text venit din unelte sau din pagini nu
+    ajunge în ~/CLAUDE.md doar pentru că modelul îl declară „corectura”, iar o corectură autorizează o singură lecție
+    (evenimentul `adauga` o poartă în câmpul `corectura`)."""
+    sid = _sid(sesiune)
+    if not sid:
+        return None
     try:
         s = json.loads((director() / "sesiuni" / f"{sid}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return None
     if not isinstance(s, dict) or not isinstance(s.get("corecturi_umane"), list):
-        return False
+        return None
+    folosite = {(e["corectura"].get("sesiune"), e["corectura"].get("id")) for e in (evenimente() if ev is None else ev)
+                if e.get("ev") == "adauga" and isinstance(e.get("corectura"), dict)}
     prag = acum().timestamp() - ore * 3600
-    return any(isinstance(c, dict) and isinstance(c.get("t"), (int, float)) and c["t"] >= prag
-               for c in s["corecturi_umane"])
+    for c in s["corecturi_umane"]:
+        if not (isinstance(c, dict) and isinstance(c.get("t"), (int, float)) and c["t"] >= prag):
+            continue
+        text = str(c.get("text") or "")
+        ident = str(c.get("id") or f"{c['t']}:{text}")
+        if (sid, ident) not in folosite:
+            return {"sesiune": sid, "id": ident, "t": c["t"], "text": text}
+    return None
 
 
 def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_md=None, doar_registru=False,
@@ -558,15 +580,21 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
         raise ValueError(f"destinație necunoscută {unde!r}")
     if unde == "global" and tip != "corectura":
         raise ValueError("global e permis doar pentru tip corectura (mesaj scris de utilizator)")
-    if unde == "global" and not doar_registru:
-        sid = sesiune or os.environ.get("INVATARE_SESIUNE") or os.environ.get("CLAUDE_SESSION_ID")
-        if not corectura_umana(sid):
-            raise ValueError("global cere o corectură a utilizatorului văzută de hook-ul Stop în sesiunea dată "
-                             "(--sesiune <id>, în ultimele 24 de ore); altfel lecția se scrie în memorie")
+    paznic = unde == "global" and not doar_registru
+    if paznic:
+        curenta = sesiune_curenta()
+        if sesiune and curenta and _sid(sesiune) != _sid(curenta):
+            raise ValueError(f"global: corectura trebuie să fie din sesiunea curentă ({curenta}), nu din {sesiune}")
+        sid = sesiune or curenta
     if unde == "memorie" and not doar_registru and not memorie:
         raise ValueError("destinația memorie cere directorul de memorie (memorie=…)")
     nume_unde = f"superboris:{rol}" if rol else unde
     with cu_lacat("fisiere", 10):
+        corectura = corectura_nefolosita(sid) if paznic else None  # sub lacăt: două lecții nu iau aceeași corectură
+        if paznic and corectura is None:
+            raise ValueError(f"global cere o corectură a utilizatorului văzută de hook-ul Stop în sesiunea dată "
+                             f"(--sesiune <id>, în ultimele {CORECTURA_ORE} ore) și nefolosită: fiecare corectură "
+                             f"autorizează o singură lecție; altfel lecția se scrie în memorie")
         if not nou:
             for i, j, t, dubla in _candidate(text, 1, None):
                 if dubla:
@@ -582,8 +610,11 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
             cale = _scrie_reguli(id, text, rol, sursa, skill)
         else:
             cale = _scrie_invatare(id, text, skill)
-        scrie_eveniment({"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip,
-                         "sursa": sursa, "hash": hash_text(text)})
+        e = {"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip, "sursa": sursa,
+             "hash": hash_text(text)}
+        if corectura:
+            e["corectura"] = corectura
+        scrie_eveniment(e)
     return id
 
 

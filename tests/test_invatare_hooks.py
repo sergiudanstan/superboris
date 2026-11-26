@@ -1,4 +1,5 @@
 """Hook-urile de învățare (Stop, SessionStart, UserPromptSubmit): I4, I5 și proba I8 pe transcriptul real."""
+import itertools
 import json
 import os
 import shutil
@@ -25,15 +26,19 @@ def mediu(tmp_path, monkeypatch):
     monkeypatch.setenv("INVATARE_DIR", str(tmp_path / "inv"))
     monkeypatch.delenv("INVATARE_OPRIT", raising=False)
     monkeypatch.delenv("INVATARE_SESIUNE", raising=False)
-    monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     return tmp_path
 
 
 # ---------------------------------------------------------------- transcripte sintetice în formatul real
 
+_UUID = itertools.count(1)
+
+
 def uman(text, **extra):
+    """Un mesaj uman în formatul real; ca în transcriptele reale, fiecare are alt uuid."""
     d = {"parentUuid": None, "isSidechain": False, "promptId": "p", "type": "user",
-         "message": {"role": "user", "content": text}, "uuid": "u", "timestamp": "2026-11-26T10:00:00Z",
+         "message": {"role": "user", "content": text}, "uuid": f"u{next(_UUID)}", "timestamp": "2026-11-26T10:00:00Z",
          "permissionMode": "auto", "origin": {"kind": "human"}, "promptSource": "typed", "userType": "external",
          "cwd": "/Users/x/proiect", "sessionId": SID}
     d.update(extra)
@@ -98,11 +103,15 @@ def blocheaza(o):
 PUTERNICE = ["nu așa, fă-l cu ancora înaintea semnăturii", "Ți-am zis să nu atingi fișierul", "Am mai zis asta ieri",
              "ai uitat testele", "Din nou repet: fără commit", "Like I said, use pathlib", "I told you not to push",
              "You forgot the import", "That’s not what I asked", "Am vrut să zic altceva", "Fă testul. Să nu comiți nimic.",
-             "Să nu schimbi nimic din ~/.claude"]
+             "Să nu schimbi nimic din ~/.claude",
+             "ok, reține că folosim Word", "Să nu mai faci push pe main",           # revizia PR #31: tot puternice
+             "învață și reține ce s-a lucrat azi"]                                  # singurul caz real afectat
 CONTRAEXEMPLE = ["iar aici avem un tabel", "rezultatul e negresit", "de ce aici și nu acolo", "do it wrongly",
                  "am zis greșit 4,90, e 4,95", "Am greșit eu, scuze", "my bad, i meant the other file",
                  "ai uitatul meu", "wrongdoing nu e subiectul", "repetat de două ori în text", "totul bine, mulțumesc",
-                 "x " * 150 + "greșit"]
+                 "x " * 150 + "greșit",
+                 # revizia PR #31: „reține” la mijlocul frazei și „să nu” la persoana I plural nu sunt corecturi
+                 "Ce reține acest cod din cache?", "Să nu uităm că avem și testele, ok?"]
 
 
 @pytest.mark.parametrize("t", PUTERNICE)
@@ -586,6 +595,20 @@ def test_prompt_worker_si_intrerupator(tr, monkeypatch):
     assert prompt() is not None
 
 
+def test_prompt_nu_citeste_transcriptul_cand_coada_e_goala(tr, monkeypatch):
+    """Revizia PR #31: hook-ul de prompt citea până la 256 KB din transcript la fiecare prompt, înainte să vadă că nu
+    are nimic de predat."""
+    scrie(tr, [uman("a")])
+    stop(tr)
+    citiri = []
+    monkeypatch.setattr(H, "este_worker", lambda *a, **k: citiri.append(a) or False)
+    assert prompt(transcript_path=str(tr)) is None and citiri == []
+    scrie(tr, [uman("asta e greșit")], mod="a")                 # perturbare: cu ceva în coadă, verificarea rulează
+    stop(tr)
+    citiri.clear()
+    assert prompt(transcript_path=str(tr)) is not None and len(citiri) == 1
+
+
 def test_prompt_nu_preda_daca_golirea_pica(tr, monkeypatch):
     scrie(tr, [uman("a"), uman("asta e greșit")])
     stop(tr)
@@ -745,3 +768,46 @@ def test_cererea_explicita_de_a_pune_lectia_in_claude_md_e_semnal_puternic(mesaj
     tip = H.clasifica(mesaj) if hasattr(H, "clasifica") else None
     s2, _ = H.decide(H.stare_goala(), [("u", "puternic", mesaj)] if tip == "puternic" else [], 1_000_000.0, "s")
     assert bool(s2.get("corecturi_umane")) is notat
+
+
+# ---------------------------------------------------------------- revizia PR #31
+
+def test_aceeasi_corectura_repetata_mai_tarziu_se_numara(tr):
+    """„nu așa” scris a doua oară în sesiune era înghițit de deduplicarea după text, deși repetarea e tocmai dovada
+    încălcării; acum se deduplică după id-ul mesajului (uuid), care rămâne același doar la o recitire."""
+    scrie(tr, [uman("nu asa"), asistent("bine")])
+    assert blocheaza(stop(tr))
+    scrie(tr, [asistent("refac"), uman("nu asa"), asistent("bine")], mod="a")
+    stop(tr)                                                    # în pauza de 5 minute: în coadă, nu blocare
+    s = stare()
+    assert len(s["corecturi_umane"]) == 2 and [x["text"] for x in s["in_asteptare"]] == ["nu asa"]
+
+
+def test_aceeasi_linie_recitita_dupa_o_stare_invalida_nu_se_numara_de_doua_ori(tr):
+    scrie(tr, [uman("nu asa"), asistent("bine")])
+    assert blocheaza(stop(tr))
+    s = stare()
+    s["prefix_hash"] = "altul"                                  # stare invalidă: se recitește tura curentă
+    H.cale_stare(SID).write_text(json.dumps(s), encoding="utf-8")
+    stop(tr)
+    assert len(stare()["corecturi_umane"]) == 1 and stare()["in_asteptare"] == []
+
+
+def test_corecturile_din_acelasi_stop_au_id_uri_diferite():
+    """Paznicul global folosește corecturile una câte una, iar cele văzute în același Stop au același `t`."""
+    ev = [("u", "puternic", "nu asa", "u:m1"), ("u", "puternic", "am mai zis", "u:m2")]
+    s2, _ = H.decide(H.stare_goala(), ev, 1_000_000.0, "s")
+    assert [c.get("id") for c in s2["corecturi_umane"]] == ["u:m1", "u:m2"]
+
+
+def test_filtrul_superboris_se_incarca_o_singura_data(monkeypatch):
+    """Fără origin.kind, rezerva încărca superboris_hook.py la fiecare mesaj (de ~90 de ori mai lent)."""
+    incarcari = []
+    real = H.importlib.util.spec_from_file_location
+    monkeypatch.setattr(H.importlib.util, "spec_from_file_location",
+                        lambda *a, **k: incarcari.append(a) or real(*a, **k))
+    monkeypatch.setattr(H, "_CURATA", [], raising=False)
+    fara = {k: v for k, v in uman("x").items() if k not in ("origin", "promptSource")}
+    for i in range(30):
+        assert H.mesaj_uman({**fara, "message": {"role": "user", "content": f"mesaj {i}"}}) == f"mesaj {i}"
+    assert len(incarcari) <= 1
