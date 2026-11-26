@@ -61,7 +61,11 @@ done
 
 # Cu uv, scripturile pornesc prin `uv run --script`: Python-ul și dependențele vin din antetul PEP 723, nu din
 # `python3` din PATH (o versiune nouă din brew vine fără PyYAML). Fără uv rămâne `python3`.
-if command -v uv >/dev/null 2>&1; then PORNESTE="uv run --script"; else PORNESTE="python3"; fi
+# uv trebuie și să pornească hook-ul (Python 3.10+ găsit sau descărcat), altfel hook-ul ar tăcea la fiecare prompt.
+PORNESTE="python3"
+if command -v uv >/dev/null 2>&1 && echo '{"prompt": ""}' | uv run --quiet --script "$REPO/superboris/superboris_hook.py" >/dev/null 2>&1; then
+        PORNESTE="uv run --script"
+fi
 
 python3 - "$SETTINGS" "$PORNESTE" <<'PY'
 import json, os, shutil, sys, time
