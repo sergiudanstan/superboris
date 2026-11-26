@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-11-26
+
+The runner talks to herdr the way the official herdr skill (`herdr --skill`, herdr 0.9.5) says to.
+Details and the review rounds: `docs/ANALIZA.md`, section v0.2.12.
+
+### Changed
+- agy starts with `herdr agent start --kind agy` like the other agents, no longer as a TUI
+  (`pane run` + `send-text`). Its pane runs `unalias agy` first, because a shell alias that wraps agy
+  in Python (`agy_click.py`) hides it from herdr's detection.
+- A task is sent once, with `agent prompt --wait`, and never resubmitted. `agent_prompt_stalled`
+  is logged as `prompt_fara_activitate`. An agent never seen working within 90 s is `tacut` and the
+  task is handed over; only an agent seen working gets the single nudge to write its `gata` file.
+- Agents herdr recognises are read, queried and interrupted with `agent read --source recent-unwrapped`,
+  `agent get` and `agent send-keys`; `agent wait` drops the repeated `--until idle --until done`.
+- A screen that keeps moving counts as work, except for an agent that herdr reports idle/done and
+  has never been seen working (a startup screen). agy and grok can be idle while working in the background.
+
+### Fixed
+- The trust-folder keys (`down` + `enter`) go only to claude; for agy, `down` would move off
+  "Yes, I trust this folder". agy's own trust dialog, which herdr reports as `idle`, stops the start.
+- A failed `unalias` no longer stops agy from starting, and an `agent_blocked` refusal of the nudge
+  no longer aborts the node.
+
+### Unchanged
+- How codex starts (the user's decision).
+
 ## [0.2.11] - 2026-11-26
 
 No change to the runner, the hook or the skills; this release brings the repository up to the

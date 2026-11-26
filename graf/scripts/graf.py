@@ -845,14 +845,19 @@ class Rulare:
             if a["kind"] == "shell":
                 herdr("pane", "run", pane, a["cmd"], raw=True)
                 time.sleep(3)
-            elif a.get("lansare") == "tui":  # herdr nu-i detectează starea (ex. agy): pornit direct în shell
-                if a["kind"] == "agy":
-                    self.incredere_agy()
+            elif a.get("lansare") == "tui":  # herdr nu are kind pentru el (ex. vibe): pornit direct în shell
                 herdr("pane", "run", pane, linie_tui(a["exe"], self.args_agent(agent)), raw=True)
                 time.sleep(a.get("asteapta_pornire", 12))
             else:
                 if a["kind"] == "codex":
                     self.incredere_codex()
+                if a["kind"] == "agy":
+                    self.incredere_agy()
+                    if not WINDOWS:
+                        # `agent start` tastează executabilul canonic `agy`; un alias din shell (wrapper-ul
+                        # agy_click.py) l-ar pune sub Python, iar herdr nu l-ar mai recunoaște (văzut pe viu, 26.11.2026)
+                        herdr("pane", "run", pane, "unalias agy 2>/dev/null", raw=True, check=False)
+                        time.sleep(1)
                 # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
                 # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
                 _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
@@ -864,7 +869,7 @@ class Rulare:
                               "--timeout", "120000", "--", *self.args_agent(agent))
                         break
                     except RuntimeError as e:
-                        if "trust this folder" in self.citeste(pane):
+                        if a["kind"] == "claude" and "trust this folder" in self.citeste(pane):
                             # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
                             # creat de runner; userul a autorizat explicit (22.11.2026).
                             herdr("pane", "send-keys", pane, "down", raw=True)
@@ -893,6 +898,10 @@ class Rulare:
                             continue
                         raise
                 time.sleep(2)
+                # herdr nu recunoaște dialogul de încredere al lui agy: îl raportează idle, iar sarcina ar ajunge
+                # ca răspuns în dialog. `incredere_agy` îl previne; dacă apare totuși, agentul nu primește nimic.
+                if a["kind"] == "agy" and re.search(r"trust this folder", self.citeste(pane, agent), re.I):
+                    raise RuntimeError(f"{agent} cere încredere în folder ({self.dir}), pe care trustedWorkspaces nu l-a acoperit")
         except Exception:
             herdr("tab", "close", tab, check=False)
             raise
@@ -1009,7 +1018,7 @@ class Rulare:
         if cmd and vechi and vechi != baza:
             # nod nou în același tab: conversația veche se golește (reluările aceluiași nod o păstrează).
             # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
-            herdr("agent", "wait", e["pane"], "--until", "idle", "--until", "done", "--timeout", "120000", check=False)
+            herdr("agent", "wait", e["pane"], "--timeout", "120000", check=False)
             time.sleep(2)
             self.trimite(e["pane"], agent, cmd)
             time.sleep(4)
@@ -1077,82 +1086,114 @@ class Rulare:
             raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})")
         if self.kind(agent) == "shell":
             herdr("pane", "run", pane, text, raw=True)
-        elif self.cfg["agenti"][agent].get("lansare") == "tui":
+        elif not self.detectat(agent):
             herdr("pane", "send-text", pane, text, raw=True)
             time.sleep(1)
             herdr("pane", "send-keys", pane, "enter", raw=True)
         else:
-            herdr("agent", "prompt", pane, text, raw=True)
+            # ca în skill-ul oficial herdr: `--wait` cere ca tura să pornească (working/blocked în 5 s).
+            # O tură care încă lucrează când expiră așteptarea scurtă e normală. Un prompt fără activitate
+            # nu se retrimite: nu dovedește că n-a ajuns.
+            try:
+                herdr("agent", "prompt", pane, text, "--wait", "--timeout", "15000", raw=True)
+            except RuntimeError as e:
+                if "agent_prompt_stalled" in str(e):
+                    return "fara_activitate"
+                if '"code":"timeout"' not in str(e):
+                    raise
+        return "trimis"
+
+    def detectat(self, agent):
+        """True pentru agenții pe care herdr îi recunoaște (kind din `herdr agent`): li se vorbește prin
+        comenzile `agent`. Testele (`shell`) și agenții fără kind în herdr (vibe, `lansare: tui`) merg prin panou."""
+        return self.kind(agent) != "shell" and self.cfg["agenti"][agent].get("lansare") != "tui"
 
     def intrerupe(self, pane, agent):
         """Oprește tura în curs a agentului, fără să-i închidă sesiunea: Esc, sau tasta `intrerupe` din
         agenti.yaml (grok: Ctrl+C; opencode: Esc de două ori, trimise împreună). Întoarce False dacă agentul
-        lucrează în continuare și după a doua încercare. La agenții fără stare în herdr (agy, vibe) nu se
+        lucrează în continuare și după a doua încercare. La agenții fără stare în herdr (vibe) nu se
         poate ști: se consideră opriți."""
         taste = self.cfg["agenti"][agent].get("intrerupe", "esc")
         taste = [taste] if isinstance(taste, str) else list(taste)
+        suprafata = "agent" if self.detectat(agent) else "pane"
         for _ in range(2):
-            herdr("pane", "send-keys", pane, *taste, raw=True, check=False)
+            herdr(suprafata, "send-keys", pane, *taste, raw=True, check=False)
             for _ in range(4):
                 time.sleep(2)
-                if self.status_pane(pane) != "working":
+                if self.status_pane(pane, agent) != "working":
                     return True
         return False
 
-    def citeste(self, pane):
+    def citeste(self, pane, agent=None):
+        """Ecranul agentului. Agenții recunoscuți de herdr se citesc prin `agent read`, cu rândurile rupte
+        lipite la loc; dacă agentul nu mai e în panou, se citește panoul."""
+        if agent and self.detectat(agent):
+            try:
+                return herdr("agent", "read", pane, "--source", "recent-unwrapped", "--lines", "300", raw=True)
+            except RuntimeError:
+                pass
         return herdr("pane", "read", pane, "--source", "recent", "--lines", "300", raw=True, check=False)
 
     def status_pane(self, pane, agent=None):
-        """Starea agentului din panou, după herdr. „inchis” și când panoul există, dar agentul a ieșit din el."""
+        """Starea agentului din panou, după herdr (`agent get` pentru agenții recunoscuți). „inchis” când
+        panoul nu mai există sau a rămas în el doar shell-ul."""
         try:
-            st = herdr("pane", "get", pane)["pane"].get("agent_status", "unknown")
+            if agent and self.detectat(agent):
+                try:
+                    st = herdr("agent", "get", pane)["agent"].get("agent_status", "unknown")
+                except RuntimeError:
+                    herdr("pane", "get", pane)  # panoul există, agentul nu: decide `agent_iesit`
+                    st = "unknown"
+            else:
+                st = herdr("pane", "get", pane)["pane"].get("agent_status", "unknown")
         except Exception:
             return "inchis"
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
-    def asteapta(self, pane, agent, gata, baza, brief=None, lent=None):
+    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False):
         t0 = ultima = time.time()
-        impins, devreme, activ, prev = False, False, False, None
-        a_lucrat, lucrat = False, 0  # văzut vreodată în lucru (după starea din herdr); secunde în care a fost văzut lucrând
-        ghiont = ((f"Dacă nu ai primit încă sarcina, citește și execută integral {cale(brief)}. " if brief else "")
-                  + f"Dacă ai terminat-o, creează fișierul {cale(gata)} cum cere briefful. Altfel continuă.")
+        impins, activ, prev = False, False, None
+        lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
+        ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere briefful. Altfel continuă."
         while True:
             time.sleep(POLL)
             if gata.exists():
                 return "gata", lucrat
-            txt = self.citeste(pane)
-            misca = txt != prev
-            if misca:  # ecranul se schimbă = agentul lucrează (și pentru agenții fără stare în herdr)
-                activ = activ or prev is not None
-                prev, ultima = txt, time.time()
+            txt = self.citeste(pane, agent)
+            misca, primul = txt != prev, prev is None
+            prev = txt
             if len(QUOTA.findall(txt)) > baza:
                 return "epuizat", txt
             st = self.status_pane(pane, agent)
             if st == "inchis":
                 return "inchis", txt
+            # ecranul care se schimbă înseamnă lucru, cu o excepție: herdr îl vede idle sau done și n-a fost văzut
+            # niciodată lucrând (ecranul de pornire se mișcă și fără sarcină). Un agent care a lucrat poate fi
+            # idle cât lucrează în fundal (agy, grok: skill-ul oficial herdr), deci mișcarea lui contează.
+            if misca and (a_lucrat or st not in ("idle", "done")):
+                activ = activ or not primul
+                ultima = time.time()
             if st == "working":
                 ultima, activ, a_lucrat = time.time(), True, True
             elif st == "blocked" and time.time() - ultima > 120:
                 return "blocat", txt
             elif st != "blocked" and time.time() - ultima > 90:
-                if impins:
+                # Sarcina nu se retrimite niciodată (skill-ul oficial herdr: un prompt fără activitate nu dovedește
+                # că n-a ajuns). Un agent văzut lucrând primește un singur ghiont, ca să-și scrie fișierul gata;
+                # unul care n-a lucrat deloc e „tăcut” și sarcina se predă. Când herdr îi știe starea, contează
+                # starea, nu ecranul: ecranul de pornire se mișcă și fără sarcină (văzut la grok, 24.11.2026).
+                if impins or not (a_lucrat or (activ and st not in ("idle", "done"))):
                     return "tacut", txt
                 try:
                     self.trimite(pane, agent, ghiont)
                 except AgentIesit:
                     return "inchis", txt
+                except RuntimeError as e:
+                    # a intrat într-un dialog între citirea stării și ghiont: herdr refuză promptul fără să trimită
+                    # nimic (agent_blocked), iar regula de 2 minute pentru „blocat” decide
+                    if "agent_blocked" not in str(e):
+                        raise
                 impins, ultima = True, time.time()
-            elif (st != "blocked" and not devreme and time.time() - t0 > 20
-                  and not (a_lucrat if st in ("idle", "done") else activ)):
-                # un prompt trimis imediat după pornirea agentului se poate pierde (ecranul lui de întâmpinare):
-                # dacă în 20 s nu s-a mișcat nimic, se retrimite o dată, fără să consume ghiontul de la 90 s.
-                # Când herdr îi știe starea, contează dacă a fost văzut lucrând: ecranul de pornire se mai
-                # mișcă și fără să fi primit sarcina (văzut la grok, 24.11.2026).
-                try:
-                    self.trimite(pane, agent, ghiont)
-                except AgentIesit:
-                    return "inchis", txt
-                devreme = True
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
             # limita criticului lent numără doar timpul în care agentul a fost văzut lucrând: cât stă degeaba
@@ -1241,11 +1282,16 @@ class Rulare:
                 text = mesaj or f"Citește și execută integral sarcina din {cale(brief)}."
             agent, pane, tab = sesiune
             rez = None
+            vazut = doar_asteapta  # agentul rămas pe sarcină după o oprire eșuată a fost văzut lucrând
             if not doar_asteapta:
                 pornit = dt.datetime.now().timestamp()  # ceas real, ca mtime-ul fișierelor
-                baza = len(QUOTA.findall(self.citeste(pane)))
+                baza = len(QUOTA.findall(self.citeste(pane, agent)))
                 try:
-                    self.trimite(pane, agent, text)
+                    trimis = self.trimite(pane, agent, text)
+                    if trimis == "fara_activitate":
+                        self.log(nid, "prompt_fara_activitate", agent=agent)
+                    # `agent prompt --wait` reușit (sau expirat) = herdr a văzut tura pornind
+                    vazut = trimis == "trimis" and self.detectat(agent)
                 except RuntimeError as e:
                     if self.echipa.get(agent, {}).get("tab") == tab:
                         self.scoate_din_echipa(agent, nid, e)
@@ -1264,8 +1310,9 @@ class Rulare:
                     return False
 
             if rez is None:
-                rez, txt = self.asteapta(pane, agent, gata, baza, brief, limita and (
-                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)))
+                rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
+                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
+                    a_lucrat=vazut)
             if rez == "gata":
                 self.tine_minte_durata(agent, tip, txt)
                 return sesiune
