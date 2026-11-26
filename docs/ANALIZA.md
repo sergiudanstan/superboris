@@ -226,6 +226,8 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 
 Neschimbat, după decizia utilizatorului: pornirea lui codex (încrederea în `config.toml`, Esc pe dialogul de actualizare). La fel au rămas taburile câte unul pe agent, care sunt topologia cerută de graf, și acceptarea dialogului de încredere al lui claude, autorizată pe 22.11.
 
+**v0.2.13 (26.11.2026): explicația de pe prima pagină.** Doar documentație, fără schimbări de cod. README-ul începea direct cu instalarea, iar cine deschidea repo-ul nu afla ce face metoda și de ce. Acum are, înaintea instalării, trei secțiuni: „Ce face, pe scurt”, „De ce așa” (cele trei observații din rulări: analiza târzie, autorul care își aprobă lucrarea, cotele epuizate) și „Cum decurge o rulare” (cei cinci pași și un nod din `graf_exemplu.yaml`). Faptele au fost luate din `graf/SKILL.md`, `graf/agenti.yaml` și `graf.py`, nu din memorie.
+
 ## 5. Ce a rămas
 
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.

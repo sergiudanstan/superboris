@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-11-26
+
+### Added
+- README: "Ce face, pe scurt", "De ce așa" and "Cum decurge o rulare" before the install steps,
+  so the front page explains what the method does, why, and the five steps of a run. Docs only.
+
 ## [0.2.12] - 2026-11-26
 
 The runner talks to herdr the way the official herdr skill (`herdr --skill`, herdr 0.9.5) says to.
