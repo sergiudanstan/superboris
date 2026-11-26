@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-11-26
+
+### Fixed
+- The magic-word hook ignores subagent reports (`<agent-message …>` blocks, closed or not). On 26.11 a
+  subagent's review that mentioned the word activated the method and read "fără aprobare" as an option.
+
 ## [0.2.13] - 2026-11-26
 
 ### Added
