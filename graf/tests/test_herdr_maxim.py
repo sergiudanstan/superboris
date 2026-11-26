@@ -122,3 +122,10 @@ def test_verificarea_integrarilor_are_limita_de_timp(m, monkeypatch):
     m.scrie([A])
     assert m.run() == 0
     assert vazute == [10]
+
+
+def test_analiza_reluata_cu_resume_nu_suna_nici_ea(m):
+    from test_analiza import _analiza
+    assert _analiza(m) == 0
+    assert m.cli("resume", m.gd / "analiza" / "graf.yaml") == 0
+    assert not notificari(m)

@@ -799,6 +799,8 @@ class Rulare:
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
+        # analiza (`<_graf>/analiza/graf.yaml`, și reluată) nu sună: după ea, Claude continuă singur cu planul
+        self.notificari = not (self.gd.name == "analiza" and self.gd.parent.name == "_graf")
         g = yaml.safe_load(citeste_text(self.gfile))
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
@@ -878,7 +880,6 @@ class Rulare:
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
-        self.notificari = True  # analiza nu sună: după ea, Claude continuă singur cu planul
         self.politica_cost(r.get("permite_api"))
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
@@ -2787,9 +2788,7 @@ def main(a):
     if cmd == "analiza" and len(a) == 2:
         g = graf_analiza(a[1])
         print(f"analiza: {g}", flush=True)
-        R = Rulare(g)
-        R.notificari = False
-        cod = R.run()
+        cod = Rulare(g).run()
         f = g.parent / "ANALIZA.md"
         print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)
         sys.exit(cod)
