@@ -257,14 +257,24 @@ Specificația a trecut întâi prin două lentile independente (22 de observați
 
 **v0.2.18 (26.11.2026): ordine în repo.** Doar documentație și GitHub, fără schimbări de cod. Numărul 0.2.16, rezervat pentru acest PR, a rămas nefolosit, pentru că 0.2.17 a fost livrat înaintea lui. Un audit independent, făcut ca de un evaluator din afară, a găsit și s-a reparat: release-uri lipsă pentru `v0.2.12`–`v0.2.14` (create, cu arhiva `git archive` a etichetei; `v0.2.11` și-a primit arhiva); `delete_branch_on_merge` oprit și repo-ul fără topic-uri (reparate în setări); două ramuri vechi deja îmbinate (`windows-port`, `windows-pe-viu`, șterse cu acordul autorului); workflow-urile `CI` și `Release`, care picau în 3 s la fiecare commit din cauza facturării (dezactivate până la deblocare); jurnalele paralelismului și ale rundei 2 lăsate cu pași nebifați și o cifră de teste fără dată. README-ul are acum un rezumat în engleză, iar CONTRIBUTING spune pe față că protecția lui `main` nu e disponibilă pe planul Free și cum se face release-ul cât timp Actions nu pornesc.
 
+**v0.2.20 (26.11.2026): cele trei rămase după 0.2.17.** (0.2.19 e luată de PR-ul #29.)
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Copia lui `protejat` stă pe disc (`_graf/instantanee/<nod>/`), comparată fișier cu fișier, ștearsă la sfârșitul nodului | `protejat: [folder/]` ținea în memorie tot folderul; bun la teste, nu la date mari | vârful de memorie la 8 MB protejați: sub 1 MB (pe codul vechi, peste 8 MB); restaurarea fișierului modificat și a celui șters; copia ștearsă după nod; numele folderului nu iese din `_graf` |
+| Runner-ul ține amprenta definiției aplicate din fiecare fragment (`stare.din_fragment`); aceeași definiție se sare, versiunea lui Meta rămâne | un planner reluat după ce Meta i-a modificat un nod primea „id duplicat” în loc să meargă mai departe; unul scos de Meta ar fi revenit | Meta modifică / scoate nodul, apoi plannerul e reluat (direct și pe viu, cu `reia`); după `resume`; control: o definiție nouă rămâne eroare |
+| Antet PEP 723 în `graf.py` (PyYAML), hook și `livrare.py` (pytest, PyYAML); SKILL-urile pornesc runner-ul cu `uv run --script`; `install.sh` pune hook-ul pe uv | `python3` din PATH e Homebrew, iar o versiune minoră nouă vine fără PyYAML și runner-ul nu mai pornește | `graf.py valideaza` și hook-ul rulate prin uv cu un PATH fără `python3`; pe `graf.py` fără antet, testul pică pe `No module named 'yaml'`; offline (`UV_OFFLINE=1`) și pe 3.10; instalarea cu și fără uv, hook vechi mutat, comandă scrisă de mână lăsată |
+
+Suita: 559 → 574 de teste (după îmbinarea lui 0.2.18), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
+
 ## 5. Ce a rămas
 
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.
 - **Sesiunile agy deschise de om prin aliasul `agy`** rămân invizibile pentru herdr (`agent list` nu le arată): wrapper-ul `agy_click.py` e procesul din prim-plan.
 - **Izolare cu `git worktree` pentru noduri paralele**: nefăcută, la decizia utilizatorului (26.11). Nodurile paralele împart directorul; din 0.2.15 `valideaza` respinge scrierile comune, iar din 0.2.17 runner-ul raportează criticilor scrierile în afara `iesiri`. Scrierile nedeclarate ale unui vecin rămân neocrotite.
 - **0.2.15 și 0.2.17 nu au rulat încă pe Windows real**: căile de Windows sunt simulate în teste; `os.walk` și `mtime` din raportul scrierilor (R5) sunt neprobate pe NTFS.
-- **Comanda de pornire din SKILL** (`python3 -u …/graf.py`) folosește `python3` din PATH; pe un macOS unde acesta n-are PyYAML, runner-ul nu pornește.
-- **Comenzile generate conțin calea absolută a interpretorului** (din 0.2.11): o rulare reluată pe altă mașină sau după dezinstalarea acelui Python are nevoie de verificările regenerate.
+- **Fără uv**, comanda de rezervă din SKILL (`python3 -u …/graf.py`) folosește tot `python3` din PATH, care trebuie să aibă PyYAML. Pe Windows, uv nu a fost probat.
+- **Comenzile generate conțin calea absolută a interpretorului** (din 0.2.11; prin uv, Python-ul mediului din cache-ul uv): o rulare reluată pe altă mașină, după dezinstalarea acelui Python sau după `uv cache clean` are nevoie de verificările regenerate.
 - **Pe Windows, pe viu, s-a văzut doar drumul obișnuit** (proba din 24.11.2026: echipă, critici de plan în paralel, aprobare, builder, verificare în Git Bash, critic, nod respins, nod blocat). Nu au fost încă văzute pe viu: predarea la cotă epuizată, înlocuirea unui critic lent, întrebările între agenți, Meta-Agentul, criticul de sistem, analiza inițială și două rulări în același timp.
 - **O probă cu eșec intenționat intră în statisticile agentului**: după proba de pe Windows, opencode a coborât în lanțul `mecanic` (o verificare picată și un nod eșuat la o aprobare); numerele au fost scoase de mână din `stare_agenti.json`.
 - **grok, agy și opencode nu au comandă de golire a contextului**: în aceeași rulare, tabul lor de echipă își păstrează conversația de la un nod la altul. De la altă pornire, tabul e înlocuit (din 0.2.10+2).
