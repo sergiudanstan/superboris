@@ -165,7 +165,7 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
 | K5 | Expresia „scrie același fișier, în serie” în mesajul regulii 1, `planner_extra.md` și `SKILL.md`; frazele contrare au dispărut; convenția cu `/` e scrisă | test mecanic pe text și pe mesaj |
 | K9 | R5: fișierul nedeclarat apare în jurnal și la critici; cel declarat (al oricui) nu; nodul fără `iesiri` nu raportează | teste |
 | K6 | Suita trece pe Python 3.15 (`python3` din PATH), 3.13 și 3.14; `check_versions.py` trece | rulat |
-| K7 | Versiunea următoare după `main` (azi 0.2.15 → 0.2.16), CHANGELOG, `docs/ANALIZA.md` | `livrare.py --proba` |
+| K7 | Versiunea următoare liberă după `main` (0.2.17; 0.2.16 e luată de PR #28), CHANGELOG, `docs/ANALIZA.md` | `livrare.py --proba` |
 | K8 | Revizie independentă pe diff (cât e nevoie), raport pe PR, merge, tag, release cu arhiva, copia instalată la zi | `gh release view`, suita din copia instalată |
 
 ## Stare
@@ -183,7 +183,7 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
 3. [x] Verificare: 3 lentile, 11 constatări (7 reparate cu test, 4 respinse cu motiv), critic de completitudine;
        apoi eu: `**/` și în poarta statică (regula 2), cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe
        3.15, 3.13 și 3.14. Copiile grafurilor reale: 0 excepții, aceleași 3 hazarduri fanuc.
-4. [ ] Versiunea, CHANGELOG, ANALIZA; commit-uri, push, PR draft de la primul commit verde.
+4. [x] Versiunea 0.2.17 (0.2.16 e a PR-ului #28, doar documentație), CHANGELOG, ANALIZA; PR draft #27 de la primul commit.
 5. [ ] Revizie independentă pe diff, raport pe PR, `livrare.py`, release, reverificare K1–K8.
 
 ### Limite rămase (notate, nereparate)
@@ -221,3 +221,4 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
 - 2026-11-26 17:10 — verificarea mea: `src/**/*.py` × `src/a.py` scăpa de regula 2 (`**/` reparat doar în `in_iesiri`);
   reparat în `suprapuse` cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe 3.15, 3.13, 3.14; grafurile
   reale pe copii neschimbate.
+- 2026-11-26 17:13 — versiunea 0.2.17 (PR #28 deschis de altă sesiune își luase 0.2.16), CHANGELOG, ANALIZA; suita 559/1 pe 3.15, 3.13, 3.14.
