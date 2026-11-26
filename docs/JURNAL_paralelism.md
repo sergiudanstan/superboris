@@ -8,7 +8,7 @@ rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
 Planurile noi rulează în paralel acolo unde munca se împarte, iar o rulare arată singură cât paralelism a avut.
 Concret: plannerul nu mai pune un singur nod `teste` de care atârnă tot, `graf.py valideaza` respinge muchiile
 `depinde_de` fără fișier consumat și nodurile care pot rula deodată și scriu același fișier, iar jurnalul și retro-ul
-arată lățimea grafului și concurența măsurată.
+arată lățimea grafului și concurența măsurată. Totul merge identic pe macOS și pe Windows.
 
 ## De ce (măsurat pe 26.11 din jurnalele a 9 rulări reale)
 
@@ -17,108 +17,217 @@ arată lățimea grafului și concurența măsurată.
   Dashboard_Robot_Paralel. Cauza e regula maker/checker din `graf/templates/planner_extra.md`.
 - Planuri lanț (lățime 1 pe fiecare nivel): Dashboard_Robot_Paralel, Quorum_Sensing_LLM, graf_v0_3, graf_v0211.
 
-## Specificația
+## Specificația (v2, după revizia din 26.11)
 
 ### S1. Teste pe modul (textul plannerului)
 
-- `planner_extra.md` (regula maker/checker) și `SKILL.md` (principii + secțiunea „Maker / checker”): testele de
-  acceptare le scrie câte un nod pe modul, înaintea implementării lui (`teste_<modul>` → `<modul>`). Perechile
-  modulelor independente rulează în paralel. Contractul comun stă în brieful fiecărui nod (regula „Contracte”), deci
-  perechile pornesc imediat. Un singur nod de teste rămâne corect doar când există un singur modul de implementare.
-- Criticii planului (perspectiva din `revizuieste_planul`) primesc și ei regula: un nod de teste de care atârnă
-  toate implementările e o serializare.
-- `graf_exemplu.yaml` arată forma nouă.
+- `planner_extra.md` (în locul rândului maker/checker) și `SKILL.md` (pasul 1, rândul cu testele de acceptare, plus
+  bulleturile existente din „Maker / checker”, fără bullet nou la final):
+  - **teste pe modul:** testele de acceptare le scrie `teste_<modul>`, înaintea modulului, ca nod `cod` cu `critic: 1`.
+    Implementarea depinde de el, îi trece fișierele de test în `intrari` și pune în `protejat` doar fișierele de test
+    ale modulului (`tests/test_<modul>*`), niciodată `tests/**` sau `src/**` cât rulează noduri paralele;
+  - un singur nod `teste` rămâne corect când există un singur modul, când modulele scriu același fișier sau când
+    testele unui modul execută cod din altul. Testele de integrare (pagina peste cinematică) stau la nodul care
+    consumă și depind de modulul consumat;
+  - **muchie = fișier:** pentru fiecare `depinde_de`, nodul trece în `intrari` un fișier al dependenței. Fără fișier,
+    ambele noduri primesc aceeași `resursa` (gpu, licență CAD, port). `intrari` nu se inventează;
+  - `critic: 2` doar la nodul de teste cu cel mai mare cost al greșelii; lățimea unui nivel ≤ `max_taburi`.
+- `SKILL.md`, pasul 1, înainte de „Apoi `graf.py run`”: Claude rulează `graf.py valideaza <graf.yaml>` și repară
+  erorile. Un avertisment „graf lanț” sau „poate fi împărțit” fie se rezolvă, fie primește motivul în `decizii.md`.
+- Criticii planului (perspectiva din `revizuieste_planul`) primesc raportul determinist (lățime, erori,
+  avertismente) și regula: un nod de teste unic e serializare doar dacă implementările pe care le deblochează sunt
+  în fișiere diferite și independente. Nodurile care scriu același fișier sau împart o resursă rămân în serie.
+- `brief_meta.md`: câmpurile `intrari` și `resurse` în lista câmpurilor; orice muchie adăugată cere un fișier în
+  `intrari` sau o resursă comună.
+- `graf_exemplu.yaml`: forma nouă (teste pe modul, `intrari`), trece prin `valideaza` fără avertismente.
 
-### S2. Poarta deterministă (testul „se poate descrie fără rezultatul celuilalt?”)
+### S2. Poarta deterministă
 
-Câmp nou, opțional: `intrari` — fișierele produse de alte noduri pe care nodul le citește.
+Câmpuri noi, opționale: `intrari` (fișierele produse de alte noduri pe care nodul le citește) și `resurse` (ce nu
+poate folosi decât un nod odată). Amândouă intră în `CAMPURI_NOD`, deci apar în `plan_efectiv.yaml`, la critici și
+la Meta.
 
-Funcție nouă `probleme_paralelism(noduri, noi=None, exceptii=())` în `graf.py`, fără efecte, care întoarce
+Funcția `probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_taburi=None)`, fără efecte, întoarce
 `{"erori": [...], "avertismente": [...], "latime": [...]}`:
 
-- **Muchie nejustificată (eroare).** Pentru un nod cu cheia `intrari` și fiecare `d` din `depinde_de` (fără cele din
-  `exceptii`): muchia e justificată dacă `intrari ∪ protejat ∪ iesiri` ale nodului se suprapun cu `iesiri` lui `d`.
-  Ieșirea comună justifică muchia: e scrierea serializată pe același fișier.
-- **Dependența fără `iesiri` (avertisment).** Muchia nu se poate verifica.
-- **Nod fără `intrari` cu dependențe (avertisment, un singur rând).** Graf vechi: nu se poate judeca, nu se respinge.
-- **Scriere comună în paralel (eroare).** Două noduri neordonate (niciunul nu e strămoșul celuilalt) ale căror
-  `iesiri` se suprapun.
-- **Graf lanț (avertisment).** Cel puțin 3 noduri și lățimea maximă 1.
-- **Suprapunere:** după normalizare (`\` → `/`, fără `./` la început și `/` la sfârșit): egalitate, `fnmatch` într-un
-  sens sau în celălalt, ori una e folder-părinte al celeilalte.
-- **Domeniul erorilor:** cu `noi` dat, erorile se raportează doar pentru perechile și muchiile care ating un nod
-  din `noi`.
-- **`latime`:** numărul de noduri pe fiecare nivel (nivel = 1 + nivelul maxim al dependențelor).
+- **Intrare robustă:** `depinde_de`, `iesiri`, `intrari`, `protejat`, `resurse` pot fi listă, șir sau lipsă (None/șir
+  → listă). Funcția nu aruncă pe tipuri ciudate.
+- **Normalizarea căii (`norm`):** `\` → `/`; `~` expandat; o cale absolută sub `dir` devine relativă (comparație fără
+  majuscule, inclusiv `C:/...`); `posixpath.normpath`; fără `./`; `casefold()`. Suprapunerea se face pe căi
+  normalizate: egalitate; `.` acoperă tot; `fnmatch.fnmatchcase` într-un sens sau în celălalt (`*` trece de `/`, ca
+  în `restaureaza`); folder-părinte (`web` acoperă `web/index.html`). Același rezultat pe macOS și Windows.
+- **Ordinea:** `a` și `b` sunt neordonate dacă niciunul nu e strămoșul celuilalt prin `depinde_de`.
+- **Muchiile (regula 1), pentru nodul `n` și fiecare `d` din `depinde_de`, fără muchiile spre nodurile din `exceptii`:**
+  - `strict` și `n` fără cheia `intrari` → eroare: „depinde de …, dar nu are `intrari`”. Fără `strict`: un singur
+    avertisment pentru toate nodurile de felul ăsta. Nu se aplică grafurilor în care toate nodurile au `tip: analiza`;
+  - `d` fără `iesiri` și fără `resurse` → avertisment: muchia nu se poate verifica;
+  - dacă `n` are cheia `intrari`: muchia e justificată când `intrari(n) ∪ iesiri(n)` se suprapune cu `iesiri(d)` sau
+    când cele două au o resursă comună. Altfel e eroare. `protejat` NU justifică nimic: e doar interdicție de scriere;
+  - `intrari` care acoperă tot (`.`, `*`, `**`, `**/*`) pe un nod cu dependenți → eroare: doar un nod final (de
+    exemplu integrarea) poate citi tot.
+- **Siguranța perechilor neordonate (regula 2):**
+  - `iesiri` suprapuse → eroare: scriu același fișier în același timp;
+  - `protejat` al unuia suprapus cu `iesiri` ale celuilalt → eroare (incidentul fanuc din 22.11);
+  - aceeași resursă → eroare: trebuie legate cu `depinde_de`.
+- **Avertismente de formă (regula 3):**
+  - **graf lanț:** ≥ 3 noduri, lățimea maximă 1 și cel puțin o muchie care nu e scriere comună sau resursă comună;
+  - **poate fi împărțit:** un nod `T` are doi dependenți neordonați ale căror `intrari` folosesc părți nevide și
+    disjuncte din `iesiri(T)`. Mesajul spune ce citește fiecare;
+  - lățimea maximă > `max_taburi`.
+- **Domeniul:** cu `noi` dat, erorile și avertismentele pe noduri se raportează doar pentru nodurile din `noi` și
+  pentru perechile care ating un nod din `noi`.
+- **`latime`:** câte noduri are fiecare nivel (nivel = 1 + nivelul maxim al dependențelor).
 
 Unde se folosește:
 
-- `graf.py valideaza <fragment.yaml>`: ca acum, plus `probleme_paralelism(tot, noi=<fragment>, exceptii={<planner>})`.
-  Muchia implicită spre nodul planner nu se judecă. Erorile dau `INVALID` (exit ≠ 0), iar avertismentele se afișează
-  cu exit 0.
-- `graf.py valideaza <graf.yaml>` (graful principal, nou): `verifica_graf` + `probleme_paralelism(toate)`, cu aceleași
-  coduri. Claude îl rulează înainte de `graf.py run`.
-- La pornirea execuției (`run_o_data`): evenimentul `forma` în jurnal (lățime, erori, avertismente). Niciodată nu
-  oprește rularea, ca grafurile vechi și rulările reluate să meargă ca înainte.
+- **`graf.py valideaza <fișier>`:**
+  - **graful principal**, când `nume == graf.yaml` sau documentul are cheia `rulare`: se validează nodurile din yaml
+    (`R.din_yaml`), cu `strict=True`, `exceptii` = nodurile cu `tip: planner` și `max_taburi` din `rulare`. Un graf
+    fără noduri tipărește „OK: 0 noduri (nodurile vin de la planner)”;
+  - **fragmentul**, altfel (ca azi, cu plannerul = `f.stem`): `tot` refăcut, `noi` = nodurile fragmentului,
+    `exceptii = {f.stem}` ∪ plannerii, `strict=True`.
+
+  Erorile dau `INVALID` (exit ≠ 0, fără traceback), iar avertismentele se tipăresc după „OK:”, cu exit 0.
+- **La rulare** (helperul `forma(declanșator)`, într-un `try/except` care loghează `forma_eroare`): evenimentul
+  `forma` se scrie după revizia planului și înainte de poarta de aprobare, după `adauga_graf_nou` (sub lock) și după
+  `aplica_meta` cu schimbări. Conține lățimea și erorile și avertismentele, cu `strict=False`, iar `exceptii` sunt
+  plannerii plus nodurile care au scris fragmente (`_graf/graf_nou/*.yaml`). Nu oprește niciodată rularea.
+  `graf_propus.md` începe cu lățimea și avertismentele, ca utilizatorul să le vadă la aprobare.
+- **`aplica_meta`:** după `verifica_graf(tot)`, doar regula 2 (siguranța), pe perechile care ating nodurile adăugate
+  sau modificate de decizie. O eroare → `ValueError`, adică `meta_decizie_invalida`, ca la orice decizie invalidă.
+  Regula 1 nu se aplică la Meta, ca rulările vechi reluate să nu-și piardă deciziile.
 
 ### S3. Măsura în retro
 
-`retro.md` primește rândul de paralelism: lățimea pe nivel, concurența medie și maximă a nodurilor (din intervalele
-[primul start, ultimul verdict], cu baleiere exactă, fără eșantionare) și minutele de execuție.
+Funcția pură `concurenta(evenimente, ids)` lucrează pe ordinea liniilor din jurnal (`log` scrie sub lock), iar `t`
+dă doar ponderea de timp:
+
+- **Segmentul:** se deschide la primul `start` cu `nod.split('~')[0] == id` după verdictul anterior și se închide la
+  următorul `aprobat`/`esuat` cu `nod == id`.
+- **Evenimentul nou `pornire`** (scris la începutul fiecărui `run()`) închide toate segmentele deschise. Intervalul
+  dinaintea lui nu se socotește activ, ca timpul mort al unui runner oprit să nu intre în calcul.
+- **Rezultatul:** `minute_nod` (suma segmentelor), `minute_activ` (timpul cu ≥ 1 segment deschis),
+  `medie = minute_nod / minute_activ` („-” dacă e 0) și `maxima`.
+- **`ids`:** nodurile din `stare["noduri"]` care nu încep cu `_`.
+- **În retro**, rândul: „Paralelism: lățime pe nivel […] (graful efectiv, din `self.noduri` după join); concurență
+  medie X, maximă Y (Z min-nod în W min cu cel puțin un nod activ)”. Jurnalele vechi, fără `pornire`, se socotesc
+  ca o singură pornire.
+
+### S4. Interpretorul din comenzile generate (macOS + Windows)
+
+Comenzile pe care le rulează runner-ul sau plannerul în shell (verificarea analiștilor `verifica_analiza`, comanda
+`VALIDEAZA` din brieful plannerului, verificarea nodului `plan` din `auto`) folosesc `shlex.quote(cale(sys.executable))`
+în loc de `python3`. Motivele:
+
+- pe macOS `python3` din PATH e azi 3.15 fără PyYAML;
+- pe Windows `python3` poate fi aliasul din WindowsApps (codul o spune deja la `bash_windows`).
+
+Nota pentru Windows din `pe_windows` și comenzile din `SKILL.md` rămân neschimbate în runda asta.
+
+## Revizia specificației (26.11, 3 lentile independente, 28 de observații)
+
+Acceptate, cu locul unde au intrat:
+
+| Observația | Unde a intrat |
+|---|---|
+| dispecerat graf principal / fragment | S2, „Unde se folosește” |
+| `protejat` scos din justificarea muchiei (blocant, două lentile) | S2, regula 1 |
+| `protejat` × `iesiri` între noduri paralele (blocant) | S2, regula 2 |
+| `intrari` în `CAMPURI_NOD` | S2, primul paragraf |
+| normalizarea căilor (`~`, absolute, `..`, `\`, majuscule) | S2, „Normalizarea căii” |
+| măsura pe segmente și ordinea liniilor | S3 |
+| locul evenimentului `forma` și `try/except` | S2, „La rulare” |
+| criticii primesc raportul determinist | S1 |
+| `valideaza` cerut în pasul 1 din SKILL | S1 |
+| Meta trece prin regula 2 | S2, `aplica_meta` |
+| `resurse` pentru muchiile fără fișier (GPU, licență) | S2, primul paragraf + regula 1 |
+| teste pe modul doar când modulele sunt independente; `critic: 1` | S1 |
+| avertismentul „poate fi împărțit” | S2, regula 3 |
+| lățimea față de `max_taburi` | S2, regula 3 |
+| C8/C9/C10 cu probe care pică pe codul vechi | criteriile de mai jos |
+| fără editări în `conftest.py` și în zona `graf.py` 839–1294 a PR-ului #22 | constrângere pentru implementare |
+
+Respinse sau amânate:
+
+- **Intrările „de proză” (cu spații, `<`, `(`) → avertisment: respinsă.** Căile reale au spații (`untitled
+  folder`), deci detectorul ar da fals-pozitive.
+- **Regula „totul sau nimic” pentru `intrari`: înlocuită.** `valideaza` e strict (orice nod cu `depinde_de` are
+  `intrari`), iar rularea rămâne îngăduitoare. Așa grafurile vechi merg ca înainte, iar planurile noi nu pot ocoli
+  regula omițând câmpul.
+- **`restaureaza` care strică lucrarea unui vecin aprobat: amânată.** Bug vechi, la runtime. Poarta nouă îl previne
+  pe planurile validate (regula 2). Rămâne în „Găsite, nefăcute”.
 
 ## Criterii de acceptare (fiecare cu proba ei)
 
 | # | Criteriu | Proba |
 |---|---|---|
-| C1 | Regula maker/checker e „teste pe modul” în `planner_extra.md` și `SKILL.md`; criticii planului o primesc | citire + grep cu șir de control; test pe textul perspectivei |
-| C2 | Muchie fără fișier consumat → `INVALID`; cu fișierul în `intrari` → OK | test care pică înainte de cod; perturbarea întoarce rezultatul |
-| C3 | Muchie justificată prin `protejat` (maker/checker) și prin ieșire comună → OK | test |
-| C4 | Două noduri neordonate cu `iesiri` comune → `INVALID`; legate printr-o muchie → OK; ordonate tranzitiv → OK | test + perturbare |
-| C5 | Glob și folder: `tests/test_*.py` acoperă `tests/test_kin.py`, `web/` acoperă `web/index.html` | test |
-| C6 | Graf lanț ≥ 3 noduri → avertisment, exit 0; lățimea pe nivel corectă | test |
-| C7 | Fragment: muchia implicită spre planner nu e judecată; erorile doar pe nodurile noi | test CLI |
-| C8 | Grafurile vechi (fără `intrari`) rulează ca înainte; cele 13 `graf.yaml` reale se încarcă fără excepții | toate testele vechi; scriptul pe copiile celor 13 (nu pe originale) |
-| C9 | Evenimentul `forma` apare la pornire; retro-ul arată concurența (2 noduri independente → maximă 2; lanț → 1) | test de rulare cu herdr fals |
-| C10 | Documentația (`planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`) spune exact ce face codul | revizie de consecvență |
-| C11 | Versiunea 0.2.10+10 în `plugin.json`, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
-| C12 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi | `gh release view`, `git -C ~/code/superboris log -1`, testele din copia instalată |
+| C1 | S1 e în `planner_extra.md`, `SKILL.md` (pasul 1 + Maker/checker), `brief_meta.md`; vechea formulare „un nod separat, ÎNAINTE de implementare” a dispărut peste tot | grep cu șir de control (un șir care știu că există) + citire |
+| C2 | Muchie fără fișier consumat → `INVALID`; cu fișierul în `intrari` → OK; `protejat: [src/**]` nu mai scapă muchia | test care pică pe codul vechi; perturbarea întoarce rezultatul |
+| C3 | Muchie justificată prin `intrari` (teste), prin ieșire comună și prin resursă comună → OK | test |
+| C4 | Perechi neordonate: `iesiri` comune, `protejat`×`iesiri`, resursă comună → `INVALID`; legate printr-o muchie sau ordonate tranzitiv → OK | test + perturbare |
+| C5 | Normalizare: `tests/test_*.py` ⊇ `tests/test_kin.py`; `web/` ⊇ `web/index.html`; `~`, cale absolută sub `dir` (și `C:/...`), `..`, `\`, majuscule → același rezultat ca pe macOS | test cu căi de Windows și de macOS |
+| C6 | Avertismente: lanț (≥ 3, lățime 1), „poate fi împărțit”, lățime > `max_taburi`; nu apar pe lanțul de scrieri comune; exit 0 | test |
+| C7 | `valideaza` pe `_graf/graf.yaml`, pe `_graf/analiza/graf.yaml`, pe un graf fără noduri și pe fragment (muchia spre planner nejudecată; erorile doar pe nodurile noi): rezultat corect, fără traceback | teste CLI |
+| C8 | Grafurile vechi rulează ca înainte (suita veche verde). Pe copiile celor 17 grafuri cu noduri din `~/Downloads` (cu `plan_efectiv.yaml` unde există): `valideaza` nu aruncă excepții, iar erorile sunt doar „fără `intrari`” și hazardurile reale (fanuc: `protejat`×`iesiri`). Helperul `forma` nu aruncă pe niciunul. Perturbare: o copie completată cu `intrari` corecte → OK, una cu `intrari` greșite → `INVALID` | script pe copii (`rulare.dir` mutat pe copie) |
+| C9 | Concurența: 2 noduri independente rulează efectiv deodată (builder fals cu `threading.Barrier(2)`, care pică dacă rulează serial) → maximă 2; lanț → 1; test unitar `concurenta` pe evenimente sintetice (pauză după `pornire` nesocotită, nod reluat = două segmente) | teste |
+| C10 | Evenimentul `forma` după revizia planului, după `graf_nou` și după `aplica_meta`; `graf_propus.md` începe cu lățimea; criticii planului primesc raportul; `intrari` în `plan_efectiv.yaml`; Meta cu scriere comună → `meta_decizie_invalida` | teste |
+| C11 | `graf_exemplu.yaml` trece prin `valideaza` fără avertismente; numele `intrari` și `resurse` apar în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`, `brief_meta.md` și `CAMPURI_NOD` | test mecanic |
+| C12 | S4: suita trece și cu `python3` din PATH = Homebrew 3.15 fără PyYAML (azi pică 8 teste) | suita rulată cu PATH-ul obișnuit |
+| C13 | Versiunea 0.2.10+10, secțiune în `docs/ANALIZA.md`, regulile învățate de pe `main` mutate aici | `livrare.py --proba` |
+| C14 | Livrare: revizie independentă pe diff, raport pe PR, merge, tag, release GitHub cu arhiva, copia instalată la zi și verde | `gh release view`, `git -C ~/code/superboris log -1`, suita din copia instalată |
+
+Netestabil aici: o rulare pe Windows real. Testele simulează căile de Windows; proba pe o mașină Windows rămâne
+la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
 
 ## Stare
 
 ### Făcut
 
 - [x] Măsurat profilul celor 9 rulări (scriptul `profil_rulari.py` din scratchpad-ul sesiunii).
-- [x] Testele de bază pe `main`: 346 trecute, 1 sărit (cu `python3` → 3.13; vezi mai jos).
+- [x] Testele de bază pe `main`: 346 trecute, 1 sărit, cu `python3` → 3.13. Cu `python3` = 3.15 din PATH pică 8.
 - [x] Worktree + ramură `paralelism-plan` din `origin/main` (c295f10).
 - [x] Regulile învățate necomise de pe `main` (1 în `reguli_builder.md`, 3 în `reguli_planner.md`, scrise de Meta pe
       26.11 la dexterous_dashboard) aplicate aici; sha256 al fișierelor de pe `main` notat ca să verific la livrare că
       nu s-au schimbat între timp.
+- [x] PR draft #23 deschis cu primul commit (jurnal + reguli).
+- [x] Revizia specificației de agenți independenți (3 lentile, 28 de observații, 4 blocante), apoi specificația v2.
 
 ### De făcut (în ordine)
 
-1. [ ] Revizia specificației de agenți independenți (3 lentile), apoi specificația corectată.
-2. [ ] S2 + S3 în `graf.py`, cu testele întâi (pică înainte, trec după).
-3. [ ] S1 în `planner_extra.md`, `SKILL.md`, `graf_exemplu.yaml`.
-4. [ ] Verificare: suita întreagă, cele 13 grafuri reale (pe copii), perturbări, consecvența documentației.
-5. [ ] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md`.
-6. [ ] Commit, push, PR (draft de la primul commit verde).
-7. [ ] Revizie independentă (subagent nou, doar diff-ul), reparații, raportul `Revizuit: <sha>` pe PR.
-8. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
+1. [ ] S2 + S3 + S4 în `graf.py`, cu testele întâi (pică înainte, trec după), în `graf/tests/test_paralelism.py`.
+2. [ ] S1 în `planner_extra.md`, `SKILL.md`, `brief_meta.md`, `graf_exemplu.yaml`, `README.md`.
+3. [ ] Verificare: suita întreagă (și cu PATH-ul obișnuit), cele 17 grafuri cu noduri (pe copii), perturbări,
+       consecvența documentației; reparațiile găsite.
+4. [ ] Versiunea 0.2.10+10, secțiunea din `docs/ANALIZA.md`.
+5. [ ] Commit-urile de cod, push.
+6. [ ] Revizie independentă (subagent nou, doar diff-ul), reparații, raportul `Revizuit: <sha>` pe PR.
+7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
-9. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-10. [ ] Release pe GitHub pe eticheta v0.2.10+10, cu arhiva.
-11. [ ] Reverificare finală: recitesc fiecare criteriu C1–C12 și scriu dovada lângă el.
+8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
+9. [ ] Release pe GitHub pe eticheta v0.2.10+10, cu arhiva.
+10. [ ] Reverificare finală: recitesc fiecare criteriu C1–C14 și scriu dovada lângă el.
+
+### Găsite, nefăcute
+
+- `restaureaza` (graf.py ~1650) restaurează la copia veche un fișier scris între timp de un nod vecin deja aprobat,
+  deci îi strică lucrarea și respinge nodul curent pe nedrept (reprodus de revizie). Poarta nouă îl previne pe
+  planurile validate; reparația la runtime rămâne pentru o rundă separată.
 
 ### Amânat / decizia utilizatorului
 
 - **Meta-Agentul pe drumul critic** (`meta: mereu` ține nodurile din aval; 0,5–9 min pe muchie, ~22 min la fanuc).
   Variante: `meta: la_probleme` implicit sau Meta asincron cu anularea nodurilor din aval. Nu e în runda asta.
 - **Worktree pe nod paralel:** după ce planurile chiar devin late.
-- **`python3` din PATH e Homebrew 3.15.2 fără PyYAML** (actualizat pe 25.11, 23:15). `graf.py` nu pornește cu el, iar
-  comenzile generate de runner (`python3 graf.py verifica_analiza`, `valideaza`) pică: 8 teste pică cu el, 0 cu 3.13.
-  Reparația e în mediul utilizatorului (PyYAML în 3.15 sau ordinea din PATH), deci e decizia lui.
-- **PR #22** (altă sesiune, v0.2.10+9, `herdr-oficial`) e deschis. Dacă intră după asta, are nevoie de
+- **`python3` din PATH e Homebrew 3.15.2 fără PyYAML** (actualizat pe 25.11, 23:15). `graf.py` pornit cu el nu merge.
+  S4 repară comenzile generate de runner, dar comanda de pornire din `SKILL.md` (`python3 -u …/graf.py`) rămâne a
+  mediului: PyYAML în 3.15 sau ordinea din PATH, decizia utilizatorului.
+- **PR #22** (altă sesiune, v0.2.10+9, `herdr-oficial`) e deschis. Conflicte sigure: `plugin.json` și
+  `docs/ANALIZA.md`. Dacă #22 intră primul, aduc `origin/main` aici; dacă intră al meu primul, #22 are nevoie de
   `git merge origin/main` și de versiunea +11.
 
 ## Jurnal cronologic
 
 - 2026-11-26 14:46 — worktree creat, regulile învățate aplicate, jurnalul scris.
+- 2026-11-26 14:49 — PR draft #23 deschis (commit-ul cu jurnalul și regulile).
+- 2026-11-26 14:57 — revizia specificației: 3 lentile, 28 de observații (4 blocante), fără erori de agent.
+- 2026-11-26 15:05 — specificația v2 + criteriile C1–C14; utilizatorul cere să meargă pe Windows și pe Mac.
