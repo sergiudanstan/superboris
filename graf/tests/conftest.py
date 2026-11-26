@@ -110,6 +110,7 @@ class HerdrFals:
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
         self.surzi = set()       # agenți a căror tură nu se oprește la tasta de oprire
         self.dublu = set()       # agenți care se opresc doar la două taste de oprire trimise împreună (ca opencode)
+        self.integrari = ""     # textul lui `herdr integration status`
         self.morti = set()       # panouri în care agentul nu mai există: orice mesaj trimis acolo dă agent_not_found
         self.iesiti = set()      # panouri din care agentul a ieșit: a rămas shell-ul, care ar executa orice text primit
         self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
@@ -141,6 +142,8 @@ class HerdrFals:
 
     def _apel(self, a):
         c = a[:2]
+        if c == ("integration", "status"):
+            return self.integrari
         if c in (("agent", "read"), ("agent", "get"), ("agent", "send-keys")):
             # ca herdr: comenzile `agent` cer un agent în panou; altfel sunt cele de panou
             if a[2] in self.morti or a[2] in self.iesiti:

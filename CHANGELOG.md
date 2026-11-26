@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-11-26
+
+The method uses what herdr 0.9.5 offers beyond tabs and agents, with the official herdr skill as the reference.
+
+### Added
+- At start the runner reads `herdr integration status` and logs `integrari_herdr` (with the
+  `herdr integration install …` command) for agents installed on the machine whose herdr state
+  integration is outdated or missing. The runner relies on the `working`/`idle`/`blocked` state those
+  integrations report. It does not install them: that rewrites the agent's own configuration.
+- `herdr notification show` when the run stops for approval (sound `request`) and when it ends
+  (`done`). A failing notification never stops the run.
+- `install.sh` writes the official herdr skill with `herdr --skill` into `~/.agents/skills/herdr` and
+  links it into `~/.claude/skills/herdr` when herdr is installed and no herdr skill exists yet.
+- `graf/SKILL.md` and `superboris/SKILL.md`: load the herdr skill, check `HERDR_ENV`, `herdr status`
+  and the integrations before any run.
+
 ## [0.2.18] - 2026-11-26
 
 Documentation and repository hygiene only; apart from the version bump, no change to the runner,

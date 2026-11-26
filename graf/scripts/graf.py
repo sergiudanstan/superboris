@@ -108,6 +108,13 @@ def herdr(*a, raw=False, check=True):
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
 
 
+INTEGRARE = {"agy": "antigravity-cli"}  # kind-ul din agenti.yaml → numele integrării în `herdr integration`
+
+
+def instalat(kind):
+    """Programul agentului e pe mașină: un agent din agenti.yaml care lipsește (hermes pe macOS) nu are integrare."""
+    return bool(shutil.which(kind))
+
 SHELLURI = ("zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "login", "powershell", "pwsh", "cmd", "nu")
 
 
@@ -2511,11 +2518,34 @@ class Rulare:
     def run(self):
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
+        self.verifica_integrari()
         self.scrie_plan_efectiv()
         while True:
             cod = self.run_o_data()
             if cod != "reia":
                 return cod
+
+    def verifica_integrari(self):
+        """Integrările herdr (hook-urile prin care agentul își raportează starea) învechite sau lipsă la agenții din
+        agenti.yaml: starea `working`/`idle` pe care se sprijină runner-ul vine din ele. Se notează, nu se instalează:
+        `herdr integration install` rescrie configurația agentului."""
+        stari = {}
+        for rand in (herdr("integration", "status", raw=True, check=False) or "").splitlines():
+            m = re.match(r"([a-z][a-z0-9-]*)(?: \([^)]*\))?: (current|outdated|not installed)\b", rand.strip())
+            if m:
+                stari[m[1]] = m[2]
+        kinduri = {INTEGRARE.get(c["kind"], c["kind"]) for c in self.cfg["agenti"].values() if instalat(c["kind"])}
+        invechite = {k: s for k, s in stari.items() if k in kinduri and s != "current"}
+        if invechite:
+            self.log("_herdr", "integrari_herdr", invechite=invechite,
+                     comanda=" && ".join(f"herdr integration install {k}" for k in invechite))
+
+    def notifica(self, corp, sunet):
+        """Anunțul herdr (colțul ecranului, cu sunet): rularea așteaptă omul sau s-a terminat. Nu oprește nimic."""
+        try:
+            herdr("notification", "show", f"superboris: {self.nume}", "--body", corp, "--sound", sunet, check=False)
+        except Exception:
+            pass
 
     def cere_aprobare(self):
         """Un graf revizuit sau completat de un planner așteaptă aprobarea utilizatorului."""
@@ -2527,6 +2557,7 @@ class Rulare:
         self.scrie_plan_efectiv()
         (self.gd / "graf_propus.md").write_text(self.text_propus() + self.mermaid(), encoding="utf-8")
         self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
+        self.notifica("Graful așteaptă aprobarea (graf_propus.md).", "request")
         return 3
 
     def run_o_data(self):
@@ -2577,6 +2608,8 @@ class Rulare:
         self.stare["final"] = acum()
         self.salveaza()
         self.retro()
+        self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
+                      "done")
         return 0 if toate else 2
 
     def retro(self):
