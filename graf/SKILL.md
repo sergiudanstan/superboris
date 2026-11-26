@@ -22,7 +22,7 @@ Principiile pe care se sprijină restul:
 ## Pasul 0: analiza inițială (echipa de analiști)
 **Când.** Proporțional: la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră). Se sare la sarcinile banale sau pur mecanice. Utilizatorul o poate forța în ambele sensuri: „cu analiză”, „fără analiză”.
 
-**Cum.** Claude scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` doar cu secțiunea `rulare` și `noduri: []`, apoi rulează în fundal `python3 -u ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>`.
+**Cum.** Claude scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` doar cu secțiunea `rulare` și `noduri: []`, apoi rulează în fundal `uv run --script ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>`. `uv` ia Python-ul și PyYAML din antetul PEP 723 al scriptului, nu din `python3` din PATH; unde `uv` lipsește, merge `python3 -u …` cu un Python care are PyYAML.
 ```yaml
 rulare:
   sarcina: |      # cuvintele utilizatorului, complete
@@ -170,7 +170,7 @@ flowchart LR
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
 - O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
 - Fiecare încercare a unui nod are numărul ei în numele fișierelor (`teste.3.md`, `teste.critic0.3.md`): istoria nu se suprascrie la reluare.
-- `tests/` (în repo): rulări întregi cu herdr fals, fără cotă. `python3 -m pytest -q` din `~/code/superboris`. Orice schimbare în `graf.py` vine cu testul ei.
+- `tests/` (în repo): rulări întregi cu herdr fals, fără cotă. `uv run --no-project --with pytest --with pyyaml python -B -m pytest` din `~/code/superboris` (fără uv: `python3 -m pytest -q`, cu PyYAML și pytest). Orice schimbare în `graf.py` vine cu testul ei.
 
 ## Capcane
 - Textul dat unui agent nu are voie să conțină mesaje de cotă: runner-ul îl curăță cu `curata()`, altfel apare o predare falsă. Din același motiv, un agent nu se pune să afișeze `stare_agenti.json`.

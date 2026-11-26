@@ -168,7 +168,8 @@ def test_r2_restaureaza_citeste_nodurile_si_starile_sub_lock(m):
 
     R.noduri, R.stare["noduri"] = Pazit(R.noduri), Pazit(R.stare["noduri"])
     (m.dir / "a.txt").write_text("x\n", encoding="utf-8")
-    assert R.restaureaza({"a.txt": b"x\n"}, "a") == []
+    (m.dir / "copia.txt").write_text("x\n", encoding="utf-8")
+    assert R.restaureaza({"a.txt": m.dir / "copia.txt"}, "a") == []
 
 
 @pytest.mark.parametrize("intrare", ["shared", "shared/", "shared\\"])

@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Hook UserPromptSubmit: cuvântul magic „superboris”, scris de utilizator ca atare, activează metoda.
 
 Activează doar cuvântul gol. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale

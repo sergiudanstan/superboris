@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
@@ -33,6 +37,7 @@ import codecs
 import contextlib
 import datetime as dt
 import errno
+import filecmp
 import fnmatch
 import hashlib
 import json
@@ -1946,7 +1951,8 @@ class Rulare:
 
     def fragment(self, f, nid, noi=None):
         """Nodurile noi din fragmentul `f`. Un nod identic cu cel deja din graf e deja aplicat și se sare (o reluare a
-        plannerului cu același fragment nu e eroare); același `id` cu altă definiție e eroare."""
+        plannerului cu același fragment nu e eroare); la fel unul identic cu definiția aplicată atunci, chiar dacă Meta
+        l-a modificat sau scos între timp: versiunea lui Meta rămâne. Același `id` cu altă definiție e eroare."""
         if noi is None:
             y = yaml.safe_load(citeste_text(f))
             noi = y.get("noduri", []) if isinstance(y, dict) else (y or [])
@@ -1969,6 +1975,8 @@ class Rulare:
             if not n.get("id"):
                 raise ValueError(f"GRAF_NOU: id lipsă {n.get('id')!r}")
             n.setdefault("depinde_de", [nid] if nid else [])
+            if self.stare.get("din_fragment", {}).get(n["id"]) == amprenta(n):
+                continue
             if n["id"] in tot:
                 if tot[n["id"]] == n:
                     continue
@@ -2007,6 +2015,7 @@ class Rulare:
             if not noi:
                 return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
             for n in noi:
+                self.stare.setdefault("din_fragment", {})[n["id"]] = amprenta(n)  # definiția aplicată, pentru `fragment`
                 self.noduri[n["id"]] = n
                 self.stare["noduri_extra"].append(n)
                 self.stare["noduri"][n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
@@ -2109,10 +2118,25 @@ class Rulare:
                         gasite.append(rel)
         return sorted(gasite)[:20]
 
+    def dir_instantaneu(self, nid):
+        """Folderul copiei lui `protejat` pentru nodul `nid`; id-ul (scris și de planner) nu poate ieși din `_graf`, iar
+        sufixul din amprentă desparte `Build` de `build` pe un disc fără majuscule (APFS, NTFS)."""
+        nume = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(nid))
+        return self.gd / "instantanee" / f"{nume}-{hashlib.sha1(str(nid).encode()).hexdigest()[:8]}"
+
+    def sterge_instantaneu(self, nid):
+        """Șterge copia firului curent pentru `nid`. Fiecare fir are folderul lui: când Meta reia nodul, bucla poate
+        porni firul nou înainte ca cel vechi să iasă, iar cel vechi nu-i șterge copia."""
+        shutil.rmtree(self.dir_instantaneu(nid) / str(threading.get_ident()), ignore_errors=True)
+        with contextlib.suppress(OSError):
+            self.dir_instantaneu(nid).rmdir()  # doar dacă a rămas gol
+
     def instantaneu(self, n):
         """Copia fișierelor din `protejat` (glob-uri relative la dir), luată înainte ca builderul să lucreze. O intrare
-        care e folder existent sau se termină cu `/` ocrotește tot folderul (`folder/**/*`)."""
-        copie = {}
+        care e folder existent sau se termină cu `/` ocrotește tot folderul (`folder/**/*`). Copia stă pe disc, în
+        `_graf/instantanee/<nod>/`, nu în memorie: un folder protejat poate avea date mari. Întoarce {rel: copia}."""
+        copie, baza = {}, self.dir_instantaneu(n.get("id", "_")) / str(threading.get_ident())
+        shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
         for g in n.get("protejat", []):
             if str(g).endswith(("/", "\\")) or (self.dir / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
@@ -2120,11 +2144,16 @@ class Rulare:
             else:
                 folder = False
             for p in self.dir.glob(g):
-                # folderul întreg nu ia starea runner-ului (`_graf`) și nici cache-ul de unelte (ca la R5)
-                if folder and (self.gd in p.parents or self.FARA_RAPORT & set(p.relative_to(self.dir).parts)):
+                # nicio intrare nu ia copiile (`**/*` s-ar copia în ele la nesfârșit) și nici starea runner-ului, când
+                # `_graf` e un subfolder al rulării; folderul întreg nu ia nici cache-ul de unelte (ca la R5)
+                if self.gd / "instantanee" in p.parents or (self.gd != self.dir and self.gd in p.parents) \
+                        or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
                     continue
-                if p.is_file():
-                    copie[cale(p.relative_to(self.dir))] = p.read_bytes()
+                rel = cale(p.relative_to(self.dir))
+                if p.is_file() and rel not in copie:
+                    copie[rel] = baza / str(len(copie))  # numerotată: `rel` poate avea `..`
+                    copie[rel].parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(p, copie[rel])
         return copie
 
     def stramosi(self, nid):
@@ -2162,19 +2191,21 @@ class Rulare:
             iesiri_vecini = [x for i, m in self.noduri.items()
                              if i != nid and i not in stramosi and stari.get(i, "asteapta") not in ("asteapta", "blocat")
                              for x in lista(m.get("iesiri"))]
-        for rel, data in list(copie.items()):
+        filecmp.clear_cache()  # cache-ul ține după mărime și mtime: o rescriere cu mtime păstrat ar trece drept „la fel”
+        for rel, copia in list(copie.items()):
             p = self.dir / rel
+            la_fel = p.is_file() and filecmp.cmp(p, copia, shallow=False)
             if nid and iesiri_vecini and self.in_iesiri(rel, iesiri_vecini):
                 if not p.exists():
                     del copie[rel]  # șters de vecin: nu se recreează
                     self.log(nid, "protejat_scris_de_nod_paralel", fisier=rel, sters=True)
-                elif p.read_bytes() != data:
-                    copie[rel] = p.read_bytes()
+                elif not la_fel:
+                    shutil.copyfile(p, copia)
                     self.log(nid, "protejat_scris_de_nod_paralel", fisier=rel)
                 continue
-            if not p.exists() or p.read_bytes() != data:
+            if not la_fel:
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(data)
+                shutil.copyfile(copia, p)
                 atinse.append(rel)
         return atinse
 
@@ -2297,6 +2328,8 @@ class Rulare:
                             tab["ocupat"] = None
                 self.log(nid, "eroare", err=repr(e)[:300])
                 self.salveaza()
+            finally:
+                self.sterge_instantaneu(nid)
 
     # ---------- revizia planului scris de Claude ----------
     def revizuieste_planul(self):
@@ -2640,6 +2673,7 @@ class Rulare:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
         if self.descoperite["adaugate"] or self.invalid:
             self.log("_modele", "descoperire", adaugate=len(self.descoperite["adaugate"]), invalide=sorted(self.invalid))
+        shutil.rmtree(self.gd / "instantanee", ignore_errors=True)  # copii rămase de la un proces oprit; niciun fir încă
         fire = {}
         while True:
             with self.lock:
