@@ -66,3 +66,11 @@ def test_argumentele_necunoscute_nu_pornesc_o_livrare(tmp_path):
 
 def test_folderul_arhivei_devine_cale_absoluta():
     assert livrare.argumente(["--zip", "relativ"])[1].is_absolute()
+
+
+def test_livrarea_cere_orele_din_jurnal_comparate_cu_git_log():
+    """L57 la nivelul 2, aprobat de utilizator pe 26.11.2026: orele din jurnal se compară cu `git log` înainte de commit."""
+    t = (Path(__file__).resolve().parent.parent / ".claude" / "commands" / "livrare.md").read_text(encoding="utf-8")
+    pregatire = t.split("1. **Pregătire.**", 1)[1].split("\n2. ", 1)[0]
+    assert "git log" in pregatire and "jurnal" in pregatire.lower()
+
