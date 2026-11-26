@@ -14,7 +14,7 @@ import unicodedata
 # același tipar ca în hooks/register.ts (tests/test_hook.py le compară pe aceleași mesaje)
 TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[])superboris(?![A-Za-z0-9_\-`'"“”’»)\]]|[./\\][A-Za-z0-9_])"""
 COD = r"```[\s\S]*?```|`[^`\n]*`"
-BLOCURI = r"task-notification|agent-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
+BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
 # descrierea unei mașini nu sunt opțiuni
 FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto(?![\w-])|--fara-aprobare(?![\w-])|\bfara aprobare\b"
@@ -27,8 +27,12 @@ def curata(p):
     """Textul scris de utilizator: fără blocurile generate de sistem; codul e înlocuit cu spații."""
     # eticheta de închidere poate purta și ea atribute: textul lipit vine ca <pasted_content id="x">…</pasted_content id="x">
     p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1\b[^>]*>", " ", p, flags=re.S | re.I)
-    p = re.sub(r"<(task-notification|agent-message)\b.*", " ", p, flags=re.S | re.I)  # bloc rămas neînchis: tot ce urmează
-    return re.sub(COD, lambda m: " " * len(m[0]), p)
+    # bloc rămas neînchis: tot ce urmează
+    p = re.sub(r"<(task-notification|agent-message)\b.*", " ", p, flags=re.S | re.I)
+    p = re.sub(COD, lambda m: " " * len(m[0]), p)
+    # cross-session-message neînchis, doar cu from= și doar în afara codului (eticheta goală sau citată între backtick-uri,
+    # pomenită de un om, nu taie nimic; proza fără backtick-uri cu forma completă rămâne tratată ca mesaj între sesiuni)
+    return re.sub(r"<cross-session-message\s[^>]*\bfrom=.*", " ", p, flags=re.S | re.I)
 
 
 def fara_diacritice(s):
