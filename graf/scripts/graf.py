@@ -160,6 +160,26 @@ def linie_tui(exe, args):
     return " ".join([exe, *args])
 
 
+def oprire_invatare():
+    """Comanda de shell care pune INVATARE_OPRIT=1 în mediul agenților pornind din panou: hook-urile skill-ului invatare
+    nu fac retro-uri în nodurile unei rulări (sesiunile worker). PowerShell pe Windows; `setenv` în csh/tcsh (după
+    $SHELL, shell-ul panourilor herdr); `export` în sh/zsh/bash/fish. nu/cmd nu sunt acoperite (variabila lipsește
+    atunci, iar hook-urile se opresc și după cwd-ul `_graf/` și după brief)."""
+    if WINDOWS:
+        return "$env:INVATARE_OPRIT='1'"
+    if Path(os.environ.get("SHELL") or "").name in ("csh", "tcsh"):
+        return "setenv INVATARE_OPRIT 1"
+    return "export INVATARE_OPRIT=1"
+
+
+def pregatire_panou():
+    """Linia tastată în panou înainte de `agent start`: curățenia pentru agy (unalias) și variabila de mediu."""
+    if WINDOWS:
+        return oprire_invatare()
+    redirect = "" if oprire_invatare().startswith("setenv") else " 2>/dev/null"  # csh nu are `2>`
+    return f"unalias agy{redirect}; {oprire_invatare()}"
+
+
 def pagina_de_cod():
     """Pagina de cod ANSI a sistemului (în ea scrie Set-Content din Windows PowerShell), și în modul UTF-8 al Python,
     unde getpreferredencoding() dă utf-8. getencoding() există de la 3.11."""
@@ -811,7 +831,7 @@ class Rulare:
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
-        self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID", "w16")  # workspace-ul sesiunii Claude
+        self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
         self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
@@ -1049,27 +1069,35 @@ class Rulare:
         incet = {a for a, d in durate.items() if d and d >= self.timp_critic and d > LENT_FACTOR * cel_mai_bun}
         return sorted(baza, key=lambda a: (self.penalizare(a, tip), a in incet))
 
-    def alege(self, n, tip, exclude, fara_familii=()):
-        for strict in (True, False):
-            for a in self.lant(n, tip):
+    def alege(self, n, tip, exclude, fara_familii=(), lista=None):
+        """Primul agent disponibil din lanț. `lista` (preluarea de către Claude) înlocuiește lanțul și ține strict
+        regula familiilor: criticul unui nod construit de Claude nu e tot Claude."""
+        for strict in ((True,) if lista is not None else (True, False)):
+            for a in (self.lant(n, tip) if lista is None else lista):
                 if a not in exclude and self.disponibil(a) and not (strict and self.familie(a) in fara_familii):
                     return a
             if not fara_familii:
                 return None
 
-    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True):
+    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True, lista=None):
         """Ca `alege`, pentru sarcini care rulează în paralel și trebuie judecate de agenți diferiți.
         `grup` = {sarcină: agentul ei}: `nid` nu primește niciodată agentul altei sarcini din grup și,
         cât există alternativă, nici familia lui. Alegerea și notarea ei se fac împreună, sub lacăt;
         altfel două fire ar alege același agent. `noteaza=False` doar întreabă cine ar fi ales."""
         with self.lock:
             altii = {a for i, a in grup.items() if i != nid}
-            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii})
+            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii}, lista)
             if noteaza:
                 grup.pop(nid, None)
                 if agent:
                     grup[nid] = agent
             return agent
+
+    def lista_preluare(self, tip):
+        """Cine preia când agentul n-a mers (secțiunea `preluare` din agenti.yaml): lista tipului sau `implicit`.
+        Fără secțiune, nimic: predarea merge la următorul din lanț."""
+        p = self.cfg.get("preluare") or {}
+        return [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
@@ -1135,9 +1163,15 @@ class Rulare:
                 self.sandbox_anuntat.add(agent)
             if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
                 self.log("_sandbox", "sandbox_neacoperit", agent=agent)
-        t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir))
+        t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
+            # Variabila pusă în shell-ul panoului ajunge în agentul pornit de `agent start` (herdr nu are --env).
+            # Pe macOS/Linux e o singură comandă; începe cu `unalias`, ca și curățenia pentru agy: `agent start`
+            # tastează executabilul canonic `agy`, iar un alias din shell (wrapper-ul agy_click.py) l-ar pune sub
+            # Python, iar herdr nu l-ar mai recunoaște (văzut pe viu, 26.11.2026). Eșecul nu oprește pornirea.
+            herdr("pane", "run", pane, pregatire_panou(), raw=True, check=False)
+            time.sleep(1)
             if a["kind"] == "shell":
                 herdr("pane", "run", pane, a["cmd"], raw=True)
                 time.sleep(3)
@@ -1149,11 +1183,6 @@ class Rulare:
                     self.incredere_codex()
                 if a["kind"] == "agy":
                     self.incredere_agy()
-                    if not WINDOWS:
-                        # `agent start` tastează executabilul canonic `agy`; un alias din shell (wrapper-ul
-                        # agy_click.py) l-ar pune sub Python, iar herdr nu l-ar mai recunoaște (văzut pe viu, 26.11.2026)
-                        herdr("pane", "run", pane, "unalias agy 2>/dev/null", raw=True, check=False)
-                        time.sleep(1)
                 # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
                 # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
                 _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
@@ -1537,18 +1566,30 @@ class Rulare:
         lant, cu_limita = tip, bool(self.timp_critic) and tip in ("critic", "analiza")
         produs = [Path(p) for p in produs] or ([self.dir / x for x in n.get("iesiri", [])] if tip == "analiza" else [])
 
-        def alege(lant, exclude, noteaza=True):
+        def alege(lant, exclude, noteaza=True, lista=None):
             def unul(exclude):
-                return (self.alege(n, lant, exclude, fara_familii) if grup is None
-                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza))
+                return (self.alege(n, lant, exclude, fara_familii, lista) if grup is None
+                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza, lista))
+            if lista is not None:
+                return unul(exclude)
             if tip != "critic":
                 return unul(exclude)
             # cei opriți pentru lentoare: niciodată ca înlocuitori rapizi; critici doar dacă nu mai e altul
             return unul(exclude | self.lenti) or (unul(exclude) if lant != "rapid" else None)
         Path(gata).unlink(missing_ok=True)  # un „gata” rămas de la o încercare veche (nod reluat) ar păcăli așteptarea
+        cazut = None  # (agentul, motivul) când agentul de dinainte n-a mers: preia întâi Claude (`preluare`)
         while True:
             if sesiune is None:
-                agent = alege(lant, exclude)
+                agent = None
+                if cazut and (claude := self.lista_preluare(tip)):
+                    # ca la înlocuirea criticului lent: un agent oprit pentru lentoare nu mai primește critici
+                    agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
+                    if agent:
+                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent)
+                        if n.get("doar") and agent not in lista(n.get("agenti")):
+                            self.log(nid, "preluare_in_afara_listei", agent=agent, lista=lista(n.get("agenti")))
+                cazut = None
+                agent = agent or alege(lant, exclude)
                 if not agent and lant != tip:  # agenții rapizi s-au terminat: înapoi la lanțul obișnuit
                     lant = tip
                     agent = alege(lant, exclude)
@@ -1566,6 +1607,7 @@ class Rulare:
                 except Exception as e:
                     self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
                     self.nu_pornesc.add(agent)  # nu-l mai încercăm în rularea asta
+                    cazut = (agent, "pornire_esuata")
                     continue
                 sesiune = (agent, pane, tab)
                 text = f"Citește și execută integral sarcina din {cale(brief)}."
@@ -1640,6 +1682,8 @@ class Rulare:
             self.salveaza()
             self.elibereaza(tab)
             sesiune, mesaj = None, None
+            if rez != "lent":  # criticul lent nu „nu merge”: îl înlocuiește lanțul `rapid`, ca până acum
+                cazut = (agent, rez)
 
     # ---------- briefuri ----------
     def sablon(self, nume, **v):
@@ -2498,16 +2542,57 @@ class Rulare:
                 st[i].update(status="asteapta", iter=0)
             if resetate or noi:
                 self.deblocheaza()
-            for rol, regula in sabloane:
-                if regula:
-                    with open(SKILL / "templates" / f"reguli_{rol}.md", "a", encoding="utf-8") as f:
-                        f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
             if rutare:
                 self.sa.setdefault("_rutare_meta", {}).update(rutare)
             if schimbat:
                 self.scrie_plan_efectiv()
                 self.forma("meta")
-            return schimbat
+        for rol, regula in sabloane:  # după lacăt: potrivirea și registrul nu țin rulările în loc
+            if regula:
+                self.regula_meta(rol, regula, nid)
+        return schimbat
+
+    def regula_meta(self, rol, regula, nid):
+        """Regula învățată de Meta-Agent: scrisă în reguli_<rol>.md ca până acum, dar nedublată. Dacă există deja una cu
+        J >= INRUDITE (0,15; lecțiile `superboris:<rol>` din registrul invatare sau același fișier), regula nu se mai
+        scrie: `incalcare` pe lecția din registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul
+        registrului ocupat peste 2 s → ca până acum. Potrivirea, scrierea și înregistrarea stau împreună sub
+        _LACAT_REGULI (alt lacăt decât self.lock, ca rulările să nu aștepte registrul)."""
+        with _LACAT_REGULI:
+            fisier = SKILL / "templates" / f"reguli_{rol}.md"
+            I = _invatare()
+            try:
+                if I is None:
+                    raise ImportError("invatare")
+                with I.cu_lacat("fisiere", 2.0):  # sondă: dacă registrul e ocupat, adauga ar aștepta zeci de secunde
+                    pass
+                lectii = I.lectii()
+                # doar regulile aceluiași rol: o lecție globală, de memorie sau a altui rol nu e dublura ei
+                unde = f"superboris:{rol}"
+                gasite = [(j, 0, i) for i, j, _ in I.potriveste(regula, 1, [
+                    (i, l["text"]) for i, l in lectii.items() if l["unde"] == unde and l["status"] != "retras"])]
+                gol = fisier.parent / "_nu_exista"  # fără ~/CLAUDE.md și fără memorii reale în corpus
+                prefix = f"reguli_{rol}.md#"
+                gasite += [(j, 1, i) for i, j, _ in I.potriveste(regula, 1, I.corpus_fisiere(
+                    claude_md=gol, memorie=gol, reguli=fisier.parent)) if i.startswith(prefix)]
+                gasite.sort(key=lambda x: (-x[0], x[1]))
+                if gasite and gasite[0][0] >= INRUDITE:  # pragul raportului: sub el, perechile de cuvinte generice
+                    j, _, i = gasite[0]
+                    if i in lectii and lectii[i]["status"] != "retras":
+                        I.incalcare(i, regula, self.nume)
+                    else:
+                        self.log(nid or "_meta", "dublura_evitata", rol=rol, regula=regula[:200], seamana=i,
+                                 jaccard=round(j, 2))
+                    return
+            except Exception:
+                I = None
+            with self.lock, open(fisier, "a", encoding="utf-8") as f:
+                f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            if I is not None:
+                try:
+                    I.adauga(regula, f"superboris:{rol}", "rulare", self.nume, nou=True, doar_registru=True, fisier=str(fisier))
+                except Exception:
+                    pass
 
     def deblocheaza(self):
         """Nodurile blocate de un eșec revin în așteptare dacă dependențele lor nu mai sunt eșuate."""
@@ -2552,6 +2637,13 @@ class Rulare:
 
     # ---------- planificatorul ----------
     def run(self):
+        # skill-ul oficial herdr: orice control începe cu HERDR_ENV=1; în afara unui panou herdr nu se atinge nimic
+        if os.environ.get("HERDR_ENV") != "1":
+            raise SystemExit("graf.py: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1). "
+                             "Pornește rularea dintr-un panou herdr.")
+        if not self.ws:
+            raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
+                             "nici HERDR_WORKSPACE_ID în mediu.")
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
         self.verifica_integrari()
@@ -2775,7 +2867,48 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
     return R.run()
 
 
-REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.10
+# INRUDITE: pragul de afișare al perechilor, recalibrat pentru asemănarea din `invatare` (rădăcini de 6 litere): la 0,10
+# trec perechile construite din cuvinte generice (verifică, fiecare, comandă); la 0,15 rămâne perechea reală din
+# reguli_planner.md (J = 0,16). Tot el spune când o regulă nouă a Meta-Agentului dublează una veche (regula_meta).
+# Pragul de refuz al lui `invatare adauga` (J_REFUZ) e altă mărime.
+REGULI_MAX, TOKENI_MAX, INRUDITE = 10, 1500, 0.15
+_INVATARE = []
+_LACAT_INVATARE = threading.Lock()  # al doilea fir așteaptă importul, nu primește None
+_LACAT_REGULI = threading.Lock()    # regula_meta: potrivirea și scrierea împreună, în afara lui self.lock
+
+
+def _invatare():
+    """Modulul `invatare` (biblioteca standard, din folderul-frate al skill-ului graf), sau None dacă nu se găsește:
+    graf.py merge și fără el. Se caută lângă skill (instalat: ~/.claude/skills/invatare) și lângă scriptul real
+    (depozit: invatare/)."""
+    with _LACAT_INVATARE:
+        if not _INVATARE:
+            m = None
+            for d in (SKILL.parent / "invatare", SCRIPT.parent.parent.parent / "invatare"):
+                if (d / "invatare.py").is_file():
+                    try:
+                        if str(d) not in sys.path:
+                            sys.path.insert(0, str(d))
+                        import invatare
+                        m = invatare
+                        break
+                    except Exception:
+                        continue
+            _INVATARE.append(m)
+    return _INVATARE[0]
+
+
+def asemanare_reguli(a, b):
+    """Asemănarea a două reguli: cea din `invatare`, cu varianta veche (cuvinte de 5+ litere) ca rezervă."""
+    I = _invatare()
+    if I is not None:
+        try:
+            return I.asemanare(a, b)[0]
+        except Exception:
+            pass
+    sem = lambda r: set(re.findall(r"[^\W\d_]{5,}", re.sub(r"_\([^)]*\)_\s*$", "", r).lower()))
+    A, B = sem(a), sem(b)
+    return len(A & B) / max(1, len(A | B))
 
 
 def raport_reguli(folder=None):
@@ -2792,8 +2925,7 @@ def raport_reguli(folder=None):
         L.append(f"- `{f.name}`: {len(R)} {'regulă' if len(R) == 1 else 'reguli'}, ~{tokeni} tokeni" + (" — de consolidat" if mult else ""))
         if mult:
             de_facut.append(f.name)
-        W = [set(re.findall(r"[^\W\d_]{5,}", re.sub(r"_\([^)]*\)_\s*$", "", r).lower())) for r in R]
-        perechi = sorted(((len(W[i] & W[j]) / max(1, len(W[i] | W[j])), i, j)
+        perechi = sorted(((asemanare_reguli(R[i], R[j]), i, j)
                           for i in range(len(R)) for j in range(i + 1, len(R))), reverse=True)
         L += [f"  - înrudite ({s:.2f}): regula {i + 1} „{R[i][:60]}…” și regula {j + 1} „{R[j][:60]}…”"
               for s, i, j in perechi[:5] if s >= INRUDITE]

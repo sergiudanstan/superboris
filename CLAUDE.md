@@ -1,6 +1,6 @@
 # superboris — pentru agenții care lucrează în acest repo
 
-Două skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`) și `superboris/` (cuvântul magic). Repo-ul e **privat** și așa rămâne.
+Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superboris/` (cuvântul magic) și `invatare/` (învățarea recursivă). Repo-ul e **privat** și așa rămâne.
 
 ## Comenzi
 
@@ -9,12 +9,13 @@ Două skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`) și `sup
 - Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli`
+- Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 
 ## Capcane
 
 - `graf.py`, hook-ul și `livrare.py` își declară Python-ul și pachetele în antetul PEP 723: cine adaugă un `import` din afara bibliotecii standard îl trece și acolo (`tests/test_uv.py`).
-- `~/.claude/skills/graf` și `…/superboris` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR.
+- `~/.claude/skills/graf`, `…/superboris` și `…/invatare` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR.
 - Testele folosesc un ceas virtual împărțit între fire: nu pune limite de sus pe timpul virtual al unei rulări întregi.
 - O reparație intră cu un test care pică înainte de ea; „0 schimbări” nu dovedește că o cale merge.
 - Fiecare livrare crește versiunea din `superboris/.claude-plugin/plugin.json` și adaugă o secțiune în `docs/ANALIZA.md`.
