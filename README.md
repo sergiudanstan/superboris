@@ -127,6 +127,7 @@ tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, ve
 .github/                 CI, release, Dependabot, lock-ul cu hash-uri
 docs/REFERINTE.md        ce a spus Boris Cherny, ce nu a spus, practicile din spatele metodei
 docs/ANALIZA.md          auditul din 23.11.2026 și ce s-a schimbat de la v0.2 încoace
+docs/JURNAL_*.md         jurnalele de lucru ale schimbărilor mari (arhivă după livrare)
 ```
 
 `graf/stare_agenti.json`, `graf/modele_descoperite.json` și `graf/echipe.json` sunt stare de rulare și nu intră în git. Regulile învățate de Meta-Agent (`graf/templates/reguli_*.md`) intră: se comit după rulări.

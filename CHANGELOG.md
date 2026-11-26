@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-11-26
+
+Documentation and repository hygiene only; no change to the runner, the hook or the skills.
+
+### Changed
+- `docs/JURNAL_paralelism.md` is marked as an archive and its delivery steps are ticked; the
+  README lists the `docs/JURNAL_*.md` journals under "Structură".
+- CONTRIBUTING says that `main` protection is kept by the process (not available on GitHub Free)
+  and how a release is made by hand while Actions cannot start; GitHub releases were added for
+  `v0.2.12`–`v0.2.14`, and `v0.2.11` got its archive.
+- CLAUDE.md names the interpreter to run the tests with on the maintainer's Mac.
+- The test count in `docs/ANALIZA.md` (v0.2.15) is dated.
+
 ## [0.2.15] - 2026-11-26
 
 Plans now run in parallel where the work splits. The runner already started every node whose
@@ -105,6 +118,6 @@ owner's standard for project hygiene.
 
 ## Earlier versions
 
-`v0.2.0` through `v0.2.10+8` were tagged on 2026-11-24 before this changelog existed. What changed
+`v0.2.0` through `v0.2.10+8` were tagged on 2026-11-24 before this changelog existed and have no GitHub release. What changed
 and why is recorded in [docs/ANALIZA.md](docs/ANALIZA.md) and in the git history
 (`git tag -l`, `git log`).
