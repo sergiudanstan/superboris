@@ -1,5 +1,7 @@
 # Jurnal de lucru — paralelism în planuri (v0.2.15)
 
+> **Arhivă.** Lucrul s-a încheiat pe 26.11.2026: PR #23 îmbinat, eticheta și release-ul `v0.2.15`. Ramura și worktree-ul de mai jos nu mai există; cifrele și stările sunt cele de la momentul lor (de exemplu „azi pică 8 teste” e starea de dinainte de 0.2.11).
+
 Ramura `paralelism-plan`, worktree `~/code/superboris-paralelism`. Fișierul ăsta ține ținta, criteriile, ce e făcut și ce
 rămâne. Se actualizează la fiecare pas și se recitește înainte de livrare.
 
@@ -210,10 +212,10 @@ la utilizator (sau la o sesiune pe Windows) și se spune ca atare.
        un defect real, două glob-uri care se intersectează (`src/*.py` și `src/a*`) nu erau văzute ca scriere comună,
        reparat cu test, împreună cu citirea nodurilor sub lock în `raport_forma`; 4 observații minore respinse cu
        motiv; o notă (interpretorul din comenzile generate). Runda 3 judecă diff-ul cu reparațiile.
-7. [ ] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
+7. [x] Pe `main`: restaurez cele două fișiere de reguli (după ce verific că sha256 e cel notat), ca `livrare.py` să
        găsească copia instalată curată.
-8. [ ] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
-9. [ ] Release pe GitHub pe eticheta v0.2.15, cu arhiva.
+8. [x] `livrare.py --proba`, apoi `livrare.py --zip ~/Downloads/superboris_v0.2` (cu interpretorul care are pytest).
+9. [x] Release pe GitHub pe eticheta v0.2.15, cu arhiva.
 10. [x] Reverificare finală C1–C12: tabelul de mai jos. C13–C14 sunt pașii de după acest commit (merge, tag,
         release) și au dovada în PR #23, în release-ul v0.2.15 și în raportul final din conversație.
 
