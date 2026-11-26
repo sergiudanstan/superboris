@@ -267,4 +267,5 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 - 2026-11-26 17:40 — deciziile utilizatorului: ambele locuri, și din greșelile proprii, escaladarea cu acordul lui.
 - 2026-11-26 17:44 — worktree `invatare-recursiva` din e34b025; suita de bază 575/1.
 - 2026-11-26 17:46 — PR draft #31; documentația oficială: formatul hook-urilor confirmat, `autoDreamEnabled` nedocumentat.
-- 2026-11-26 18:05 — revizia specificației: 22 de observații, 5 blocante (markeri cu recall 0 pe date reale, rezumatul de compactare, registrul gol, nodurile graf, pragul de asemănare); specificația v2.
+- 2026-11-26 17:57 — revizia specificației: 22 de observații, 5 blocante (markeri cu recall 0 pe date reale, rezumatul de compactare, registrul gol, nodurile graf, pragul de asemănare); specificația v2.
+- 2026-11-26 17:57 — corectură: intrarea de mai sus purta ora 18:05, scrisă din cap; ora reală e 17:57 (a doua oară azi: caz real pentru retro-ul de după instalare).
