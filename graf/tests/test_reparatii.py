@@ -281,6 +281,7 @@ def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
     1 min 01 s la Gemini și sub un minut la vibe."""
     lant = _cfg()["rutare"]["critic"]
     assert lant[:3] == ["codex", "agy-hydrogen", "vibe"]
+    assert lant[3] == "qwen"   # cerut de utilizator pe 26.11.2026: qwen lucrează și ca critic, din altă familie
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
