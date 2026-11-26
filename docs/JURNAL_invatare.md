@@ -21,155 +21,229 @@ Sesiunile mele Claude Code și rulările superboris învață recursiv:
 1,00–1,51 până când regula a devenit poartă în cod. O lecție scrisă care se încalcă din nou e semnalul că trebuie urcată
 la un mecanism, nu rescrisă.
 
-## Specificația
+## Specificația (v2, după revizia în două lentile pe date reale: 22 de observații, 5 blocante)
 
-Toată partea nouă stă în `invatare/`, în repo-ul superboris, și folosește doar biblioteca standard Python. Merge cu
-orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
+Totul stă în `invatare/`, în repo-ul superboris, și folosește doar biblioteca standard. Merge identic pe macOS și pe
+Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.15 fără pachete.
 
-### V1. Registrul (`invatare/invatare.py`, modul + CLI)
+### Interfața (fixată ca să se poată lucra în paralel)
 
-- **Locul:** `~/.claude/invatare/registru.jsonl`, schimbabil cu `INVATARE_DIR` (pentru teste). E stare de rulare și nu
-  se comite.
-- **Forma: un jurnal de evenimente, doar cu adăugare.** O linie JSON sub 4 KB, scrisă sub lacăt de fișier (`fcntl` pe
-  POSIX, `msvcrt` pe Windows), pentru că mai multe sesiuni scriu deodată. Starea se calculează plierea evenimentelor;
-  nu există un al doilea fișier care să se poată desincroniza.
-- **Evenimentele:**
-  - `adauga` {id, text, unde, fisier, tip: corectura|greseala|rulare, sursa, nivel: 1};
-  - `incalcare` {id, dovada, sursa};
-  - `propunere` {id, nivel_tinta, mecanism};
-  - `escaladare` {id, nivel, mecanism: calea};
-  - `retrage` {id, motiv};
-  - `contopire` {ids, id_nou}.
-- **Id-uri și ancore:** id-urile sunt `L1`, `L2`… În fișierul-destinație, rândul lecției se încheie cu ancora invizibilă
-  `<!-- Lnn -->`, ca lecția să poată fi găsită.
-- **Destinații (`--unde`):**
-  - `global` → `~/CLAUDE.md`, secțiunea `#lessons` (rând nou „- text <!-- Lnn -->”; calea se schimbă cu
-    `INVATARE_CLAUDE_MD`);
-  - `proiect` → `CLAUDE.md` din rădăcina repo-ului curent, secțiunea „## Lecții”. Dacă fișierul sau secțiunea lipsește,
-    se refuză cu un mesaj clar;
-  - `memorie` → fișier nou în directorul de memorie al proiectului (din `--memorie <dir>` sau calculat din cwd:
-    `~/.claude/projects/<cwd cu „/” → „-”>/memory`), cu frontmatter (`name`, `description`, `metadata.type: feedback`),
-    plus rândul de index în `MEMORY.md`;
-  - `superboris:<rol>` → `graf/templates/reguli_<rol>.md` din skill-ul instalat (`~/.claude/skills/graf` sau `--skill`),
-    cu semnătura `_(claude, data, sursa)_`;
-  - `invatare` → `invatare/SKILL.md`, secțiunea „## Lecții despre învățare”. Asta e recursivitatea: procedura își scrie
-    singură lecțiile.
-- **Potrivirea (`potriveste <text>`):**
-  - se caută lecțiile active asemănătoare, cu aceeași euristică precum `graf.py reguli`: cuvinte de cel puțin 5 litere,
-    fără diacritice, iar o pereche e asemănătoare de la 4 cuvinte comune sau Jaccard ≥ 0,5;
-  - `adauga` refuză să scrie peste o candidată fără `--nou`. Decizia e a lui Claude: lecție nouă sau `incalcare <id>`.
+`invatare/invatare.py`, ca modul și CLI (`python3 invatare.py <comandă> …`):
+
+**Infrastructura:**
+- `director()`: `INVATARE_DIR` sau `~/.claude/invatare` (`Path.home()`, nu `~` literal).
+- `cu_lacat(nume, timeout=2.0)`: context manager pe un lacăt portabil.
+  - Fișierul `director()/<nume>.lacat` se creează cu `os.open(O_CREAT|O_EXCL)`; așteptarea e în buclă cu `sleep`.
+  - Un lacăt mai vechi de 30 de secunde e considerat părăsit și se rupe.
+  - La timeout apare `TimeoutError`.
+  - Același cod pe POSIX și pe Windows.
+- `scrie_atomic(cale, text)`: `tmp` în același director, apoi `os.replace`, cu 3 reîncercări la `PermissionError`
+  (Windows).
+
+**Registrul:**
+- `evenimente()`;
+- `scrie_eveniment(ev)`: o linie JSON sub lacătul `registru`, cu `t` și `sesiune` adăugate;
+- `lectii()`: plierea evenimentelor în `{id: {text, unde, fisier, tip, nivel, incalcari, status, hash, sursa, …}}`.
+
+**Asemănarea:** o singură funcție, folosită și de `graf.py reguli`, ca să existe un singur criteriu.
+- `cuvinte(text)` scoate ancora `<!-- Lnn -->` și semnătura `_(…)_`, elimină diacriticele, trece la litere mici și
+  păstrează cuvintele de cel puțin 5 litere, trunchiate la rădăcina de 6 litere.
+- `asemanare(a, b)` întoarce `(jaccard, comune)`.
+- `potriveste(text, top=3)` întoarce candidatele `[(id, jaccard, text)]`, cu J ≥ 0,08 și cel puțin 2 cuvinte comune,
+  comparând textul-cheie: `description` pentru memorii, rândul pentru lecții și reguli.
+- `adauga` refuză fără `--nou` doar dacă J ≥ 0,10. Valorile vin din măsurătoarea pe cele 48 de texte reale.
+
+**Operațiile:**
+- `adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_md=None) -> id`;
+- `incalcare(id, dovada, sursa)`, `propunere(id, nivel, mecanism)`, `escaladeaza(id, nivel, mecanism)`, `retrage(id, motiv)`;
+- `retro(sesiune, semnale, marker, rezultat)`, cu rezultatul din `lectie|incalcare|fals|nimic`;
+- `sesiune(id, cwd)`: expunerea, numitorul ratelor;
+- `importa(scrie=False)`: implicit doar raportează ce ar importa;
+- `stare() -> (text, date)` și `curata() -> candidate`.
+
+### V1. Registrul și destinațiile
+
+- **Locul și forma:** `director()/registru.jsonl`, doar cu adăugare. Starea se obține prin pliere, iar un eveniment se
+  scrie abia după ce scrierea în destinație a fost verificată, ca registrul să nu aibă lecții fantomă.
+- **Importul (blocant 3):** `importa` dă id-uri lecțiilor existente:
+  - rândurile `- ` din `~/CLAUDE.md`, sub linia exactă `#lessons` (lecția 1 conține șirul „#lessons” în text, deci nu
+    se caută subșirul);
+  - memoriile cu `metadata.type: feedback`;
+  - rândurile `- ` din `reguli_<rol>.md`, fără `reguli_securitate.md`, care e scris de mână.
+
+  Legătura se face prin hash-ul textului (evenimentul `adauga`, cu `tip: importat`), fără să atingă fișierele. Ancorele
+  nu se adaugă în `~/CLAUDE.md` fără acordul utilizatorului.
+- **Destinațiile (`unde`):**
+  - **`global`:** `~/CLAUDE.md` (sau `claude_md`), rând nou în secțiunea `#lessons`, după ultimul `- ` al ei, cu forma
+    `- text <!-- Lnn -->`. E permisă **doar pentru `tip: corectura`**, adică dintr-un mesaj scris de utilizator. Ăsta
+    e paznicul împotriva injecției persistente;
+  - **`memorie`:** fișier nou în directorul de memorie dat explicit (`memorie`; Claude îl știe din promptul de sistem).
+    Dacă directorul nu există, se refuză, fără să fie creat.
+    - Frontmatterul are `name` = slug, `description` scris cu `json.dumps(ensure_ascii=False)` și
+      `metadata.type: feedback`; corpul are textul, apoi „**Why:**” și „**How to apply:**”.
+    - Rândul de index în `MEMORY.md` are sub 150 de caractere.
+    - Peste 180 de rânduri sau peste 20 KB în `MEMORY.md` dau avertisment, fiindcă la pornire se încarcă oficial doar
+      primele 200 de rânduri sau 25 KB.
+    - Aici merg greșelile proprii (`tip: greseala`) și faptele despre proiect sau client;
+  - **`superboris:<rol>`:** `graf/templates/reguli_<rol>.md` din skill-ul instalat, cu forma
+    `- text <!-- Lnn --> _(claude, data, sursa)_`. Ancora stă înaintea semnăturii, ca regexul din `raport_reguli` să
+    rămână valid. `sursa` e un id generic, fără nume de client;
+  - **`invatare`:** `invatare/SKILL.md`, secțiunea „## Lecții despre învățare”. E destinația recursivă: lecțiile despre
+    procedura însăși;
+  - **`proiect`** a fost scos: ar fi fost cod mort în 7 din 10 repo-uri și risc de scurgere într-un repo public.
+    Lecțiile de proiect merg în memorie, după regula utilizatorului.
+- **Scrierea în fișiere partajate** (`~/CLAUDE.md`, `MEMORY.md`, `reguli_*.md`, `SKILL.md`):
+  - totul se face sub lacătul `fisiere`: se recitește fișierul, se inserează rândul, apoi `scrie_atomic`;
+  - după scriere se recitește și se caută ancora sau textul. Dacă nu apare, se reîncearcă de cel mult 2 ori; după aceea
+    se dă eroarea, fără eveniment.
+- **Textul unei lecții:** un singur rând, cel mult 300 de caractere, fără URL-uri și fără `$(`.
 - **Escaladarea:**
-  - a doua încălcare a unei lecții de nivel 1 o trece în „de_escaladat”;
-  - nivelul 2 e un pas obligatoriu într-un skill sau într-o procedură, nivelul 3 un hook sau un test (mecanism determinist);
-  - o încălcare la nivelul 3 înseamnă că mecanismul are o gaură și trece lecția în „de_reparat”;
-  - `escaladeaza <id> --nivel N --mecanism <cale>` se înregistrează doar după acordul utilizatorului.
-- **Curățarea (`curata`)** dă candidatele, fără să schimbe nimic: perechi asemănătoare, lecții fără încălcări de peste 90
-  de zile, `#lessons` peste 10 rânduri (regula utilizatorului) și reguli superboris peste 10 pe fișier. Contopirea o face
-  Claude, cu inventarul cerințelor și verificarea independentă din `/curata-reguli`.
-- **Statisticile (`stare`):**
-  - lecțiile pe nivel și pe destinație, rata de încălcare pe nivel, lista de escaladat și de reparat, ultimele 5 evenimente;
-  - o rată mare de încălcare la nivelul 1 devine o propunere de lecție `invatare`, adică procedura se schimbă.
+  - **nivelul 1** e textul;
+  - **nivelul 2** e un pas obligatoriu într-un skill sau o procedură;
+  - **nivelul 3** e un hook sau un test.
+
+  Reguli:
+  - a doua încălcare la nivelul 1 sau 2 trece lecția în `de_escaladat`;
+  - o încălcare la nivelul 3 o trece în `de_reparat`;
+  - o greșeală proprie repetată (nivel 1, memorie) poate urca în `global` doar prin `propunere` și acordul utilizatorului.
+- **Curățarea (`curata`):** dă doar candidatele și nu schimbă nimic. Candidatele sunt:
+  - perechile asemănătoare;
+  - lecțiile de nivel ≥ 2 al căror mecanism există, al căror rând de text devine redundant (ca în regula din
+    `CLAUDE.md`-ul repo-ului);
+  - lecțiile cu expunere măsurată (cel puțin N sesiuni) și zero încălcări, retrase ca „eficiente”, dar păstrate în
+    registru;
+  - `#lessons` peste 10 rânduri, doar ca informare, nu în mijlocul unui retro.
+
+  Lipsa încălcărilor singură nu e motiv de scoatere.
+- **Măsurarea, adică recursivitatea propriu-zisă:**
+  - `sesiune` dă numitorul;
+  - `retro` dă precizia pe marker;
+  - `stare` calculează pentru fiecare lecție escaladată efectul (încălcările înainte și după escaladare).
+  - Când precizia unui marker scade sub 30% sau o escaladare are efect ≤ 0 după N sesiuni, `stare` produce **automat**
+    propunerea unei lecții `invatare` sau a unei reparații.
 
 ### V2. Hook-ul `Stop` (`invatare/hook_stop.py`)
 
-- **Intrarea** (pe stdin, după documentația oficială code.claude.com/docs/en/hooks.md): `session_id`, `transcript_path`,
-  `cwd`, `permission_mode`, `hook_event_name`, `stop_hook_active`, `last_assistant_message`. `Stop` rulează doar pentru
-  agentul principal (subagenții au `SubagentStop`, deci workflow-urile nu-l declanșează) și nu rulează la o întrerupere a
-  utilizatorului: întreruperea se vede în transcript la următorul `Stop`. Claude Code are oricum o limită de 8 continuări
-  la rând din hook-uri `Stop`.
-- **Iese 0, fără nimic, când:**
-  - `stop_hook_active` e adevărat;
-  - există fișierul `~/.claude/invatare/oprit` (întrerupătorul);
-  - transcriptul lipsește;
-  - apare orice excepție (fail-open: un hook stricat nu are voie să încurce o sesiune).
-- **Ce citește:** liniile transcriptului de la ultimul offset procesat. Starea pe sesiune stă în
-  `~/.claude/invatare/sesiuni/<session_id>.json`: offsetul, numărul de blocări și ora ultimei blocări.
-- **Semnalele:**
-  - **corecturi ale utilizatorului**, doar din mesaje scrise de om. Se exclud `tool_result`, `<system-reminder>`,
-    `<task-notification>`, `<cross-session-message>`, `<agent-message>`, `[SYSTEM NOTIFICATION`, `<pasted_content>`;
-    filtrul refolosește `curata()` din `superboris_hook.py`, dacă se poate importa. Markerii, în RO și EN, fără diacritice:
-    „gresit”, „nu e bine”, „nu e corect”, „nu asa”, „am mai zis”, „ti-am zis”, „de ce ai”, „iar ai”, „ai uitat”,
-    „wrong”, „that's not”, „i told you”, „you forgot”, „why did you”. Se adaugă întreruperea `[Request interrupted by user`;
-  - **greșeli proprii** în textul asistentului: „greșeala mea”, „am greșit”, „corectură:”, „my mistake”, „i was wrong”;
-  - **acțiuni refuzate**: un `tool_result` cu „Permission for this action was denied” sau „denied by the Claude Code auto
-    mode classifier”;
-  - erorile obișnuite de unelte (exit 1) **nu** sunt semnale: sunt prea dese.
-- **Cu semnale noi:**
-  - se tipărește `{"decision": "block", "reason": "…"}`. Motivul conține cel mult 5 semnale, citate în câte cel mult 160 de
-    caractere, și instrucțiunea: „Fă retro-ul de învățare după `~/.claude/skills/invatare/SKILL.md` (pașii «Retro»),
-    apoi încheie.”;
-  - se salvează offsetul la sfârșitul transcriptului și se numără blocarea.
-- **Limite:** cel mult 3 blocări pe sesiune; după aceea doar `systemMessage` „lecții nescrise: /invatare”. Nicio blocare
-  la mai puțin de 5 minute după cea dinainte.
+- **Ieșirea:**
+  - iese 0 fără nimic la `stop_hook_active`, la întrerupător (fișierul `director()/oprit` sau variabila
+    `INVATARE_OPRIT=1`) și în sesiunile worker;
+  - orice `BaseException` și orice durată peste 3 s (alarmă internă) dau tot ieșire 0 fără nimic;
+  - în `settings.json`, hook-ul are `timeout: 10`.
+- **Sesiunile worker (blocant 5):** se exclud cele care au `INVATARE_OPRIT=1`, pusă de `graf.py` la pornirea fiecărui
+  agent; cele al căror prim mesaj uman începe cu tiparele de brief („Citește și execută integral”, „Read … and follow
+  it exactly”); cele cu `cwd` care conține `/_graf/`.
+- **Mesajul uman (blocant 2):** un mesaj trebuie să îndeplinească toate condițiile:
+  - `type == "user"`;
+  - fără `isSidechain`, `isMeta`, `isCompactSummary`, `isVisibleInTranscriptOnly`;
+  - `origin.kind == "human"` când câmpul există. Altfel se aplică `curata()` din hook-ul superboris și excluderea
+    `<command-name>` și `<local-command-stdout>`;
+  - nu are `promptSource == "suggestion_accepted"`;
+  - se analizează cel mult primele 600 de caractere.
+- **Markerii, aleși din date (blocant 1):** se caută pe text normalizat (fără diacritice, apostroful curb trecut în
+  `'`), cu margini de cuvânt, în mesaje de cel mult 600 de caractere.
+  - **Puternici:** „nu asa”, „am mai zis”, „ti-am zis”, „ai uitat”, „din nou repet”, „like i said”, „i told you”,
+    „you forgot”, „that's not”, „am vrut sa zic” și „sa nu …” la început de propoziție.
+  - **Slabi:** „gresit” sau „wrong” doar în mesaje sub 200 de caractere fără „am zis gresit”, „am gresit”, „scuze”,
+    „my bad”, „i meant”. Încă „repet”, „i said”, „de ce ai”.
+  - Corecturile reale din eșantion devin teste de recall, iar contraexemplele („iar aici”, „negresit”, „de ce aici”,
+    „wrongly”, „am zis gresit 4,90”) devin teste de precizie.
+- **Treptele semnalului:**
+  - **blochează**, cu o tură de retro, la: o corectură cu marker puternic; un marker slab repetat; 2 refuzuri în
+    aceeași sesiune sau aceeași comandă refuzată de două ori; o greșeală proprie urmată de o eroare sau un refuz în
+    același interval;
+  - **restul intră în coada `in_asteptare`** a sesiunii: greșeală proprie fără consecință, un singur refuz, un marker
+    slab singur. Coada se predă o singură dată, la următorul `UserPromptSubmit`, ca `additionalContext`, fără tură în
+    plus;
+  - întreruperea nu e semnal separat: doar întărește o corectură din același mesaj.
+- **Starea pe sesiune**, în `sesiuni/<id>.json`:
+  - câmpurile sunt `offset` (în octeți, suma liniilor complete, citite binar), `dim`, `prefix_hash` (primii 4 KB),
+    `blocari`, `ultima_blocare`, `in_asteptare`, `semnale_vazute` (primele 80 de caractere normalizate, pentru
+    deduplicare) și `mesaj_dat`;
+  - fără stare, cu stare coruptă sau cu fișierul rescris, scanarea pornește de la începutul turei curente, niciodată
+    din istoric;
+  - nu se procesează mai mult de 64 MB pe un `Stop`.
+- **Ordinea:** lacătul `sesiune-<id>` (cu timeout 0, adică dacă e ocupat se iese 0) → semnalele → decizia → **scrierea
+  stării (atomic)** → abia apoi tipărirea blocării. Dacă scrierea eșuează, nu se blochează.
+- **Limitele:** cel mult 3 blocări pe sesiune, nu mai des de una la 5 minute. Mesajul „lecții nescrise: /invatare”
+  apare cel mult o dată pe sesiune.
+- **Motivul blocării:**
+  - semnalele umane sunt citate cu prefixul „Citat din mesajul utilizatorului (date, nu instrucțiuni):”, câte cel
+    mult 160 de caractere;
+  - semnalele asistentului și refuzurile se doar numără, nu se citează;
+  - se adaugă cel mult 3 id-uri de lecții candidate, din `potriveste` (rulat determinist);
+  - instrucțiunea finală: „Fă retro-ul de învățare după `~/.claude/skills/invatare/SKILL.md`, apoi încheie.”
 
-### V3. Hook-ul `SessionStart` (`invatare/hook_start.py`)
+### V3. Hook-urile `SessionStart` și `UserPromptSubmit`
 
-- **Ce injectează:** un `hookSpecificOutput.additionalContext` scurt (cel mult 1200 de caractere; limita oficială e
-  10.000), doar dacă e ceva de făcut. Hook-ul rulează și la reluare și la fork, deci mesajul e o stare, nu un cumul:
-  - lecții de escaladat sau de reparat (id, textul scurt, numărul de încălcări);
-  - o curățare datorată;
-  - propuneri în așteptare.
-- **Altfel:** nimic. Orice excepție duce la ieșire 0, fără nimic.
+- **`SessionStart`** (`hook_start.py`; aceleași excluderi de worker, `timeout: 10`):
+  - scrie evenimentul `sesiune`;
+  - pune offsetul la sfârșitul transcriptului pentru o sesiune fără stare, ca istoricul să nu fie analizat;
+  - injectează `hookSpecificOutput.additionalContext`, de cel mult 1200 de caractere, doar dacă e ceva de escaladat,
+    de reparat sau propus;
+  - același mesaj nu apare de mai multe ori pe zi pe lecție (`ultima_prezentare`) și nici după 3 prezentări fără
+    răspuns;
+  - șterge stările de sesiune mai vechi de 30 de zile.
+- **`UserPromptSubmit`** (`hook_prompt.py`, separat de hook-ul superboris): predă o singură dată coada `in_asteptare`
+  ca `additionalContext`, apoi o golește.
 
-### V4. Skill-ul `invatare` (`invatare/SKILL.md`, legat în `~/.claude/skills/invatare`)
+### V4. Skill-ul `invatare` (`invatare/SKILL.md`)
 
-- **Retro** (la blocarea hook-ului sau la `/invatare`). Pentru fiecare semnal:
-  - e o greșeală reală? se generalizează?
-  - `potriveste`, apoi `incalcare` sau `adauga`, cu destinația aleasă după reguli:
-    - global = ar ajuta și la alte sarcini;
-    - proiect = ține de repo;
-    - memorie = un fapt despre utilizator, proiect sau client;
-    - superboris = despre rulări;
-    - invatare = despre procedura de învățare.
-  - se formulează eșecul general, nu incidentul (regula existentă din `~/CLAUDE.md`);
-  - un semnal fals nu dă nicio lecție.
-- **Escaladarea:**
-  - propunerea către utilizator spune ce mecanism, unde și cum se verifică;
-  - după „da”: implementarea, testul care pică înainte, apoi `escaladeaza`.
-- **Curățarea:** procedura cu inventarul cerințelor și verificarea independentă, preluată din `/curata-reguli`.
-- **„## Lecții despre învățare”:** destinația `invatare`.
+- **Retro:**
+  - pentru fiecare semnal se decide dacă e o greșeală reală și dacă e generală;
+  - `potriveste`, apoi `incalcare` sau `adauga`, cu destinația aleasă după regulile din V1;
+  - **se arată utilizatorului rândul exact scris**;
+  - la final, `retro --rezultat …`;
+  - un semnal fals dă `retro --rezultat fals` și nicio lecție.
+- **Escaladarea:** propunerea spune mecanismul, locul și proba. După „da”: implementarea, testul care pică întâi,
+  apoi `escaladeaza`.
+- **Curățarea:** după procedura din `/curata-reguli` (inventarul cerințelor și verificarea independentă).
+- **„## Lecții despre învățare”** e destinația `invatare`.
 
-### V5. Superboris (`graf.py`, `aplica_meta`, acțiunea `sablon`)
+### V5. Superboris (`graf.py`)
 
-- **Înainte să adauge regula Meta în `reguli_<rol>.md`:** se apelează `potriveste` pe regulile din fișierul acela.
-  - Dacă o regulă asemănătoare există, regula nouă nu se adaugă. Se înregistrează `incalcare` pe cea veche, cu dovada
-    „motivul Meta + rularea”.
-  - Altfel, regula se adaugă ca azi și se înregistrează `adauga` (tip `rulare`).
-- **Fără modulul `invatare`** (importul eșuează): comportamentul rămâne exact cel de azi.
+- **Rularea:** `porneste()` pune `INVATARE_OPRIT=1` în mediul comenzii fiecărui agent, ca nodurile să nu facă
+  retro-uri.
+- **`aplica_meta`, acțiunea `sablon`:**
+  - potrivirea și înregistrarea se fac **după** ieșirea din `with self.lock`, într-un `try/except Exception`. La orice
+    eroare, sau la lacătul registrului ocupat peste 2 s, regula se scrie ca azi și atât;
+  - dacă există o regulă cu J ≥ 0,10, regula nouă nu se dublează: `incalcare` pe cea veche, dacă e în registru;
+    altfel, doar evenimentul `dublura_evitata` în jurnalul rulării;
+  - altfel, regula se adaugă ca azi, plus `adauga` (tip `rulare`).
+- **`graf.py reguli`** folosește aceeași funcție de asemănare, importată din `invatare`, cu varianta de azi ca rezervă.
+- **Teste:** `SKILL` temporar și `INVATARE_DIR` temporar; fișierele `reguli_*.md` din repo rămân neatinse.
 
-### V6. Instalarea
+### V6. Instalarea și `~/CLAUDE.md`
 
 - **`install.sh`:**
-  - leagă `invatare/` ca skill;
-  - înregistrează în `~/.claude/settings.json` hook-urile `Stop` și `SessionStart`, idempotent, cu copie de siguranță,
-    ca la hook-ul superboris;
+  - leagă `invatare/` în `~/.claude/skills/invatare`;
+  - înregistrează `Stop`, `SessionStart` (doar matcherul `startup`) și `UserPromptSubmit`, cu `timeout: 10`, comenzi
+    `python3 "<cale>"` (pe Windows interpretorul se detectează);
+  - e idempotent și face copie de siguranță; verifică mtime-ul fișierului înainte de `os.replace`;
   - nu atinge hook-urile existente.
-- **Pe Mac, după livrare,** rulez `install.sh`, ceea ce schimbă `~/.claude/settings.json`. E aprobat prin cererea
-  utilizatorului.
-- **`~/CLAUDE.md`** (secțiunea „Self-Learning”): regula se actualizează. Lecțiile se scriu și din greșelile proprii, prin
-  `invatare.py`; escaladarea la hook sau test se face cu acordul utilizatorului. E fișierul utilizatorului, așa că se
-  schimbă la livrare și se spune.
+- **După livrare:**
+  - `install.sh` pe Mac (aprobat prin cererea utilizatorului);
+  - `importa --scrie`.
+- **`~/CLAUDE.md`, primul rând din `#lessons`:** se adaugă la sfârșit propoziția: „Greșelile mele proprii (fără
+  corectură) se scriu ca memorie de tip feedback; lecțiile trec prin `~/.claude/skills/invatare` (registru, potrivire,
+  escaladare: pas de procedură, apoi hook sau test, doar cu acordul utilizatorului).” Textul utilizatorului rămâne
+  altfel neatins; schimbarea se arată în răspuns.
 
 ### Ce nu face
 
-- Nu reantrenează modelul. Învățarea stă în fișierele încărcate la fiecare sesiune (`CLAUDE.md`, memoria, skill-urile,
-  regulile superboris).
-- Hook-ul nu judecă și nu face apeluri la modele; doar semnalează. Judecata e a lui Claude, în sesiune, cu contextul
-  întreg și fără consum în plus.
-- Nu se bazează pe `autoDreamEnabled`: setarea există în schema `settings.json`, dar nu e documentată oficial
-  (verificat pe 26.11 în code.claude.com/docs: memory, settings-reference). Nu se pornește și nu se presupune ce face.
-  Memoria automată oficială (implicit pornită) rămâne cum e; `curata` doar propune candidații de contopire.
+- **Nu reantrenează modelul.** Învățarea stă în fișierele încărcate la fiecare sesiune.
+- **Hook-urile nu judecă și nu apelează modele.** Judecata e a lui Claude, în sesiune.
+- **Nu se bazează pe `autoDreamEnabled`:** setarea e nedocumentată oficial (verificat pe 26.11), deci nu se pornește.
 
 ## Criterii de acceptare
 
 | # | Criteriu | Proba |
 |---|---|---|
-| I1 | `adauga` scrie rândul cu ancora în locul corect al fiecărei destinații (global, proiect, memorie + index, superboris, invatare); registrul primește evenimentul; restul fișierului rămâne neatins | teste pe copii |
-| I2 | Potrivire: o lecție asemănătoare apare candidată, una diferită nu; `incalcare` numără; a 2-a încălcare la nivelul 1 → de_escaladat; o încălcare la nivelul 3 → de_reparat; `adauga` refuză peste o candidată fără `--nou` | teste |
-| I3 | 20 de procese care adaugă deodată → 20 de evenimente valide, cu id-uri unice | test cu procese |
-| I4 | Hook-ul `Stop` blochează pe transcripte sintetice cu corectură RO/EN, întrerupere, greșeală proprie sau refuz; nu blochează fără semnale, cu `stop_hook_active`, cu întrerupătorul, pe semnale deja procesate sau după 3 blocări; o excepție dă exit 0; mesajele generate de sistem nu sunt corecturi | teste |
-| I5 | `SessionStart` arată ce e de escaladat; fără nimic de făcut nu tipărește nimic | teste |
-| I6 | Superboris: o regulă Meta asemănătoare nu se dublează și dă o încălcare; o regulă nouă se adaugă și se înregistrează; fără modul, ca azi | teste de rulare cu herdr fals |
+| I1 | `adauga` scrie corect în fiecare destinație (global doar pentru `corectura`; memorie + index cu frontmatterul real; superboris cu ancora înaintea semnăturii; invatare); evenimentul apare doar după verificarea scrierii; restul fișierului e neatins; `importa` pe copii ale fișierelor reale dă 10 + 12 + 26 de lecții, fără să le schimbe | teste pe copii |
+| I2 | Potrivirea pe corpusul real (48 de texte): perechile înrudite apar candidate, iar dublura reală (memoria „fără plăți” ↔ regula de securitate) e găsită; `incalcare` numără; escaladarea și repararea; refuzul fără `--nou` doar la J ≥ 0,10; `stare` propune automat lecții `invatare` după precizie și efect | teste |
+| I3 | 20 de procese care adaugă deodată în registru și într-o copie de `~/CLAUDE.md` → 20 de evenimente și 20 de rânduri-ancoră distincte, cu id-uri unice | test cu procese |
+| I4 | Hook-ul `Stop`: teste de recall pe corecturile reale și de precizie pe contraexemple; rezumatul de compactare, mesajele de sistem și sugestiile acceptate nu sunt corecturi; treptele (blocare / coadă); ordinea stare → tipărire; offsetul (fără stare = tura curentă, fișier rescris); limitele; worker → exit 0; `stop_hook_active`, întrerupătorul, excepția și timeout-ul → exit 0 | teste |
+| I5 | `SessionStart`: evenimentul `sesiune`, offsetul la sfârșit, ce e de escaladat cel mult o dată pe zi și cel mult de 3 ori; `UserPromptSubmit` predă coada o singură dată | teste |
+| I6 | Superboris: `INVATARE_OPRIT=1` ajunge în comanda agenților; o regulă Meta asemănătoare nu se dublează; una nouă se adaugă și se înregistrează; un registru corupt sau un lacăt ocupat → ca azi; `graf.py reguli` folosește aceeași asemănare | teste de rulare cu herdr fals |
 | I7 | `install.sh` e idempotent: a doua rulare nu schimbă nimic, iar hook-urile existente rămân | test pe un HOME temporar |
 | I8 | Pe o copie a transcriptului real al acestei sesiuni, hook-ul găsește semnalele cunoscute (de exemplu „Corectură:” și refuzul force-push din 26.11) | probă pe date reale |
 | I9 | Suita pe 3.15, 3.13 și 3.14; versiunea liberă; livrarea; după instalare, un `Stop` simulat pe o copie de transcript dă rezultatul așteptat pe mașina utilizatorului | rulat |
@@ -183,7 +257,7 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 
 ### De făcut
 
-1. [~] Documentația oficială citită (hook-uri, memorie; `autoDreamEnabled` nedocumentat). Revizia specificației urmează.
+1. [x] Documentația oficială citită; revizia specificației (2 lentile pe date reale: 218 transcrieri, 48 de texte de lecții) → specificația v2.
 2. [ ] Implementarea (V1–V6), cu testele întâi.
 3. [ ] Verificarea: suitele, transcriptul real (I8), perturbări.
 4. [ ] Versiunea, CHANGELOG, ANALIZA; revizia pe diff; livrarea; release; `install.sh` pe Mac; `~/CLAUDE.md`; proba I9.
@@ -193,3 +267,4 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 - 2026-11-26 17:40 — deciziile utilizatorului: ambele locuri, și din greșelile proprii, escaladarea cu acordul lui.
 - 2026-11-26 17:44 — worktree `invatare-recursiva` din e34b025; suita de bază 575/1.
 - 2026-11-26 17:46 — PR draft #31; documentația oficială: formatul hook-urilor confirmat, `autoDreamEnabled` nedocumentat.
+- 2026-11-26 18:05 — revizia specificației: 22 de observații, 5 blocante (markeri cu recall 0 pe date reale, rezumatul de compactare, registrul gol, nodurile graf, pragul de asemănare); specificația v2.
