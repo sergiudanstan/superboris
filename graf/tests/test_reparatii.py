@@ -719,3 +719,12 @@ def test_permite_api_fals_scris_explicit_exclude_si_exceptia(m, permite, astepta
     m.scrie([mecanic("a")], **({} if permite is None else {"permite_api": permite}))
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == asteptat
+
+
+def test_o_echipa_implicita_are_doar_familiile_alese(m):
+    """Fără `rulare.echipa`, runner-ul deschide doar taburile agenților rămași în lanțuri (26.11.2026: fără grok și
+    opencode). Altfel ar sta deschise taburi care nu mai primesc nicio sarcină (revizia independentă a PR #35)."""
+    rulare = {"nume": "t", "dir": str(m.dir), "critic_final": False, "meta": "niciodata"}
+    nod = {"id": "a", "tip": "mecanic", "brief": "x", "iesiri": ["a.txt"], "verificare": "true"}
+    m.gfile.write_text(yaml.safe_dump({"rulare": rulare, "noduri": [nod]}, allow_unicode=True), encoding="utf-8")
+    assert graf.Rulare(m.gfile).echipa_cfg == ["codex", "agy", "qwen", "vibe"]

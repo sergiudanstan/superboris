@@ -26,8 +26,9 @@ which 0.2.24 reserved for this branch, stays unused: main shipped 0.2.24 first a
 ### Changed
 - The planner's learned rules are merged from 14 into 4 (`graf/templates/reguli_planner.md`), without dropping a
   requirement.
-- The builder brief lists every agent a question can go to (`CATRE:` codex, grok, agy, opencode, qwen, vibe or
-  claude), not only codex, grok and opencode.
+- The builder brief names the agents a question should go to (`CATRE:` codex, agy, qwen or vibe), not codex, grok and
+  opencode; any agent key in `agenti.yaml` is still accepted.
+- The default team (`rulare.echipa` left out) is codex, agy, qwen and vibe: no more idle grok and opencode tabs.
 - grok and opencode are out of the routing chains (`graf/agenti.yaml`): they were slow (a critique took 14 min at
   grok against about a minute at codex, Gemini and vibe). They stay defined and can still be named with `agenti:`.
 
