@@ -65,7 +65,8 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 ~/code/superboris/install.sh
 ```
 
-`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic. Cu `uv` în PATH, hook-ul pornește cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723 al scriptului, iar SKILL-urile pornesc runner-ul la fel, deci o versiune nouă de `python3` din Homebrew, venită fără PyYAML, nu-l mai oprește; un hook vechi scris de `install.sh` cu `python3` trece pe `uv`.
+`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Dacă herdr e instalat și skill-ul lui oficial lipsește, îl scrie cu `herdr --skill` și îl leagă în `~/.claude/skills/herdr`: Claude îl încarcă înainte de fiecare rulare. Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic. Cu `uv` în PATH, hook-ul pornește cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723 al scriptului, iar SKILL-urile pornesc runner-ul la fel, deci o versiune nouă de `python3` din Homebrew, venită fără PyYAML, nu-l mai oprește; un hook vechi scris de `install.sh` cu `python3` trece pe `uv`.
+
 
 ### Windows
 

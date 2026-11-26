@@ -257,7 +257,9 @@ Specificația a trecut întâi prin două lentile independente (22 de observați
 
 **v0.2.18 (26.11.2026): ordine în repo.** Doar documentație și GitHub, fără schimbări de cod. Numărul 0.2.16, rezervat pentru acest PR, a rămas nefolosit, pentru că 0.2.17 a fost livrat înaintea lui. Un audit independent, făcut ca de un evaluator din afară, a găsit și s-a reparat: release-uri lipsă pentru `v0.2.12`–`v0.2.14` (create, cu arhiva `git archive` a etichetei; `v0.2.11` și-a primit arhiva); `delete_branch_on_merge` oprit și repo-ul fără topic-uri (reparate în setări); două ramuri vechi deja îmbinate (`windows-port`, `windows-pe-viu`, șterse cu acordul autorului); workflow-urile `CI` și `Release`, care picau în 3 s la fiecare commit din cauza facturării (dezactivate până la deblocare); jurnalele paralelismului și ale rundei 2 lăsate cu pași nebifați și o cifră de teste fără dată. README-ul are acum un rezumat în engleză, iar CONTRIBUTING spune pe față că protecția lui `main` nu e disponibilă pe planul Free și cum se face release-ul cât timp Actions nu pornesc.
 
-**v0.2.20 (26.11.2026): cele trei rămase după 0.2.17.** (0.2.19 e luată de PR-ul #29.)
+**v0.2.19 (26.11.2026): herdr la maximum.** Utilizatorul a observat că repo-ul nu știe de skill-urile herdr. Comparat cu herdr 0.9.5: codul vorbea cu herdr ca în skill-ul oficial (din 0.2.12), dar skill-urile graf și superboris nu încărcau skill-ul oficial, nu verificau `HERDR_ENV` și `herdr status`, iar integrările de stare ale agenților nu erau verificate deloc. Pe Mac, cele ale lui grok (v2 < v3), agy (antigravity-cli, v3 < v4) și qwen (v1 < v2) erau învechite, deși exact pe starea lor se sprijină runner-ul (tăcut, lent, blocat). Au fost actualizate cu acordul utilizatorului (copii ale hook-urilor vechi în `~/.claude/backups/herdr-integrari-2026-11-26`). Dacă de aici veneau promptul „pierdut” al lui grok și agy idle în fundal, se vede doar la o rulare pe viu. Acum runner-ul notează integrările învechite la pornire, anunță aprobarea și sfârșitul prin `herdr notification show`, iar `install.sh` pune skill-ul oficial. Probă pe herdr-ul real: parsarea prinde cele 18 rânduri ale lui `integration status`, iar notificarea apare (`shown: true`). hermes e în `agenti.yaml`, dar nu e instalat pe Mac: integrarea lui lipsă nu se semnalează. Izolarea nodurilor paralele cu `herdr worktree` vine separat, cu plan.
+
+**v0.2.20 (26.11.2026): cele trei rămase după 0.2.17.** (0.2.19 e PR-ul #29.)
 
 | Schimbare | De ce | Cum s-a verificat |
 |---|---|---|
@@ -267,7 +269,7 @@ Specificația a trecut întâi prin două lentile independente (22 de observați
 
 Revizia 1 pe diff: un glob recursiv (`**/*.txt`) își copia propria copie de sub `_graf` la nesfârșit (`File name too long`); acum nicio intrare din `protejat` nu ia `_graf`, nici starea runner-ului, pe care `**/*` o lua și pe codul vechi. Tot de acolo, folderul copiei poartă un sufix din amprenta id-ului, ca `Build` și `build` să nu-și șteargă copiile pe APFS. Ambele au acum test, care a picat întâi. Respinse: copia ștearsă de un builder care golește `_graf` (atunci se pierd și starea, și fișierele `gata`, nu doar protecția); același nod, identic, venit din fragmentele a doi planneri e sărit (așa era și înainte, pentru că e identic cu cel din graf); hook-ul prin uv măsurat: 65 ms, față de 21 ms cu `python3`.
 
-Suita: 559 → 576 de teste (după îmbinarea lui 0.2.18), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
+Suita: 559 → 576 de teste (după îmbinarea lui 0.2.18; înainte de 0.2.19), verzi pe Python 3.15 (`python3`), apoi pe 3.13, 3.14 și 3.10 prin `uv run --no-project --with pytest --with pyyaml` (pe 3.10 se sare testul antetului PEP 723: `tomllib` apare în 3.11).
 
 ## 5. Ce a rămas
 

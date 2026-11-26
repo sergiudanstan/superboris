@@ -2,7 +2,8 @@
 # Instalează skill-urile `graf` și `superboris` din acest repo pentru Claude Code:
 #   1. leagă cele două foldere în ~/.claude/skills (legături simbolice spre repo; pe Windows, joncțiuni
 #      când Windows nu permite legături simbolice);
-#   2. înregistrează hook-ul cuvântului magic în ~/.claude/settings.json (cu o copie de siguranță).
+#   2. înregistrează hook-ul cuvântului magic în ~/.claude/settings.json (cu o copie de siguranță);
+#   3. dacă herdr e instalat și skill-ul lui oficial lipsește, îl scrie cu `herdr --skill` și îl leagă.
 # Se poate rula de oricâte ori: a doua oară nu mai schimbă nimic. Nu șterge și nu suprascrie nimic.
 set -euo pipefail
 # fișierele și mesajele sunt UTF-8; pe Windows Python ar folosi altfel cp1252 (diacriticele din settings.json, „adăugat”)
@@ -98,6 +99,32 @@ else:
     print("schimbat: hook-ul UserPromptSubmit pornește cu", comanda, "în", f) if de_schimbat else \
         print("adăugat: hook-ul UserPromptSubmit în", f)
 PY
+
+# skill-ul oficial herdr, etalonul runner-ului: scris de `herdr --skill` în ~/.agents/skills/herdr și legat în
+# ~/.claude/skills, ca Claude să-l încarce înainte de rulare. Un skill herdr deja instalat nu e atins.
+if command -v herdr >/dev/null 2>&1; then
+        H="$CLAUDE/skills/herdr"
+        if [ -e "$H" ] || [ -L "$H" ]; then
+                echo "ok:     $H"
+        else
+                S="$HOME/.agents/skills/herdr"
+                if [ ! -f "$S/SKILL.md" ]; then
+                        mkdir -p "$S"
+                        if herdr --skill >"$S/SKILL.md.tmp" 2>/dev/null && [ -s "$S/SKILL.md.tmp" ]; then
+                                mv "$S/SKILL.md.tmp" "$S/SKILL.md"
+                                echo "scris:  $S/SKILL.md (herdr --skill)"
+                        else
+                                rm -f "$S/SKILL.md.tmp"
+                                rmdir "$S" 2>/dev/null || true
+                                echo "atenție: herdr --skill nu merge cu acest herdr (actualizează-l); skill-ul herdr nu e instalat"
+                        fi
+                fi
+                if [ -f "$S/SKILL.md" ]; then
+                        leaga "$S" "$H"
+                        echo "legat:  $H -> $S"
+                fi
+        fi
+fi
 
 lipsa=""
 command -v herdr >/dev/null 2>&1 || lipsa="$lipsa herdr"
