@@ -221,6 +221,8 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | `agent wait --until idle --until done` înainte de golirea contextului. | `agent wait` simplu (implicit idle, done sau blocked). |
 | La revizia independentă: acceptarea dialogului de încredere (`down` + `enter`, scrisă pentru claude) ar fi ajuns și la agy, unde `down` mută selecția de pe „Yes, I trust this folder”. | Tastele se trimit doar lui claude. |
 | La a doua revizie independentă: agy și grok pot fi idle cât lucrează în fundal (o spune și skill-ul oficial). Cu regula „idle bate ecranul”, un agent care încă lucra ar fi fost predat ca tăcut. | Mișcarea ecranului se ignoră doar la un agent nevăzut niciodată lucrând. `prompt --wait` reușit înseamnă că agentul a fost văzut lucrând: tura scurtă fără fișierul gata primește ghiontul, nu predarea. |
+| La a treia revizie independentă: un `unalias` refuzat de herdr ar fi oprit pornirea lui agy; un agent intrat într-un dialog chiar înainte de ghiont (herdr refuză promptul cu `agent_blocked`) ar fi oprit nodul cu o excepție. | `unalias` e doar curățenie (`check=False`). La `agent_blocked`, ghiontul se consideră folosit, iar regula de 2 minute pentru „blocat” decide. |
+| Tot de la testul rundei a treia: cu starea `unknown`, „văzut lucrând” se citea doar din ecran, iar semnalul de la `prompt --wait` se pierdea. | Un agent e văzut lucrând dacă herdr l-a văzut (`working` sau `prompt --wait`) sau, când starea nu e idle/done, dacă i s-a mișcat ecranul. |
 
 Neschimbat, după decizia utilizatorului: pornirea lui codex (încrederea în `config.toml`, Esc pe dialogul de actualizare). La fel au rămas taburile câte unul pe agent, care sunt topologia cerută de graf, și acceptarea dialogului de încredere al lui claude, autorizată pe 22.11.
 

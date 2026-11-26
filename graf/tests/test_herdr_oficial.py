@@ -152,3 +152,43 @@ def test_promptul_cu_activitate_vazuta_conteaza_ca_lucru(m):
     assert m.run() == 0
     assert m.ev("predare", de_la="lent", motiv="tacut")
     assert any("creează fișierul" in t for a, t in m.fals.comenzi if a == "lent")   # a primit întâi ghiontul
+
+
+def test_unalias_esuat_nu_opreste_pornirea_lui_agy(m, monkeypatch):
+    """Din revizia independentă (runda 3): `unalias` e doar o curățenie; dacă herdr îl refuză, agy pornește oricum."""
+    monkeypatch.setattr(graf, "WINDOWS", False)
+    m.agenti(agenti={"agyt": AGY})
+    orig = m.fals._apel
+
+    def apel(a):
+        if a[:2] == ("pane", "run") and a[3].startswith("unalias "):
+            raise RuntimeError('herdr: {"error":{"code":"input_too_long","message":"refuzat"}}')
+        return orig(a)
+
+    m.fals._apel = apel
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    R.porneste("agyt", "agyt · a")
+    assert apeluri(m, "agent", "start")
+
+
+def test_ghiontul_refuzat_pentru_ca_agentul_e_blocat_nu_opreste_nodul(m):
+    """Din revizia independentă (rundele 1 și 3): agentul devine blocked între citirea stării și ghiont; herdr
+    refuză promptul cu agent_blocked. Așteptarea continuă, iar regula de 2 minute pentru „blocat” decide."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.tacuti = {"lent"}
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    pane, _ = R.porneste("lent", "lent · a")
+    brief, gata = R.scrie_brief("a", 1, 1, ""), R.semn("a.1")
+    R.trimite(pane, "lent", f"Citește și execută integral sarcina din {brief}.")
+    orig = m.fals._apel
+
+    def apel(a):
+        if a[:2] == ("agent", "prompt"):
+            m.fals.panouri[pane]["stare"] = "blocked"
+            raise RuntimeError('herdr: {"error":{"code":"agent_blocked","message":"agent is blocked"}}')
+        return orig(a)
+
+    m.fals._apel = apel
+    assert R.asteapta(pane, "lent", gata, 0, a_lucrat=True)[0] == "blocat"

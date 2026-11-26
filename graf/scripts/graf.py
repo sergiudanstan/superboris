@@ -850,7 +850,7 @@ class Rulare:
                     if not WINDOWS:
                         # `agent start` tastează executabilul canonic `agy`; un alias din shell (wrapper-ul
                         # agy_click.py) l-ar pune sub Python, iar herdr nu l-ar mai recunoaște (văzut pe viu, 26.11.2026)
-                        herdr("pane", "run", pane, "unalias agy 2>/dev/null", raw=True)
+                        herdr("pane", "run", pane, "unalias agy 2>/dev/null", raw=True, check=False)
                         time.sleep(1)
                 # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
                 # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
@@ -1176,12 +1176,17 @@ class Rulare:
                 # că n-a ajuns). Un agent văzut lucrând primește un singur ghiont, ca să-și scrie fișierul gata;
                 # unul care n-a lucrat deloc e „tăcut” și sarcina se predă. Când herdr îi știe starea, contează
                 # starea, nu ecranul: ecranul de pornire se mișcă și fără sarcină (văzut la grok, 24.11.2026).
-                if impins or not (a_lucrat if st in ("idle", "done") else activ):
+                if impins or not (a_lucrat or (activ and st not in ("idle", "done"))):
                     return "tacut", txt
                 try:
                     self.trimite(pane, agent, ghiont)
                 except AgentIesit:
                     return "inchis", txt
+                except RuntimeError as e:
+                    # a intrat într-un dialog între citirea stării și ghiont: herdr refuză promptul fără să trimită
+                    # nimic (agent_blocked), iar regula de 2 minute pentru „blocat” decide
+                    if "agent_blocked" not in str(e):
+                        raise
                 impins, ultima = True, time.time()
             if time.time() - t0 > self.timeout_nod:
                 return "timeout", txt
