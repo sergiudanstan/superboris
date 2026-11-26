@@ -65,7 +65,7 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 ~/code/superboris/install.sh
 ```
 
-`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic.
+`install.sh` leagă cele două foldere în `~/.claude/skills` și adaugă hook-ul în `~/.claude/settings.json` (face întâi o copie). Dacă herdr e instalat și skill-ul lui oficial lipsește, îl scrie cu `herdr --skill` și îl leagă în `~/.claude/skills/herdr`: Claude îl încarcă înainte de fiecare rulare. Se poate rula de oricâte ori; nu șterge și nu suprascrie nimic.
 
 ### Windows
 
