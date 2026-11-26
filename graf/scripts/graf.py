@@ -811,7 +811,7 @@ class Rulare:
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
-        self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID", "w16")  # workspace-ul sesiunii Claude
+        self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
         self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
@@ -1135,7 +1135,7 @@ class Rulare:
                 self.sandbox_anuntat.add(agent)
             if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
                 self.log("_sandbox", "sandbox_neacoperit", agent=agent)
-        t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir))
+        t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
             if a["kind"] == "shell":
@@ -2552,6 +2552,13 @@ class Rulare:
 
     # ---------- planificatorul ----------
     def run(self):
+        # skill-ul oficial herdr: orice control începe cu HERDR_ENV=1; în afara unui panou herdr nu se atinge nimic
+        if os.environ.get("HERDR_ENV") != "1":
+            raise SystemExit("graf.py: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1). "
+                             "Pornește rularea dintr-un panou herdr.")
+        if not self.ws:
+            raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
+                             "nici HERDR_WORKSPACE_ID în mediu.")
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
         self.verifica_integrari()
