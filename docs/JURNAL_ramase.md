@@ -1,5 +1,7 @@
 # Jurnal de lucru — ce a rămas după paralelism (runda 2)
 
+> **Arhivă.** Lucrul s-a încheiat pe 26.11.2026: PR #27 îmbinat (cu raportul reviziei independente pe PR), eticheta și release-ul `v0.2.17`. Ramura și worktree-ul de mai jos nu mai există. Unde scrie că 0.2.16 e a PR-ului #28, e starea de atunci: 0.2.16 a rămas nefolosit, iar PR #28 a fost livrat ca 0.2.18.
+
 Ramura `ramase-runda2`, worktree `~/code/superboris-ramase`, pornită din `origin/main` 024477a (0.2.15 + #24).
 Metoda e aceeași ca în `docs/JURNAL_paralelism.md`. Orele din cronologie sunt citite cu `date` sau din commit-uri.
 
@@ -184,7 +186,7 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
        apoi eu: `**/` și în poarta statică (regula 2), cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe
        3.15, 3.13 și 3.14. Copiile grafurilor reale: 0 excepții, aceleași 3 hazarduri fanuc.
 4. [x] Versiunea 0.2.17 (0.2.16 e a PR-ului #28, doar documentație), CHANGELOG, ANALIZA; PR draft #27 de la primul commit.
-5. [ ] Revizie independentă pe diff, raport pe PR, `livrare.py`, release, reverificare K1–K8.
+5. [x] Revizie independentă pe diff, raport pe PR, `livrare.py`, release (confirmate pe GitHub; reverificarea K1–K8 nu e consemnată în acest jurnal).
 
 ### Limite rămase (notate, nereparate)
 
