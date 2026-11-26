@@ -219,6 +219,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | Un ecran care se mișcă (ecranul de pornire) ținea agentul „activ” chiar când herdr îl vedea `idle`: fără retrimiterea de la 20 s, nodul ar fi stat până la timeout. | Când herdr spune `idle` sau `done`, starea lui bate mișcarea ecranului. |
 | Citirea, starea și oprirea turei mergeau prin panou (`pane read --source recent`, `pane get`, `pane send-keys`). | Pentru agenții recunoscuți: `agent read --source recent-unwrapped`, `agent get`, `agent send-keys`. Panoul rămâne pentru teste (`shell`), pentru vibe (herdr nu are kind `vibe`) și ca rezervă când agentul a ieșit. |
 | `agent wait --until idle --until done` înainte de golirea contextului. | `agent wait` simplu (implicit idle, done sau blocked). |
+| La revizia independentă: acceptarea dialogului de încredere (`down` + `enter`, scrisă pentru claude) ar fi ajuns și la agy, unde `down` mută selecția de pe „Yes, I trust this folder”. | Tastele se trimit doar lui claude. |
 
 Neschimbat, după decizia utilizatorului: pornirea lui codex (încrederea în `config.toml`, Esc pe dialogul de actualizare). La fel au rămas taburile câte unul pe agent, care sunt topologia cerută de graf, și acceptarea dialogului de încredere al lui claude, autorizată pe 22.11.
 

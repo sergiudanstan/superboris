@@ -863,7 +863,7 @@ class Rulare:
                               "--timeout", "120000", "--", *self.args_agent(agent))
                         break
                     except RuntimeError as e:
-                        if "trust this folder" in self.citeste(pane):
+                        if a["kind"] == "claude" and "trust this folder" in self.citeste(pane):
                             # Dialogul de încredere în folder (claude): se acceptă doar pentru folderul rulării,
                             # creat de runner; userul a autorizat explicit (22.11.2026).
                             herdr("pane", "send-keys", pane, "down", raw=True)
