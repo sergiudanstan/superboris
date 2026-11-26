@@ -1,0 +1,35 @@
+# Contributing
+
+This is a private, single-maintainer repository. Changes come through a branch and a pull request;
+nothing is pushed to `main` directly.
+
+**Security problems do not belong in issues or PRs.** Follow [SECURITY.md](SECURITY.md).
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r .github/requirements-ci.lock
+PATH="$PWD/.venv/bin:$PATH" python -B -m pytest
+```
+
+Put the venv first on `PATH`: the runner's verification commands call `python3`, which must be an
+interpreter that has PyYAML. Without it, the analysis tests fail with exit code 2.
+
+## Rules
+
+- One branch per change (`<type>/<topic>`), one PR. Never force-push `main`.
+- A fix comes with a test that fails before it. `0 changes` does not prove a code path works.
+- Every shipped change raises the version in `superboris/.claude-plugin/plugin.json` and adds a
+  section to [CHANGELOG.md](CHANGELOG.md) (and to `docs/ANALIZA.md`, see `CLAUDE.md`).
+- No secrets, no files over 100 MB, no MP4 or other binaries in git.
+- Run state (`graf/stare_agenti.json`, `graf/echipe.json`, `graf/modele_descoperite.json`) is not committed.
+- Workflow actions are pinned to a full commit SHA with the version in a comment.
+- Subscriptions only, no new paid APIs (see "Politică" in the README).
+
+## Releases
+
+A release is a PR that bumps `plugin.json` and moves `[Unreleased]` in the changelog to a dated
+version. After merge, `python3 livrare.py` (via `/livrare`) tags `vX.Y.Z` on the merge commit.
+`release.yml` then checks that the tag, the manifest and the changelog agree and publishes a GitHub
+release with a source archive. Tags are never moved or deleted.
