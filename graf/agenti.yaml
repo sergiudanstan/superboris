@@ -57,6 +57,8 @@ preluare:
   implicit: [claude-sonnet, claude]
   judecata: [claude, claude-sonnet]
   planner:  [claude, claude-sonnet]
+  analiza:  [claude, claude-sonnet]
+  meta:     [claude-opus-xhigh, claude]
 
 # Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
 # la tokeni epuizați preia următorul (REGULA DE PREDARE).

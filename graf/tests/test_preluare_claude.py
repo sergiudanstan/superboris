@@ -82,3 +82,24 @@ def test_starea_predarii_spune_cine_a_preluat(m):
     e = m.ev("preluare_claude")[0]
     assert e["motiv"] == "epuizat" and e["nod"] == "a"
     assert json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))["predari"][0]["de_la"] == "slab"
+
+
+def test_criticul_preluat_nu_e_un_claude_oprit_ca_lent(m):
+    import graf
+    m.agenti(preluare={"implicit": ["tare"]}, rutare={"critic": ["mediu", "jude", "tare"]})
+    m.fals.epuizati = {"mediu"}
+    m.scrie([dict(A, critic=1)])
+    R = graf.Rulare(m.gfile)
+    R.lenti.add("tare")                                        # oprit ca lent la alt nod, mai devreme
+    assert R.run() == 0
+    critici = [p[0] for p in m.fals.prompturi if p[1] == "critic"]
+    assert "tare" not in critici and critici[-1] == "jude"
+
+
+def test_meta_si_analiza_au_listele_lor_in_configuratia_reala():
+    import yaml
+    from conftest import GRAF
+    p = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))["preluare"]
+    assert p["meta"][0] == "claude-opus-xhigh" and p["analiza"][0] == "claude"
+    assert all(a in yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
+               for l in p.values() for a in l)
