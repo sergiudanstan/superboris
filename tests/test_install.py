@@ -92,3 +92,47 @@ def test_settings_care_nu_e_json_opreste_instalarea_inainte_de_orice_schimbare(t
     assert r.returncode != 0 and "settings.json" in r.stderr and "Traceback" not in r.stderr
     assert not (c / "skills" / "graf").exists() and not (c / "skills" / "superboris").exists()
     assert (c / "settings.json").read_text(encoding="utf-8").startswith("{ // comentariu")
+
+
+# ---------- skill-ul oficial herdr ----------
+def cu_herdr_fals(tmp_path, text="---\nname: herdr\n---\n# Herdr\n"):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    h = bin_ / "herdr"
+    h.write_text(f"#!/bin/sh\n[ \"$1\" = --skill ] && printf '%s' '{text}'\n", encoding="utf-8")
+    h.chmod(0o755)
+    return {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+
+
+def ruleaza(env):
+    return subprocess.run(["bash", str(REPO / "install.sh")], env=env, capture_output=True, text=True, encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_skill_ul_oficial_herdr_e_scris_si_legat(tmp_path):
+    env = cu_herdr_fals(tmp_path)
+    r = ruleaza(env)
+    assert r.returncode == 0, r.stderr
+    leg = tmp_path / "home" / ".claude" / "skills" / "herdr"
+    assert legatura(leg) and (leg / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: herdr")
+    r = ruleaza(env)
+    assert r.returncode == 0 and f"ok:     {leg}" in r.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="scriptul herdr fals e un script sh")
+def test_un_skill_herdr_existent_nu_e_atins(tmp_path):
+    env = cu_herdr_fals(tmp_path)
+    propriu = tmp_path / "home" / ".claude" / "skills" / "herdr"
+    propriu.mkdir(parents=True)
+    (propriu / "SKILL.md").write_text("al meu", encoding="utf-8")
+    assert ruleaza(env).returncode == 0
+    assert (propriu / "SKILL.md").read_text(encoding="utf-8") == "al meu" and not propriu.is_symlink()
+    assert not (tmp_path / "home" / ".agents").exists()
+
+
+def test_fara_herdr_nu_se_scrie_niciun_skill_herdr(tmp_path):
+    cale = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "herdr").exists())
+    r = subprocess.run(["bash", str(REPO / "install.sh")], env={**os.environ, "HOME": str(tmp_path), "PATH": cale},
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / ".claude" / "skills" / "herdr").exists() and "herdr" in r.stdout  # „atenție: lipsesc: herdr”
