@@ -3,7 +3,7 @@
 
 Activează doar cuvântul gol. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale
 (/…/superboris_demo), o formă cu sufix (superboris-ul, superboris.py), un bloc de cod sau un text generat
-de sistem (notificări de sarcini în fundal, memento-uri, conținut lipit). Aceeași regulă colorează cuvântul
+de sistem (notificări de sarcini în fundal, rapoartele subagenților, memento-uri, conținut lipit). Aceeași regulă colorează cuvântul
 în câmpul de scriere (hooks/register.ts): ce e colorat activează, ce nu e colorat nu activează.
 """
 import json
@@ -14,7 +14,7 @@ import unicodedata
 # același tipar ca în hooks/register.ts (tests/test_hook.py le compară pe aceleași mesaje)
 TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[])superboris(?![A-Za-z0-9_\-`'"“”’»)\]]|[./\\][A-Za-z0-9_])"""
 COD = r"```[\s\S]*?```|`[^`\n]*`"
-BLOCURI = r"task-notification|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
+BLOCURI = r"task-notification|agent-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
 # descrierea unei mașini nu sunt opțiuni
 FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto(?![\w-])|--fara-aprobare(?![\w-])|\bfara aprobare\b"
@@ -27,7 +27,7 @@ def curata(p):
     """Textul scris de utilizator: fără blocurile generate de sistem; codul e înlocuit cu spații."""
     # eticheta de închidere poate purta și ea atribute: textul lipit vine ca <pasted_content id="x">…</pasted_content id="x">
     p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1\b[^>]*>", " ", p, flags=re.S | re.I)
-    p = re.sub(r"<task-notification\b.*", " ", p, flags=re.S | re.I)  # bloc rămas neînchis: tot ce urmează
+    p = re.sub(r"<(task-notification|agent-message)\b.*", " ", p, flags=re.S | re.I)  # bloc rămas neînchis: tot ce urmează
     return re.sub(COD, lambda m: " " * len(m[0]), p)
 
 
