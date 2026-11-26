@@ -220,6 +220,7 @@ Cât durează o critică, din toate rulările măsurate: codex 1 min 14 s, Gemin
 | Citirea, starea și oprirea turei mergeau prin panou (`pane read --source recent`, `pane get`, `pane send-keys`). | Pentru agenții recunoscuți: `agent read --source recent-unwrapped`, `agent get`, `agent send-keys`. Panoul rămâne pentru teste (`shell`), pentru vibe (herdr nu are kind `vibe`) și ca rezervă când agentul a ieșit. |
 | `agent wait --until idle --until done` înainte de golirea contextului. | `agent wait` simplu (implicit idle, done sau blocked). |
 | La revizia independentă: acceptarea dialogului de încredere (`down` + `enter`, scrisă pentru claude) ar fi ajuns și la agy, unde `down` mută selecția de pe „Yes, I trust this folder”. | Tastele se trimit doar lui claude. |
+| La a doua revizie independentă: agy și grok pot fi idle cât lucrează în fundal (o spune și skill-ul oficial). Cu regula „idle bate ecranul”, un agent care încă lucra ar fi fost predat ca tăcut. | Mișcarea ecranului se ignoră doar la un agent nevăzut niciodată lucrând. `prompt --wait` reușit înseamnă că agentul a fost văzut lucrând: tura scurtă fără fișierul gata primește ghiontul, nu predarea. |
 
 Neschimbat, după decizia utilizatorului: pornirea lui codex (încrederea în `config.toml`, Esc pe dialogul de actualizare). La fel au rămas taburile câte unul pe agent, care sunt topologia cerută de graf, și acceptarea dialogului de încredere al lui claude, autorizată pe 22.11.
 
@@ -227,7 +228,6 @@ Neschimbat, după decizia utilizatorului: pornirea lui codex (încrederea în `c
 
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.
 - **Sesiunile agy deschise de om prin aliasul `agy`** rămân invizibile pentru herdr (`agent list` nu le arată): wrapper-ul `agy_click.py` e procesul din prim-plan.
-
 - **Izolare cu `git worktree` pentru noduri paralele** în același repo. Azi nodurile paralele împart directorul.
 - **Pe Windows, pe viu, s-a văzut doar drumul obișnuit** (proba din 24.11.2026: echipă, critici de plan în paralel, aprobare, builder, verificare în Git Bash, critic, nod respins, nod blocat). Nu au fost încă văzute pe viu: predarea la cotă epuizată, înlocuirea unui critic lent, întrebările între agenți, Meta-Agentul, criticul de sistem, analiza inițială și două rulări în același timp.
 - **O probă cu eșec intenționat intră în statisticile agentului**: după proba de pe Windows, opencode a coborât în lanțul `mecanic` (o verificare picată și un nod eșuat la o aprobare); numerele au fost scoase de mână din `stare_agenti.json`.

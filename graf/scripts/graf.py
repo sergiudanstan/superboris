@@ -895,7 +895,7 @@ class Rulare:
                 # herdr nu recunoaște dialogul de încredere al lui agy: îl raportează idle, iar sarcina ar ajunge
                 # ca răspuns în dialog. `incredere_agy` îl previne; dacă apare totuși, agentul nu primește nimic.
                 if a["kind"] == "agy" and re.search(r"trust this folder", self.citeste(pane, agent), re.I):
-                    raise RuntimeError(f"{agent} cere încredere în folder ({self.dir}), deși e în trustedWorkspaces")
+                    raise RuntimeError(f"{agent} cere încredere în folder ({self.dir}), pe care trustedWorkspaces nu l-a acoperit")
         except Exception:
             herdr("tab", "close", tab, check=False)
             raise
@@ -1144,10 +1144,10 @@ class Rulare:
             return "inchis"
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
-    def asteapta(self, pane, agent, gata, baza, lent=None):
+    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False):
         t0 = ultima = time.time()
         impins, activ, prev = False, False, None
-        a_lucrat, lucrat = False, 0  # văzut vreodată în lucru (după starea din herdr); secunde în care a fost văzut lucrând
+        lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere briefful. Altfel continuă."
         while True:
             time.sleep(POLL)
@@ -1161,9 +1161,10 @@ class Rulare:
             st = self.status_pane(pane, agent)
             if st == "inchis":
                 return "inchis", txt
-            # ecranul care se schimbă înseamnă lucru doar cât herdr nu spune că agentul e idle sau done
-            # (și pentru agenții fără stare în herdr): ecranul de pornire se mișcă și fără sarcină
-            if misca and st not in ("idle", "done"):
+            # ecranul care se schimbă înseamnă lucru, cu o excepție: herdr îl vede idle sau done și n-a fost văzut
+            # niciodată lucrând (ecranul de pornire se mișcă și fără sarcină). Un agent care a lucrat poate fi
+            # idle cât lucrează în fundal (agy, grok: skill-ul oficial herdr), deci mișcarea lui contează.
+            if misca and (a_lucrat or st not in ("idle", "done")):
                 activ = activ or not primul
                 ultima = time.time()
             if st == "working":
@@ -1270,12 +1271,16 @@ class Rulare:
                 text = mesaj or f"Citește și execută integral sarcina din {cale(brief)}."
             agent, pane, tab = sesiune
             rez = None
+            vazut = doar_asteapta  # agentul rămas pe sarcină după o oprire eșuată a fost văzut lucrând
             if not doar_asteapta:
                 pornit = dt.datetime.now().timestamp()  # ceas real, ca mtime-ul fișierelor
                 baza = len(QUOTA.findall(self.citeste(pane, agent)))
                 try:
-                    if self.trimite(pane, agent, text) == "fara_activitate":
+                    trimis = self.trimite(pane, agent, text)
+                    if trimis == "fara_activitate":
                         self.log(nid, "prompt_fara_activitate", agent=agent)
+                    # `agent prompt --wait` reușit (sau expirat) = herdr a văzut tura pornind
+                    vazut = trimis == "trimis" and self.detectat(agent)
                 except RuntimeError as e:
                     if self.echipa.get(agent, {}).get("tab") == tab:
                         self.scoate_din_echipa(agent, nid, e)
@@ -1295,7 +1300,8 @@ class Rulare:
 
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
-                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)))
+                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
+                    a_lucrat=vazut)
             if rez == "gata":
                 self.tine_minte_durata(agent, tip, txt)
                 return sesiune
