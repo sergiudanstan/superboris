@@ -541,11 +541,32 @@ def norm(p, dir_=None):
     return s or "."
 
 
+def _intersectie(p, q):
+    """Există o cale potrivită de ambele tipare? Doar `*` (orice, și peste `/`, ca în `restaureaza`) și `?` sunt
+    speciale; `[` e literal (rutele Next.js, `app/[id]/…`). Programare dinamică pe sufixe, fără recursie."""
+    n, m = len(p), len(q)
+    urm = [False] * (m + 1)  # rândul i + 1
+    for i in range(n, -1, -1):
+        rand = [False] * (m + 1)
+        for j in range(m, -1, -1):
+            if i == n and j == m:
+                rand[j] = True
+            elif i < n and p[i] == "*":
+                rand[j] = urm[j] or (j < m and rand[j + 1])
+            elif j < m and q[j] == "*":
+                rand[j] = rand[j + 1] or (i < n and urm[j])
+            elif i < n and j < m:
+                rand[j] = (p[i] == q[j] or "?" in (p[i], q[j])) and urm[j + 1]
+        urm = rand
+    return urm[0]
+
+
 def suprapuse(a, b):
-    """Două căi normalizate care pot fi același fișier: egale, `.` (tot), glob într-un sens sau în celălalt
-    (`*` trece de `/`, ca în `restaureaza`) sau folder-părinte."""
-    return (a == b or "." in (a, b) or fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a)
-            or a.startswith(b + "/") or b.startswith(a + "/"))
+    """Două căi normalizate (sau tipare) care pot fi același fișier: egale, `.` (tot), tipare care se intersectează
+    sau o cale fără `*`/`?` care e folderul celeilalte (`web` și `web/index.html` sau `web/*.html`). Un tipar nu e
+    tratat ca folder: altfel `src/*.py` și `src/*.js` s-ar suprapune prin `src/x.py/a.js`."""
+    folder = lambda x, y: not any(c in x for c in "*?") and y.startswith(x + "/")
+    return a == b or "." in (a, b) or _intersectie(a, b) or folder(a, b) or folder(b, a)
 
 
 def _acopera_tot(c):
@@ -1564,9 +1585,11 @@ class Rulare:
         """Lățimea și problemele de paralelism ale grafului efectiv (`probleme_paralelism`), sau None dacă nu s-au
         putut calcula. Excepții de la regula muchiilor: plannerii și nodurile care au scris fragmente."""
         try:
-            exceptii = {i for i, n in self.noduri.items() if n.get("tip") == "planner"}
+            with self.lock:  # nodurile se schimbă din alte fire (graf_nou, Meta): lucrez pe o copie
+                noduri = dict(self.noduri.items())
+            exceptii = {i for i, n in noduri.items() if n.get("tip") == "planner"}
             exceptii |= {f.stem for f in (self.gd / "graf_nou").glob("*.yaml")}
-            return probleme_paralelism(self.noduri, self.dir, exceptii=exceptii, strict=strict, max_taburi=self.max_taburi)
+            return probleme_paralelism(noduri, self.dir, exceptii=exceptii, strict=strict, max_taburi=self.max_taburi)
         except Exception as e:
             self.log("_graf", "forma_eroare", err=repr(e)[:300])
             return None
