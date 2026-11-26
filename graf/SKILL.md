@@ -52,9 +52,11 @@ Lentilele rulează în paralel, fiecare pe altă familie de model (lanțul `ruta
 ## Pasul 1: planul îl scrie Claude, din analiză
 Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci scrie el nodurile în `graf.yaml`.
 - Înainte citește `templates/planner_extra.md` și `templates/reguli_planner.md` (regulile învățate din rulările anterioare).
-- Briefurile citează cerințele pe care le livrează (R1, R2…). Testele de acceptare se scriu din criteriile analizei, de un nod separat, înaintea implementării.
+- Briefurile citează cerințele pe care le livrează (R1, R2…). Testele de acceptare se scriu din criteriile analizei, pe modul: un nod `teste_<modul>` înaintea fiecărui modul (excepțiile sunt la „Maker / checker”).
 - Contractele și convențiile din analiză (formate, unități, origini, nume) se copiază în brieful fiecărui nod care le atinge. Un fișier are un singur proprietar.
 - Fiecare verificare se rulează înainte să intre în plan: pe un exemplu corect iese 0, pe unul greșit plauzibil iese nenul.
+- Fiecare nod cu `depinde_de` are `intrari` (fișierele dependenței pe care le citește); `resurse` (gpu, licență, port) leagă nodurile care nu pot rula deodată. Muchia fără fișier consumat sau resursă comună nu se admite.
+- Înainte de rulare: `graf.py valideaza <graf.yaml>`. Erorile (`INVALID`, exit nenul) sunt muchie fără fișier consumat sau fără `intrari`, `intrari` care acoperă tot pe un nod cu dependenți, `iesiri` comune, `protejat` peste `iesiri` ale unui nod neordonat și resursă comună între noduri neordonate; se repară înainte de rulare. Avertismentele („graf lanț”, „poate fi împărțit”, lățime peste `max_taburi`, muchie care nu se poate verifica, noduri cu `depinde_de` fără `intrari`) nu opresc rularea: „graf lanț” și „poate fi împărțit” se rezolvă prin împărțirea nodurilor sau primesc motivul în `_graf/analiza/decizii.md` (Claude creează fișierul dacă rularea n-a avut analiză).
 - Apoi `graf.py run <graf.yaml>`. Doi critici din **alte familii decât Anthropic** (corectitudine + sistem) judecă planul în același timp: trasabilitatea cerință → nod → verificare, regulile plannerului și dacă fiecare nod își merită locul. Meta-Agentul aplică observațiile corecte.
 - **Exit 3** = planul așteaptă aprobarea. Claude arată `_graf/plan_efectiv.yaml` (nodurile așa cum vor rula, cu rescrierile Meta-Agentului) și `_graf/graf_propus.md`. După „da”: `graf.py resume <graf.yaml>`.
 - `graf.py auto "<sarcina>"` (un agent planner construiește graful) rămâne ca alternativă; dacă există `_graf/analiza/ANALIZA.md`, plannerul o primește în brief.
@@ -137,7 +139,7 @@ flowchart LR
 - **Scanerul de secrete** sare peste `__pycache__`, fișierele `.pyc` și binare. Nota de predare către agentul următor arată și ce a produs deja nodul.
 
 ## Maker / checker: testele nu se relaxează
-- Testele de acceptare le scrie un nod separat, înainte de implementare. Nodul de implementare le are în `protejat: [glob]`.
+- **Teste pe modul.** Testele de acceptare ale unui modul le scrie `teste_<modul>`, înaintea modulului, ca nod `cod` cu `critic: 1`. Implementarea depinde de el, primește fișierele de test în `intrari` și are în `protejat` doar testele modulului (`tests/test_<modul>*`), niciodată `tests/**` sau `src/**` cât rulează noduri paralele. Un singur nod `teste` rămâne corect când există un singur modul, când modulele scriu același fișier sau când testele unui modul execută cod din altul; testele de integrare stau la nodul care consumă, cu `depinde_de` pe modulul consumat. `critic: 2` doar la nodul de teste cu cel mai mare cost al greșelii.
 - Dacă builderul atinge un fișier protejat, runner-ul îl restaurează, respinge lucrarea și o escaladează (testat cu agentul fals `test_trisor`).
 - Criticii respectă **proporționalitatea**: blochează aprobarea doar pentru ce ar da un rezultat greșit la folosirea reală. Restul trece la observații, după APROBAT. Fără regula asta, plannerul intră în spirală de supra-inginerie: observat pe 22.11, 20+ min pentru un script de 50 de linii.
 
