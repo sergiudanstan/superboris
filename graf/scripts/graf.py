@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
