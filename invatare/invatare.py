@@ -274,8 +274,6 @@ def lectii():
                     l["status"] = "de_reparat"
                 elif l["incalcari_nivel"] >= 2:
                     l["status"] = "de_escaladat"
-            elif l["status"] == "de_reparat":
-                pass
         elif k == "propunere":
             l["propunere"] = {"nivel": e.get("nivel"), "mecanism": e.get("mecanism", ""), "t": e.get("t")}
             if l["status"] in ("activ", "de_escaladat"):
@@ -449,7 +447,20 @@ def _scrie_memorie(id, text, tip, sursa, memorie):
     if not memorie or not Path(memorie).expanduser().is_dir():
         raise ValueError("directorul de memorie nu există (se dă explicit, nu se creează)")
     d = Path(memorie).expanduser()
-    slug = _slug(text, {p.stem for p in d.glob("*.md")})
+    # reîncercarea după un eșec parțial (fișierul scris, evenimentul nu) are același id: același fișier, nu un slug nou
+    semn = f"**Why:** lecția {id}, tip {tip}, sursa {sursa},"
+    desc = f"description: {json.dumps(text, ensure_ascii=False)}\n"
+    slug = None
+    for p in sorted(d.glob("*.md")):
+        try:
+            t = _citeste(p) if p.name != "MEMORY.md" else ""
+        except (OSError, UnicodeDecodeError):  # o legătură moartă sau un fișier binar nu oprește lecția
+            continue
+        if semn in t and desc in t:
+            slug = p.stem
+            break
+    if slug is None:
+        slug = _slug(text, {p.stem for p in d.glob("*.md")})
     f = d / f"{slug}.md"
     continut = ("---\n"
                 f"name: {slug}\n"
@@ -566,7 +577,8 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
            fisier=None, sesiune=None):
     """Scrie lecția în destinație, o verifică prin recitire și abia apoi scrie evenimentul `adauga`; întoarce id-ul
     (Lnn). unde: global | memorie | superboris:<rol> | invatare. Fără nou=True refuză (Dublura) la J >= 0,10 sau acoperire >= 0,60.
-    doar_registru=True înregistrează fără să scrie în fișier (pentru regula pe care graf.py a scris-o deja)."""
+    doar_registru=True înregistrează fără să scrie în fișier (pentru regula pe care graf.py a scris-o deja); nu scrie
+    nimic în destinație, deci nu trece nici prin paznicul destinației global."""
     AVERTISMENTE.clear()
     _valideaza_text(text)
     if tip not in TIPURI:

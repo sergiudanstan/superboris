@@ -32,7 +32,9 @@ library only, macOS and Windows). 0.2.21 is taken by the open PRs #32 and #33.
   authorizes a single lesson (the `adauga` event records which one). Text from tools or web pages cannot get there
   by being declared a correction. An explicit request in chat ("pune-o în CLAUDE.md") counts as such a message.
   The lesson's wording is not tied to the correction's, so a model misled during the retro could still spend that
-  one authorization; the correction's quote stays next to the lesson in the registry.
+  one authorization; the correction's quote stays next to the lesson in the registry. It is a procedural barrier,
+  not a security boundary: a model with shell access can write the hook's session state itself.
+- `reguli_securitate.md` stays hand-written: the registry refuses `superboris:securitate`.
 
 ### Changed
 - The Meta-Agent no longer duplicates a learned rule: a rule that comes back (similarity >= 0.15, the threshold of

@@ -291,3 +291,9 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
   pierdut la prima formă, „învață și reține”, recuperat); (5) pragul Meta 0,10 → 0,15; (6) hook-ul de prompt
   citește întâi starea. Rămase și notate în ANALIZA: 7–11 (rare sau fără pagubă) și moștenirea `INVATARE_OPRIT`
   prin `herdr agent start`, nedovedită pe viu. Suita: 854 trecute, 1 sărit, pe 3.15, 3.13, 3.14.
+- 2026-11-26 23:19 — a doua revizie pe diff (commit 297943e, 23:17): niciun blocant; 2 medii, 4 scăzute.
+- 2026-11-26 23:19–23:23 — reparat cu test: reîncercarea memoriei după un eșec parțial (al doilea fișier și al doilea
+  rând în `MEMORY.md`); o ramură moartă scoasă; limita paznicului (barieră de procedură, nu de securitate) scrisă în
+  `invatare/SKILL.md`, CHANGELOG și ANALIZA; destinațiile fără paznic, respinse ca decizie de proiect
+  (`reguli_securitate.md` e deja refuzat). Suita: 855 trecute, 1 sărit, pe 3.15, 3.13, 3.14.
+- 2026-11-26 23:23 — a patra oară azi o oră scrisă din cap (23:21 în loc de 23:19, ora fișierului de ieșire), corectată înainte de commit; intră în retro împreună cu celelalte trei.

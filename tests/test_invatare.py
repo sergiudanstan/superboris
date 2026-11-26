@@ -1104,6 +1104,25 @@ def test_procesele_simultane_nu_folosesc_aceeasi_corectura_de_doua_ori(tmp_path)
     assert len(re.findall(r"<!-- (L\d+) -->", f.read_text(encoding="utf-8"))) == 2
 
 
+def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypatch):
+    """Revizia PR #31, runda 2: fișierul memoriei scris, evenimentul nu (lacătul registrului ocupat); reîncercarea are
+    același id, dar lua alt slug: al doilea fișier, al doilea rând în MEMORY.md, iar primul rămânea în afara registrului."""
+    text = "Lecție scrisă când registrul era ocupat de alt proces."
+    (memorie / "binar.md").write_bytes(b"\xff\xfe nu e utf-8")              # un fișier ilizibil nu oprește lecția
+    real = I.scrie_eveniment
+    monkeypatch.setattr(I, "scrie_eveniment", lambda ev: (_ for _ in ()).throw(TimeoutError("registru")))
+    with pytest.raises(TimeoutError):
+        I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
+    monkeypatch.setattr(I, "scrie_eveniment", real)
+    id = I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
+    noi = sorted(p.name for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md"))
+    index = (memorie / "MEMORY.md").read_text(encoding="utf-8").splitlines()
+    assert len(noi) == 1 and len(index) == 2                              # rândul vechi + unul nou
+    assert I.lectii()[id]["fisier"] == str(memorie / noi[0])
+    I.adauga("Altă lecție, cu text diferit, despre altceva.", "memorie", "greseala", "t", memorie=memorie)
+    assert len([p for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md")]) == 2   # lecție nouă
+
+
 def test_efectul_nu_se_afiseaza_ca_cifra_fara_destule_sesiuni(cm, monkeypatch):
     id = I.adauga("Lecție escaladată fără sesiuni măsurate după.", "global", "corectura", "t", claude_md=cm)
     I.incalcare(id, "d", "s")
