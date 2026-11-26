@@ -72,7 +72,7 @@ rutare:
   continut: [agy-sonnet, codex, agy-opus, claude-sonnet, claude]
   # Niciodată același agent ca builderul. O critică a durat în medie 1 min 14 s la codex, 1 min 01 s la Gemini și sub
   # un minut la vibe (măsurat pe 24.11.2026; grok stătea 14 min 02 s).
-  critic:   [codex, agy-hydrogen, vibe, agy-sonnet, agy-argon, codex-astra, agy-opus, claude-sonnet, claude]
+  critic:   [codex, agy-hydrogen, vibe, qwen, agy-sonnet, agy-argon, codex-astra, agy-opus, claude-sonnet, claude]
   planner:  [codex-astra, agy-opus, claude-sonnet, claude]
   judecata: [agy-opus, codex-astra, claude]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți, câte unul pe

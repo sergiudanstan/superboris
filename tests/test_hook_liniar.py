@@ -79,6 +79,29 @@ TAGURI = [
 ]
 
 
+# cazurile adverse găsite la revizia independentă (27.11.2026): o închidere străină la final face și varianta „regex doar
+# până la ultima închidere” pătratică (1,4 s), iar familia command-… cu multe cratime e cea mai scumpă formă găsită
+ADVERSE = [
+    pytest.param("<task-notification> ", "</system-reminder> superboris test", id="neinchise-plus-inchidere-straina"),
+    pytest.param("<command-a-b-c-d-e-f> ", "superboris test", id="familia-command-cu-cratime"),
+]
+
+
+@pytest.mark.parametrize("tag, coada", ADVERSE)
+def test_cazuri_adverse_sub_100ms_si_ca_la_b16fca6(tag, coada):
+    """Același prag de 0,1 s pe intrările cele mai scumpe găsite; rezultatul e cel al lui curata() de la b16fca6
+    (comparat pe 300 de repetări: copia veche e pătratică și ar ține suita zeci de secunde la 5.000)."""
+    p = tag * REPETARI + coada
+    hook.citeste(p)  # încălzirea
+    timpi = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        hook.citeste(p)
+        timpi.append(time.perf_counter() - t0)
+    assert min(timpi) < PRAG_MS, f"cea mai bună din 3 măsurători e {min(timpi):.3f} s, peste pragul de {PRAG_MS} s"
+    mic = tag * 300 + coada
+    assert hook.curata(mic) == curata_veche(mic)
+
 @pytest.mark.parametrize("tag, asteptat", TAGURI)
 def test_tag_neinchis_5000_sub_100ms(tag, asteptat):
     """5.000 de taguri neînchise + „superboris test”: sub 0,1 s și exact răspunsul de la b16fca6."""
