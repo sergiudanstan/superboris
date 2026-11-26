@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.2.16] - 2026-11-26
+## [0.2.18] - 2026-11-26
 
 Documentation and repository hygiene only; apart from the version bump, no change to the runner,
 the hook or the skills.
@@ -21,6 +21,40 @@ the hook or the skills.
 - README opens with a short English summary and says the `CI` and `Release` workflows are disabled
   while Actions billing is blocked (and how to turn them back on).
 - The test count in `docs/ANALIZA.md` (v0.2.15) is dated.
+
+## [0.2.17] - 2026-11-26
+
+What was left open after 0.2.15. (0.2.16 was never released: the docs-only PR #28 shipped as 0.2.18.)
+
+### Fixed
+- The magic-word hook no longer activates on a message from another Claude session
+  (`<cross-session-message from=…>`, which reaches the hook as a prompt of its own). A person who
+  mentions the bare tag, or quotes it in backticks, and then types the word still activates it; the
+  full form with `from=` written in plain prose cuts the rest of the message, as for `agent-message`.
+- `restaureaza` no longer reverts a protected file written meanwhile by a parallel node that has
+  already started, finished or failed. It used to protect only running neighbours, matched paths with
+  `fnmatch` and missed folders, `./`, case, absolute paths and `[id]` routes. The current node was
+  rejected four times for files it never touched. Ancestors' files stay protected.
+- `protejat: [folder/]` now protects the whole folder; it used to protect nothing.
+- `**/` means zero or more folders in the static gate too, so `src/**/*.py` and `src/a.py` written
+  by two parallel nodes is now reported as the same file.
+- A duplicate or missing node `id` is an error with its position (`valideaza`, `run`, `resume`); a
+  duplicate used to drop a node silently.
+
+### Added
+- A planner's fragment (`_graf/graf_nou/<nid>.yaml`) is checked before the critics and again at
+  approval: structure, broken YAML, wrong types and write conflicts become feedback for the planner,
+  not an exception in the node's thread. `fragment()` is idempotent when Meta reruns a planner.
+- Files a node modified outside every node's `iesiri` are logged (`scriere_in_afara_iesirilor`) and
+  shown to the critics. They are not rejected automatically, because the modification time cannot
+  tell which of two parallel nodes wrote a file. This replaces the git-worktree idea, which most run
+  folders (not git repositories) could not use.
+- A folder written with a trailing `/` (`release-1.2/`, `.github/`) is a folder in the overlap rule
+  even when its name has a dot.
+
+### Changed
+- Planner, SKILL and Meta texts: an edge is also justified when both nodes list the same file in
+  `iesiri` (the node "scrie același fișier, în serie"), with the same wording as the gate's message.
 
 ## [0.2.15] - 2026-11-26
 
