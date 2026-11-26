@@ -68,7 +68,7 @@ Reguli:
 - La `plan_initial`, citește observațiile criticilor asupra planului scris de Claude. Aplică doar ce e corect și important (`modifica`, `adauga`, `imparte`, `sterge`); dacă planul e bun, `continua`.
 - La `critic_sistem`, transformă observațiile în noduri de reparație (`adauga` sau `reia`).
 - Respectă politica: doar abonamente, fără credite API sau plăți, plus regulile de securitate NIS2. Nu adăuga agenți plătiți pe token.
-- Câmpurile `intrari` (fișierele altor noduri pe care nodul le citește) și `resurse` (ce poate folosi un singur nod odată: gpu, licență, port) fac parte din definiția nodului. Orice muchie `depinde_de` adăugată cere un fișier în `intrari` sau o resursă comună; două noduri neordonate nu scriu același fișier și nu împart o resursă.
+- Câmpurile `intrari` (fișierele altor noduri pe care nodul le citește) și `resurse` (ce poate folosi un singur nod odată: gpu, licență, port) fac parte din definiția nodului. Orice muchie `depinde_de` adăugată cere un fișier în `intrari`, o resursă comună sau un fișier scris de ambele noduri, în serie (apare în `iesiri` ale amândurora); două noduri neordonate nu scriu același fișier și nu împart o resursă.
 - Folosește doar agenți din lista de mai sus. Nu slăbi verificările ca să treacă.
 - `sablon` doar pentru lecții generale, care ar ajuta și alte sarcini.
 

@@ -518,11 +518,26 @@ def lista(x):
     return [str(i).strip() for i in x if i is not None and str(i).strip()]
 
 
+def noduri_din_lista(noduri):
+    """Nodurile unei liste din yaml ca dicționar `id → nod`. Poziția e a omului care numără în fișier (de la 1): un
+    nod fără `id` sau un `id` repetat aruncă `ValueError` cu poziția, în loc să se piardă tăcut."""
+    rez, pozitii = {}, {}
+    for k, n in enumerate(noduri or [], 1):
+        if not isinstance(n, dict) or n.get("id") is None or isinstance(n["id"], (list, dict)) or str(n["id"]).strip() == "":
+            raise ValueError(f"nodul de la poziția {k} nu are `id`")
+        if n["id"] in rez:
+            raise ValueError(f"id duplicat {n['id']} la pozițiile {pozitii[n['id']]} și {k}")
+        rez[n["id"]], pozitii[n["id"]] = n, k
+    return rez
+
+
 def norm(p, dir_=None):
     """Calea în formă canonică, ca două scrieri ale aceluiași fișier să se compare egal pe macOS și pe Windows:
     `\\` → `/`, `~` expandat, calea absolută de sub `dir_` devine relativă (fără majuscule, inclusiv `C:/...`),
-    fără `./` și `..`, totul cu `casefold()`."""
+    fără `./` și `..`, totul cu `casefold()`. Calea literală scrisă cu `/` sau `\\` la sfârșit păstrează un `/` final
+    (folder explicit); `.` și tiparele nu."""
     s = str(p).strip().replace("\\", "/")
+    folder = s.endswith("/")  # un folder scris cu `/` (sau `\\`) rămâne folder: `web/`, nu `web`
     if s.startswith("~"):
         s = os.path.expanduser(s).replace("\\", "/")
     s = posixpath.normpath(s).casefold() if s else "."
@@ -538,7 +553,10 @@ def norm(p, dir_=None):
             if s.startswith(d + "/"):
                 s = s[len(d) + 1:]
                 break
-    return s or "."
+    s = s or "."
+    if folder and s != "." and not s.endswith("/") and not any(c in s for c in "*?"):
+        s += "/"
+    return s
 
 
 def _intersectie(p, q):
@@ -561,21 +579,43 @@ def _intersectie(p, q):
     return urm[0]
 
 
+def _fara_dublu_asterisc(x):
+    """Tiparul și variantele lui cu fiecare `**/` (început de nume de folder) scos: `**/` înseamnă zero sau mai multe
+    foldere, deci `out/**/*.txt` potrivește și `out/a.txt`."""
+    segmente = x.split("/")
+    pozitii = [k for k, s in enumerate(segmente[:-1]) if s == "**"]
+    variante = []
+    for masca in range(1 << len(pozitii)):
+        scoase = {pozitii[k] for k in range(len(pozitii)) if masca >> k & 1}
+        variante.append("/".join(s for k, s in enumerate(segmente) if k not in scoase))
+    return variante
+
+
 def suprapuse(a, b):
     """Două căi normalizate (sau tipare) care pot fi același fișier: egale, `.` (tot), tipare care se intersectează
     sau o cale fără `*`/`?` care e folderul celeilalte (`web` și `web/index.html`, `web/*.html` sau `*.html`).
-    O cale literală fără punct în ultimul nume (`web`, `src/sub`) poate fi folder și față de un tipar; una cu punct
-    (`src/a.py`) e fișier. Un tipar nu e tratat ca folder: altfel `src/*.py` și `src/*.js` s-ar suprapune prin
+    `/` final se scoate înainte de comparații: `web/` ≡ `web`. O cale literală fără punct în ultimul nume (`web`,
+    `src/sub`) poate fi folder și față de un tipar; una cu punct (`src/a.py`) e fișier, afară de cazul în care a fost
+    scrisă cu `/` (`release-1.2/`, `.github/`: folder explicit). Un tipar nu e tratat ca folder: altfel `src/*.py` și `src/*.js` s-ar suprapune prin
     `src/x.py/a.js`. Prețul prudenței: `Makefile` față de `*.py` iese suprapus."""
-    def folder(x, y):
+    explicit = {a: a.endswith("/") and a != "/", b: b.endswith("/") and b != "/"}  # folder scris cu `/` la sfârșit
+    ea, eb = explicit[a], explicit[b]
+    a, b = a.rstrip("/") or a, b.rstrip("/") or b
+
+    def folder(x, y, explicit):
         if any(c in x for c in "*?"):
             return False
-        return y.startswith(x + "/") or ("." not in x.rsplit("/", 1)[-1] and _intersectie(x + "/*", y))
-    return a == b or "." in (a, b) or _intersectie(a, b) or folder(a, b) or folder(b, a)
+        return y.startswith(x + "/") or ((explicit or "." not in x.rsplit("/", 1)[-1]) and _intersectie(x + "/*", y))
+    if a == b or "." in (a, b):
+        return True
+    # `**/` înseamnă zero sau mai multe foldere (`src/**/*.py` acoperă și `src/a.py`), ca în `in_iesiri`
+    if any(_intersectie(x, y) for x in _fara_dublu_asterisc(a) for y in _fara_dublu_asterisc(b)):
+        return True
+    return folder(a, b, ea) or folder(b, a, eb)
 
 
 def _acopera_tot(c):
-    return c in (".", "*", "**", "**/*")
+    return c.rstrip("/") in (".", "*", "**", "**/*")
 
 
 def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_taburi=None):
@@ -643,8 +683,9 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
             elif not (ating(c["intrari"] + c["iesiri"], cd["iesiri"]) or comun(i, d)):
                 E.append(f"nodul {i} depinde de {d}, dar nu citește niciun fișier produs de {d} (`intrari`) și nu "
                          f"împarte o `resurse` cu el: pune în `intrari` un fișier din `iesiri` ale lui {d} sau scoate muchia "
-                         f"(un fișier al unui strămoș mai îndepărtat nu justifică muchia directă; dacă muchia e doar de "
-                         f"ordine, dă-i lui {d} o ieșire pe care {i} o citește sau o resursă comună)")
+                         f"(un fișier al unui strămoș mai îndepărtat nu justifică muchia directă; dacă {i} scrie același fișier, în serie, "
+                         f"după {d}, pune fișierul în `iesiri` ale lui {i}; dacă muchia e doar de ordine, dă-i lui {d} "
+                         f"o ieșire pe care {i} o citește sau o resursă comună)")
     if fara_intrari:
         W.append(f"{len(fara_intrari)} noduri au `depinde_de` fără `intrari` ({', '.join(fara_intrari)}): "
                  "muchiile lor nu se pot verifica")
@@ -795,7 +836,8 @@ class Rulare:
         # ale agenților rămași de la rularea dinainte nu se potrivesc cu ale celei noi
         self.stare = vechi if resume and vechi is not None else \
             {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
-        self.din_yaml = {n["id"]: n for n in (g.get("noduri") or [])}
+        # `id` lipsă sau repetat: la `run`/`resume` e eroare cu poziția; `status`, `arata` și `verifica` citesc ca înainte
+        self.din_yaml = noduri_din_lista(g.get("noduri")) if reia else {n["id"]: n for n in (g.get("noduri") or [])}
         # noduri_extra = noduri adăugate la rulare și noduri din yaml rescrise de Meta-Agent. O rescriere ține
         # minte amprenta nodului din yaml de atunci: dacă nodul a fost editat între timp în graf.yaml, editarea câștigă.
         extra, editate = [], []
@@ -1872,24 +1914,67 @@ class Rulare:
             dfs(i)
 
     def fragment(self, f, nid, noi=None):
+        """Nodurile noi din fragmentul `f`. Un nod identic cu cel deja din graf e deja aplicat și se sare (o reluare a
+        plannerului cu același fragment nu e eroare); același `id` cu altă definiție e eroare."""
         if noi is None:
             y = yaml.safe_load(citeste_text(f))
             noi = y.get("noduri", []) if isinstance(y, dict) else (y or [])
-        tot = dict(self.noduri)
+            if not isinstance(noi, list):
+                raise ValueError(f"fragmentul trebuie să fie o listă de noduri, nu {type(noi).__name__}")
+            for k, n in enumerate(noi, 1):
+                if not isinstance(n, dict):
+                    raise ValueError(f"elementul de la poziția {k} nu e un nod (mapare cu `id`, `brief`…), ci {n!r}")
+                if isinstance(n.get("id"), (list, dict)):
+                    raise ValueError(f"nodul de la poziția {k}: `id` trebuie să fie un șir, nu {type(n['id']).__name__}")
+                if "depinde_de" in n:  # None înseamnă lipsă: se completează cu nodul care a scris fragmentul
+                    if n["depinde_de"] is None:
+                        del n["depinde_de"]
+                    else:
+                        n["depinde_de"] = lista(n["depinde_de"])
+                if "iesiri" in n:
+                    n["iesiri"] = lista(n["iesiri"])
+        tot, rez = dict(self.noduri.items()), []
         for n in noi:
-            if n.get("id") in tot or not n.get("id"):
-                raise ValueError(f"GRAF_NOU: id lipsă sau duplicat {n.get('id')}")
+            if not n.get("id"):
+                raise ValueError(f"GRAF_NOU: id lipsă {n.get('id')!r}")
             n.setdefault("depinde_de", [nid] if nid else [])
+            if n["id"] in tot:
+                if tot[n["id"]] == n:
+                    continue
+                raise ValueError(f"GRAF_NOU: id duplicat {n['id']} (există în graf cu altă definiție)")
             tot[n["id"]] = n
+            rez.append(n)
         self.verifica_graf(tot)
-        return noi
+        return rez
+
+    def verifica_fragment(self, nid):
+        """`(ok, mesaj)` pentru fragmentul `graf_nou/<nid>.yaml`: structura (`fragment`) și regula 2 pe perechile care
+        ating nodurile noi. Plannerul nu rulează odată cu nodurile lui, iar nodurile aprobate nu mai rulează: perechile
+        cu ele nu se judecă (`valideaza` le judecă, deliberat). Orice excepție devine mesajul pentru planner."""
+        f = self.gd / "graf_nou" / f"{nid}.yaml"
+        try:
+            with self.lock:
+                noi = self.fragment(f, nid)
+                tot = {**self.noduri, **{n["id"]: n for n in noi}}
+                gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} | {nid}
+                erori = siguranta_perechi(tot, self.dir, {n["id"] for n in noi}, gata)
+        except Exception as e:
+            return False, f"{type(e).__name__}: {e}"
+        return (False, "paralelism: " + "; ".join(erori)) if erori else (True, "")
 
     def adauga_graf_nou(self, nid):
+        """Aplică fragmentul plannerului. Întoarce textul erorii dacă fragmentul nu mai e valid acum (Meta poate fi
+        schimbat graful de la verificare), altfel None; fără nicio eroare, `nod` aprobă nodul."""
         f = self.gd / "graf_nou" / f"{nid}.yaml"
         if not f.exists():
-            return
+            return None
         with self.lock:
+            ok, mesaj = self.verifica_fragment(nid)
+            if not ok:
+                return mesaj
             noi = self.fragment(f, nid)
+            if not noi:
+                return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
             for n in noi:
                 self.noduri[n["id"]] = n
                 self.stare["noduri_extra"].append(n)
@@ -1901,6 +1986,7 @@ class Rulare:
             self.salveaza()
             self.forma("graf_nou")
         self.log(nid, "graf_nou", noduri=[n["id"] for n in noi])
+        return None
 
     # ---------- un nod ----------
     def verifica(self, n):
@@ -1965,23 +2051,95 @@ class Rulare:
                     pass
         return gasite
 
+    FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
+                   ".ruff_cache"}
+
+    def scrieri_in_afara(self, n, start_iso):
+        """Fișierele din folderul rulării modificate de la pornirea nodului, care nu apar în `iesiri` niciunui nod
+        (cel mult 20). Nu respinge nimic: după ora modificării nu se știe care dintre două noduri paralele a scris
+        fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat."""
+        if not lista(n.get("iesiri")):
+            return []
+        start = dt.datetime.fromisoformat(start_iso).timestamp()
+        with self.lock:
+            iesiri = [x for m in self.noduri.values() for x in lista(m.get("iesiri"))]
+        gasite = []
+        for radacina, foldere, fisiere in os.walk(self.dir):
+            foldere[:] = sorted(d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd)
+            for nume in sorted(fisiere):
+                p = Path(radacina) / nume
+                try:
+                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p) and p.stat().st_mtime >= start
+                except OSError:
+                    continue
+                if modificat:
+                    rel = cale(p.relative_to(self.dir))
+                    if not self.in_iesiri(rel, iesiri):
+                        gasite.append(rel)
+        return sorted(gasite)[:20]
+
     def instantaneu(self, n):
-        """Copia fișierelor din `protejat` (glob-uri relative la dir), luată înainte ca builderul să lucreze."""
-        return {cale(p.relative_to(self.dir)): p.read_bytes()
-                for g in n.get("protejat", []) for p in self.dir.glob(g) if p.is_file()}
+        """Copia fișierelor din `protejat` (glob-uri relative la dir), luată înainte ca builderul să lucreze. O intrare
+        care e folder existent sau se termină cu `/` ocrotește tot folderul (`folder/**/*`)."""
+        copie = {}
+        for g in n.get("protejat", []):
+            if str(g).endswith(("/", "\\")) or (self.dir / g).is_dir():
+                g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
+                folder = True
+            else:
+                folder = False
+            for p in self.dir.glob(g):
+                # folderul întreg nu ia starea runner-ului (`_graf`) și nici cache-ul de unelte (ca la R5)
+                if folder and (self.gd in p.parents or self.FARA_RAPORT & set(p.relative_to(self.dir).parts)):
+                    continue
+                if p.is_file():
+                    copie[cale(p.relative_to(self.dir))] = p.read_bytes()
+        return copie
+
+    def stramosi(self, nid):
+        """Strămoșii nodului prin `depinde_de` (direcți și tranzitivi), cu protecție la cicluri."""
+        rez, de_vazut = set(), [nid]
+        while de_vazut:
+            for d in lista(self.noduri.get(de_vazut.pop(), {}).get("depinde_de")):
+                if d not in rez and d != nid:
+                    rez.add(d)
+                    de_vazut.append(d)
+        return rez
+
+    def in_iesiri(self, rel, iesiri):
+        """Fișierul `rel` (relativ la dir) e potrivit de una dintre `iesiri`? Potrivire canonică (`norm`): folderul cu
+        sau fără `/`, `./`, majusculele, calea absolută și rutele `[id]` nu contează. Nu folosește `suprapuse`, a cărei
+        euristică de folder ar ocroti `Makefile` față de `*.py`."""
+        r = norm(rel, self.dir)
+        for g in lista(iesiri):
+            x = norm(g, self.dir).rstrip("/")
+            if x == "." or r == x or (not any(c in x for c in "*?") and r.startswith(x + "/")):
+                return True
+            if any(_intersectie(r, v) for v in _fara_dublu_asterisc(x)):
+                return True
+        return False
 
     def restaureaza(self, copie, nid=None):
         atinse = []
-        # Fișierele pe care un nod care rulează în paralel le are în `iesiri` nu se restaurează:
-        # schimbarea e a lui, nu a builderului curent (incident 22.11, fanuc-ur-cell: integrare vs interfata).
-        altii = [m for i, m in self.noduri.items()
-                 if i != nid and self.stare["noduri"].get(i, {}).get("status") == "ruleaza"]
-        for rel, data in copie.items():
+        # Fișierele din `iesiri` ale unui nod care nu e strămoșul lui `nid` și a pornit deja (rulează, e aprobat, în
+        # coordonare sau eșuat) nu se restaurează: schimbarea e a lui, nu a builderului curent (incident 22.11,
+        # fanuc-ur-cell: integrare vs interfata). Limite: scrierile nedeclarate ale vecinului nu sunt ocrotite, iar la
+        # reluarea unei rulări copia se ia din disc.
+        with self.lock:
+            stramosi = self.stramosi(nid) if nid else set()
+            stari = {i: s.get("status") for i, s in self.stare["noduri"].items()}
+            iesiri_vecini = [x for i, m in self.noduri.items()
+                             if i != nid and i not in stramosi and stari.get(i, "asteapta") not in ("asteapta", "blocat")
+                             for x in lista(m.get("iesiri"))]
+        for rel, data in list(copie.items()):
             p = self.dir / rel
-            if nid and p.exists() and p.read_bytes() != data and any(
-                    fnmatch.fnmatch(rel, g) for m in altii for g in m.get("iesiri", [])):
-                copie[rel] = p.read_bytes()
-                self.log(nid, "protejat_scris_de_nod_paralel", fisier=rel)
+            if nid and iesiri_vecini and self.in_iesiri(rel, iesiri_vecini):
+                if not p.exists():
+                    del copie[rel]  # șters de vecin: nu se recreează
+                    self.log(nid, "protejat_scris_de_nod_paralel", fisier=rel, sters=True)
+                elif p.read_bytes() != data:
+                    copie[rel] = p.read_bytes()
+                    self.log(nid, "protejat_scris_de_nod_paralel", fisier=rel)
                 continue
             if not p.exists() or p.read_bytes() != data:
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -2014,6 +2172,7 @@ class Rulare:
             if not ses:
                 break
             secrete = self.scaneaza_secrete(s["start"])
+            fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
             if secrete and not atinse:
                 atinse = []
@@ -2027,25 +2186,45 @@ class Rulare:
                 self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
             else:
                 ok, out = self.verifica(n)
+                if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
+                    ok_fragment, mesaj = self.verifica_fragment(nid)
+                    if not ok_fragment:
+                        ok, fragment_respins = False, mesaj
             if not ok and (atinse or secrete):
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Lucrare respinsă la iterația {it}\n{out}"
+            elif fragment_respins:
+                self.log(nid, "fragment_respins", iter=it, agent=ses[0], mesaj=fragment_respins[:500])
+                self.stat(ses[0], tip, "verificari_picate")
+                feedback = (f"## Fragmentul de graf e respins la iterația {it}\n{fragment_respins}\n"
+                            "Repară fragmentul, apoi rulează `valideaza`.")
             elif not ok:
                 self.log(nid, "verificare_picata", iter=it, agent=ses[0])
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
+                afara = self.scrieri_in_afara(n, s["start"])
+                if afara:
+                    self.log(nid, "scriere_in_afara_iesirilor", fisiere=afara)
+                    out += ("\n\n" if out else "") + ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` "
+                                                       f"niciunui nod: {', '.join(afara)} — judecă dacă nodul a scris "
+                                                       "unde nu trebuia.")
                 ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
                 if not ok:
                     self.stat(ses[0], tip, "respins_de_critic")
                     feedback = obs
                     istoric.append(f"### Iterația {it}\n{obs}")
+                elif (eroare := self.adauga_graf_nou(nid)):
+                    ok = False  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
+                    self.log(nid, "fragment_respins", iter=it, agent=ses[0], la="aprobare", mesaj=eroare[:500])
+                    self.stat(ses[0], tip, "verificari_picate")
+                    feedback = (f"## Fragmentul de graf e respins la aprobare\n{eroare}\n"
+                                "Repară fragmentul, apoi rulează `valideaza`.")
             if not ok:
                 ses = self.escaladeaza(nid, n, ses, respinsi)
                 if ses is None:
                     feedback += self.nota_preluare(respinsi)
                 continue
-            self.adauga_graf_nou(nid)
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             self.log(nid, "aprobat", iter=it, agent=ses[0])
@@ -2614,7 +2793,7 @@ def main(a):
                 g = doc if isinstance(doc, dict) else {}
                 rul = g.get("rulare") or {}
                 dir_ = Path(os.path.expanduser(str(rul.get("dir", f.parent.parent)))).resolve()
-                din_yaml = {n["id"]: n for n in (g.get("noduri") or [])}
+                din_yaml = noduri_din_lista(g.get("noduri"))
                 R = Rulare.__new__(Rulare)
                 R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
                 R.verifica_graf(din_yaml)
@@ -2646,7 +2825,10 @@ def main(a):
         sys.exit(0)
     if cmd not in ("arata", "run", "resume", "status") or len(a) != 2:
         sys.exit(__doc__)
-    R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"), reia=cmd in ("run", "resume"))
+    try:
+        R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"), reia=cmd in ("run", "resume"))
+    except ValueError as e:
+        sys.exit(f"INVALID: {e}")
     if cmd == "arata":
         print(R.mermaid())
         R.tabel()
