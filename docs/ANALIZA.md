@@ -293,7 +293,7 @@ Specificația a trecut prin două lentile independente pe date reale (22 de obse
 
 | Schimbare | De ce | Cum s-a verificat |
 |---|---|---|
-| Markeri slabi pentru nemulțumirea de ritm („nu e ok”, „prea încet/lent”, „mai repede”) | corectura „span more agents, lucrează mai repede, nu e ok, prea încet lucrezi” n-a fost prinsă de hook | pe 1024 de mesaje umane reale: 9 potriviri, 8 cereri de ritm sau de repartizare a agenților; a noua („ai zis că nu e ok”) e exclusă; teste de recall și contraexemple |
+| Markeri slabi pentru nemulțumirea de ritm („nu e ok”, „prea încet/lent”, „mai repede”) | corectura „span more agents, lucrează mai repede, nu e ok, prea încet lucrezi” n-a fost prinsă de hook | pe 1024 de mesaje umane reale: 9 potriviri, 8 cereri de ritm sau de repartizare a agenților; a noua („ai zis că nu e ok”) e o citare, deci citările (zis/spus/zici/zic că) sunt excluse; și formele flexionate („prea lentă”); teste de recall și contraexemple |
 | Pas obligatoriu în `livrare.md`, la „Pregătire”: orele din jurnal și din raportul pe PR se compară cu `git log` înainte de commit | lecția L57: o oră scrisă din cap, de 4 ori pe 26.11 | test care pica: pasul există în „Pregătire” |
 
 Markerii sunt slabi, nu puternici: un semnal de ritm intră în coadă și se predă la promptul următor, fără o tură de retro în plus (o tură în plus ar încetini și mai mult).

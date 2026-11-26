@@ -314,3 +314,6 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
 - 2026-11-26 23:43:30 — primul retro real: L57 (orele din `date`, `git log`, `stat -L`) și L58 (paralel când
   utilizatorul așteaptă), ambele în memorie. Utilizatorul a aprobat apoi: L58 în `~/CLAUDE.md`, L57 la nivelul 2 (pas
   în `livrare.md`), markerii de ritm. Le aduce 0.2.24; L58 se mută după ce hook-ul Stop vede cererea.
+- 2026-11-26 23:54 — revizia PR #36 (commit c615c0c): se poate îmbina; reparate cu test care pica: citările „spus/zici/zic
+  că nu e ok” excluse, „prea lentă/înceți” prinse. Păstrat ca decizie: „mai repede” și „prea lent” prind și cereri de
+  performanță în cod; sunt slabe (doar coadă), iar precizia lor o măsoară `stare`. Suita: 886, pe 3.15, 3.13, 3.14 (23:56).
