@@ -178,10 +178,23 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
 ### De făcut
 
 1. [x] Revizia specificației (2 lentile, 22 de observații, 1 blocant), apoi specificația v2 (+ R5, cerut de utilizator).
-2. [ ] R1 (hook + teste), R2–R4 (`graf.py` + teste + text), cu testele întâi.
-3. [ ] Verificare: suita pe 3.15/3.13/3.14, perturbări, consecvența documentației.
+2. [x] R1 (hook + teste), R2–R5 (`graf.py` + `test_ramase.py`), textul (+ `test_text_ramase.py`), cu testele întâi:
+       pe codul vechi pică 50 din cele 128 de teste noi și ale hook-ului; matricea K2 are rânduri de control.
+3. [x] Verificare: 3 lentile, 11 constatări (7 reparate cu test, 4 respinse cu motiv), critic de completitudine;
+       apoi eu: `**/` și în poarta statică (regula 2), cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe
+       3.15, 3.13 și 3.14. Copiile grafurilor reale: 0 excepții, aceleași 3 hazarduri fanuc.
 4. [ ] Versiunea, CHANGELOG, ANALIZA; commit-uri, push, PR draft de la primul commit verde.
 5. [ ] Revizie independentă pe diff, raport pe PR, `livrare.py`, release, reverificare K1–K8.
+
+### Limite rămase (notate, nereparate)
+
+- R2: scrierile nedeclarate ale vecinului nu sunt ocrotite; scrierea nodului curent și a vecinului pe același fișier nu
+  se despart; la reluarea unei rulări, copia se ia din disc.
+- R5: `s["start"]` e pornirea nodului, deci la iterațiile următoare apar și fișierele scrise la cele anterioare;
+  fișierele de consolă sunt sărite doar la rădăcina rulării.
+- R1: forme de mesaj între sesiuni neîntâlnite în transcrieri (fără `from=`, preambul fără etichetă) încă activează;
+  forma reală are mereu `from=` primul.
+- Windows real: neprobat (`os.walk`/`mtime` pe NTFS, litera de unitate); căile sunt simulate în teste.
 
 ### Amânat / decizia utilizatorului
 
@@ -203,3 +216,8 @@ Versiunea, CHANGELOG-ul și ANALIZA se fac ultimele, după `git fetch` și compa
 - 2026-11-26 16:35 — PR draft #27; revizia specificației pornită (2 lentile).
 - 2026-11-26 16:37 — utilizatorul: „rezolvă toate” → R1–R4 + R5 (îngrădirea scrierii) în locul worktree-ului.
 - 2026-11-26 16:45 — revizia specificației: 22 de observații (blocant: potrivirea fnmatch în `restaureaza`); specificația v2.
+- 2026-11-26 16:47 — implementarea pornită ca workflow `wf_f581f399-b52`: hook, `graf.py` (R2–R5), text, în paralel; apoi 3 verificatori, reparații, completitudine.
+- 2026-11-26 ~17:07 — workflow-ul încheiat (8 agenți, fără erori): implementarea, 11 constatări de verificare, 7 reparate.
+- 2026-11-26 17:10 — verificarea mea: `src/**/*.py` × `src/a.py` scăpa de regula 2 (`**/` reparat doar în `in_iesiri`);
+  reparat în `suprapuse` cu test care a picat întâi. Suita: 559 trecute, 1 sărit, pe 3.15, 3.13, 3.14; grafurile
+  reale pe copii neschimbate.
