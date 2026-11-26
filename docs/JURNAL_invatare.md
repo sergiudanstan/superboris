@@ -72,7 +72,11 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 
 ### V2. Hook-ul `Stop` (`invatare/hook_stop.py`)
 
-- **Intrarea** (pe stdin): `session_id`, `transcript_path`, `cwd`, `stop_hook_active`.
+- **Intrarea** (pe stdin, după documentația oficială code.claude.com/docs/en/hooks.md): `session_id`, `transcript_path`,
+  `cwd`, `permission_mode`, `hook_event_name`, `stop_hook_active`, `last_assistant_message`. `Stop` rulează doar pentru
+  agentul principal (subagenții au `SubagentStop`, deci workflow-urile nu-l declanșează) și nu rulează la o întrerupere a
+  utilizatorului: întreruperea se vede în transcript la următorul `Stop`. Claude Code are oricum o limită de 8 continuări
+  la rând din hook-uri `Stop`.
 - **Iese 0, fără nimic, când:**
   - `stop_hook_active` e adevărat;
   - există fișierul `~/.claude/invatare/oprit` (întrerupătorul);
@@ -100,7 +104,8 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 
 ### V3. Hook-ul `SessionStart` (`invatare/hook_start.py`)
 
-- **Ce injectează:** un `additionalContext` scurt (cel mult 1200 de caractere), doar dacă e ceva de făcut:
+- **Ce injectează:** un `hookSpecificOutput.additionalContext` scurt (cel mult 1200 de caractere; limita oficială e
+  10.000), doar dacă e ceva de făcut. Hook-ul rulează și la reluare și la fork, deci mesajul e o stare, nu un cumul:
   - lecții de escaladat sau de reparat (id, textul scurt, numărul de încălcări);
   - o curățare datorată;
   - propuneri în așteptare.
@@ -151,8 +156,9 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
   regulile superboris).
 - Hook-ul nu judecă și nu face apeluri la modele; doar semnalează. Judecata e a lui Claude, în sesiune, cu contextul
   întreg și fără consum în plus.
-- Consolidarea automată a memoriei rămâne a funcției oficiale `autoDreamEnabled`, dacă e pornită; `invatare` n-o
-  dublează (de confirmat din documentație).
+- Nu se bazează pe `autoDreamEnabled`: setarea există în schema `settings.json`, dar nu e documentată oficial
+  (verificat pe 26.11 în code.claude.com/docs: memory, settings-reference). Nu se pornește și nu se presupune ce face.
+  Memoria automată oficială (implicit pornită) rămâne cum e; `curata` doar propune candidații de contopire.
 
 ## Criterii de acceptare
 
@@ -177,7 +183,7 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 
 ### De făcut
 
-1. [ ] Revizia specificației (lentile independente) și documentația oficială despre `autoDreamEnabled`.
+1. [~] Documentația oficială citită (hook-uri, memorie; `autoDreamEnabled` nedocumentat). Revizia specificației urmează.
 2. [ ] Implementarea (V1–V6), cu testele întâi.
 3. [ ] Verificarea: suitele, transcriptul real (I8), perturbări.
 4. [ ] Versiunea, CHANGELOG, ANALIZA; revizia pe diff; livrarea; release; `install.sh` pe Mac; `~/CLAUDE.md`; proba I9.
@@ -186,3 +192,4 @@ orice `python3`, inclusiv 3.15 fără pachete, identic pe macOS și Windows.
 
 - 2026-11-26 17:40 — deciziile utilizatorului: ambele locuri, și din greșelile proprii, escaladarea cu acordul lui.
 - 2026-11-26 17:44 — worktree `invatare-recursiva` din e34b025; suita de bază 575/1.
+- 2026-11-26 17:46 — PR draft #31; documentația oficială: formatul hook-urilor confirmat, `autoDreamEnabled` nedocumentat.
