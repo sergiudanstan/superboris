@@ -3346,8 +3346,8 @@ class Rulare:
                 deps = [st[d]["status"] for d in n.get("depinde_de", [])]
                 # aceeași decizie ca dispecerul: un nod deblocat nu e reblocat imediat (lean/Superboris/Cvorum.lean)
                 liber = decizie_dependente(deps, n.get("cvorum")) != "blocheaza"
-                if st[i]["status"] == "blocat" and liber:
-                    self.trece(i, "asteapta")
+                # avansează doar pe o tranziție acceptată: un refuz al lui `trece` nu ține bucla pe loc
+                if st[i]["status"] == "blocat" and liber and self.trece(i, "asteapta"):
                     schimbat = True
 
     # ---------- critic final de sistem ----------

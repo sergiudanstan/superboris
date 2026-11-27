@@ -4,7 +4,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 
 ## Comenzi
 
-- Toate testele (offline, pe un herdr fals, ~10 s): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
+- Toate testele (offline, pe un herdr fals, ~10 s; ~50 s cu demonstrațiile Lean, dacă `lake` e instalat): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
   (sau `python3 -B -m pytest`, pe un Python care are PyYAML și pytest, de exemplu `python3.14`)
 - Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
 - Manifestul modului: `claude plugin validate superboris`
