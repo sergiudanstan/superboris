@@ -1227,6 +1227,7 @@ class Rulare:
         self.sandbox = r.get("sandbox", False)
         self.sandbox_anuntat, self.strict_anuntat = set(), False
         # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
+        self.git_start = {}  # nod → SHA-ul HEAD de la pornirea lui (`urmarite_git`); doar în memorie
         self.verificare_obligatorie = r.get("verificare_obligatorie", False)
         if not isinstance(self.verificare_obligatorie, bool):
             raise ValueError(f"rulare.verificare_obligatorie: {self.verificare_obligatorie!r} (se acceptă true sau false)")
@@ -2753,14 +2754,16 @@ class Rulare:
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
                    ".ruff_cache"}
 
-    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20):
+    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None):
         """Fișierele din folderul rulării modificate de la pornirea nodului, care nu apar în `iesiri` niciunui nod
         (cel mult 20). Nu respinge nimic: după ora modificării nu se știe care dintre două noduri paralele a scris
         fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
         verificării nodului; ce s-a modificat după ea e artefactul comenzii de verificare (raport, coverage, build), nu
         al builderului, și se notează în `ignora` (cale → ora modificării): rămâne ignorat cât timp nu se schimbă.
         `start_ts`: ora exactă a pornirii; `start_iso` are precizie de o secundă, deci un fișier scris în aceeași
-        secundă, dar înaintea pornirii, ar părea al nodului. `limita`: câte fișiere se întorc (`None` = toate)."""
+        secundă, dar înaintea pornirii, ar părea al nodului. `limita`: câte fișiere se întorc (`None` = toate).
+        `ale_builderului`: fișierele găsite ca scrise de builder înaintea verificării; rămân ale lui chiar dacă
+        verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării."""
         if not lista(n.get("iesiri")):
             return []
         start = start_ts if start_ts is not None else dt.datetime.fromisoformat(start_iso).timestamp()
@@ -2779,6 +2782,10 @@ class Rulare:
                     continue
                 if modificat:
                     rel = cale(p.relative_to(w))
+                    if ale_builderului is not None and rel in ale_builderului:
+                        if not self.in_iesiri(rel, iesiri):
+                            gasite.append(rel)
+                        continue
                     if ignora is not None and pana is not None and mt >= pana:
                         ignora[rel] = mt
                         continue
@@ -2790,7 +2797,7 @@ class Rulare:
 
     def judeca_afara(self, nid, afara, copie):
         """Decizia asupra fișierelor scrise în afara `iesiri` (lista întreagă): `(fișierele rămase după ce se scot cele
-        readuse la HEAD, respins, motivul nerespingerii)`. Respins: `iesiri_stricte` și (copie izolată sau atribuire
+        readuse la starea de la pornirea nodului, respins, motivul nerespingerii)`. Respins: `iesiri_stricte` și (copie izolată sau atribuire
         sigură). Verificat formal în `graf/lean/Superboris/Graf.lean`."""
         if afara:
             refacute = self.urmarite_git(nid, afara)[1]
@@ -2806,25 +2813,39 @@ class Rulare:
         with self.lock:
             self.stare["noduri"][nid].pop("izolat", None)
 
+    def git_head(self):
+        """SHA-ul HEAD al folderului rulării, sau None (nu e folder git, nu are commituri, comanda eșuează)."""
+        if not (self.dir / ".git").exists():
+            return None
+        try:
+            r = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=self.dir, capture_output=True,
+                               text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout.strip() or None if not r.returncode else None
+
     def urmarite_git(self, nid, fisiere):
-        """(fișierele urmărite de git, cele urmărite și identice cu HEAD) dintre `fisiere`, în folderul comun al
-        rulării; `(None, set())` dacă nu e folder git sau comanda eșuează. Un fișier readus cu `git checkout` are
-        ora modificării nouă, dar conținutul de dinainte: nu mai e o scriere în afara `iesiri`."""
+        """(fișierele care existau în git la pornirea nodului, cele dintre ele identice cu acea stare) dintre `fisiere`,
+        în folderul comun al rulării; `(None, set())` dacă nu e folder git, nu avea commituri la pornire sau comanda
+        eșuează. Un fișier readus cu `git checkout` are ora modificării nouă, dar conținutul de dinainte: nu mai e o
+        scriere în afara `iesiri`. Comparația e cu SHA-ul HEAD de la pornire (`git_start`), nu cu HEAD-ul curent: un
+        fișier creat de builder și comis de el nu era acolo la start și nu poate fi „readus”."""
         w = self.dir_lucru(nid)
-        if w != self.dir or not (w / ".git").exists():
+        sha0 = self.git_start.get(nid)
+        if w != self.dir or not sha0 or not (w / ".git").exists():
             return None, set()
         try:
-            ls = subprocess.run(["git", "ls-files", "-z", "--", *fisiere], cwd=w, capture_output=True, text=True,
-                                timeout=30)
-            st = subprocess.run(["git", "status", "--porcelain", "-z", "--", *fisiere], cwd=w, capture_output=True,
+            ls = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", sha0, "--", *fisiere], cwd=w,
+                                capture_output=True, text=True, timeout=30)
+            df = subprocess.run(["git", "diff", "--name-only", "-z", sha0, "--", *fisiere], cwd=w, capture_output=True,
                                 text=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return None, set()
-        if ls.returncode or st.returncode:
+        if ls.returncode or df.returncode:
             return None, set()
-        urmarite = {x for x in ls.stdout.split("\0") if x}
-        murdare = {x[3:] for x in st.stdout.split("\0") if len(x) > 3}
-        return urmarite, urmarite - murdare
+        existente = {x for x in ls.stdout.split("\0") if x}
+        diferite = {x for x in df.stdout.split("\0") if x}
+        return existente, existente - diferite
 
     def indicatie_afara(self, nid, fisiere):
         """Ce i se cere builderului cu fișierele scrise în afara `iesiri`. Un fișier nou se șterge sau se mută în
@@ -3120,6 +3141,7 @@ class Rulare:
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
         start_ts = dt.datetime.now().timestamp()  # `start` are precizie de o secundă; vezi `scrieri_in_afara` (doar în memorie)
+        self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
@@ -3168,9 +3190,12 @@ class Rulare:
                 self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
+                # ce a scris builderul rămâne al lui, chiar dacă verificarea rescrie fișierul (formatare, `--fix`)
+                ale_builderului = set(self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts, limita=None))
                 ok, out = self.verifica(n)
                 if not ok:  # artefactele unei verificări picate se notează și ele: la iterația următoare nu sunt ale builderului
-                    self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare, start_ts=start_ts)
+                    self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare, start_ts=start_ts,
+                                          ale_builderului=ale_builderului)
                 if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
                     ok_fragment, mesaj = self.verifica_fragment(nid)
                     if not ok_fragment:
@@ -3193,7 +3218,7 @@ class Rulare:
             else:
                 # lista întreagă, plafonul de 20 doar la afișare: altfel 20 de fișiere readuse la HEAD ascund o scriere străină
                 afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare,
-                                              start_ts=start_ts, limita=None)
+                                              start_ts=start_ts, limita=None, ale_builderului=ale_builderului)
                 afara, respins, motiv = self.judeca_afara(nid, afara, copie)
                 afara = afara[:20]
                 respins_afara = None

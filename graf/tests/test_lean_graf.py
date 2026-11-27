@@ -108,7 +108,7 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
     R.dir_lucru = lambda nid: R.dir
     nume = {"nu": "x.txt", "ds": ".DS_Store", "log": "run.log", "pyc": "mod.pyc"}
     rau = []
-    for areIesiri, start, pana, areIgnora, mt, filtru, inIesiri, ignorat, raportat, nou in cazuri("c1"):
+    for areIesiri, start, pana, areIgnora, mt, filtru, inIesiri, ignorat, raportat, nou, deBuilder in cazuri("c1"):
         c = dict(areIesiri=areIesiri, start=100_000 + 250 * start, mt=100_000 + 250 * mt, inIesiri=inIesiri,
                  pana=None if pana is None else 100_000 + 250 * pana, areIgnora=areIgnora,
                  ignorat=None if ignorat is None else 100_000 + 250 * ignorat,
@@ -125,7 +125,8 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
             ignora = {} if c["ignorat"] is None else {f: ins(c["ignorat"])}
         pana = None if c["pana"] is None else ins(c["pana"])
         try:
-            r = R.scrieri_in_afara(n, iso((c["start"] - 100_000) // 1000), pana, ignora, start_ts=ins(c["start"]))
+            r = R.scrieri_in_afara(n, iso((c["start"] - 100_000) // 1000), pana, ignora, start_ts=ins(c["start"]),
+                                   ale_builderului={f} if deBuilder else None)
         finally:
             p.unlink()
         clasa = "raportat" if r == [f] else None
@@ -145,10 +146,11 @@ def test_c2_decizia_din_nod(R, tmp_path, monkeypatch):
     for strict, copie, gitOk, startA, (_, bst, bfin, biz, _), cifre, vl in cazuri("c2"):
         afara = [f"f{i:02d}.txt" for i in range(len(cifre))]
         bits = [int(x) for x in cifre]
-        urm = {f for f, x in zip(afara, bits) if x >= 2}
-        murdare = {f: ("??" if f not in urm else " M") for f, x in zip(afara, bits) if x != 3}
+        la_start = {f for f, x in zip(afara, bits) if x >= 2}
+        diferite = {f for f, x in zip(afara, bits) if x % 2 == 0}
         c = {"copie": copie, "verdict": {"r": "respins", "p": "raportat", "i": "ignorat"}[vl]}
         R.iesiri_stricte = bool(strict)
+        R.git_start = {"a": "sha0"}
         R.noduri = {"a": {"id": "a"}, "b": {"id": "b"}}
         sb = {"izolat": bool(biz)}
         if bst:
@@ -165,10 +167,10 @@ def test_c2_decizia_din_nod(R, tmp_path, monkeypatch):
             git.rmdir()
 
         def fals(cmd, **kw):
-            if cmd[1] == "ls-files":
-                out = "".join(f"{f}\0" for f in afara if f in urm)
-            else:
-                out = "".join(f"{m} {f}\0" for f, m in murdare.items())
+            if cmd[1] == "ls-tree":
+                out = "".join(f"{f}\0" for f in afara if f in la_start)
+            else:                                                  # git diff --name-only -z <sha0>
+                out = "".join(f"{f}\0" for f in afara if f in diferite and f in la_start)
             return SimpleNamespace(returncode=0, stdout=out)
         monkeypatch.setattr(graf.subprocess, "run", fals)
         filtrat, respins = R.judeca_afara("a", afara, bool(c["copie"]))[:2]
@@ -257,3 +259,70 @@ def test_plafonul_de_20_nu_ascunde_o_scriere_straina(m):
     m.fals.builderi["a"] = b
     assert m.run() == 0
     assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["zz_strain.txt"]
+
+
+# ---- runda 3: HEAD de la pornirea nodului și fișierele builderului rescrise de verificare ----
+
+def _git(dir_, *a):
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=dir_, check=True,
+                          capture_output=True, text=True)
+
+
+def _repo(m, **fisiere):
+    _git(m.dir, "init", "-q")
+    for nume, txt in fisiere.items():
+        (m.dir / nume).write_text(txt)
+    _git(m.dir, "add", *fisiere)
+    _git(m.dir, "commit", "-q", "-m", "init")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="fără git")
+def test_fisier_strain_comis_de_builder_nu_scapa_de_garda(m):
+    """Builderul scrie `stray.py` în afara `iesiri`, apoi `git add` + `git commit`: față de HEAD-ul curent ar fi „urmărit
+    și identic”; față de HEAD-ul de la pornirea nodului nu exista, deci rămâne scriere străină."""
+    _repo(m, **{"vechi.txt": "v\n"})
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=True)
+
+    def b(ctx):
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        if ctx.nr == 1:
+            (ctx.dir / "stray.py").write_text("x = 1\n", encoding="utf-8")
+            _git(ctx.dir, "add", "stray.py")
+            _git(ctx.dir, "commit", "-q", "-m", "strain")
+        else:
+            (ctx.dir / "stray.py").unlink(missing_ok=True)
+    m.fals.builderi["a"] = b
+    assert m.run() == 0
+    assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["stray.py"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="fără git")
+def test_fisier_existent_schimbat_si_comis_ramane_raportat(m):
+    _repo(m, **{"vechi.txt": "v\n"})
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=True)
+
+    def b(ctx):
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        if ctx.nr == 1:
+            (ctx.dir / "vechi.txt").write_text("schimbat\n", encoding="utf-8")
+            _git(ctx.dir, "commit", "-q", "-a", "-m", "schimbat")
+        else:
+            _git(ctx.dir, "checkout", "-q", "HEAD~1", "--", "vechi.txt")
+    m.fals.builderi["a"] = b
+    assert m.run() == 0
+    assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["vechi.txt"]
+    assert not m.ev("scriere_in_afara_respinsa", iter=2)                  # readus la starea de la start: iese din raport
+
+
+def test_fisierul_builderului_rescris_de_verificare_ramane_al_lui(m):
+    """Builderul scrie `stray.py`, iar verificarea (`black .`, `ruff --fix`) îl rescrie: `mt >= pana` îl făcea artefact."""
+    m.scrie([nd("a", verificare="test -f a.txt && test -f stray.py && echo formatat > stray.py")],
+            izolare="niciuna", iesiri_stricte=True)
+
+    def b(ctx):
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        if ctx.nr == 1:
+            (ctx.dir / "stray.py").write_text("x=1\n", encoding="utf-8")
+    m.fals.builderi["a"] = b
+    m.run()
+    assert m.ev("scriere_in_afara_respinsa", nod="a", iter=1)[0]["fisiere"] == ["stray.py"]
