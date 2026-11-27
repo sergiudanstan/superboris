@@ -154,6 +154,26 @@ flowchart LR
 - Dacă builderul atinge un fișier protejat, runner-ul îl restaurează, respinge lucrarea și o escaladează (testat cu agentul fals `test_trisor`).
 - Criticii respectă **proporționalitatea**: blochează aprobarea doar pentru ce ar da un rezultat greșit la folosirea reală. Restul trece la observații, după APROBAT. Fără regula asta, plannerul intră în spirală de supra-inginerie: observat pe 22.11, 20+ min pentru un script de 50 de linii.
 
+## Verificare automată
+Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deterministă, în runner (nu poate fi convinsă), și una de agent, din afara builderului (cu regula criticilor: alt agent, iar altă familie doar cu `politica.critic_alt_model: false`). Codul e în `scripts/verificare.py` și `scripts/audit.py`.
+- **Verificare formală (`formal`).** Implicit la nodurile `cod` cu ieșiri Python sau JS. Se oprește pe nod cu `formal: false`, iar implicitul se oprește cu `rulare.formal: false`. După poartă, verificatorul formal (lanțul `critic`) scrie din cerințe și din `protejat` invarianții, precondițiile și postcondițiile în `_graf/formal/<nod>/proprietati.md`, apoi le codifică în `test_prop_*.py`: cu hypothesis sau z3 dacă există, altfel cu un generator stdlib cu sămânță fixă. Runner-ul le rulează împreună cu analiza statică pe care o găsește: mypy sau pyright, altfel `py_compile`; pentru JS, `node --check`. O proprietate picată respinge lucrarea, iar contraexemplul ajunge în feedback. La aprobare proprietățile se îngheață (`.inghetat/`): o proprietate relaxată e restaurată, iar lucrarea e respinsă. Ce unealtă lipsea apare în evenimentul `formal_trecut` (`lipsa`). `graf.py formal <graf.yaml> <nod>` face aceeași verificare.
+- **Mutanți (`mutanti`).** Implicit la nodurile `teste_*` și la nodurile `cod` cu teste în `iesiri`, dacă au `verificare`. Runner-ul schimbă câte un operator în ieșirile de cod ale nodului și ale strămoșilor lui: `+`/`-`, `<`/`<=`, `==`/`!=`, `and`/`or`, `True`/`False`, un `return` scos, o constantă +1. Apoi rulează verificarea nodului pe fiecare mutant, în paralel, în copii temporare. Sub `mutanti: {prag: 0.8, max: 40}`, nodul e respins cu lista supraviețuitorilor (fișier:linie, mutația). `fisiere: [...]` alege explicit codul mutat. `graf.py mutanti <graf.yaml> <nod>`.
+- **Auditul deciziilor.** La final, `_graf/audit.json` și `audit.md` cuprind, în ordine cronologică:
+  - fiecare decizie de rutare, cu motivul ei: poziția în lanț, agenții săriți și de ce, preluarea de către Claude, escaladarea, predarea;
+  - fiecare poartă: comanda, codul de ieșire, durata și sha256 al ieșirilor;
+  - fiecare verdict de critic, cu fișierul lui;
+  - diff-urile de plan ale Meta-Agentului;
+  - aprobările umane;
+  - regulile aplicate.
+
+  `graf.py audit <graf.yaml>` iese cu 1 dacă un nod aprobat nu are start, poartă trecută, critic aprobat sau `critic: 0`, aprobare cu hash-uri, ori dacă un fișier s-a schimbat după aprobare. Un nod din aval poate rescrie un fișier doar dacă îl declară în `iesiri`. **Rularea iese cu 0 doar cu un audit complet.** Auditorul (lanțul `judecata`, alt agent decât builderii; `rulare.auditor: false` îl oprește) citește `audit.md` și scrie anomaliile în `raspunsuri/_audit.md`. Anomaliile apar în retro, dar nu blochează rularea.
+- **Responsabilitate.** `_graf/responsabilitate.md` și `.json` conțin, pentru fiecare livrabil:
+  - sha256;
+  - cine l-a produs: agentul, modelul, furnizorul și plata;
+  - cerințele acoperite (`cerinte: [R1, R2]` pe nod, sau id-urile `R<n>` din brief) și dovezile.
+
+  Documentul mai conține licențele dependențelor declarate (necunoscută = semnalată), scanerul de secrete, semnalele GDPR (e-mail, telefon, CNP valid; euristic, nimic nu pleacă din mașină) și declarația de conținut generat de AI (AI Act art. 50). Criticul de sistem îl verifică. `graf.py semneaza <graf.yaml> "<nume sau rol>"` înregistrează acceptarea umană: cine, când și hash-urile acceptate. **Înainte să predai utilizatorului un rezultat de rulare ca livrat, `graf.py responsabilitate <graf.yaml>` trebuie să iasă cu 0**: audit complet și o semnătură care acoperă fișierele de acum. Semnătura o dă omul, nu tu. Responsabilitatea pentru livrare rămâne a omului care semnează.
+
 ## REGULA DE PREDARE (tokeni epuizați), obligatorie
 - Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut”: 90 s fără să fi fost văzut lucrând (sarcina nu se retrimite niciodată, ca în skill-ul oficial herdr) sau idle fără fișierul gata după un singur ghiont. Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
 - Agentul e marcat epuizat în `stare_agenti.json` până la ora de reset citită din mesaj (implicit 5 h). **Preia imediat Claude** (secțiunea `preluare` din `agenti.yaml`, hotărâtă de utilizator pe 26.11.2026): Sonnet, apoi Opus; la judecată, planner și analiză, Opus întâi; la Meta-Agent, Opus effort xhigh, apoi Opus. Preia și la nodurile cu `doar: true` (eveniment `preluare_in_afara_listei`). Un critic e alt agent decât builderul (din altă familie doar cu `politica.critic_alt_model: false`); dacă ambii Claude sunt epuizați sau ocupați, preia primul agent disponibil din lanț. Preluarea e tot într-un tab nou, cu `log/<nod>.preluare.N.md` (fișierele modificate, ultimele 80 de linii, „continuă, nu reîncepe”).
@@ -168,8 +188,8 @@ flowchart LR
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
   - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, prin panou (herdr nu are kind `vibe`). agy pornește prin `herdr agent start`, ca ceilalți.
 - `stare_agenti.json`, `modele_descoperite.json`, `echipe.json` (taburile de echipă deschise de runner): scrise de runner (nu intră în git).
-- `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
-- O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json` și `retro.md`.
+- `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `brief_formal`, `brief_audit`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
+- O rulare stă în `~/Downloads/<sarcina>/` (rezultatul) și `_graf/`: `graf.yaml`, `plan_efectiv.yaml`, `analiza/` (rapoartele, `ANALIZA.md`, `decizii.md` și rularea analizei), `briefs/`, `gata/`, `raspunsuri/`, `log/` (`evenimente.jsonl`, `dialog.md`, `preluare`), `stare.json`, `retro.md`, `formal/<nod>/` (proprietățile), `audit.md`/`.json`, `responsabilitate.md`/`.json` și `semnaturi.json`.
 - Fiecare încercare a unui nod are numărul ei în numele fișierelor (`teste.3.md`, `teste.critic0.3.md`): istoria nu se suprascrie la reluare.
 - `tests/` (în repo): rulări întregi cu herdr fals, fără cotă. `uv run --no-project --with pytest --with pyyaml python -B -m pytest` din `~/code/superboris` (fără uv: `python3 -m pytest -q`, cu PyYAML și pytest). Orice schimbare în `graf.py` vine cu testul ei.
 
