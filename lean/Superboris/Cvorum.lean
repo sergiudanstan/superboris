@@ -41,6 +41,20 @@ theorem nrAprobate_toate {deps : List Stare} (h : ∀ d ∈ deps, d = .aprobat) 
   intro d hd
   simp [h d hd]
 
+/-- Specificația lui `PENDING`: exact stările în care un nod nu s-a încheiat. Fixează tabelul generat din cod: dacă
+`PENDING` se schimbă în graf.py, teorema pică și schimbarea trebuie asumată aici. -/
+theorem pending_spec (d : Stare) : pending d = true ↔ d = .asteapta ∨ d = .ruleaza ∨ d = .coordonare := by
+  cases d <;> simp [pending]
+
+theorem nrAprobate_eq_length_iff : ∀ (deps : List Stare),
+    nrAprobate deps = deps.length ↔ ∀ d ∈ deps, d = .aprobat
+  | [] => by simp [nrAprobate]
+  | a :: rs => by
+    have ih := nrAprobate_eq_length_iff rs
+    have hle : (rs.filter (· == Stare.aprobat)).length ≤ rs.length := List.length_filter_le _ _
+    unfold nrAprobate at ih ⊢
+    cases a <;> simp [ih] <;> omega
+
 /-- **Cu cvorum, un nod nu pornește cât o dependență e încă în lucru** (`asteapta`, `ruleaza`, `coordonare`):
 sinteza unei analize nu începe înaintea ultimei lentile. -/
 theorem cvorum_nu_porneste_inainte (deps : List Stare) (k : Nat) (h : decizie deps (some k) = .porneste) :
@@ -96,6 +110,56 @@ theorem fara_cvorum_porneste_doar_cu_toate (deps : List Stare) (h : decizie deps
 theorem fara_cvorum_porneste_cu_toate (deps : List Stare) (h : ∀ d ∈ deps, d = .aprobat) :
     decizie deps none = .porneste := by
   simp [decizie, nrAprobate_toate h]
+
+/-- **Fără cvorum, un nod se blochează exact când o dependență a eșuat sau e blocată.** -/
+theorem fara_cvorum_blocheaza_iff (deps : List Stare) :
+    decizie deps none = .blocheaza ↔ ∃ d ∈ deps, d = .esuat ∨ d = .blocat := by
+  constructor
+  · intro h
+    simp only [decizie] at h
+    split at h
+    · cases h
+    · split at h
+      · rename_i hany
+        obtain ⟨d, hd, h2⟩ := List.any_eq_true.mp hany
+        exact ⟨d, hd, by simpa using h2⟩
+      · cases h
+  · rintro ⟨d, hd, h2⟩
+    have hnot : nrAprobate deps ≠ deps.length := by
+      intro heq
+      have := (nrAprobate_eq_length_iff deps).mp heq d hd
+      rcases h2 with rfl | rfl <;> cases this
+    have hany : deps.any (fun d => d == .esuat || d == .blocat) = true :=
+      List.any_eq_true.mpr ⟨d, hd, by rcases h2 with rfl | rfl <;> rfl⟩
+    simp [decizie, hnot, hany]
+
+/-- **Un nod așteaptă doar dacă o dependență e încă în lucru**, cu sau fără cvorum: dispecerul nu ține pe loc un nod
+ale cărui dependențe s-au încheiat toate (îl pornește sau îl blochează). -/
+theorem asteapta_doar_cu_dependente_in_lucru (deps : List Stare) (k : Option Nat)
+    (h : decizie deps k = .asteapta) : ∃ d ∈ deps, pending d = true := by
+  cases k with
+  | some k =>
+    simp only [decizie] at h
+    split at h
+    · rename_i hany
+      exact List.any_eq_true.mp hany
+    · split at h <;> cases h
+  | none =>
+    simp only [decizie] at h
+    split at h
+    · cases h
+    · rename_i hnot
+      split at h
+      · cases h
+      · rename_i hany
+        have : ¬ ∀ d ∈ deps, d = .aprobat := fun hall => hnot ((nrAprobate_eq_length_iff deps).mpr hall)
+        obtain ⟨d, hd, hne⟩ : ∃ d ∈ deps, d ≠ .aprobat :=
+          Decidable.byContradiction fun hc =>
+            this (fun d hd => Decidable.byContradiction fun hx => hc ⟨d, hd, hx⟩)
+        refine ⟨d, hd, ?_⟩
+        have hfe : ¬ (d = .esuat ∨ d = .blocat) := fun hx =>
+          hany (List.any_eq_true.mpr ⟨d, hd, by rcases hx with rfl | rfl <;> rfl⟩)
+        cases d <;> simp_all [pending]
 
 /-- Consecvență prin construcție, nu o teoremă cu conținut: `liber` e definit din `decizie`. Garanția reală, că
 `deblocheaza` și dispecerul chiar folosesc aceeași funcție, o păzește testul pe sursă din tests/test_lean.py. -/

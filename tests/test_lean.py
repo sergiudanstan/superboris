@@ -13,6 +13,7 @@ Cu `lake` în PATH (altfel sărite, de exemplu în CI):
 """
 import ast
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -29,9 +30,19 @@ sys.path.insert(0, str(GRAF_PY.parent))
 import graf  # noqa: E402
 
 LAKE = shutil.which("lake")
-cere_lean = pytest.mark.skipif(LAKE is None, reason="Lean (lake) nu e instalat")
+
+
+def toolchain_instalat():
+    """Toolchain-ul din lean/lean-toolchain e deja instalat: altfel `lake` ar încerca să-l descarce în test."""
+    nume = (LEAN / "lean-toolchain").read_text(encoding="utf-8").strip().replace("/", "--").replace(":", "---")
+    elan = Path(os.environ.get("ELAN_HOME", Path.home() / ".elan"))
+    return (elan / "toolchains" / nume).is_dir()
+
+
+cere_lean = pytest.mark.skipif(LAKE is None or not toolchain_instalat(),
+                               reason="Lean (lake și toolchain-ul din lean-toolchain) nu e instalat")
 AXIOME_PERMISE = {"propext", "Quot.sound"}
-TEOREME_CHEIE = 15  # câte `#print axioms` are lean/Superboris/Axiome.lean
+TEOREME_CHEIE = 19  # câte `#print axioms` are lean/Superboris/Axiome.lean
 
 
 # ---------- fără Lean ----------
@@ -62,12 +73,14 @@ def apeluri_decizie(sursa):
         return isinstance(x, ast.Call) and getattr(x.func, "id", None) == "decizie_dependente"
 
     def foloseste(m):
-        for x in ast.walk(m):
-            if isinstance(x, ast.Assign) and e_apel(x.value):
-                return True
-            if isinstance(x, ast.Compare) and (e_apel(x.left) or any(e_apel(c) for c in x.comparators)):
-                return True
-        return False
+        noduri = list(ast.walk(m))
+        if any(isinstance(x, ast.Compare) and (e_apel(x.left) or any(e_apel(c) for c in x.comparators))
+               for x in noduri):
+            return True  # `decizie_dependente(...) != "blocheaza"`
+        variabile = {t.id for x in noduri if isinstance(x, ast.Assign) and e_apel(x.value)
+                     for t in x.targets if isinstance(t, ast.Name)}
+        # `decizie = decizie_dependente(...)`, apoi `decizie` chiar comparată
+        return any(isinstance(x, ast.Compare) and isinstance(x.left, ast.Name) and x.left.id in variabile for x in noduri)
     return {m.name for m in clasa.body if isinstance(m, ast.FunctionDef) and foloseste(m)}
 
 
@@ -83,6 +96,8 @@ def test_garda_vede_un_dispecer_care_ocoleste_functia():
     assert "run_o_data" not in apeluri_decizie(stricat)
     ignorat = sursa.replace(apel, 'decizie_dependente(deps, k)\n                    decizie = "porneste"')
     assert "run_o_data" not in apeluri_decizie(ignorat)  # apelul al cărui rezultat e ignorat nu ajunge
+    nefolosit = sursa.replace(apel, 'rezultat = decizie_dependente(deps, k)\n                    decizie = "porneste"')
+    assert "run_o_data" not in apeluri_decizie(nefolosit)  # atribuit unei variabile pe care nu o compară nimeni
 
 
 # ---------- cu Lean ----------
@@ -151,11 +166,14 @@ PERTURBARI = [
      "  | p, r :: rs => lantDela H (H r) rs"),                             # verificarea care uită de `prev`
     ("Jurnal", "Jurnal.lean", "  lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h",
      "  lantValid H zero l && decide (n ≤ l.length)"),                     # ancora care nu mai compară hash-ul
+    ("Cvorum", "Generat.lean", "  | .ruleaza => true", "  | .ruleaza => false"),  # `ruleaza` scos din PENDING
+    ("Cvorum", "Cvorum.lean", "    else if deps.any (fun d => d == .esuat || d == .blocat) then .blocheaza\n    else .asteapta",
+     "    else if deps.any (fun d => d == .esuat || d == .blocat) then .asteapta\n    else .blocheaza"),  # fără cvorum, inversat
 ]
 
 
 @cere_lean
-@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=["Tranzitii", "Cvorum", "Jurnal-prev", "Jurnal-ancora"])
+@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=["Tranzitii", "Cvorum", "Jurnal-prev", "Jurnal-ancora", "Pending", "Fara-cvorum"])
 def test_perturbarea_modelului_strica_demonstratia(tmp_path, modul, fisier, vechi, nou):
     copie = tmp_path / "lean"
     shutil.copytree(LEAN, copie, ignore=shutil.ignore_patterns(".lake"))

@@ -15,10 +15,12 @@ Asked by the user: verify the runner's deterministic logic with Lean.
   accepts, a node reaches `aprobat` only after passing through `ruleaza` since its last `asteapta`; with `cvorum`, a
   node never starts while a dependency is still pending, starts when all are approved, and is blocked only when the
   quorum can no longer be reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes
-  `verifica_lant`, any modified line but the last breaks the chain, and the anchor `(n, h)` catches every line up to
+  `verifica_lant`, any single modified line but the last breaks the chain, and the anchor `(n, h)` catches every line up to
   the n-th. Proven limits: the last line without the anchor, and lines written after the last save. The hash is not
   assumed injective (no real hash is); each theorem needs only that the new line does not collide with the replaced
-  one. The 15 key theorems use at most the `propext` and `Quot.sound` axioms.
+  one. Spec theorems pin the generated `TRANZITII` and `PENDING` tables; without `cvorum`, a node is blocked exactly
+  when a dependency failed or is blocked, and with or without it a node waits only while a dependency is pending. The 19
+  key theorems use at most the `propext` and `Quot.sound` axioms.
 - The model is tied to the code four ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
   into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a source check requires the dispatcher and
   `deblocheaza` to call `decizie_dependente`; a differential test compares the Lean model with `Rulare.trece` and

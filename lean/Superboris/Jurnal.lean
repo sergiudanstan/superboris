@@ -74,8 +74,9 @@ theorem lantDela_set (H : Rand α β → β) :
       right
       exact ih (H a) j r' (by simp at hi; omega) hrest (by simpa using hne)
 
-/-- **Orice rând modificat, în afară de ultimul, e prins:** dacă jurnalul trecea verificarea și un rând care nu e
-ultimul e înlocuit cu unul care nu are același hash, verificarea pică. -/
+/-- **Un rând modificat singur, în afară de ultimul, e prins:** dacă jurnalul trecea verificarea și un rând care nu e
+ultimul e înlocuit cu unul care nu are același hash, iar restul jurnalului rămâne neatins, verificarea pică. Cine
+rescrie și rândurile următoare (recalculând fiecare `prev`) nu e acoperit: hash-ul nu are cheie. -/
 theorem modificare_prinsa (H : Rand α β → β) (zero : β) (l : List (Rand α β))
     (i : Nat) (r' : Rand α β) (hi : i + 1 < l.length) (hv : lantValid H zero l = true) (hcol : H r' ≠ H l[i]) :
     lantValid H zero (l.set i r') = false :=

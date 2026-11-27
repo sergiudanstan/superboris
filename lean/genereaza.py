@@ -16,9 +16,13 @@ IESIRE = Path(__file__).resolve().parent / "Superboris" / "Generat.lean"
 def tabele():
     valori = {}
     for nod in ast.parse(GRAF.read_text(encoding="utf-8")).body:
-        if isinstance(nod, ast.Assign) and len(nod.targets) == 1 and isinstance(nod.targets[0], ast.Name) \
-                and nod.targets[0].id in ("TRANZITII", "PENDING"):
-            valori[nod.targets[0].id] = ast.literal_eval(nod.value)
+        tinta = nod.targets[0] if isinstance(nod, ast.Assign) and len(nod.targets) == 1 else \
+            nod.target if isinstance(nod, ast.AnnAssign) and nod.value is not None else None
+        if isinstance(tinta, ast.Name) and tinta.id in ("TRANZITII", "PENDING"):
+            valori[tinta.id] = ast.literal_eval(nod.value)
+    lipsa = [n for n in ("TRANZITII", "PENDING") if n not in valori]
+    if lipsa:
+        sys.exit(f"genereaza.py: nu găsesc {', '.join(lipsa)} ca atribuire la nivelul modulului în {GRAF}")
     return valori["TRANZITII"], valori["PENDING"]
 
 
