@@ -36,7 +36,8 @@ FEL = {
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
     "formal_scris": "verificare", "formal_fara_agent": "verificare", "formal_dezghetat": "verificare",
-    "mutanti_sariti": "verificare", "mutanti_fara_cod": "verificare", "audit_eroare": "esec",
+    "mutanti_sariti": "verificare", "mutanti_fara_cod": "verificare", "formal_fara_proprietati": "verificare",
+    "audit_eroare": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
@@ -191,6 +192,13 @@ def construieste(R):
             for rel, h in (iesiri or {}).items():
                 if rel not in ultim or ultim[rel][0] < k:
                     ultim[rel] = (k, h, nid, vechi)
+        # un strat de verificare care nu a judecat nimic la iterația aprobată nu e o problemă, dar omul care semnează
+        # trebuie să-l vadă
+        for strat in ("formal_", "mutanti_"):  # ultimul rezultat al stratului înaintea aprobării
+            e = next((e for e in reversed(inainte) if e["nod"] == nid and e["ev"].startswith(strat)
+                      and e["ev"] not in ("formal_scris", "formal_inghetat", "formal_dezghetat")), None)
+            if idx and e and e["ev"] in ("formal_fara_proprietati", "formal_fara_agent", "mutanti_sariti"):
+                avertismente.append(f"`{nid}`: {e['ev'].replace('_', ' ')}" + (f" ({e['motiv']})" if e.get("motiv") else ""))
         if lipsa and idx and k < granita:
             avertismente.append(f"`{nid}`: aprobat dinainte de audit (lipsește {', '.join(lipsa)})")
             lipsa = []

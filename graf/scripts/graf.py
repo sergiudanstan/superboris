@@ -2964,7 +2964,8 @@ class Rulare:
                 t0 = verificare.time.perf_counter()  # ceasul real: în teste `time` din acest modul e virtual
                 ok, out = self.verifica(n)
                 durata = round(verificare.time.perf_counter() - t0, 2)
-                cod_iesire = re.search(r"\(exit (-?\d+)\)", out)
+                cap = f"Comanda: `{n.get('verificare')}` (exit "  # după comandă: ea poate conține „(exit 1)”
+                cod_iesire = re.match(r"(-?\d+)\)", out[len(cap):]) if out.startswith(cap) else None
                 self.log(nid, "poarta", ok=ok, comanda=n.get("verificare"), durata=durata, iter=it,
                          exit=int(cod_iesire[1]) if cod_iesire else (0 if ok else None),
                          iesiri=audit.hash_iesiri(self, n, self.dir_lucru(nid)))
@@ -3230,7 +3231,7 @@ class Rulare:
                         raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
-                    if {"brief", "iesiri", "cerinte"} & set(campuri):  # cerințe noi: proprietățile vechi nu mai țin
+                    if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):  # cerințe noi: proprietățile vechi nu mai țin
                         dezghetate.add(x)
                 elif act in ("adauga", "imparte"):
                     lista = a.get("noduri") or []
@@ -3239,6 +3240,8 @@ class Rulare:
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
                         n.setdefault("depinde_de", [])
                         tot[n["id"]] = n
+                        if n["id"] in self.noduri:  # șters și readăugat: proprietățile vechi nu sunt ale lui
+                            dezghetate.add(n["id"])
                         noi.append(n)
                     if act == "imparte":
                         if x not in tot:
@@ -3248,7 +3251,7 @@ class Rulare:
                         tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
                         tot[x].update(campuri)
                         resetate.add(x)
-                        if {"brief", "iesiri", "cerinte"} & set(campuri):
+                        if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):
                             dezghetate.add(x)
                 elif act == "sterge":
                     if any(x in n.get("depinde_de", []) for i, n in tot.items() if i != x) or st.get(x, {}).get("status") \
