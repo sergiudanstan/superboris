@@ -136,3 +136,11 @@ def test_nodul_reprogramat_de_meta_pierde_marcajul_de_aprobare(m, monkeypatch):
     R.nod("a")                                                       # aprobat → Meta îl reia → rămâne „asteapta”
     assert R.stare["noduri"]["a"]["status"] == "asteapta"
     assert "aprobat_in_asteptare" not in R.stare["noduri"]["a"]       # altfel un resume l-ar da drept aprobat
+
+
+def test_aceeasi_propunere_nu_se_scrie_de_doua_ori(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    R.regula_meta("builder", R1, "b")                              # înainte: apărea de două ori în reguli_propuse.md
+    assert (m.gd / "reguli_propuse.md").read_text(encoding="utf-8").count(R1) == 1
