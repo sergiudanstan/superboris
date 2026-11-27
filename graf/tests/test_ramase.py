@@ -39,7 +39,7 @@ def _curent_langa_vecin(m, stari, iesire, protejat, fisier="out/b.txt", vecin_st
     noduri = [nd("curent", dep=["vecin"] if vecin_stramos else None, iesiri=["c.txt"], protejat=protejat, verificare="test -f c.txt",
                  critic=0, max_iter=2),
               nd("vecin", iesiri=[iesire])]
-    m.scrie(noduri)
+    m.scrie(noduri, izolare="niciuna")  # ocrotirea din `restaureaza` e a nodurilor care lucrează în același folder
     R = graf.Rulare(m.gfile, descopera=False)
     R.formeaza_echipa()
     for i, stare in stari.items():
@@ -451,12 +451,17 @@ def test_r5_doar_fisiere_declarate_nu_raporteaza_nimic(m):
     assert "Fișiere modificate în timpul nodului" not in m.brief("a.critic0.1.md")
 
 
-def test_r5_fisierul_declarat_al_unui_nod_paralel_nu_apare(m):
+@pytest.mark.parametrize("izolare, raportate", [
+    ("niciuna", ["stray.txt"]),
+    # în copia lui scrie doar `a`: fișierul lui `b` scris de `a` nu ajunge în rulare, deci se raportează
+    ("auto", ["b.txt", "stray.txt"]),
+])
+def test_r5_fisierul_declarat_al_unui_nod_paralel_nu_apare(m, izolare, raportate):
     m.fals.builderi["a"] = _scrie_extra("b.txt", "stray.txt")
     m.scrie([nd("a", iesiri=["a.txt"], verificare="test -f a.txt", critic=1),
-             nd("b", iesiri=["b.txt"], verificare="test -f b.txt", critic=0)])
+             nd("b", iesiri=["b.txt"], verificare="test -f b.txt", critic=0)], izolare=izolare)
     assert m.run() == 0
-    assert [e["fisiere"] for e in m.ev("scriere_in_afara_iesirilor", nod="a")] == [["stray.txt"]]
+    assert [e["fisiere"] for e in m.ev("scriere_in_afara_iesirilor", nod="a")] == [raportate]
 
 
 def test_r5_nodul_fara_iesiri_nu_raporteaza(m):
