@@ -65,7 +65,8 @@ def test_ce_cere_aprobare(m):
     cere = R.actiuni_peste_plan
     assert not cere([{"actiune": "reia", "nod": "a"}])
     assert not cere([{"actiune": "reia", "nod": "a", "verificare": "test -f a.txt", "agenti": ["slab"]}])  # nimic nou
-    assert not cere([{"actiune": "sterge", "nod": "b"}, {"actiune": "continua"}])
+    assert cere([{"actiune": "sterge", "nod": "b"}])                          # un nod din plan nu se șterge fără om
+    assert not cere([{"actiune": "sterge", "nod": "zzz"}, {"actiune": "continua"}])
     assert cere([{"actiune": "adauga", "noduri": [dict(C)]}])
     assert cere([{"actiune": "modifica", "nod": "b", "verificare": "true"}])
     assert cere([{"actiune": "reia", "nod": "a", "iesiri": ["a.txt", "x.txt"]}])

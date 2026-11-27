@@ -86,6 +86,7 @@ def actiune_py(j, nume):
         a["noduri"] = []
     if cod == "s":
         a["rol"] = ["builder", "critic", "planner", "analist", "inexistent"][min(j["ro"], 4)]
+        a["regula"] = {0: "", 9: DP}.get(j["rg"], f"regula {j['rg']}")
     if cod == "u":
         a["tip"] = ROLURI[j["T"]] if j["T"] < len(ROLURI) else "inexistent"
         a["ordine"] = [nume[i] for i in j["O"]]
@@ -111,6 +112,10 @@ def motiv_lean(m, nume):
         return f"esc:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: depinde_de scoase", m)):
         return f"dep:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: nod din plan șters", m)):
+        return f"sterge:{r[1]}"
+    if (r := re.fullmatch(r"sablon `(\w+)`: regulă scrisă direct în graf/templates", m)):
+        return f"sablon:{['builder', 'critic', 'planner', 'analist'].index(r[1]) if r[1] != 'inexistent' else 4}"
     if (r := re.fullmatch(r"rutare `(\w+)`: agenți noi (.*)", m)):
         return f"rutare:{ROLURI.index(r[1]) if r[1] in ROLURI else len(ROLURI)}:" + ",".join(str(nume.index(g)) for g in r[2].split(", "))
     raise AssertionError(f"motiv necunoscut: {m!r}")
@@ -155,6 +160,7 @@ def test_actiuni_peste_plan_ca_in_lean(rulare):
         R.aprobare_meta = c.get("am", True)
         R.stare["plan_autorizat"] = None if c.get("pn") else {f"n{n['i']}": nod_py(n, nume, cu_id=False) for n in c["p"]}
         R.stare["agenti_autorizati"] = [nume[g] for g in c.get("x", [])]
+        R.max_reguli_meta, R.stare["reguli_meta"] = (1, []) if c.get("dr") else (0, [])
         R.sa["_rutare_meta"] = lanturi(c, v, nume)
         actiuni = [actiune_py(a, nume) for a in c["a"]]
         motive = [motiv_lean(x, nume) for x in R.actiuni_peste_plan(actiuni)]
@@ -388,3 +394,51 @@ def test_fragmentul_plannerului_cu_date_personale_e_respins_cu_mesaj(m):
     mesaj = R.adauga_graf_nou("plan")
     assert mesaj and "date personale" in mesaj and "brief-ul nodului `c`" in mesaj
     assert "c" not in R.noduri and "c" not in R.stare["noduri"]
+
+
+# ---- `sterge` și `sablon` sub gardă ------------------------------------------------------------------------------
+
+
+def test_sterge_pe_nod_din_plan_cere_aprobare(m):
+    """Meta nu poate scoate fără om un nod din planul aprobat (de ex. cel cu testul de acceptare); un nod care nu e în
+    plan (adăugat de Meta) se poate șterge liber, iar `adauga` cere oricum."""
+    R = _rulare_cu_plan(m, [NA, NB])
+    cere = R.actiuni_peste_plan
+    assert cere([{"actiune": "sterge", "nod": "b"}]) == ["`b`: nod din plan șters"]
+    assert cere([{"actiune": "sterge", "nod": "zzz"}]) == []
+    assert cere([{"actiune": "adauga", "noduri": [{"id": "c", "brief": "c"}]}, {"actiune": "sterge", "nod": "c"}]) \
+        == ["nod nou `c`"]
+
+
+def test_aprobarea_unui_sterge_scoate_nodul_si_din_planul_autorizat(m):
+    R = _rulare_cu_plan(m, [NA, NB])
+    R.stare["noduri"] = {i: {"status": "asteapta", "iter": 0, "agenti": []} for i in R.noduri}
+    R.stare["meta_in_asteptare"] = {"k": 1, "nod": None, "declansator": "t", "motive": ["x"], "decizie": "aprobat",
+                                    "actiuni": [{"actiune": "sterge", "nod": "b"}]}
+    R.rezolva_meta_asteptata()
+    assert "b" not in R.noduri and "b" not in R.stare["plan_autorizat"] and "a" in R.stare["plan_autorizat"]
+
+
+def test_sablon_cu_scriere_directa_cere_aprobare(m):
+    """Regula scrisă în `graf/templates` (max_reguli_meta > 0, doza neepuizată) cere aprobare; ce merge doar în
+    `reguli_propuse.md` (doza 0 sau epuizată) și regula goală rămân libere."""
+    R = _rulare_cu_plan(m, [NA])
+    sablon = [{"actiune": "sablon", "rol": "builder", "regula": "Scrie teste."}]
+    R.max_reguli_meta = 0
+    assert R.actiuni_peste_plan(sablon) == []
+    R.max_reguli_meta = 1
+    assert R.actiuni_peste_plan(sablon) == ["sablon `builder`: regulă scrisă direct în graf/templates"]
+    assert R.actiuni_peste_plan([{"actiune": "sablon", "rol": "builder", "regula": "  "}]) == []
+    R.stare["reguli_meta"] = [{"rol": "critic", "regula": "x"}]          # doza e epuizată
+    assert R.actiuni_peste_plan(sablon) == []
+
+
+@pytest.mark.parametrize("permis", [False, True])
+def test_regula_sablon_cu_date_personale(m, permis):
+    R = _rulare_simpla(m, **({"permite_date_personale": True} if permis else {}))
+    act = {"actiune": "sablon", "rol": "builder", "regula": DP}
+    if permis:
+        R.aplica_meta([act], None)
+    else:
+        with pytest.raises(ValueError, match="date personale"):
+            R.aplica_meta([act], None)
