@@ -57,6 +57,9 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
   by a prefix with bounded repeats (20 000 spaces: 3 ms). The security list covers the six categories of the critic
   brief (`shell=True`, XSS, TLS, privileges, unpinned packages, data sent out, disabled checks), and `~~~` fences
   are stripped too. A new problem on the same files can still reach the threshold; the judge sees both texts.
+- Fifth review round: a judge's `APROBAT` overrules the objection only with `OBIECȚIA: NEÎNTEMEIATĂ` (without the
+  label the objection stays), and a security objection that skips the second opinion is logged as
+  `obiectie_repetata` with `a_doua_opinie: false`.
 
 ## [0.2.35] - 2026-11-27
 

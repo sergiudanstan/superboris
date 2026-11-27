@@ -381,7 +381,7 @@ def test_obiectie_de_securitate_nu_primeste_a_doua_opinie(m):
     m.fals.critici["a"] = [SECURITATE_1, SECURITATE_2]
     m.scrie([nd("a", max_iter=4)])
     m.run()
-    assert m.ev("obiectie_repetata") == [] and opinii(m) == []
+    assert m.ev("a_doua_opinie") == [] and opinii(m) == []
 
 
 def test_obiectie_eticheta_dupa_lista_de_verificare_si_cu_bold(m):
@@ -446,3 +446,24 @@ def test_obiectie_blocurile_cu_tilde_sunt_scoase_din_brief(m):
     m.run()
     (b,) = opinii(m)
     assert not any(l.strip().startswith("~~~") for l in m.brief(b).splitlines())
+
+
+# ---------- revizia PR #51, runda 5 ----------
+def test_obiectie_aprobat_fara_eticheta_nu_deschide_poarta(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["APROBAT\n- arată bine\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (o,) = m.ev("a_doua_opinie", nod="a")
+    assert o["verdict"] == "modificari" and "fără etichetă" in o["motiv"]
+    assert m.stare()["noduri"]["a"]["iter"] >= 3
+
+
+def test_obiectie_de_securitate_ocolita_lasa_urma_in_jurnal(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [SECURITATE_1, SECURITATE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (e,) = m.ev("obiectie_repetata", nod="a")
+    assert e["a_doua_opinie"] is False and "securitate" in e["motiv"] and opinii(m) == []

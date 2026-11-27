@@ -96,7 +96,8 @@ class HerdrFals:
         self.prompturi = []   # (agent, fel, nod, numele briefului)
         self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT;
                               # cheia "<nod>.critic<k>" dă răspunsurile unui singur loc de critic (critici paraleli)
-        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT;
+        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT cu
+                              # OBIECȚIA: NEÎNTEMEIATĂ;
                               # None = agentul termină fără să scrie răspunsul
         self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
@@ -313,7 +314,7 @@ class HerdrFals:
             return lista.pop(0) if lista else "APROBAT\n"
         if fel == "opinie":
             lista = self.opinii.get(nod, [])
-            return lista.pop(0) if lista else "APROBAT\n"
+            return lista.pop(0) if lista else "APROBAT\nOBIECȚIA: NEÎNTEMEIATĂ\n"
         if fel == "sistem":
             return self.sistem.pop(0) if self.sistem else "APROBAT\n"
         if fel == "meta":
