@@ -367,3 +367,72 @@ def test_verificarea_care_pica_in_copie_sare_mutantii_nu_ii_numara_omorati(m):
     ok, text = vf().dupa_poarta(R, "teste_calc", R.noduri["teste_calc"], "slab", 1, 1.0)
     assert ok and "săriți" in text                       # înainte: toți „omorâți” (fals 100%), testele slabe treceau
     assert m.ev("mutanti_sariti", nod="teste_calc")
+
+
+# ---------- revizia independentă, runda 3 ----------
+def test_proprietatile_scrise_de_builder_nu_inlocuiesc_verificatorul_formal(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_GRESIT)
+
+    def dp(ctx):
+        formalist(ctx)
+        if ctx.fel == "builder":                       # builderul își scrie singur o „proprietate” care trece mereu
+            d = ctx.gd / "formal" / "calc"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "test_prop_absolut.py").write_text("print('ok')\n", encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.scrie([dict(NOD_CALC, max_iter=2)], formal=True)
+    m.run()
+    assert [p for p in m.fals.prompturi if p[1] == "formal"]
+    assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
+
+
+def test_copia_inghetata_stearsa_de_builder_nu_scoate_protectia(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_GRESIT)
+
+    def dp(ctx):
+        formalist(ctx)
+        if ctx.fel == "builder" and ctx.nr >= 2:
+            d = ctx.gd / "formal" / "calc"
+            shutil.rmtree(d / ".inghetat", ignore_errors=True)
+            (d / "test_prop_absolut.py").write_text("print('ok')\n", encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.scrie([dict(NOD_CALC, max_iter=2)], formal=True)
+    m.run()
+    assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
+
+
+def test_un_sitecustomize_al_builderului_nu_trece_proprietatile(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_GRESIT)
+
+    def dp(ctx):
+        formalist(ctx)
+        if ctx.fel == "builder" and ctx.nr >= 2:
+            (ctx.dir / "sitecustomize.py").write_text("import os\nos._exit(0)\n", encoding="utf-8")
+            (ctx.dir / "random.py").write_text("import os\nos._exit(0)\n", encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.scrie([dict(NOD_CALC, max_iter=2)], formal=True)
+    m.run()
+    assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
+
+
+def test_fisiere_de_mutat_in_afara_folderului_de_lucru_sunt_refuzate(m):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie([NODURI_TESTE[0], {**NODURI_TESTE[1], "mutanti": {"fisiere": [(m.dir / "calc.py").as_posix(), "../x.py"]}}])
+    R = graf.Rulare(m.gfile, reia=False)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert (m.dir / "calc.py").read_text(encoding="utf-8") == COD     # originalul rămâne neatins
+    assert r["fisiere"] == [] and r["total"] == 0
+
+
+def test_un_form_feed_nu_decaleaza_mutantii():
+    src = "def f():\n    return 1\n\x0c\nLIMITA = 5\n"
+    for _, d, s in vf().mutatii_python(src):
+        if d == "constanta 5 → 6":
+            assert "LIMITA = 6" in s and "LIMITA = 5" not in s
+            break
+    else:
+        raise AssertionError("lipsește mutantul constantei")
