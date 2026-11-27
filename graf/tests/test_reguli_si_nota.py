@@ -220,3 +220,36 @@ def test_regula_neinscrisa_nu_e_numarata_ca_propusa(m, monkeypatch):
     R.regula_meta("builder", R1, "a")
     assert not R.stare.get("reguli_amanate")                          # înainte: numărată, deși nu e în fișier
     assert R.stare.get("reguli_neinscrise")
+
+
+def test_lacatul_care_nu_se_poate_crea_deloc_se_opreste_la_timeout(m, monkeypatch, tmp_path):
+    """Revizia PR #42: cu PermissionError permanent și fișierul inexistent, `stat` dădea FileNotFoundError, iar
+    `continue` sărea peste timeout și somn: buclă infinită la 100% CPU."""
+    apeluri = []
+
+    def mereu(f, *a, **k):
+        apeluri.append(f)
+        if len(apeluri) > 5000:
+            raise AssertionError("buclă fără sfârșit")
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(graf.os, "open", mereu)
+    with pytest.raises(TimeoutError):
+        with graf.lacat_fisier(tmp_path / "x.lock", asteapta=0.5):
+            pass
+    assert len(apeluri) < 100                                       # dormea între încercări, nu se învârtea
+
+
+def test_comanda_de_validare_cu_spatii_se_poate_rula_in_powershell(m, monkeypatch):
+    monkeypatch.setattr(graf, "WINDOWS", True)
+    monkeypatch.setattr(graf.sys, "executable", "C:/Users/Nume Prenume/py/python.exe")
+    assert graf.comanda_exe(graf.sys.executable).startswith('& "C:/Users/Nume Prenume/py/python.exe"')
+    monkeypatch.setattr(graf, "WINDOWS", False)                      # în bash, `&` ar fi rulat în fundal
+    assert graf.comanda_exe(graf.sys.executable) == '"C:/Users/Nume Prenume/py/python.exe"'
+
+
+def test_doua_rulari_pastreaza_termenul_de_epuizare_cel_mai_lung():
+    """Revizia PR #42: la `epuizat` câștiga ultima rulare care scria; un termen mai scurt îl ștergea pe cel mai lung."""
+    sa = {}
+    graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-29T11:34:00", "reset la 29"))
+    graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-27T13:00:00", "implicit 5 h"))
+    assert sa["codex"]["epuizat_pana"] == "2026-11-29T11:34:00" and sa["codex"]["mesaj"] == "reset la 29"
