@@ -26,14 +26,17 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 | `cvorum_porneste_cu_toate_aprobate` | `Cvorum.lean` | cu un `cvorum` valid, toate dependențele aprobate pornesc nodul |
 | `cvorum_blocheaza_doar_fara_sansa` | `Cvorum.lean` | blocarea vine doar când toate dependențele s-au încheiat și sub k sunt aprobate (o reluare poate debloca nodul) |
 | `fara_cvorum_porneste_doar_cu_toate`, `fara_cvorum_porneste_cu_toate` | `Cvorum.lean` | fără `cvorum`, pornirea cere exact toate dependențele aprobate |
+| `fara_cvorum_blocheaza_iff` | `Cvorum.lean` | fără `cvorum`, un nod se blochează exact când o dependență a eșuat sau e blocată |
+| `asteapta_doar_cu_dependente_in_lucru` | `Cvorum.lean` | cu sau fără `cvorum`, un nod așteaptă doar dacă o dependență e încă în lucru (nu rămâne pe loc) |
+| `tranzitii_spec`, `pending_spec` | `Tranzitii.lean`, `Cvorum.lean` | specificația tabelelor generate: o schimbare a lui `TRANZITII` sau `PENDING` în cod trebuie asumată aici |
 | `deblocare_consecventa` | `Cvorum.lean` | consecvență prin construcție (`liber` e definit din `decizie`); garanția că `deblocheaza` și dispecerul chiar folosesc aceeași funcție o dă testul pe sursă |
 | `log_pastreaza_lantul` | `Jurnal.lean` | un jurnal scris doar prin `log` trece verificarea (fără alarme false) |
-| `modificare_prinsa` | `Jurnal.lean` | orice rând modificat, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
+| `modificare_prinsa` | `Jurnal.lean` | un rând modificat singur, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
 | `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris, cu același `prev`, fără ca lanțul să se rupă |
 | `cu_ancora_modificare_prinsa` | `Jurnal.lean` | cu ancora `(n, h)` din `stare.json`, orice rând până la al n-lea e prins, inclusiv al n-lea |
 | `dupa_ancora_nu_e_prins` | `Jurnal.lean` | limita ancorei: un rând scris după ultima salvare nu e acoperit de ea |
 
-Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 15 teoreme-cheie, iar testul cere cel mult `propext` și
+Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 19 teoreme-cheie, iar testul cere cel mult `propext` și
 `Quot.sound` (nucleul Lean); un `sorry`, un `native_decide` sau o axiomă proprie ar apărea acolo.
 
 Despre hash nu se presupune injectivitate: niciun hash real nu e injectiv (are mai multe intrări decât valori), iar o
@@ -60,6 +63,9 @@ trebuie: rândul pus în locul altuia nu are același hash ca rândul înlocuit,
 - Concurența dintre fire, herdr, agenții reali și sistemul de fișiere.
 - Rândurile vechi fără `prev` și rândurile rupte de o oprire bruscă din jurnal (tratate în cod și în teste pytest).
 - Ștergerea și inserarea de rânduri în jurnal: cer ipoteze în plus despre hash (fără punct fix), nemodelate aici.
+- Un atacator care rescrie un rând și recalculează `prev` pentru toate rândurile de după el (și ancora): hash-ul nu are
+  cheie, deci lanțul arată o modificare accidentală sau naivă, nu una deliberată; garanția deplină cere ca ultimul
+  hash să plece de pe mașină.
 
 ## Rulare
 

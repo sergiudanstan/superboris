@@ -23,3 +23,7 @@ Nu face parte din biblioteca construită de `lake build`.
 #print axioms Superboris.Jurnal.ultimul_rand_nu_e_prins_fara_ancora
 #print axioms Superboris.Jurnal.cu_ancora_modificare_prinsa
 #print axioms Superboris.Jurnal.dupa_ancora_nu_e_prins
+#print axioms Superboris.tranzitii_spec
+#print axioms Superboris.pending_spec
+#print axioms Superboris.fara_cvorum_blocheaza_iff
+#print axioms Superboris.asteapta_doar_cu_dependente_in_lucru

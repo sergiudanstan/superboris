@@ -15,6 +15,14 @@ namespace Superboris
 def permis (vechi nou : Stare) : Bool :=
   nou == vechi || nou == .asteapta || (tranzitii vechi).contains nou
 
+/-- Specificația lui `TRANZITII`: tabelul întreg, fixat. Fișierul generat vine din cod; dacă `TRANZITII` se schimbă în
+graf.py, teorema pică și schimbarea trebuie asumată aici (iar teoremele de mai jos o judecă). -/
+theorem tranzitii_spec :
+    tranzitii .asteapta = [.blocat, .esuat, .ruleaza] ∧ tranzitii .ruleaza = [.aprobat, .coordonare, .esuat] ∧
+    tranzitii .coordonare = [.aprobat, .esuat] ∧ tranzitii .aprobat = [] ∧ tranzitii .esuat = [] ∧
+    tranzitii .blocat = [] := by
+  decide
+
 /-- Un drum de stări pe care l-a putut parcurge un nod, cel mai recent primul. Orice nod pornește din `asteapta`
 (așa îl creează runner-ul), iar fiecare pas e o tranziție acceptată de `trece`. -/
 inductive Drum : List Stare → Prop where
