@@ -144,3 +144,16 @@ def test_aceeasi_propunere_nu_se_scrie_de_doua_ori(m):
     R.regula_meta("builder", R1, "a")
     R.regula_meta("builder", R1, "b")                              # înainte: apărea de două ori în reguli_propuse.md
     assert (m.gd / "reguli_propuse.md").read_text(encoding="utf-8").count(R1) == 1
+
+
+def test_un_rol_necunoscut_nu_lasa_reguli_scrise_pe_jumatate(m):
+    """Revizia PR #38 unificat: un rol necunoscut în mijlocul listei ieșea cu 2 după ce regulile dinainte fuseseră
+    deja scrise, iar propunerile rămâneau, deci o nouă comandă le dubla."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    with open(m.gd / "reguli_propuse.md", "a", encoding="utf-8") as f:
+        f.write("- [inventat] O regulă pentru un rol care nu există. _(meta, 2026-11-27, t)_\n")
+    inainte = reguli(m)
+    assert m.cli("reguli_propuse", m.gfile, "--accepta", "1", "--accepta", "2") == 2
+    assert reguli(m) == inainte and R1 in (m.gd / "reguli_propuse.md").read_text(encoding="utf-8")
