@@ -16,7 +16,8 @@ agents). 0.2.31 is reserved for the parallel branch `verificare-automata`, which
   line of a new log has 64 zeros; an old log without `prev` is continued from its last line). `salveaza` keeps the line
   count and the last hash in `stare.json` (`jurnal`), so a cut tail is caught too. `graf.py lant <graf.yaml>` checks the
   chain (exit 0 intact, 1 broken). Limit: whoever rewrites the log and recomputes every hash, `stare.json` included,
-  passes; full assurance needs the last hash to leave the machine. The Meta-Agent's brief gets the events without `prev`.
+  passes, and lines logged after the last save are not anchored; full assurance needs the last hash to leave the
+  machine. The Meta-Agent's brief gets the events without `prev`.
 - A `tura` event after every agent turn (agent, type, seconds, outcome) and a „Ocupare” section in `retro.md`: minutes
   of work per agent and their share of the working window (per runner start, so a pause for approval is not counted as
   waiting), the critical path through `depinde_de` with the nodes' durations, and a verdict that tells waiting caused by
@@ -26,6 +27,16 @@ agents). 0.2.31 is reserved for the parallel branch `verificare-automata`, which
 - Chain routing by recent results: `penalizare` reads the last 10 attempts per agent and type (`recente` in
   `stare_agenti.json`: approved, failed check, rejected by a critic). Before, the counters never expired and an agent
   that improved stayed at the end of the chain for good. Without three attempts in the window, the old counters decide.
+
+### Fixed (independent review of PR #43)
+- Failed nodes (`esuate`) count in the `recente` window, as in the old counters: without them, an agent with 8 failed
+  nodes and 3 approvals was no longer penalized.
+- A node's duration on the critical path is measured per runner start: a 3-hour stop before `resume` made the verdict
+  say „dependencies” for a 10-minute run.
+- A line half-written at an abrupt stop no longer glues to the next one: the first `log` after it ends it with a newline;
+  `graf.py lant` reports such a line at the tail (exit 1) and accepts it in the middle when the next line chains to it.
+  The retro and the Meta brief read the log through the same reader (split on `\n` only, broken lines skipped), so
+  U+2028 in an event or a broken line no longer stops the retro.
 
 ## [0.2.30] - 2026-11-27
 
