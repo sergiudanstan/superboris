@@ -26,6 +26,27 @@ Four guards from an external review of the method (security, privacy, human cont
   or context contain a Romanian CNP with a valid check digit, a valid IBAN (mod-97), an email or a Romanian phone
   number; the message names the type with a masked value. Bypass: `rulare.permite_date_personale: true`
   (`auto --permite-date-personale`).
+- Sandbox: codex starts with `-c sandbox_workspace_write.network_access=false`, which overrides `network_access = true`
+  in `~/.codex/config.toml` (the cause of the open network seen on 24.11). Official key; not yet probed live with the
+  agent (codex quota was exhausted). agy's sandbox has no network by default, but `command(...)` rules in the user's
+  `permissions.allow` run outside it (documented, the user's settings are not touched).
+
+### Fixed (independent review of PR #50)
+- Personal-data guard: dates and times (`03.12.2026 10:00`) and digits glued to other digits are no longer phone
+  numbers; SSH-style `user@host:path`, version-like domains and `git@host` are no longer emails; the CNP also checks
+  birth date and county (01-48, 51, 52), cutting timestamp false positives from ~10% to ~0.2%;
+  `permite_date_personale` must be a boolean; node briefs are scanned at run start, `intrari` files are not.
+- Meta-Agent approval: planner nodes join the authorised plan (and the retro baseline) once the human approves the
+  graph, so ordinary Meta repairs on them no longer stop the run; the guard also covers a changed `tip`, a lowered
+  `critic`, new or changed `fara_verificare`, dropped `doar`, re-enabled `escaladare` and changed `cvorum`; an
+  approved change that fails to apply goes back to the Meta-Agent and into `retro.md`; `aprobare_meta` must be a
+  boolean.
+- `verificare_obligatorie`: an exempt type (`planner`, `analiza`, `judecata`, `critic`, `meta`) is exempt only while
+  its `iesiri` are inside `_graf`, closing the `tip: judecata` bypass.
+- `iesiri_stricte`: files written by the node's own `verificare` command, or by the empty-output check of 0.2.35, are
+  not the builder's; the rejection message asks to delete only new files and to restore existing ones
+  (`git checkout -- <f>` in a git folder), and a tracked file identical to HEAD no longer counts; the `izolat` mark
+  is cleared when a node restarts in the shared folder.
 
 ## [0.2.35] - 2026-11-27
 
