@@ -1,6 +1,6 @@
 # superboris
 
-> **In English, briefly:** two Claude Code skills that run a task as a graph of LLM agents from several model families (OpenAI codex, Gemini, Grok, Mistral, Qwen, DeepSeek, Claude) in herdr terminal tabs. An analyst team writes the analysis first, Claude writes the plan, and the runner executes each node as a loop of builder → deterministic check → critics from a different model family → escalation to a stronger model. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
+> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs: Claude models first (Sonnet, Opus), other families (OpenAI codex, Gemini, Mistral, Qwen) as fallback. Three analysts work in parallel, Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critics from another model → escalation to a stronger model. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
 
 Două skill-uri pentru Claude Code care rulează o sarcină ca graf de agenți LLM în taburi herdr:
 
@@ -11,7 +11,7 @@ Două skill-uri pentru Claude Code care rulează o sarcină ca graf de agenți L
 
 ## Ce face, pe scurt
 
-Scrii o sarcină pe un rând, de exemplu `superboris fă un dashboard pentru celula delta, cu teste`. Sarcina nu o rezolvă un singur model, într-o singură conversație, ci o echipă de agenți din familii diferite de model: codex (OpenAI), agy (Gemini), grok (xAI), vibe (Mistral), qwen, opencode (DeepSeek) și claude (Anthropic). Agenții sunt deschiși automat în taburi herdr, pe mașina ta, pe abonamentele tale; singura excepție e opencode, care rulează pe credite DeepSeek plătite (vezi [Politică](#politică)). Claude din sesiunea curentă e dispecerul: scrie planul, iar runner-ul `graf/scripts/graf.py` îl execută, verifică fiecare bucată și predă mai departe ce nu trece.
+Scrii o sarcină pe un rând, de exemplu `superboris fă un dashboard pentru celula delta, cu teste`. Sarcina nu o rezolvă un singur model, într-o singură conversație, ci o echipă de agenți care lucrează **în paralel** acolo unde dependențele o permit. Implicit, lanțurile încep cu modelele Claude (Haiku pentru sarcini mecanice, Sonnet, Opus); codex (OpenAI), agy (Gemini), vibe (Mistral) și qwen sunt rezervă, când un agent rămâne fără cotă, tace sau e respins. Agenții sunt deschiși automat în taburi herdr, pe mașina ta, pe abonamentele tale (vezi [Politică](#politică)). Claude din sesiunea curentă e dispecerul: scrie planul, iar runner-ul `graf/scripts/graf.py` îl execută, verifică fiecare bucată și predă mai departe ce nu trece.
 
 Rezultatul e un folder în `~/Downloads/<nume>/` cu lucrarea, plus `_graf/`, unde se vede tot ce s-a întâmplat: analiza, planul, briefurile, răspunsurile, jurnalul și retro-ul.
 
@@ -20,27 +20,62 @@ Rezultatul e un folder în `~/Downloads/<nume>/` cu lucrarea, plus `_graf/`, und
 Metoda pornește de la trei lucruri văzute în lucrul cu agenți:
 
 1. **Primele două rulări reale (22.11.2026) au pierdut timp pe o analiză făcută târziu, în mijlocul lucrului.** De aceea analiza vine prima, ca la un analist de business care lucrează câteva zile înainte de proiect.
-2. **Un model care își verifică propria lucrare o aprobă.** De aceea, acolo unde nodul are `verificare`, „gata” înseamnă o comandă care iese cu 0 (teste, build, capturi verificate), scrisă înainte de lucru, iar criticul vine din altă familie de model decât autorul.
-3. **Cotele abonamentelor se termină în mijlocul lucrului.** De aceea, când un agent rămâne fără tokeni, sarcina trece automat la altul, pe abonamente, nu pe plăți la token (cu excepția opencode, de mai sus).
+2. **Un model care își verifică propria lucrare o aprobă.** De aceea, acolo unde nodul are `verificare`, „gata” înseamnă o comandă care iese cu 0 (teste, build, capturi verificate), scrisă înainte de lucru, iar criticul e alt model decât autorul (implicit Opus după Sonnet; cu `politica.critic_alt_model: false`, din altă familie).
+3. **Cotele abonamentelor se termină în mijlocul lucrului.** De aceea, când un agent rămâne fără tokeni, sarcina trece automat la altul, pe abonamente, nu pe plăți la token (opencode, pe credite plătite, doar la cerere explicită; vezi [Politică](#politică)).
 
 Numele vine de la Boris Cherny, care conduce Claude Code: „My job is to write loops.” superboris pune o buclă pe fiecare nod și leagă buclele într-un graf. Ce a spus el și ce i se atribuie greșit: [docs/REFERINTE.md](docs/REFERINTE.md).
 
 ## Cum decurge o rulare
 
 ```mermaid
-flowchart LR
-    S[superboris sarcina] --> AN[Analiști: cerințe, tehnic, risc]
-    AN --> SI[Sinteză: ANALIZA.md] --> PL[Claude scrie planul]
-    PL --> RV[Doi critici + Meta-Agent] --> AP{Aprobi?}
-    AP -->|da| EX[Noduri: builder → verificare → critici]
-    EX --> CS[Critic de sistem] --> R[Rezultat + retro]
+flowchart TB
+    S(["superboris + sarcina"]) --> AN
+
+    subgraph AN["1 · Analiză: trei lentile în paralel"]
+        direction LR
+        A1["Cerințe"]
+        A2["Tehnic"]
+        A3["Risc"]
+    end
+
+    AN -->|"cvorum: cel puțin 2 din 3"| SI["Sinteză: ANALIZA.md<br/>lentila lipsă apare la Limitări"]
+    SI --> PL["Claude scrie planul: graf.yaml<br/>noduri, depinde_de, verificare"]
+    PL --> RV
+
+    subgraph RV["2 · Revizia planului: critici în paralel"]
+        direction LR
+        C1["Critic 1"]
+        C2["Critic 2"]
+    end
+
+    RV --> MA["Meta-Agent aplică observațiile"] --> AP{"Aprobi?"}
+    AP -->|da| EX
+
+    subgraph EX["3 · Execuție: nodurile independente rulează în paralel, cel mult max_taburi"]
+        direction TB
+        subgraph NA["nod A"]
+            direction LR
+            BA["builder"] --> VA["verificare"] --> KA["critici"]
+            KA -->|"respins: model mai puternic"| BA
+        end
+        subgraph NB["nod B"]
+            direction LR
+            BB["builder"] --> VB["verificare"] --> KB["critici"]
+            KB -->|"respins: model mai puternic"| BB
+        end
+        NC["nod C: pornește după A și B"]
+        NA --> NC
+        NB --> NC
+    end
+
+    EX --> CS["Critic de sistem"] --> R(["Rezultat + retro.md<br/>ocupare pe agent, lanț critic, jurnal cu hash-uri"])
 ```
 
-1. **Analiza.** Trei analiști lucrează în paralel, pe trei familii de model; implicit, cerințele pe codex, partea tehnică pe Gemini și riscurile pe vibe (un agent epuizat sau prea lent e înlocuit din lanțul `analiza`). O sinteză cu critic produce `_graf/analiza/ANALIZA.md`. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` hotărăsc explicit.
+1. **Analiza.** Trei analiști lucrează în paralel, fiecare pe alt agent din lanțul `analiza`: implicit cerințele pe Sonnet, partea tehnică pe Opus și riscurile pe codex (un agent epuizat sau prea lent e înlocuit din același lanț). Sinteza, cu critic, produce `_graf/analiza/ANALIZA.md` și pornește și cu 2 din 3 lentile (`cvorum`): lentila lipsă e numită obligatoriu la „## Limitări”. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` hotărăsc explicit.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml`: noduri, adică bucăți de lucru cu fișierele lor (`iesiri`), dependențele dintre ele (`depinde_de`) și, pe fiecare nod, o `verificare`. Claude rulează fiecare verificare înainte s-o pună în plan: pe lucrarea corectă trebuie să iasă 0, pe una greșită dar plauzibilă, nenul.
-3. **Revizia planului.** Doi critici din alte familii decât Anthropic judecă planul: fiecare cerință trebuie să ajungă la un nod și la o verificare, iar fiecare nod trebuie să-și merite locul. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (la `superboris auto`, nu se oprește).
-4. **Execuția.** Nodurile independente rulează în paralel (implicit până la 6 taburi). Pe fiecare nod: builderul lucrează, verificarea rulează, apoi unul sau mai mulți critici din altă familie judecă lucrarea. Ce e respins se reia imediat pe următorul model, mai puternic, din lanțul nodului (`graf/agenti.yaml`, de la slab la puternic), până la `max_iter` încercări. Un agent care nu merge (tace, rămâne fără tokeni, nu pornește) e înlocuit imediat de Claude, Sonnet sau Opus după tip (`preluare` în `agenti.yaml`). Un critic prea lent e înlocuit cu unul rapid; pragul de „lent” se adaptează la viteza măsurată a fiecărui agent. Meta-Agentul poate adăuga, rescrie sau reasigna noduri pe parcurs.
-5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata pe nod, escaladările, predările și timpul consumat de Meta-Agent, iar greșelile repetate devin reguli scrise (`graf/templates/reguli_*.md`), citite la următorul plan.
+3. **Revizia planului.** Doi critici judecă planul în paralel: fiecare cerință trebuie să ajungă la un nod și la o verificare, iar fiecare nod trebuie să-și merite locul. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (la `superboris auto`, nu se oprește).
+4. **Execuția.** Nodurile fără dependențe între ele rulează în paralel (implicit până la 6 taburi), iar un nod pornește imediat ce i s-au aprobat dependențele; nu există o barieră pe nivel. Pe fiecare nod: builderul lucrează, verificarea rulează, apoi unul sau mai mulți critici, în paralel, judecă lucrarea. Ce e respins se reia imediat pe următorul model, mai puternic, din lanțul nodului (`graf/agenti.yaml`, de la slab la puternic), până la `max_iter` încercări. Un agent care nu merge (tace, rămâne fără tokeni, nu pornește) e înlocuit imediat de Claude, Sonnet sau Opus după tip (`preluare` în `agenti.yaml`). Un critic prea lent e înlocuit cu unul rapid; pragul de „lent” se adaptează la viteza măsurată a fiecărui agent. Meta-Agentul poate adăuga, rescrie sau reasigna noduri pe parcurs. Gărzile buclei: de la a treia încercare builderul vede istoricul încercărilor respinse; două verificări picate la rând cu aceeași ieșire opresc bucla (`eroare_repetata`) și trimit nodul la Meta; cu `rulare.verificare_pe_gol: true`, o verificare care trece înainte ca builderul să scrie ceva e semnalată criticilor. Starea fiecărui nod se schimbă doar prin tabelul `TRANZITII` din runner (un nod nu ajunge `aprobat` fără să fi rulat).
+5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata pe nod, escaladările, predările, timpul consumat de Meta-Agent și **ocuparea**: cât a lucrat fiecare agent, lanțul critic al grafului și dacă așteptarea a venit din dependențe sau din timp pierdut în noduri. Jurnalul `log/evenimente.jsonl` e un lanț de hash-uri, verificat cu `graf.py lant`. Greșelile repetate devin reguli propuse (`_graf/reguli_propuse.md`), care intră în `graf/templates/reguli_*.md` doar după decizia ta (`graf.py reguli_propuse`).
 
 Un nod, așa cum apare în plan (exemplul complet: `graf/templates/graf_exemplu.yaml`):
 
@@ -89,6 +124,8 @@ Aceiași pași, în Git Bash (vine cu Git for Windows; e și shell-ul Bash al lu
 | `superboris auto <sarcina>` | la fel, fără nicio oprire |
 | `… cu analiză` / `… fără analiză` | forțează sau sare analiza inițială |
 | `/graf resume <folder>` | reia o rulare oprită |
+| `graf.py lant <graf.yaml>` | verifică lanțul de hash-uri al jurnalului (exit 0 întreg, 1 rupt) |
+| `graf.py nota <graf.yaml> <1-5>` | nota ta pentru rulare |
 
 Cuvântul activează metoda doar scris ca atare. Între ghilimele, backtick-uri sau paranteze, într-o cale ori cu sufix (`superboris-ul`) e doar o mențiune.
 
@@ -152,7 +189,7 @@ Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_
 
 - **Implicit, agenții lucrează fără sandbox și fără confirmări.** Cu `sandbox: true` în `rulare`, codex și agy pornesc izolați (scrierea în afara folderului rulării e refuzată; la codex, `/tmp` rămâne permis); cu `sandbox: strict`, toți ceilalți agenți (claude, grok, vibe, opencode, qwen, gemini, hermes) nu mai pornesc deloc. Rețeaua rămâne deschisă. Flagurile de auto-aprobare sunt în `graf/agenti.yaml` (la codex, `--dangerously-bypass-approvals-and-sandbox`). Runner-ul trece folderul rulării ca „de încredere” în configurația lui codex și a lui agy.
 - **Nodurile paralele scriu în același director.** O modificare greșită a unui agent poate atinge munca altuia; de aceea fiecare fișier are un singur nod proprietar, iar testele fiecărui modul (`tests/test_<modul>*`) stau în `protejat` la implementarea modulului; câmpul `intrari` leagă fiecare muchie `depinde_de` de un fișier, iar `resurse` serializează nodurile care împart un gpu, o licență sau un port; o muchie se justifică și prin faptul că al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor noduri). Fișierele scrise în afara `iesiri` sunt raportate criticilor, nu respinse automat.
-- **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic.
+- **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic. Cu `rulare.verificare_pe_gol: true`, verificarea fiecărui nod nou rulează o dată în plus, înaintea builderului, ca să prindă porțile care trec și fără lucrare.
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu.
 
 Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare eșuează intenționat: nodul trebuie respins, iar nodurile care depind de el trebuie blocate. Rezultatul unei rulări se citește de un om înainte de a fi folosit.
