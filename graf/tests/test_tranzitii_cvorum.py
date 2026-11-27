@@ -207,3 +207,26 @@ def test_cacheul_analizei_vede_si_rapoartele_lentilelor(m):
     assert R.ref_analiza("builder") == ""                       # risc invalid, sinteza fără „Limitări”
     (ad / "risc.md").write_text(bun, encoding="utf-8")          # lentila refăcută; ANALIZA.md neatinsă
     assert "Analiza inițială" in R.ref_analiza("builder")
+
+
+# ---------- revizia PR #46, runda 3 ----------
+@pytest.mark.parametrize("text,trece", [("Lentila tehnică lipsește.", True), ("Raportul tehnic lipsește.", True),
+                                        ("Lentila `tehnic` a căzut.", True), ("Lipsesc rapoartele de cerințe și tehnice.", True),
+                                        ("Aspectele tehnice rămân de văzut.", False), ("Niciuna.", False)])
+def test_limitarile_accepta_formele_firesti_ale_numelui(tmp_path, text, trece):
+    from mostre import MOSTRE
+    for nume, t in MOSTRE.items():
+        (tmp_path / nume).write_text(t, encoding="utf-8")
+    (tmp_path / "tehnic.md").unlink()
+    (tmp_path / "ANALIZA.md").write_text(SINTEZA + f"\n## Limitări\n- {text}\n", encoding="utf-8")
+    assert (graf.probleme_limitari(tmp_path / "ANALIZA.md") == []) is trece
+
+
+def test_exceptia_intr_un_nod_reprogramat_il_da_esuat_nu_il_reia_la_nesfarsit(m, monkeypatch):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    def cade(self, nid):
+        raise RuntimeError("cădere după reprogramare")
+    monkeypatch.setattr(graf.Rulare, "nod", cade)
+    R.nod_sigur("a")                                            # nodul e `asteapta` (Meta l-a reprogramat)
+    assert R.stare["noduri"]["a"]["status"] == "esuat" and not m.ev("tranzitie_nepermisa")
