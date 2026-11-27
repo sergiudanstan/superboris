@@ -126,12 +126,15 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
   unsandboxed agent with the user's rights can read the key; full assurance needs signing off the machine (GPG).
 - Formal properties could pass vacuously: a pytest-style file without `__main__` exited 0 without running anything,
   and builder code calling `os._exit(0)` ended the property before its assertions. A property now passes only with
-  exit 0 and a per-run marker printed after every `test_*` function ran; an empty property is rejected. A verifier
+  exit 0 and a marker, unique to each property file, printed after the module ran and after every module-level
+  `test_*` function was called; a file with no test construct at all (no `assert`, `raise`, exit call or `test_*`)
+  is rejected, while a trivial `assert True` still passes. A verifier
   that wrote only `proprietati.md` no longer counts as having written properties.
 - Properties, static analysis and the tools they start run with an environment stripped of variables whose names look
   like keys and tokens (by name only); mutants run through the node's verification, with the full environment. The
   per-run marker stops accidental vacuous passes, not a builder that deliberately reads it (same user, no sandbox).
-  Test classes, `async def test_*` and `test_*` functions with parameters are rejected (they would not run).
+  `Test*` classes and `async def test_*` defined at module level (also under `if`/`try`), and module-level `test_*`
+  functions with parameters that have no default, are rejected (they would not run).
 - Personal data in the responsibility document is masked (file and line kept); text from the log or the CLI is
   neutralised for markdown; an audit with approved nodes but no audit boundary warns.
 - Symlinks in the frozen properties folder are restored or counted as changed; mutants touch only code files.
