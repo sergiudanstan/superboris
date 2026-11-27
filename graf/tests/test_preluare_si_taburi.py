@@ -7,6 +7,8 @@
   nu o citea și îl ocolea doar 5 ore;
 - la criticii planului nu prelua Claude: planul l-a scris Claude, deci familia anthropic era exclusă strict, iar
   predarea mergea la următorul agent extern (cerut de utilizator: când unul nu mai are, îl înlocuiește Claude)."""
+import pytest
+
 import graf
 
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
@@ -91,3 +93,25 @@ def test_criticul_primeste_lista_lui_de_verificare_aceeasi_la_fiecare_iteratie(m
     assert "nu scoți și nu reformulezi" in briefuri[0].read_text(encoding="utf-8")
     plan = graf.Rulare(m.gfile).lista_verificare("_plan.critic1")
     assert plan.name == "_plan.critic1.md" and plan.parent.is_dir()
+
+
+# ---------- revizia PR #38 ----------
+def test_tabul_de_echipa_al_agentului_care_nu_mai_ruleaza_e_inchis(m):
+    """Cazul real: grok e în echipă și iese imediat; tabul de echipă scos din registru rămânea deschis, orfan."""
+    m.agenti(agenti={"det": {"kind": "grok", "plata": "test", "familie": "alfa", "args": []}},
+             rutare={"mecanic": ["det", "mediu"]})
+    m.fals.nu_ruleaza = {"det"}
+    m.scrie([A], echipa=["det"])
+    assert m.run() == 0
+    deschise = [t["label"] for t in m.fals.taburi.values() if t["deschis"]]
+    assert not [l for l in deschise if l.startswith("det")], deschise       # înainte: tabul de echipă `det` rămânea
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu"
+
+
+@pytest.mark.parametrize("data", ["Feb 30th, 2026 11:34 AM", "Nov 29th, 2026 24:10", "Nov 29th, 2001 11:34 AM"])
+def test_o_data_de_reset_invalida_sau_trecuta_nu_strica_nodul(m, data):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.marcheaza_epuizat("slab", f"You've hit your usage limit. Try again at\n{data}.\n")   # înainte: ValueError / trecut
+    import datetime as dt
+    assert dt.datetime.fromisoformat(R.sa["slab"]["epuizat_pana"]) > dt.datetime.now()
