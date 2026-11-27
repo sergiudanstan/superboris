@@ -1176,6 +1176,8 @@ class Rulare:
         self.aprobare = r.get("aprobare", False)
         # schimbările Meta-Agentului care depășesc planul aprobat așteaptă omul; implicit ca aprobarea grafului
         self.aprobare_meta = r.get("aprobare_meta", self.aprobare)
+        if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
+            raise ValueError(f"rulare.aprobare_meta: {self.aprobare_meta!r} (se acceptă true sau false)")
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
@@ -2576,9 +2578,16 @@ class Rulare:
                 self.noduri[n["id"]] = n
                 self.stare["noduri_extra"].append(n)
                 self.stare["noduri"][n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
+            # Nodurile plannerului intră în planul autorizat și în planul de referință al retro-ului când planul lor e
+            # aprobat: de omul care aprobă graful (`resume`, vezi `autorizeaza_fragmente`) sau, fără aprobare, chiar
+            # acum (plannerul e autorul planului; nu există alt aprobator). Instantaneul e cel scris de planner.
+            instantaneu = {n["id"]: v for n, v in zip(noi, self.plan_nod_cu_campuri_ale(noi))}
             if self.aprobare and not self.stare.get("aprobat"):
                 self.stare["de_aprobat"] = True  # pe disc: o repornire a runner-ului nu sare peste aprobare
+                self.stare.setdefault("fragmente_de_autorizat", {}).update(instantaneu)
                 self.pauza = True
+            else:
+                self.autorizeaza(instantaneu, instantaneu)
             self.scrie_plan_efectiv()
             self.salveaza()
             self.forma("graf_nou")
@@ -3582,24 +3591,74 @@ class Rulare:
         return json.loads(json.dumps({i: {c: n[c] for c in self.CAMPURI_NOD if c in n} for i, n in self.noduri.items()},
                                       default=str))
 
+    def plan_nod_cu_campuri_ale(self, noduri):
+        """`plan_nod_cu_campuri` pentru o listă de noduri, în aceeași ordine."""
+        return json.loads(json.dumps([{c: n[c] for c in self.CAMPURI_NOD if c in n} for n in noduri], default=str))
+
+    def autorizeaza(self, referinta, autorizat):
+        """Nodurile aprobate intră în planul de referință al retro-ului (`referinta`: cum erau când au intrat) și în
+        planul autorizat (`autorizat`: cum au fost aprobate). Fără plan început încă, instantaneul inițial le prinde."""
+        for cheie, nou in (("plan_aprobat", referinta), ("plan_autorizat", autorizat)):
+            if self.stare.get(cheie) is not None:
+                self.stare[cheie].update(nou)
+
+    def autorizeaza_fragmente(self):
+        """Omul a aprobat graful: nodurile plannerului devin plan. Autorizat = cum au fost aprobate (cu rescrierile
+        Meta-Agentului de până atunci, pe care planul arătat omului le include); referință = cum le-a scris plannerul."""
+        ref = self.stare.pop("fragmente_de_autorizat", None)
+        if ref:
+            actual = self.plan_nod_cu_campuri()
+            self.autorizeaza(ref, {i: actual[i] for i in ref if i in actual})
+
+    @staticmethod
+    def critici_efectivi(n):
+        """Câți critici judecă nodul (ca în `critici`): `critic` din plan sau implicitul după tip și verificare."""
+        tip = n.get("tip", "mecanic")
+        impl = 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0
+        try:
+            return int(n.get("critic", impl))
+        except (TypeError, ValueError):
+            return impl
+
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
-        nu cer aprobare): noduri noi, agenți care nu apar în plan, schimbări de iesiri/protejat/verificare."""
+        nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
+        scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
+        `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate).
+        Rămân libere `brief`, `max_iter`, `intrari`, `resurse` și `depinde_de`: sunt reparația obișnuită a lui Meta,
+        iar `intrari`/`resurse` doar ordonează nodurile, fără să dea scrieri sau agenți în plus. `agenti` e singurul
+        câmp care numește agenți (`doar` și `escaladare` sunt booleeni). Nodurile plannerului încă neaprobate de om nu
+        se compară: planul efectiv, cu rescrierile lui Meta, se arată omului la aprobare."""
         plan = self.stare.get("plan_autorizat")
         if not self.aprobare_meta or plan is None:
             return []
         agenti_plan = {g for n in plan.values() for g in lista(n.get("agenti"))}
+        nearobate = set(self.stare.get("fragmente_de_autorizat") or {})
         motive = []
         for a in actiuni:
             act, x = a.get("actiune"), a.get("nod")
             if act in ("adauga", "imparte"):
                 motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []]
-            if act in ("reia", "modifica", "imparte"):
-                for c in ("iesiri", "protejat", "verificare", "agenti"):
-                    if c in a and a[c] != plan.get(x, {}).get(c) and (
-                            c != "agenti" or set(lista(a[c])) - agenti_plan):
-                        motive.append(f"`{x}`: {c}" + (f" (agenți noi: {', '.join(sorted(set(lista(a[c])) - agenti_plan))})"
-                                                       if c == "agenti" else " schimbat"))
+            if act in ("reia", "modifica", "imparte") and x not in nearobate:
+                p = plan.get(x, {})
+                for c in ("iesiri", "protejat", "verificare", "tip", "cvorum"):
+                    if c in a and a[c] != p.get(c):
+                        motive.append(f"`{x}`: {c} schimbat")
+                if "agenti" in a and a["agenti"] != p.get("agenti") and set(lista(a["agenti"])) - agenti_plan:
+                    motive.append(f"`{x}`: agenti (agenți noi: {', '.join(sorted(set(lista(a['agenti'])) - agenti_plan))})")
+                if "critic" in a:
+                    try:
+                        nou = int(a["critic"])
+                    except (TypeError, ValueError):
+                        nou = -1
+                    if nou < self.critici_efectivi(p):
+                        motive.append(f"`{x}`: critic scăzut")
+                if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):
+                    motive.append(f"`{x}`: fara_verificare")
+                if "doar" in a and not a["doar"] and p.get("doar"):
+                    motive.append(f"`{x}`: doar scos (lanț mai larg)")
+                if a.get("escaladare", True) is not False and p.get("escaladare", True) is False:
+                    motive.append(f"`{x}`: escaladare repornită")
             if act == "rutare":
                 noi = set(a.get("ordine") or []) - agenti_plan - set(self.lant({}, a.get("tip")))
                 if noi:
@@ -3621,7 +3680,17 @@ class Rulare:
                                                      | {n.get("id") for a in p["actiuni"] for n in a.get("noduri") or []}})
                 self.log("_meta", "meta_aprobata_de_utilizator", k=p["k"])
             except Exception as e:
-                self.log("_meta", "meta_decizie_invalida", err=repr(e)[:300], k=p["k"])
+                # aprobarea n-a mai putut fi aplicată (graful s-a schimbat între timp): nu rămâne tăcută, Meta-Agentul
+                # primește eșecul ca la o respingere, iar retro-ul îl arată (`meta_decizie_invalida` cu `k`)
+                self.log("_meta", "meta_decizie_invalida", err=repr(e)[:300], k=p["k"], aprobata=True)
+                self.salveaza()
+                if self.mod_meta != "niciodata":
+                    self.meta("meta_esuat", p.get("nod"),
+                              f"Utilizatorul a APROBAT schimbarea din intervenția {p['k']}, dar aplicarea a eșuat: "
+                              f"{e}. Graful a rămas neschimbat. Propune o variantă care se aplică (ținând seama de "
+                              "starea de acum) sau rămâi în planul aprobat.\n\n"
+                              + yaml.safe_dump(p["actiuni"], allow_unicode=True, sort_keys=False))
+                return self.pauza
             self.salveaza()
             return False
         self.log("_meta", "meta_respinsa_de_utilizator", k=p["k"], motiv=p.get("motiv", "")[:200])
@@ -3648,6 +3717,10 @@ class Rulare:
         if "plan_aprobat" not in self.stare:  # planul cu care începe execuția: la el se raportează Meta-Agentul
             self.stare["plan_aprobat"] = self.plan_nod_cu_campuri()
             self.stare["plan_autorizat"] = self.plan_nod_cu_campuri()
+            self.stare.pop("fragmente_de_autorizat", None)   # deja în instantaneu
+            self.salveaza()
+        elif "fragmente_de_autorizat" in self.stare:  # graful plannerului, aprobat acum de om
+            self.autorizeaza_fragmente()
             self.salveaza()
         if self.stare.get("meta_in_asteptare") and self.rezolva_meta_asteptata():
             return self.opreste_pentru_aprobare()
@@ -3824,6 +3897,8 @@ class Rulare:
                      f"{sum(m['min'] for m in meta.values()):.1f} min")
         else:
             L.append("- nicio intervenție")
+        L += [f"- aprobarea intervenției {e['k']} a fost dată, dar aplicarea a eșuat (Meta-Agentul a primit eșecul): "
+              f"{e.get('err', '')}" for e in ev if e["ev"] == "meta_decizie_invalida" and e.get("aprobata")]
         L += ["\n## Diferențe față de planul aprobat"] + (self.retro_diferente() or ["- niciuna"])
         sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
         if sarite:
