@@ -1085,6 +1085,9 @@ class Rulare:
         self.izolare = r.get("izolare", "niciuna")
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
+        self.iesiri_stricte = r.get("iesiri_stricte", False)  # opt-in: scrierea în afara `iesiri` respinge nodul
+        if not isinstance(self.iesiri_stricte, bool):
+            raise ValueError(f"rulare.iesiri_stricte: {self.iesiri_stricte!r} (se acceptă true sau false)")
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
@@ -2592,6 +2595,21 @@ class Rulare:
                         gasite.append(rel)
         return sorted(gasite)[:20]
 
+    def atribuire_nesigura(self, nid):
+        """Motivul pentru care o scriere în afara `iesiri` în folderul comun nu se poate pune pe seama lui `nid`, sau
+        None dacă e sigur al lui: niciun alt nod (nici strămoș, nici urmaș, nici izolat în copie) n-a rulat în folderul
+        rulării între pornirea lui `nid` și acum. Un nod pornit fără oră de final se socotește încă în lucru."""
+        with self.lock:
+            start = self.stare["noduri"][nid].get("start") or ""
+            ordonati = self.stramosi(nid) | {j for j in self.noduri if nid in self.stramosi(j)}
+            for j, sj in self.stare["noduri"].items():
+                if j == nid or j in ordonati or sj.get("izolat") or sj.get("copie") \
+                        or sj.get("status") in ("asteapta", "blocat", None):
+                    continue
+                if sj.get("final") is None or sj["final"] >= start:
+                    return f"alt nod (`{j}`, {sj.get('status')}) a rulat în același folder în fereastra nodului"
+        return None
+
     # ---------- izolare: copia de lucru a unui nod care rulează deodată cu altele ----------
     def dir_lucru(self, nid):
         """Folderul în care lucrează nodul `nid` (builderul, criticii, întrebările, poarta lui): copia lui, dacă e izolat,
@@ -2690,6 +2708,7 @@ class Rulare:
             shutil.rmtree(vechi, ignore_errors=True)
         with self.lock:
             self.stare["noduri"][nid]["copie"] = str(w)
+            self.stare["noduri"][nid]["izolat"] = True
         self.log(nid, "copie_creata", copie=cale(w))
         return w, initiale
 
@@ -2889,24 +2908,39 @@ class Rulare:
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
                 afara = self.scrieri_in_afara(n, s["start"])
+                respins_afara = None
                 if afara:
                     self.log(nid, "scriere_in_afara_iesirilor", fisiere=afara)
+                    if self.iesiri_stricte:
+                        motiv = None if copie else self.atribuire_nesigura(nid)
+                        if motiv is None:
+                            respins_afara = afara
+                        else:
+                            self.log(nid, "scriere_in_afara_nerespinsa", fisiere=afara, motiv=motiv)
                     out += ("\n\n" if out else "") + (
                         (f"Fișiere modificate în copia nodului, care nu apar în `iesiri` lui: {', '.join(afara)} — nu "
                          "ajung în folderul rulării; judecă dacă nodul a scris unde nu trebuia sau și-a uitat o ieșire.")
                         if copie else ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: "
                                        f"{', '.join(afara)} — judecă dacă nodul a scris unde nu trebuia."))
-                ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
-                if not ok:
-                    self.stat(ses[0], tip, "respins_de_critic")
-                    feedback = obs
-                    istoric.append(f"### Iterația {it}\n{obs}")
-                elif (eroare := self.adauga_graf_nou(nid)):
-                    ok = False  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
-                    self.log(nid, "fragment_respins", iter=it, agent=ses[0], la="aprobare", mesaj=eroare[:500])
+                if respins_afara:
+                    ok = False
+                    self.log(nid, "scriere_in_afara_respinsa", iter=it, agent=ses[0], fisiere=respins_afara)
                     self.stat(ses[0], tip, "verificari_picate")
-                    feedback = (f"## Fragmentul de graf e respins la aprobare\n{eroare}\n"
-                                "Repară fragmentul, apoi rulează `valideaza`.")
+                    feedback = (f"## Scriere în afara `iesiri` la iterația {it}\nAi scris fișiere care nu apar în `iesiri`: "
+                                f"{', '.join(respins_afara)}. Șterge-le (sau mută conținutul în ieșirile declarate) și "
+                                "repară sarcina; nu e nevoie de critic până nu dispar.")
+                else:
+                    ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
+                    if not ok:
+                        self.stat(ses[0], tip, "respins_de_critic")
+                        feedback = obs
+                        istoric.append(f"### Iterația {it}\n{obs}")
+                    elif (eroare := self.adauga_graf_nou(nid)):
+                        ok = False  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
+                        self.log(nid, "fragment_respins", iter=it, agent=ses[0], la="aprobare", mesaj=eroare[:500])
+                        self.stat(ses[0], tip, "verificari_picate")
+                        feedback = (f"## Fragmentul de graf e respins la aprobare\n{eroare}\n"
+                                    "Repară fragmentul, apoi rulează `valideaza`.")
             if not ok:
                 ses = self.escaladeaza(nid, n, ses, respinsi)
                 if ses is None:
@@ -3535,6 +3569,11 @@ class Rulare:
                 fv[e["nod"]] = e["motiv"]
         if fv:
             L += ["\n## Fără verificare (`fara_verificare`)"] + [f"- `{i}`: {m}" for i, m in fv.items()]
+        for e_ev, titlu in (("scriere_in_afara_respinsa", "respinse"), ("scriere_in_afara_nerespinsa", "neatribuibile (raportate criticilor)")):
+            gasite = [e for e in ev if e["ev"] == e_ev]
+            if gasite:
+                L += [f"\n## Scrieri în afara `iesiri`, {titlu} (`iesiri_stricte`)"]
+                L += [f"- `{e['nod']}`: {', '.join(e['fisiere'])}" + (f" — {e['motiv']}" if e.get("motiv") else "") for e in gasite]
         pastrate = [(i, s["copie"]) for i, s in self.stare["noduri"].items() if s.get("copie")]
         if pastrate:
             L += ["\n## Copii izolate păstrate (noduri eșuate; `run` sau `resume` le șterg)"]
