@@ -82,7 +82,7 @@ Skill-ul oficial herdr (`~/.claude/skills/herdr`, scris de `herdr --skill`, pus 
 
 ## Echipa: pornești doar Claude, restul se deschide singur
 - Runner-ul lucrează în workspace-ul herdr al sesiunii Claude (`HERDR_WORKSPACE_ID`), nu într-unul fix.
-- La pornire deschide **echipa**: câte un tab numit `codex`, `grok`, `agy`, `opencode`, `qwen`, `vibe` (`rulare.echipa`). Taburile noi se deschid în același timp, iar un agent fără tokeni e sărit. Runner-ul refolosește doar taburile de echipă deschise de el (le ține minte în `echipe.json`): pe ale aceleiași rulări și pe ale rulărilor al căror proces s-a încheiat, golite înainte de prima sarcină (la agenții cu `reset`). Un tab cu același nume pe care nu l-a deschis el, de exemplu sesiunea ta de codex, nu e atins: echipa își deschide tabul ei, numit `codex · <rulare>`. Două rulări în același spațiu au echipe separate. Dacă agentul dintr-un tab de echipă a ieșit, tabul e scos din echipă (`tab_fara_agent` în jurnal) și agentul primește unul nou.
+- La pornire deschide **echipa**: câte un tab numit `codex`, `agy`, `qwen`, `vibe` (`rulare.echipa`; grok și opencode au ieșit din echipă și din lanțuri pe 26.11.2026). Taburile noi se deschid în același timp, iar un agent fără tokeni e sărit. Runner-ul refolosește doar taburile de echipă deschise de el (le ține minte în `echipe.json`): pe ale aceleiași rulări și pe ale rulărilor al căror proces s-a încheiat, golite înainte de prima sarcină (la agenții cu `reset`). Un tab cu același nume pe care nu l-a deschis el, de exemplu sesiunea ta de codex, nu e atins: echipa își deschide tabul ei, numit `codex · <rulare>`. Două rulări în același spațiu au echipe separate. Dacă agentul dintr-un tab de echipă a ieșit, tabul e scos din echipă (`tab_fara_agent` în jurnal) și agentul primește unul nou.
 - Nodurile se dau taburilor echipei. Dacă tabul e ocupat (noduri paralele) sau nodul cere o variantă de model (Opus, Haiku, Luna, Flash…), se deschide un tab suplimentar `<agent> · <nod>`, închis la final. Taburile echipei rămân deschise.
 - La nod nou în același tab de echipă, runner-ul golește contextul agenților care au `reset` în `agenti.yaml` (codex `/new`; claude, qwen și vibe `/clear`), după ce agentul e idle. Reluările aceluiași nod păstrează conversația. grok, agy și opencode nu au `reset`, deci își păstrează contextul; fiecare brief e oricum autonom.
 
@@ -91,7 +91,7 @@ Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `
 
 ## Ce face Claude
 1. **Analiza** (pasul 0), dacă sarcina o merită. Rulează în fundal (`run_in_background`) și e urmărită pe jurnal, nu doar la ieșire.
-2. **Planul** (pasul 1) și `graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1`, tot în fundal.
+2. **Planul** (pasul 1) și runner-ul, tot în fundal, cu SIGINT ignorat: `( trap '' INT; exec python3 -u …/graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1 )`. Altfel întreruperea turei lui Claude oprește și runner-ul (văzut pe viu pe 26.11.2026). Ignorarea se moștenește: nici runner-ul, nici verificările pornite de el nu mai răspund la Ctrl+C; runner-ul se oprește cu `kill -TERM <pid>` (procesul `graf.py run|resume`), apoi `resume`.
    - Regulile de proiect din memorie (de exemplu „doar claude/codex/grok” la Adam) se transmit prin `agenti: [...]` plus `doar: true` pe noduri.
 3. **Exit 3** = aprobare (vezi pasul 1). După „da”: `resume`.
 4. **Exit 0** = toate nodurile sunt aprobate și criticul de sistem a dat APROBAT. Claude verifică el însuși, după domeniu, și abia apoi raportează: rulează testele; un livrabil web îl deschide în Chrome (extensia) și îi folosește interfața; la film și imagini privește cadre-cheie; la documente privește paginile randate.
@@ -122,7 +122,7 @@ flowchart LR
     M[Meta-Agent] -. adaptează graful / reasignează .-> G
     M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, grok, Gemini (`agy-hydrogen`), vibe, opencode. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), vibe. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
@@ -132,7 +132,7 @@ flowchart LR
 - **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
-- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Lanțul `critic` începe cu recenzenții care s-au dovedit și rapizi, și buni: codex, Gemini, vibe; grok vine după ei.
+- Criticul e întotdeauna din **altă familie de model** decât builderul (openai / google / anthropic / xai / mistral / opencode…). Al doilea critic e din a treia familie. Lanțul `critic` începe cu recenzenții care s-au dovedit și rapizi, și buni: codex, Gemini, vibe; grok și opencode nu mai sunt în lanțuri din 26.11.2026 (erau lenți).
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
