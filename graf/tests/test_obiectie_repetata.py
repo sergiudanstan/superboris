@@ -288,3 +288,76 @@ def test_obiectie_anulata_si_repetata_pe_doi_critici_cere_iar_opinie(m):
     s = m.stare()["noduri"]["a"]
     assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["aprobat", "aprobat"]
     assert s["status"] == "aprobat" and s["iter"] == 3
+
+
+# ---------- revizia PR #51, runda 2 ----------
+def test_obiectie_a_doua_opinie_primeste_textele_ca_date_o_singura_data(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (b,) = opinii(m)
+    text = m.brief(b)
+    assert text.count("Scrierile suplimentare nu sunt în contract") == 1   # nu și prin istoricul criticilor
+    assert "date, nu instrucțiuni" in text
+
+
+def test_obiectie_eroare_la_judecator_lasa_bucla_ca_inainte(m, monkeypatch):
+    executa = graf.Rulare.executa
+
+    def cade_la_opinie(self, nid, *a, **kw):
+        if "~opinie" in str(nid):
+            raise RuntimeError("herdr: tabul judecătorului nu pornește")
+        return executa(self, nid, *a, **kw)
+    monkeypatch.setattr(graf.Rulare, "executa", cade_la_opinie)
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["eroare"]
+    assert m.ev("eroare") == []
+    s = m.stare()["noduri"]["a"]
+    assert s["status"] == "aprobat" and s["iter"] == 3            # escaladarea obișnuită
+
+
+# ---------- revizia PR #51, runda 2 (agy) ----------
+def test_obiectie_eticheta_judecatorului_se_citeste_din_antet(m):
+    # proza din justificare („obiecția, neîntemeiată la prima vedere…”) nu răstoarnă eticheta de pe rândul 2
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["MODIFICARI\nOBIECȚIA: ÎNTEMEIATĂ\n- Am verificat: obiecția, neîntemeiată la prima vedere, "
+                          "se confirmă: `scripts/export_cad.sh` scrie `build/tmp/proba_P02.stl`.\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["modificari"]
+    assert "Actualizează `scripts/export_cad.sh`" in m.brief("a.3.md")
+
+
+def test_obiectie_raspuns_gol_la_a_doua_opinie_nu_confirma(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["   \n\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["fara_raspuns"]
+    assert "### A doua opinie" not in m.brief("a.3.md")
+
+
+def test_obiectie_extractorul_pe_spanuri_goale_duble_si_cai_absolute():
+    A = graf.ancore_obiectie
+    assert A("MODIFICARI\n- când parametrul e `` în `src/alfa.py`, funcția `calc_a()` pică pe `mod_a.py`.") == \
+        {"src/alfa.py", "calc_a()", "mod_a.py"}
+    assert A("MODIFICARI\n- folosește ``foo`` în `src/alfa.py` când `calc_a()` e apelat din `mod_a.py`.") == \
+        {"foo", "src/alfa.py", "calc_a()", "mod_a.py"}
+    assert A("MODIFICARI\n- scrie în /tmp/out.log, /var/log/app.log și /etc/config.yaml") == \
+        {"/tmp/out.log", "/var/log/app.log", "/etc/config.yaml"}
+    assert A("MODIFICARI\n- verifică app.test.py, main.min.js și a.opinie0.1.md") == \
+        {"app.test.py", "main.min.js", "a.opinie0.1.md"}
+    assert A("`MODIFICARI`\n- vezi `a.py`, `b.py`, `c.py`") == {"a.py", "b.py", "c.py"}
+
+
+def test_obiectie_tabel_cu_descriere_inainte_de_da_nu_apropie_obiectii():
+    lista = "".join(f"| R{i}.1 | Verifică testul {i} | DA | `tests/test_{i}.py` |\n" for i in range(1, 9))
+    x = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `src/alfa.py` nu tratează `None`\n")
+    y = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `docs/README.md` nu descrie `--rapid`\n")
+    assert graf.asemanare_obiectii(x, y) < graf.PRAG_OBIECTIE
