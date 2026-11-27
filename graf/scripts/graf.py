@@ -647,12 +647,20 @@ def amprenta_eroare(out, *radacini):
     for r in radacini:
         if str(r) not in ("", "."):  # o rădăcină goală ar pune `<DIR>` între toate caracterele
             t = t.replace(str(r), "<DIR>")
-    t = re.sub(r"0x[0-9a-f]+", "0x0", t, flags=re.I)                             # adrese
-    t = re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "0:0", t)                               # ore cu secunde (nu „3:25”)
-    t = re.sub(r"\d+\.\d+(?=\s*(?:ms|s|sec)\b)", "0.0", t)                          # durate zecimale
-    t = re.sub(r"\b\d+(?=\s*(?:ms|s|sec)\b)", "0", t)                              # durate întregi
+    # doar zgomotul sigur (revizia PR #48, runda 5): o valoare comparată („expected 0x10”, „limit 3 s”, o oră) rămâne
+    t = re.sub(r"0x[0-9a-f]{6,}", "0x0", t, flags=re.I)                           # adrese de memorie
+    t = re.sub(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?", "<ts>", t)       # marcaje de timp cu dată
+    t = re.sub(r"\b(in|took|after|elapsed|duration|durata|durată|timp|la)(\s+)(\d+)(\.\d+)?(?=\s*(?:ms|s|sec)\b)",
+               lambda m: m[1] + m[2] + ("0.0" if m[4] else "0"), t, flags=re.I)  # durate, doar după „in/took/la…”
     t = re.sub(r"\s+", " ", t).lower()
     return hashlib.sha256(t.encode()).hexdigest()[:12]
+
+
+def intrare_istoric(feedback):
+    """O intrare de istoric: începutul feedbackului (titlul, comanda, primele rânduri) și coada lui, unde stă de obicei
+    rezumatul erorii, fără rândurile ``` (un bloc rămas deschis ar înghiți secțiunile de după istoric în brief)."""
+    l = [x for x in feedback.splitlines() if not x.strip().startswith("```")]
+    return "\n".join(l if len(l) <= 15 else l[:7] + ["…"] + l[-8:])
 
 
 def text_istoric_builder(istoric):
@@ -1118,7 +1126,9 @@ class Rulare:
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
         # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
         self.izolare = r.get("izolare", "niciuna")
-        self.pe_gol_activ = r.get("verificare_pe_gol", False) is True
+        self.pe_gol_activ = r.get("verificare_pe_gol", False)
+        if not isinstance(self.pe_gol_activ, bool):
+            raise ValueError(f"rulare.verificare_pe_gol: {self.pe_gol_activ!r} (se acceptă true sau false)")
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
         self.aprobare = r.get("aprobare", False)
@@ -2962,7 +2972,7 @@ class Rulare:
                     feedback = (f"## Fragmentul de graf e respins la aprobare\n{eroare}\n"
                                 "Repară fragmentul, apoi rulează `valideaza`.")
             if not ok:
-                istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + "\n".join(feedback.splitlines()[:15]))
+                istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + intrare_istoric(feedback))
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
                 # o verificare fără ieșire (doar antetul comenzii) nu deosebește cauzele, iar un nod fără escaladare
                 # (analiștii) își repară lucrarea pe același agent: acolo garda nu se aplică (revizia PR #48)

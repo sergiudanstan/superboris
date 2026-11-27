@@ -18,8 +18,8 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   first 15 lines of its feedback), at most 3 entries and 3000 characters, trimmed from the front. The second attempt's
   brief keeps only the current feedback, as before (a single entry would repeat it). Kept in memory only.
 - Repeated-error guard (`amprenta_eroare`): two failed verifications in a row with the same fingerprint (paths,
-  clock times, durations and hex addresses normalised, whitespace and case too; counts and line numbers are kept;
-  SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
+  memory addresses, dated timestamps and durations normalised, whitespace and case too; counts, line numbers and
+  compared values are kept; SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
   `motiv`, never the raw output) and send the node down the usual failure path to Meta, with `ultim_feedback`
   prefixed by the diagnosis. Any other outcome (critic rejection, protected file, secret, fragment, approval) resets it.
 - Vacuous-verification check (`verificare_pe_gol`), opt-in with `rulare.verificare_pe_gol: true`: once, on a node's
@@ -50,6 +50,10 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   source-file extension and clock times need seconds (`example.com:443` and `3:25` are no longer normalised away).
 - Fourth review round, the user's call (a false negative is harmless, a false positive cuts escalation): line numbers
   are no longer normalised at all (`line 5` → `line 9` is progress), and the vacuous-verification check is opt-in.
+- Fifth review round: a history entry keeps the start and the tail of the feedback (where the summary is), without
+  ``` lines (an unclosed fence swallowed the brief sections after it); the fingerprint normalises only safe noise
+  (hex addresses of 6+ digits, timestamps with a date, durations after „in/took/la”), so `expected 0x10`, `limit 3 s`
+  and compared clock times stay; `rulare.verificare_pe_gol` must be true or false.
 
 ## [0.2.34] - 2026-11-27
 

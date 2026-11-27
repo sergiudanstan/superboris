@@ -3,7 +3,8 @@ pe gol (R4). Toate rulează pe herdr-ul fals din conftest, cu verificări reale 
 
 Contractul pe care îl fixează testele (ANALIZA „Contracte și convenții”, cu decizii.md):
 - R2: brieful `<nod>.<nr>.md` are în FEEDBACK, după feedbackul curent, titlul `## Încercări anterioare ale nodului`
-  și câte o intrare `### Iterația <it> (<agent>): <fel>` pentru fiecare iterație respinsă (primele 15 linii ale
+  și câte o intrare `### Iterația <it> (<agent>): <fel>` pentru fiecare iterație respinsă (începutul și coada,
+  fără rândurile ```, ale
   feedbackului ei); cel mult 3 intrări și 3000 de caractere de la titlu până la capătul istoricului, tăiere din față.
   Brieful iterației 1 nu are titlul.
 - R3: `amprenta_eroare(out, *radacini)`: rădăcinile → `<DIR>` în ordinea dată, apoi doar cifrele fără sens → `0` (ore cu
@@ -107,7 +108,7 @@ def test_istoric_plafon_trei_intrari(m):
 
 def test_istoric_plafon_caractere_taie_din_fata(m):
     def lung(c):
-        # 30 de linii de ~80 de caractere; în istoric intră doar primele 15 linii ale feedbackului
+        # 30 de linii de ~80 de caractere; în istoric intră începutul și coada feedbackului, nu mijlocul
         return "\n".join([f"eroare-{c} " + f"{c} " * 18] + [f"rândul {c} " + "x" * 70 for _ in range(20)]
                          + [f"ADANC_{c} nu trebuie să intre în istoric"] + ["y" * 70] * 8)
     m.fals.builderi["a"] = builder([lung(c) for c in ("alfa", "beta", "gama")] + ["TRECE"])
@@ -241,7 +242,7 @@ def test_repetata_progresul_pe_contoare_nu_opreste_bucla(m):
     # cifrele care contează (câte teste pică, valorile așteptate) rămân; timpii, liniile și adresele nu
     assert amp("FAILED t.py::test_a - 3 failed, 7 passed in 0.53s") != amp("FAILED t.py::test_a - 1 failed, 9 passed in 0.61s")
     assert amp("assert: expected 5 got 6") != amp("assert: expected 7 got 9")
-    assert amp("eroare la 12:03:44, obiect 0x7f3a1c") == amp("eroare la 12:05:10, obiect 0x7f9b02")
+    assert amp("eroare la 2026-11-27 12:03:44, obiect 0x7f3a1c") == amp("eroare la 2026-11-27 12:05:10, obiect 0x7f9b02")
     assert amp("eroare în m.py", "") == amp("eroare în m.py")   # o rădăcină goală nu strică amprenta
     texte = [f"Eroare {MARCAJ}: 3 failed, 7 passed", f"Eroare {MARCAJ}: 1 failed, 9 passed", "TRECE"]
     m.fals.builderi["a"] = builder(texte)
@@ -289,7 +290,7 @@ def test_repetata_amprenta_nu_confunda_porturi_si_rapoarte(m):
     amp = getattr(graf, "amprenta_eroare")
     assert amp("connect example.com:443 refused") != amp("connect example.com:80 refused")
     assert amp("expected 3:25 got 3:26") != amp("expected 9:10 got 9:11")
-    assert amp("la 12:03:44 în m.py:17") == amp("la 09:15:02 în m.py:17")  # perturbare: ora nu contează
+    assert amp("2026-11-27 12:03:44 în m.py:17") == amp("2026-11-27 09:15:02 în m.py:17")  # perturbare: marcajul de timp nu contează
 
 
 def test_repetata_verificarea_pe_mai_multe_randuri_fara_iesire(m):
@@ -320,3 +321,33 @@ def test_gol_implicit_oprita_nu_ruleaza_verificarea_in_plus(m):
     assert m.run() == 0
     assert m.ev("verificare_trece_pe_gol", nod="a") == []
     assert (m.dir / "contor.log").read_text(encoding="utf-8").count("rulare") == 1  # doar verificarea de după builder
+
+
+# ---------- revizia PR #48, runda 5 ----------
+def test_istoric_intrarea_pastreaza_coada_si_nu_lasa_bloc_deschis(m):
+    def lung(k):
+        return "\n".join(f"rândul {i} al încercării {k}" for i in range(80)) + f"\nREZUMAT_{k}: 3 failed"
+    m.fals.builderi["a"] = builder([lung(1), lung(2), lung(3), "TRECE"])
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    b = m.brief("a.3.md")
+    ist = istoric_din(b)
+    assert "REZUMAT_1" in ist and "REZUMAT_2" in ist          # coada (rezumatul), nu capul ieșirii
+    assert ist.count("```") % 2 == 0                          # niciun bloc de cod rămas deschis
+
+
+def test_repetata_amprenta_pastreaza_valorile_comparate(m):
+    amp = getattr(graf, "amprenta_eroare")
+    assert amp("expected 0x10 got 0x20") != amp("expected 0x10 got 0x11")
+    assert amp("expected 12:30:00 got 12:45:00") != amp("expected 12:30:00 got 12:30:01")
+    assert amp("limit 3 s exceeded") != amp("limit 7 s exceeded")
+    # perturbare: zgomotul sigur rămâne normalizat
+    assert amp("obiect la 0x7f3a1c9e00, 3 failed in 0.53s") == amp("obiect la 0x7f9b02aa10, 3 failed in 1.20s")
+    assert amp("2026-11-27 20:31:55 eroare") == amp("2026-11-27 20:40:02 eroare")
+
+
+def test_gol_valoarea_optiunii_e_validata(m):
+    import pytest
+    m.scrie([nd("a")], verificare_pe_gol="true")
+    with pytest.raises(ValueError, match="verificare_pe_gol"):
+        graf.Rulare(m.gfile)
