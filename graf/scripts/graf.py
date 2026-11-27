@@ -3712,9 +3712,23 @@ class Rulare:
     def autorizeaza(self, referinta, autorizat):
         """Nodurile aprobate intră în planul de referință al retro-ului (`referinta`: cum erau când au intrat) și în
         planul autorizat (`autorizat`: cum au fost aprobate). Fără plan început încă, instantaneul inițial le prinde."""
+        if self.stare.get("plan_autorizat") is not None:
+            self.autorizeaza_agenti(autorizat.values())
         for cheie, nou in (("plan_aprobat", referinta), ("plan_autorizat", autorizat)):
             if self.stare.get(cheie) is not None:
                 self.stare[cheie].update(nou)
+
+    def agenti_autorizati(self):
+        """Agenții autorizați: cei din nodurile planului autorizat plus `stare["agenti_autorizati"]`, o mulțime care
+        doar crește (o aprobare care înlocuiește un nod nu mai scoate agenții lui, pe care alte noduri i-au primit
+        între timp fără aprobare)."""
+        plan = self.stare.get("plan_autorizat") or {}
+        return {g for n in plan.values() for g in lista(n.get("agenti"))} | set(self.stare.get("agenti_autorizati") or [])
+
+    def autorizeaza_agenti(self, noduri):
+        """Se cheamă ÎNAINTE ca `plan_autorizat` să fie actualizat: păstrează agenții de până acum și îi adaugă pe cei
+        ai nodurilor care intră în plan."""
+        self.stare["agenti_autorizati"] = sorted(self.agenti_autorizati() | {g for n in noduri for g in lista(n.get("agenti"))})
 
     def autorizeaza_fragmente(self):
         """Omul a aprobat graful: nodurile plannerului devin plan. Autorizat = cum au fost aprobate (cu rescrierile
@@ -3738,15 +3752,16 @@ class Rulare:
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
         nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
         scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
-        `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate).
-        Rămân libere `brief`, `max_iter`, `intrari`, `resurse` și `depinde_de`: sunt reparația obișnuită a lui Meta,
+        `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate)
+        și `depinde_de` cu dependențe scoase (a adăuga una rămâne liber: nodul așteaptă mai mult).
+        Rămân libere `brief`, `max_iter`, `intrari` și `resurse`: sunt reparația obișnuită a lui Meta,
         iar `intrari`/`resurse` doar ordonează nodurile, fără să dea scrieri sau agenți în plus. `agenti` e singurul
         câmp care numește agenți (`doar` și `escaladare` sunt booleeni). Nodurile plannerului încă neaprobate de om nu
         se compară: planul efectiv, cu rescrierile lui Meta, se arată omului la aprobare."""
         plan = self.stare.get("plan_autorizat")
         if not self.aprobare_meta or plan is None:
             return []
-        agenti_plan = {g for n in plan.values() for g in lista(n.get("agenti"))}
+        agenti_plan = self.agenti_autorizati()
         nearobate = set(self.stare.get("fragmente_de_autorizat") or {})
         motive = []
         for a in actiuni:
@@ -3773,6 +3788,8 @@ class Rulare:
                     motive.append(f"`{x}`: doar scos (lanț mai larg)")
                 if a.get("escaladare", True) is not False and p.get("escaladare", True) is False:
                     motive.append(f"`{x}`: escaladare repornită")
+                if "depinde_de" in a and set(lista(p.get("depinde_de"))) - set(lista(a["depinde_de"])):
+                    motive.append(f"`{x}`: depinde_de scoase")
             if act == "rutare":
                 noi = set(a.get("ordine") or []) - agenti_plan - set(self.lant({}, a.get("tip")))
                 if noi:
@@ -3789,9 +3806,11 @@ class Rulare:
         if p["decizie"] == "aprobat":
             try:
                 self.aplica_meta(p["actiuni"], p.get("nod"))
-                self.stare["plan_autorizat"].update({i: v for i, v in self.plan_nod_cu_campuri().items()
-                                                     if i in {a.get("nod") for a in p["actiuni"]}
-                                                     | {n.get("id") for a in p["actiuni"] for n in a.get("noduri") or []}})
+                atinse = ({a.get("nod") for a in p["actiuni"]}
+                          | {n.get("id") for a in p["actiuni"] for n in a.get("noduri") or []})
+                nou = {i: v for i, v in self.plan_nod_cu_campuri().items() if i in atinse}
+                self.autorizeaza_agenti(nou.values())   # înainte de înlocuirea nodurilor din plan
+                self.stare["plan_autorizat"].update(nou)
                 self.log("_meta", "meta_aprobata_de_utilizator", k=p["k"])
             except Exception as e:
                 # aprobarea n-a mai putut fi aplicată (graful s-a schimbat între timp): nu rămâne tăcută, Meta-Agentul
