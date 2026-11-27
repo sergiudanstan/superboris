@@ -12,6 +12,7 @@ Cu `lake` în PATH (altfel sărite, de exemplu în CI):
   demonstrația modulului ei, deci demonstrațiile nu trec pe gol.
 """
 import ast
+import json
 import importlib.util
 import os
 import re
@@ -42,7 +43,7 @@ def toolchain_instalat():
 cere_lean = pytest.mark.skipif(LAKE is None or not toolchain_instalat(),
                                reason="Lean (lake și toolchain-ul din lean-toolchain) nu e instalat")
 AXIOME_PERMISE = {"propext", "Quot.sound"}
-TEOREME_CHEIE = 19  # câte `#print axioms` are lean/Superboris/Axiome.lean
+TEOREME_CHEIE = 18  # fără `deblocare_consecventa`, o tautologie prin construcție  # câte `#print axioms` are lean/Superboris/Axiome.lean
 
 
 # ---------- fără Lean ----------
@@ -98,6 +99,68 @@ def test_garda_vede_un_dispecer_care_ocoleste_functia():
     assert "run_o_data" not in apeluri_decizie(ignorat)  # apelul al cărui rezultat e ignorat nu ajunge
     nefolosit = sursa.replace(apel, 'rezultat = decizie_dependente(deps, k)\n                    decizie = "porneste"')
     assert "run_o_data" not in apeluri_decizie(nefolosit)  # atribuit unei variabile pe care nu o compară nimeni
+
+
+# ---------- comportamentul codului, așa cum îl descriu teoremele (fără Lean) ----------
+def _rulare_goala(noduri, stari):
+    R = graf.Rulare.__new__(graf.Rulare)
+    R.lock = threading.RLock()
+    R.noduri = noduri
+    R.stare = {"noduri": {i: {"status": s} for i, s in stari.items()}}
+    R.log = lambda *a, **k: None
+    return R
+
+
+@pytest.mark.parametrize("dep,k,deblocat", [
+    (["asteapta"], None, True),                  # dependența reprogramată: nodul iese din `blocat`
+    (["esuat"], None, False),                    # tot eșuată: rămâne blocat
+    (["aprobat", "esuat", "asteapta"], 2, True),  # cvorum 2, o dependență din nou în lucru: mai are șansă
+    (["aprobat", "esuat", "esuat"], 2, False),    # cvorum 2, toate încheiate, una aprobată: fără șansă
+    # (o dependență `blocat` fără dependențe proprii ar fi eliberată ea însăși de `deblocheaza`)
+])
+def test_deblocheaza_elibereaza_exact_cand_dispecerul_nu_ar_bloca(dep, k, deblocat):
+    # `cvorum_blocheaza_doar_fara_sansa`, `fara_cvorum_blocheaza_iff`, `deblocare_consecventa` din Cvorum.lean
+    deps = {f"d{j}": s for j, s in enumerate(dep)}
+    nod = {"depinde_de": list(deps), **({"cvorum": k} if k else {})}
+    R = _rulare_goala({**{d: {} for d in deps}, "x": nod}, {**deps, "x": "blocat"})
+    R.deblocheaza()
+    assert (R.stare["noduri"]["x"]["status"] == "asteapta") is deblocat
+
+
+def _jurnal(tmp_path, n=3):
+    """Un jurnal scris ca de `Rulare.log`: fiecare `prev` e hash-ul rândului de dinainte."""
+    linii, prev = [], graf.ZERO
+    for j in range(n):
+        rand = json.dumps({"t": "2026-11-27T10:00:00", "nod": "a", "ev": f"e{j}", "prev": prev}, ensure_ascii=False)
+        linii.append(rand)
+        prev = graf.hash_rand(rand)
+    f = tmp_path / "evenimente.jsonl"
+    f.write_text("\n".join(linii) + "\n", encoding="utf-8")
+    return f, linii
+
+
+def _rescrie(f, linii, i):
+    o = json.loads(linii[i])
+    o["ev"] = "rescris"  # același `prev`
+    noi = list(linii)
+    noi[i] = json.dumps(o, ensure_ascii=False)
+    f.write_text("\n".join(noi) + "\n", encoding="utf-8")
+
+
+def test_jurnalul_se_poarta_ca_teoremele_despre_ancora(tmp_path):
+    f, linii = _jurnal(tmp_path)
+    ancora = {"linii": 3, "h": graf.hash_rand(linii[2])}
+    assert graf.verifica_lant(f, ancora)[0]                       # `log_pastreaza_lantul`
+    _rescrie(f, linii, 2)
+    assert graf.verifica_lant(f)[0]                               # `ultimul_rand_nu_e_prins_fara_ancora`
+    assert not graf.verifica_lant(f, ancora)[0]                   # `cu_ancora_modificare_prinsa` (rândul n)
+    assert graf.verifica_lant(f, {"linii": 2, "h": graf.hash_rand(linii[1])})[0]  # `dupa_ancora_nu_e_prins`
+
+
+def test_jurnalul_prinde_un_rand_din_mijloc(tmp_path):
+    f, linii = _jurnal(tmp_path)
+    _rescrie(f, linii, 1)
+    assert not graf.verifica_lant(f)[0]                           # `modificare_prinsa`
 
 
 # ---------- cu Lean ----------

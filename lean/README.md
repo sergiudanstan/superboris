@@ -8,8 +8,10 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 2. **Funcțiile se compară pe toate cazurile mici.** `Superboris/Diferential.lean` evaluează modelul pe toate cele 36 de
    perechi de stări și pe toate listele de cel mult 3 dependențe cu 5 valori de `cvorum` (1295 de cazuri); testul le
    compară cu `Rulare.trece` și `decizie_dependente` din Python.
-3. **Codul chiar folosește funcția modelată.** Un test pe sursă cere ca dispecerul (`run_o_data`) și `deblocheaza` să
-   apeleze `decizie_dependente`; o întoarcere la logica scrisă direct în dispecer e prinsă.
+3. **Codul chiar folosește funcția modelată și se poartă ca teoremele.** Un test pe sursă cere ca dispecerul
+   (`run_o_data`) și `deblocheaza` să folosească rezultatul lui `decizie_dependente`; teste comportamentale cer ca
+   `deblocheaza` să elibereze exact nodurile pe care dispecerul nu le-ar bloca și ca `verifica_lant` să se poarte ca
+   teoremele despre jurnal (rândul din mijloc, ancora, cele două limite).
 4. **Demonstrațiile nu trec pe gol.** Testul perturbă fiecare model (tranziția interzisă `asteapta → aprobat` în
    tabel; cvorumul care nu mai așteaptă dependențele; verificarea jurnalului care uită de `prev`) și cere ca exact
    demonstrația modulului perturbat să nu mai compileze.
@@ -36,7 +38,7 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 | `cu_ancora_modificare_prinsa` | `Jurnal.lean` | cu ancora `(n, h)` din `stare.json`, orice rând până la al n-lea e prins, inclusiv al n-lea |
 | `dupa_ancora_nu_e_prins` | `Jurnal.lean` | limita ancorei: un rând scris după ultima salvare nu e acoperit de ea |
 
-Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 19 teoreme-cheie, iar testul cere cel mult `propext` și
+Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 18 teoreme-cheie (fără tautologia `deblocare_consecventa`), iar testul cere cel mult `propext` și
 `Quot.sound` (nucleul Lean); un `sorry`, un `native_decide` sau o axiomă proprie ar apărea acolo.
 
 Despre hash nu se presupune injectivitate: niciun hash real nu e injectiv (are mai multe intrări decât valori), iar o

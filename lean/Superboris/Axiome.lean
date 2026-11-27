@@ -17,7 +17,6 @@ Nu face parte din biblioteca construită de `lake build`.
 #print axioms Superboris.cvorum_blocheaza_doar_fara_sansa
 #print axioms Superboris.fara_cvorum_porneste_doar_cu_toate
 #print axioms Superboris.fara_cvorum_porneste_cu_toate
-#print axioms Superboris.deblocare_consecventa
 #print axioms Superboris.Jurnal.log_pastreaza_lantul
 #print axioms Superboris.Jurnal.modificare_prinsa
 #print axioms Superboris.Jurnal.ultimul_rand_nu_e_prins_fara_ancora

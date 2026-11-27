@@ -56,7 +56,8 @@ theorem nrAprobate_eq_length_iff : ∀ (deps : List Stare),
     cases a <;> simp [ih] <;> omega
 
 /-- **Cu cvorum, un nod nu pornește cât o dependență e încă în lucru** (`asteapta`, `ruleaza`, `coordonare`):
-sinteza unei analize nu începe înaintea ultimei lentile. -/
+sinteza unei analize nu începe înaintea ultimei lentile. E o proprietate a deciziei de pornire, nu un invariant pe
+toată rularea: o dependență reprogramată după ce nodul a pornit nu e acoperită. -/
 theorem cvorum_nu_porneste_inainte (deps : List Stare) (k : Nat) (h : decizie deps (some k) = .porneste) :
     ∀ d ∈ deps, pending d = false := by
   intro d hd
