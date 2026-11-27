@@ -115,8 +115,10 @@ def agent_formal(R, nid, n, builder, nr):
     """Verificatorul formal scrie proprietățile, o dată pe nod (cât timp lipsesc). Alt agent decât builderul, din
     lanțul `critic`, cu regula de familie a criticilor (`politica.critic_alt_model`)."""
     d = dir_formal(R, nid)
-    if proprietati(d):
+    if proprietati(d) and starea_formala(R, nid)["scris"]:
         return True
+    # ce e în folder fără `formal_scris` în jurnal nu e al verificatorului (de exemplu, scris de builder): se golește
+    shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True, exist_ok=True)
     brief, gata = R.gd / "briefs" / f"{nid}.formal.{nr}.md", R.semn(f"{nid}~formal.{nr}")
     rasp = R.gd / "raspunsuri" / f"{nid}.formal.{nr}.md"
@@ -158,14 +160,36 @@ def ingheata(R, nid):
     R.log(nid, "formal_inghetat", hashuri={f.name: _sha(f) for f in sorted((d / ".inghetat").iterdir())})
 
 
+def starea_formala(R, nid):
+    """Din jurnal, după ultimul `formal_dezghetat` al nodului: {scris: verificatorul a scris proprietățile,
+    hashuri: ale ultimei înghețări sau None}."""
+    scris, hashuri = False, None
+    for e in _g(R).evenimente_jurnal(R.gd / "log" / "evenimente.jsonl"):
+        if e.get("nod") != nid:
+            continue
+        if e.get("ev") == "formal_dezghetat":
+            scris, hashuri = False, None
+        elif e.get("ev") == "formal_scris":
+            scris = True
+        elif e.get("ev") == "formal_inghetat" and "hashuri" in e:
+            hashuri = e["hashuri"]
+    return {"scris": scris, "hashuri": hashuri}
+
+
 def copie_schimbata(R, nid):
-    """Fișierele copiei înghețate care nu mai au hash-ul din jurnal (ultimul `formal_inghetat` al nodului)."""
-    i = dir_formal(R, nid) / ".inghetat"
-    ev = [e for e in _g(R).evenimente_jurnal(R.gd / "log" / "evenimente.jsonl")
-          if e.get("nod") == nid and e.get("ev") == "formal_inghetat" and "hashuri" in e]
-    if not i.is_dir() or not ev:
+    """Fișierele copiei înghețate care nu mai au hash-ul din jurnal (ultimul `formal_inghetat` al nodului). O copie
+    ștearsă se reface din original doar dacă originalul are exact hash-urile din jurnal; altfel e „schimbată”."""
+    d = dir_formal(R, nid)
+    i, h = d / ".inghetat", starea_formala(R, nid)["hashuri"]
+    if not h:
         return []
-    h = ev[-1]["hashuri"]
+    if not i.is_dir():
+        if all((d / k).is_file() and _sha(d / k) == v for k, v in h.items()):
+            i.mkdir()
+            for k in h:
+                shutil.copyfile(d / k, i / k)
+            return []
+        return sorted(h)
     acum = {f.name: _sha(f) for f in i.iterdir()}
     return sorted(k for k in set(h) | set(acum) if h.get(k) != acum.get(k))
 
@@ -239,6 +263,10 @@ def _coada(text, n=30):
     return "```\n" + "\n".join((text or "").strip().splitlines()[-n:]) + "\n```"
 
 
+RULEAZA_PROP = ("import runpy, sys; f, w = sys.argv[1], sys.argv[2]; sys.argv = [f]; sys.path.append(w); "
+                "runpy.run_path(f, run_name='__main__')")
+
+
 def formal(R, n):
     """Partea deterministă: (ok, text, detalii). Restaurează întâi proprietățile înghețate și relaxate."""
     nid, u = n["id"], unelte()
@@ -253,11 +281,11 @@ def formal(R, n):
         return False, (f"Proprietățile formale sunt înghețate de la aprobare, iar {', '.join(atinse)} fusese schimbat. "
                        "Au fost restaurate. Repară codul, nu proprietățile."), {"inghetate_atinse": atinse}
     L, ok, picate = [], True, []
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(w), os.environ.get("PYTHONPATH")])),
-           "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
     fisiere = proprietati(d)
     for f in fisiere:
-        r = _ruleaza([sys.executable, "-B", str(f)], w, env=env)
+        # -I: fără PYTHONPATH, fără site-ul utilizatorului, fără folderul curent pe sys.path (un `sitecustomize.py` sau
+        # `random.py` lăsat de builder în folderul de lucru nu se încarcă); folderul de lucru vine la coada căutării
+        r = _ruleaza([sys.executable, "-I", "-B", "-X", "utf8", "-c", RULEAZA_PROP, str(f), str(w)], w)
         if r.returncode:
             ok = False
             picate.append(f.name)
@@ -316,6 +344,11 @@ def _locuri(arbore):
     return L
 
 
+def _randuri(src):
+    """Rândurile sursei, cu terminațiile lor, numărate ca în `ast`: `splitlines` taie și la \\x0c, \\x85, \\u2028…"""
+    return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z", src)
+
+
 def _sus(baza):
     """Instrucțiunile de nivel superior, cu rândurile lor (decoratorii incluși): (început, sfârșit, instrucțiune)."""
     return [(min([s.lineno] + [d.lineno for d in getattr(s, "decorator_list", [])]), s.end_lineno, s) for s in baza.body]
@@ -361,7 +394,7 @@ def mutatii_python(src):
         baza = ast.parse(src)
     except SyntaxError:
         return []
-    linii, sus = src.splitlines(keepends=True), _sus(baza)
+    linii, sus = _randuri(src), _sus(baza)
     return [(loc[0].lineno, loc[3], _mutant_python(baza, loc, linii, sus)) for loc in _locuri(baza)]
 
 
@@ -404,7 +437,7 @@ def genereaza(w, fisiere, maxim):
                 baza = ast.parse(src)
             except SyntaxError:
                 continue
-            linii, sus = src.splitlines(keepends=True), _sus(baza)
+            linii, sus = _randuri(src), _sus(baza)
             tot += [(rel, loc[0].lineno, loc[3], (baza, loc, linii, sus)) for loc in _locuri(baza)]
         else:
             tot += [(rel, *x) for x in mutatii_js(src)]
@@ -435,6 +468,10 @@ def mutanti(R, n, cfg=None, durata=None):
     w = Path(R.dir_lucru(n["id"]))
     # nodul de teste judecă codul dependențelor lui directe; un nod `cod` cu teste proprii, doar codul lui
     fisiere = cfg.get("fisiere") or fisiere_cod(R, n, cu_stramosi=str(n["id"]).startswith("teste_"))
+    radacina = w.resolve()
+    # o cale absolută sau cu `../` (din graf.yaml sau de la Meta) ar muta fișierul original, în afara copiei
+    fisiere = [f for f in fisiere if not Path(f).is_absolute() and not str(f).startswith(("/", "\\"))
+               and radacina in (radacina / f).resolve().parents]
     lista = genereaza(w, fisiere, cfg["max"])
     timeout = max(60, int(10 * durata)) if durata else 300
     gd = Path(R.gd).resolve()

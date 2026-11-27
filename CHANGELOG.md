@@ -88,6 +88,16 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
   in linear time on large logs, survives an auditor exception (`audit_eroare`, exit 2, retro still written) and reads
   `FĂRĂ_ANOMALII` with diacritics.
 
+### Fixed (third review round of PR #45)
+- Properties count only when the log has `formal_scris` after the last `formal_dezghetat`: a builder that wrote its
+  own `test_prop_*.py` first kept the formal verifier from running. A deleted `.inghetat/` is rebuilt only from
+  originals that still have the logged hashes, otherwise the work is rejected.
+- Properties run with `python -I` and the work folder appended to `sys.path`: a `sitecustomize.py` or `random.py`
+  left by the builder no longer decides the result.
+- `mutanti.fisiere` entries that are absolute or leave the work folder are dropped (they mutated the original file).
+- Source lines are split as `ast` counts them, not with `splitlines` (a form feed shifted every later mutant).
+- The accountability draft for the system critic no longer stops the run on an exception (`audit_eroare`).
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is

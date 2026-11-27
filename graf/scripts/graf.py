@@ -3296,7 +3296,10 @@ class Rulare:
         bc = self.gd / "briefs" / "_sistem.md"
         if rc.exists():  # verdictul anterior rămâne pe disc sub alt nume
             rc.rename(rc.with_name(f"_sistem.{len(list(rc.parent.glob('_sistem*')))}.md"))
-        audit.scrie_responsabilitate(self)  # criticul de sistem verifică și documentul
+        try:
+            audit.scrie_responsabilitate(self)  # criticul de sistem verifică și documentul
+        except Exception as e:  # documentul lipsă nu oprește criticul de sistem
+            self.log("_audit", "audit_eroare", err=repr(e)[:300], la="critic_sistem")
         scrie_pentru_agenti(bc, self.sablon(
             "brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
             RESPONSABILITATE=self.gd / "responsabilitate.md",
