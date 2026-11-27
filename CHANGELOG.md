@@ -14,13 +14,13 @@ PRs #50 and #51.
 ### Added
 - `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. On any path `trece`
   accepts from a node created in `asteapta` (a `stare.json` edited by hand is outside the model), a node reaches `aprobat` only after passing through `ruleaza` since its last `asteapta`; with `cvorum`, a
-  node never starts while a dependency is still pending, starts when all are approved, and is blocked only when the
-  quorum can no longer be reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes
-  `verifica_lant`, any single modified line but the last breaks the chain, and the anchor `(n, h)` catches every line up to
-  the n-th. Proven limits: the last line without the anchor, and lines written after the last save. The hash is not
+  node never starts while a dependency is still pending, starts when all are approved, and is blocked only when, at the
+  moment of the decision, the quorum can no longer be reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes
+  `verifica_lant`, any single modified line but the last breaks the chain, and the anchor `(n, h)` catches any single line replaced up
+  to the n-th (a log intact up to the anchor passes). Proven limits: the last line without the anchor, and lines written after the last save. The hash is not
   assumed injective (no real hash is); each theorem needs only that the new line does not collide with the replaced
   one. Spec theorems pin the generated `TRANZITII` and `PENDING` tables; without `cvorum`, a node is blocked exactly
-  when a dependency failed or is blocked, and with or without it a node waits only while a dependency is pending. The 19
+  when a dependency failed or is blocked, and with or without it a node waits only while a dependency is pending. The 21
   key theorems use at most the `propext` and `Quot.sound` axioms.
 - The model is tied to the code four ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
   into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a source check requires the dispatcher and
@@ -28,7 +28,8 @@ PRs #50 and #51.
   `verifica_lant` to act as the theorems say; a differential test compares the Lean model with `Rulare.trece` and
   `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; perturbing each model (an unsafe
   transition, a quorum that does not wait, a chain check that ignores `prev`) must break exactly that module's proof.
-  The Lean checks run only where Lean is installed (skipped in CI); the table sync and the source check always run.
+  The Lean checks run only where Lean is installed (skipped in CI): without `lake`, a green suite contains no proof;
+  the table sync, the source check and the behavioural tests always run.
 - Known runner limit, written down by the review and left for a separate fix: if the tail of the log is cut while the
   runner is stopped, `resume` continues the chain from the file and `salveaza` rewrites the anchor, after which
   `graf.py lant` reports an intact chain.

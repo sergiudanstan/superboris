@@ -43,7 +43,7 @@ def toolchain_instalat():
 cere_lean = pytest.mark.skipif(LAKE is None or not toolchain_instalat(),
                                reason="Lean (lake și toolchain-ul din lean-toolchain) nu e instalat")
 AXIOME_PERMISE = {"propext", "Quot.sound"}
-TEOREME_CHEIE = 19  # câte `#print axioms` are lean/Superboris/Axiome.lean
+TEOREME_CHEIE = 21  # câte `#print axioms` are lean/Superboris/Axiome.lean
 
 
 # ---------- fără Lean ----------

@@ -16,6 +16,7 @@ example : tranzitii .asteapta = [.blocat, .esuat, .ruleaza] ∧ tranzitii .rulea
     tranzitii .blocat = [] := tranzitii_spec
 example : ∀ (s : Stare), permis s .aprobat = true → s = .ruleaza ∨ s = .coordonare ∨ s = .aprobat :=
   inainte_de_aprobat
+example : ∀ (s : Stare), permis s .coordonare = true → s = .ruleaza ∨ s = .coordonare := inainte_de_coordonare
 example : ∀ {rest : List Stare}, Drum (.aprobat :: rest) → Stare.ruleaza ∈ rest := aprobat_doar_dupa_ruleaza
 example : ∀ {rest : List Stare}, Drum (.aprobat :: rest) →
     Stare.ruleaza ∈ rest.takeWhile (fun x => x != .asteapta) := aprobat_doar_dupa_ruleaza_de_la_reluare
@@ -53,6 +54,8 @@ example : ∀ (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (r' : 
   ultimul_rand_nu_e_prins_fara_ancora
 example : ∀ (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat) (h : β),
     l.length < n → lantAncorat H zero n h l = false := ancora_peste_lungime_respinsa
+example : ∀ (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat), n ≤ l.length →
+    lantAncorat H zero n (capat H zero (l.take n)) l = lantValid H zero l := ancora_intacta_trece
 example : ∀ (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat) (hn : n ≤ l.length),
     lantValid H zero l = true → ∀ (i : Nat) (hi : i < n) (r' : Rand α β),
     H r' ≠ H (l[i]'(by omega)) → lantAncorat H zero n (capat H zero (l.take n)) (l.set i r') = false :=

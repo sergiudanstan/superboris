@@ -58,6 +58,20 @@ def test_nicio_stare_nu_se_scrie_ocolind_trece():
     assert directe == [], directe  # stările noi (`"status": "asteapta"` la creare) nu sunt tranziții
 
 
+def test_resume_porneste_din_nou_orice_nod_neincheiat(m):
+    # invariantul pe care se sprijină `Drum.init` din lean/Superboris/Tranzitii.lean: la reluare, orice nod neîncheiat
+    # se întoarce în `asteapta` (altfel un nod rămas `ruleaza` ar ține rularea pe loc la nesfârșit)
+    m.scrie([A, B])
+    assert m.run() == 0
+    sf = m.gd / "stare.json"
+    st = json.loads(sf.read_text(encoding="utf-8"))
+    for i, s in (("a", "ruleaza"), ("b", "coordonare")):
+        st["noduri"][i]["status"] = s
+    sf.write_text(json.dumps(st), encoding="utf-8")
+    R = graf.Rulare(m.gfile, resume=True)
+    assert R.stare["noduri"]["a"]["status"] == R.stare["noduri"]["b"]["status"] == "asteapta"
+
+
 # ---------- cvorum ----------
 def _analiza(m):
     m.scrie([], sarcina=SARCINA, context="Proiectul stă în directorul de lucru.")
