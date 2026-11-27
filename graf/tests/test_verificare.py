@@ -2,6 +2,7 @@
 builderului și mutanți generați de runner pe ieșirile de cod. Fiecare test prinde un caz rău plauzibil:
 o proprietate încălcată, teste slabe cu mutanți supraviețuitori, proprietăți relaxate după aprobare."""
 import importlib
+import json
 import shutil
 import sys
 
@@ -436,3 +437,113 @@ def test_un_form_feed_nu_decaleaza_mutantii():
             break
     else:
         raise AssertionError("lipsește mutantul constantei")
+
+
+# ---------- revizia independentă, runda 4 ----------
+def test_proprietatile_sterse_de_builder_sunt_restaurate_nu_rescrise(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_GRESIT)
+
+    def dp(ctx):
+        formalist(ctx)
+        if ctx.fel == "builder" and ctx.nr >= 2:      # builderul șterge proprietățile care îl resping
+            for f in (ctx.gd / "formal" / "calc").glob("test_prop_*.py"):
+                f.unlink()
+    m.fals.dupa_prompt = dp
+    m.scrie([dict(NOD_CALC, max_iter=2)], formal=True)
+    m.run()
+    assert len([p for p in m.fals.prompturi if p[1] == "formal"]) == 1   # înainte: un verificator nou, fără respingere
+    assert any(e.get("inghetate_atinse") for e in m.ev("formal_picat", nod="calc"))
+    assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
+
+
+def test_fara_proprietati_formal_nu_trece_drept_dovada_si_nu_recheama_verificatorul(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+
+    def doar_md(ctx):
+        if ctx.fel == "formal":
+            d = ctx.gd / "formal" / ctx.nod
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "proprietati.md").write_text("- absolut(x) >= 0\n", encoding="utf-8")
+    m.fals.dupa_prompt = doar_md
+    m.fals.critici["calc"] = ["MODIFICARI\n- încă o dată\n"]
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    assert len([p for p in m.fals.prompturi if p[1] == "formal"]) == 1   # înainte: câte un verificator pe iterație
+    assert not m.ev("formal_trecut", nod="calc") and m.ev("formal_fara_proprietati", nod="calc")
+    resp = json.loads((m.gd / "responsabilitate.json").read_text(encoding="utf-8"))
+    dovezi = [d for x in resp["livrabile"] if x["nod"] == "calc" for d in x["dovezi"]]
+    assert not any("formal trecut" in d for d in dovezi)
+    aud = json.loads((m.gd / "audit.json").read_text(encoding="utf-8"))
+    assert any("calc" in a and "formal" in a for a in aud["avertismente"])
+
+
+def test_uneltele_se_cauta_in_mediul_in_care_ruleaza_proprietatile(tmp_path, monkeypatch):
+    (tmp_path / "hypothesis").mkdir()
+    (tmp_path / "hypothesis" / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))      # vizibil runner-ului, nu și lui `python -I`
+    assert "hypothesis" not in vf().unelte()
+
+
+def test_un_livrabil_cu_nume_de_modul_standard_e_cel_testat(m, monkeypatch, capsys):
+    fara_unelte(monkeypatch)
+    m.scrie([{"id": "cal", "tip": "cod", "brief": "calendar.py", "iesiri": ["calendar.py"]}])
+    (m.dir / "calendar.py").write_text("def zi():\n    return 1\n", encoding="utf-8")
+    d = m.gd / "formal" / "cal"
+    d.mkdir(parents=True)
+    (d / "test_prop_zi.py").write_text("import calendar\nassert calendar.zi() == 1\n", encoding="utf-8")
+    assert m.cli("formal", m.gfile, "cal") == 0, capsys.readouterr().out   # înainte: stdlib-ul acoperea livrabilul
+
+
+def test_un_folder_prea_mare_sare_mutantii(m, monkeypatch):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    (m.dir / "date.bin").write_bytes(b"0" * 4096)
+    monkeypatch.setattr(graf.Rulare, "MAX_COPIE", 1024)
+    m.scrie(NODURI_TESTE, mutanti=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    ok, text = vf().dupa_poarta(R, "teste_calc", R.noduri["teste_calc"], "slab", 1, 1.0)
+    assert ok and "săriți" in text and "mare" in text                    # înainte: 5 copii ale folderului
+    assert m.ev("mutanti_sariti", nod="teste_calc")
+
+
+def test_mutantul_nu_se_scrie_prin_legatura_in_fisierul_original(m):
+    (m.dir / "real").mkdir()
+    (m.dir / "real" / "calc.py").write_text(COD, encoding="utf-8")
+    try:
+        (m.dir / "calc.py").symlink_to(m.dir / "real" / "calc.py")
+    except OSError:
+        pytest.skip("legăturile simbolice cer privilegii pe această mașină")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_TESTE)
+    R = graf.Rulare(m.gfile, reia=False)
+    vf().mutanti(R, R.noduri["teste_calc"])
+    assert (m.dir / "real" / "calc.py").read_text(encoding="utf-8") == COD
+
+
+def test_comanda_mutanti_spune_cand_mutantii_se_sar(m, capsys):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie([NODURI_TESTE[0], dict(NODURI_TESTE[1], verificare=f"cd '{graf.cale(m.dir)}' && python3 -B test_calc.py")])
+    assert m.cli("mutanti", m.gfile, "teste_calc") == 1
+    assert "săriți" in capsys.readouterr().out                           # înainte: „0 omorâți din 4”, scor 0
+
+
+def test_un_nod_sters_si_readaugat_sau_cu_contract_nou_dezgheata_proprietatile(m):
+    m.scrie([NOD_CALC])
+    R = graf.Rulare(m.gfile, reia=False)
+    for actiuni in ([{"actiune": "sterge", "nod": "calc"}, {"actiune": "adauga", "noduri": [dict(NOD_CALC, brief="alt")]}],
+                    [{"actiune": "modifica", "nod": "calc", "protejat": ["contract.py"]}]):
+        d = vf().dir_formal(R, "calc")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "test_prop_x.py").write_text("assert True\n", encoding="utf-8")
+        R.log("calc", "formal_scris", agent="mediu", builder="slab", fisiere=["test_prop_x.py"])
+        vf().ingheata(R, "calc")
+        R.aplica_meta(actiuni, "calc")
+        assert not d.exists() and not vf().starea_formala(R, "calc")["scris"], actiuni
+
+
+def test_flagurile_care_schimba_comportamentul_se_muta():
+    desc = [d for _, d, _ in vf().mutatii_python("import subprocess\ndef f(c):\n    return subprocess.run(c, check=True)\n")]
+    assert "`True` → `False`" in desc

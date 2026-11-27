@@ -337,3 +337,9 @@ def test_criticul_aprobat_trebuie_sa_fie_al_iteratiei_aprobate(m):
     (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
     a = importlib.import_module("audit").construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
     assert any("iterația aprobată" in p for p in a["probleme"])
+
+
+def test_codul_de_iesire_al_portii_nu_se_ia_din_textul_comenzii(m):
+    m.scrie([dict(A, verificare="test -f a.txt || (exit 1)")])
+    assert m.run() == 0
+    assert [e["exit"] for e in m.ev("poarta", nod="a")] == [0]          # înainte: 1, luat din comandă
