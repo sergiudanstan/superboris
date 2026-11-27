@@ -25,6 +25,9 @@ Asked by the user: verify the runner's deterministic logic with Lean.
   `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; perturbing each model (an unsafe
   transition, a quorum that does not wait, a chain check that ignores `prev`) must break exactly that module's proof.
   The Lean checks run only where Lean is installed (skipped in CI); the table sync and the source check always run.
+- Known runner limit, written down by the review and left for a separate fix: if the tail of the log is cut while the
+  runner is stopped, `resume` continues the chain from the file and `salveaza` rewrites the anchor, after which
+  `graf.py lant` reports an intact chain.
 
 ### Changed
 - The dispatcher's decision for a waiting node is now one pure function, `decizie_dependente(deps, k)`, used both by the
