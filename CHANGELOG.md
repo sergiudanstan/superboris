@@ -8,27 +8,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.37] - 2026-11-27
 
-From the run logs, not from the papers: across 25 real runs (1387 events), `verificare_picata` appears 4 times and
-`critic_modificari` 64 times, so the loop that burns builders is at the critic. In three runs the same critic
-rejected the same thing two or three times in a row with the automated check passing, every rejection escalated
-to a new builder, and in the clearest case (Robot_FiveBar, node `cad`) Meta then found the work correct. 0.2.36
-belongs to the parallel branch `garzi-securitate`.
+From the run logs, not from the papers: across the 25 main run logs (`_graf/log/evenimente.jsonl` in `~/Downloads`,
+1387 events on 27.11.2026; the 10 analysis logs under `_graf/analiza/log` left out), `verificare_picata` appears 4
+times and `critic_modificari` 64 times, so the loop that burns builders is at the critic. In three runs the same
+critic rejected the same thing two or three times in a row with the automated check passing, every rejection
+escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`) Meta then found the work correct.
+0.2.36 belongs to the parallel branch `garzi-securitate`.
 
 ### Added
-- Repeated-objection guard (`obiectie_repetata`): when the same critic agent, on the same critic seat, rejects a
-  second time in a row with the same objection (Jaccard ≥ 0.45 over its anchors: backticked spans and file paths,
-  checklist `R… DA` lines left out, at least 3 anchors each), the runner asks a different critic for a second opinion
-  (`a_doua_opinie`, brief and answer in `<node>.opinie<k>.<nr>.md`) instead of escalating another builder. If it
-  approves, that seat counts as approved; if it rejects, the objection is confirmed, reaches the builder with both
-  texts and never asks again. Two different critics saying the same thing, an objection that changed, a failed
-  verification in between, or no other critic available leave the loop as before. Events carry the critic, the
-  similarity and `motiv`, never the critic's text. In memory only: no new keys in `stare.json`.
+- Repeated-objection guard (`obiectie_repetata`), on nodes with a real `verificare` (not one that also passed on an
+  empty folder): when the same critic agent, on the same critic seat, rejects a second time in a row with the same
+  objection (Jaccard ≥ 0.40 over its anchors: backticked spans and file paths, checklist `R… DA` lines left out, at
+  least 3 anchors each), the runner asks a different critic for a second opinion (`a_doua_opinie`, brief and answer
+  in `<node>.opinie<k>.<nr>.md`, its own checklist) instead of escalating another builder. The judge is never one of
+  the node's rejected builders or a critic of the round, sees both rejections (the same files can carry a new
+  problem) and says on its second line whether the objection is founded. Approved: that seat counts as approved.
+  Founded: the objection reaches the builder with both texts and never asks again. Unfounded but another problem:
+  the builder gets only the judge's finding. Two different critics saying the same thing, an objection that changed,
+  a failed verification in between, no other critic or no answer leave the loop as before. Events carry the
+  critic, the similarity, the verdict and `motiv`, never the critic's text. In memory only.
 
 ### Changed
 - Cost: one critic call (2–7 min in the logs) when the guard fires, against a builder attempt (14–55 min) and, at
-  the end of the chain, a Meta step. Replayed over the 25 runs, it fires on exactly the three repeated objections
-  and on none of the 16 pairs where the same or another critic raised something new.
-- Tests: the fake herdr answers `<node>.opinie<k>.<nr>.md` briefs from `opinii` (default `APROBAT`).
+  the end of the chain, a Meta step. Replayed over the 25 logs, it fires on exactly the three repeated objections
+  (similarity 0.50–0.60) and on none of the 16 pairs where a critic raised something new (at most 0.31).
+- Tests: the fake herdr answers `<node>.opinie<k>.<nr>.md` briefs from `opinii` (default `APROBAT`, `None` writes
+  no answer), and `critici["<node>.critic<k>"]` scripts a single critic seat.
+
+### Fixed (independent review of PR #51: a fresh Claude subagent and agy on Gemini 4 Neon)
+- The anchor extractor took every backtick span first and filters by length afterwards (a two-letter `D4` paired
+  the wrong backticks and turned prose into anchors), looks for paths only outside spans (`build/prev/p01.png` also
+  gave `prev/p01.png`, so two paths passed the 3-anchor floor), keeps the rest of the verdict line, reads
+  upper-case extensions and file names before a full stop, and drops checklist `DA` lines in tables, numbered lists,
+  with a backticked id or in lower case.
+- The second opinion skips the node's rejected builders, uses its own checklist, gets the critic texts without
+  ``` lines (a cut open block swallowed the brief's rules), runs only on nodes with a real verification, is not
+  asked when another seat has no critic, asks once when no critic is available, reports a missing answer as
+  `fara_raspuns` instead of a confirmation, and an overruled objection that comes back asks again.
 
 ## [0.2.35] - 2026-11-27
 

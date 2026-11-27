@@ -144,10 +144,147 @@ def test_obiectie_dupa_verificare_picata_se_reseteaza(m):
 
 def test_obiectie_fara_alt_critic_bucla_merge_ca_inainte(m):
     m.agenti(rutare={"critic": ["jude"]})
-    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2, OBIECTIE_2]
     m.scrie([nd("a", max_iter=4)])
     m.run()
     (o,) = m.ev("a_doua_opinie", nod="a")
     assert o["verdict"] == "indisponibil" and o["critic"] is None
     s = m.stare()["noduri"]["a"]
-    assert s["status"] == "aprobat" and s["iter"] == 3            # escaladarea obișnuită
+    assert s["status"] == "esuat" and len(m.ev("escaladare", nod="a")) == 3  # escaladarea obișnuită
+    # (o singură încercare: a treia respingere identică nu mai caută degeaba alt critic)
+
+
+def test_obiectie_ancore_si_pe_un_singur_rand():
+    x = graf.ancore_obiectie("MODIFICARI: `x.py`, `y.py` și `z.py` nu sunt în contract")
+    assert {"x.py", "y.py", "z.py"} <= x and "modificari" not in " ".join(x)
+
+
+def test_obiectie_a_doua_opinie_vede_ambele_respingeri_si_lista_ei(m):
+    # aceleași fișiere pot purta o problemă nouă: judecătorul vede și respingerea anterioară, ca s-o deosebească
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (b,) = opinii(m)
+    text = m.brief(b)
+    sectiune = text.split("### Respingerea anterioară\n", 1)[1]
+    anterioara, acum = sectiune.split("### Respingerea de acum\n", 1)
+    assert "Scrierile suplimentare nu sunt în contract" in anterioara   # respingerea de la iterația 1
+    assert "Actualizează `scripts/export_cad.sh`" in acum               # respingerea de acum
+    assert "problemă nouă" in text
+    critic = m.brief(m.fals.brieful("critic", "a")[0])
+    lista = lambda x: x.split("## Lista de verificare\n`", 1)[1].split("`", 1)[0]
+    assert lista(text) != lista(critic)                            # lista criticului rămâne a lui
+
+
+def test_obiectie_fara_critic_pe_alt_loc_nu_cere_opinie_degeaba(m):
+    # doi critici ceruți, unul singur în lanț: „Niciun critic disponibil” respinge oricum, deci a doua opinie
+    # pentru celălalt loc ar fi un apel aruncat
+    m.agenti(rutare={"critic": ["jude"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=3, critic=2)])
+    m.run()
+    assert m.ev("eroare") == [] and [e["iter"] for e in m.ev("critic_modificari", nod="a")] == [1, 2]
+    assert m.ev("a_doua_opinie") == [] and opinii(m) == []
+
+
+# ---------- revizia PR #51 (agy, Gemini 4 Neon): extractorul, independența și cazurile-limită ----------
+def test_obiectie_span_scurt_nu_decaleaza_backtickurile():
+    x = graf.ancore_obiectie("MODIFICARI\n- `cad/parts/P01_batiu.scad` și `docs/spec.md`: funcția `calc_geom()` "
+                             "nu setează `D4`.")
+    y = graf.ancore_obiectie("MODIFICARI\n- cota `D4` din `cad/parts/P01_batiu.scad` și `docs/spec.md` nu e setată "
+                             "în `calc_geom()`.")
+    assert x == y == {"cad/parts/p01_batiu.scad", "docs/spec.md", "calc_geom()"}
+    # proza dintre două spanuri scurte nu devine ancoră comună
+    a = graf.ancore_obiectie("MODIFICARI\n- câmpul `id` din `alfa.py` lipsește când `ok` e fals în `mod_a()`.")
+    b = graf.ancore_obiectie("MODIFICARI\n- câmpul `nr` din `beta.py` lipsește când `it` e fals în `mod_b()`.")
+    assert graf.asemanare_obiectii(a, b) < graf.PRAG_OBIECTIE
+
+
+def test_obiectie_caile_nu_se_dubleaza_si_pragul_minim_ramane():
+    a = graf.ancore_obiectie(OBIECTIE_1)
+    assert "build/prev/p01.png" in a and "prev/p01.png" not in a and "export_cad.sh" not in a
+    doua = graf.ancore_obiectie("MODIFICARI\n- vezi `src/a.py` și `src/b.py`.")
+    assert doua == {"src/a.py", "src/b.py"} and graf.asemanare_obiectii(doua, doua) == 0.0
+    # un fișier numit în interiorul unui span mai lung nu e numărat de două ori
+    assert graf.ancore_obiectie("MODIFICARI\n- `vezi a.py` și `src/b.py`, `src/c.py`") == {"vezi a.py", "src/b.py",
+                                                                                         "src/c.py"}
+    liber = graf.ancore_obiectie("MODIFICARI\n- Lipsește README.MD și trebuie actualizat export.py. Vezi config.YAML.")
+    assert {"readme.md", "export.py", "config.yaml"} <= liber
+
+
+def test_obiectie_lista_de_verificare_in_alte_formate_nu_apropie_obiectii():
+    for fmt in ("| R{i}.1 | DA | `t/{i}.py` |", "- `R{i}.1` DA — `t/{i}.py`", "- R{i}.1 da — `t/{i}.py`",
+                "{i}. R{i}.1 DA — `t/{i}.py`"):
+        lista = "".join(fmt.format(i=i) + "\n" for i in range(1, 9))
+        x = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `src/alfa.py` nu tratează `None`\n")
+        y = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `docs/README.md` nu descrie `--rapid`\n")
+        assert graf.asemanare_obiectii(x, y) < graf.PRAG_OBIECTIE, fmt
+
+
+def test_obiectie_a_doua_opinie_nu_e_un_builder_respins(m):
+    # slab a construit iterația 1 și a fost respins: nu-și judecă propria lucrare
+    m.agenti(rutare={"critic": ["jude", "slab", "mediu", "tare"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (o,) = m.ev("a_doua_opinie", nod="a")
+    respins = m.ev("escaladare", nod="a")[0]["de_la"]
+    assert o["critic"] not in ("jude", respins, m.stare()["noduri"]["a"]["agent_final"])
+
+
+def test_obiectie_fara_verificare_reala_nu_cere_alta_opinie(m):
+    # criticul e singura poartă: „verificarea a trecut” nu e adevărat, deci garda nu se aplică
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.critici["b"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4, verificare=None), nd("b", max_iter=4, verificare="true")], verificare_pe_gol=True)
+    m.run()
+    assert m.ev("verificare_trece_pe_gol", nod="b")        # b trece și pe gol
+    assert m.ev("obiectie_repetata") == [] and m.fals.brieful("opinie", "a") == m.fals.brieful("opinie", "b") == []
+
+
+def test_obiectie_lunga_cu_bloc_deschis_nu_inghite_brieful(m):
+    lunga = OBIECTIE_2 + "\n```bash\n" + "\n".join(f"linia {i} din ieșirea exportului" for i in range(300)) + "\n```\n"
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, lunga]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (b,) = opinii(m)
+    text = m.brief(b)
+    assert sum(l.strip().startswith("```") for l in text.splitlines()) % 2 == 0
+    assert text.index("## A doua opinie") < text.index("## Cum lucrezi")  # instrucțiunile rămân în afara blocului
+
+
+def test_obiectie_fara_raspuns_la_a_doua_opinie_nu_confirma(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = [None]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["fara_raspuns"]
+    assert "### A doua opinie" not in m.brief("a.3.md")
+
+
+def test_obiectie_neintemeiata_dar_alta_problema_ajunge_singura_la_builder(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["MODIFICARI\nOBIECȚIA: NEÎNTEMEIATĂ\n- `src/calc.py` împarte la zero când lista e goală\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["alta_problema"]
+    b3 = m.brief("a.3.md")
+    assert "împarte la zero" in b3 and "### A doua opinie" not in b3
+    assert "Actualizează `scripts/export_cad.sh`" not in b3   # obiecția anulată nu mai ajunge la builder
+
+
+def test_obiectie_anulata_si_repetata_pe_doi_critici_cere_iar_opinie(m):
+    # locul 0 repetă aceeași obiecție de trei ori; locul 1 cere altceva la iterația 2, deci nodul trece la a treia
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab", "slab2"]})
+    m.fals.critici["a.critic0"] = [OBIECTIE_1, OBIECTIE_2, OBIECTIE_2]
+    m.fals.critici["a.critic1"] = ["APROBAT\n", OBIECTIE_ALTA, "APROBAT\n"]
+    m.scrie([nd("a", max_iter=3, critic=2)])
+    m.run()
+    s = m.stare()["noduri"]["a"]
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["aprobat", "aprobat"]
+    assert s["status"] == "aprobat" and s["iter"] == 3
