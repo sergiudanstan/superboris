@@ -63,10 +63,11 @@ def context(o):
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "
             f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}. "
-            "Dacă mesajul cere o sarcină de executat, invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu "
-            "pas, cu aceste opțiuni; încarcă și skill-ul `herdr` (Skill tool), pe care îl folosești la orice comandă "
-            "herdr din rulare; verifică întâi că expresia din care a fost citită o opțiune chiar asta voia să "
-            "spună. Dacă mesajul doar discută sau configurează metoda, nu porni nimic și răspunde normal.")
+            "Dacă mesajul cere o sarcină de executat, verifică întâi că expresia din care a fost citită o opțiune "
+            "chiar asta voia să spună; apoi invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu pas, cu "
+            "aceste opțiuni, iar dacă sesiunea rulează în herdr (HERDR_ENV=1) încarcă și skill-ul `herdr` (Skill "
+            "tool), după care faci orice comandă herdr din rulare. Dacă mesajul doar discută sau configurează "
+            "metoda, nu porni nimic și răspunde normal.")
 
 
 def main():

@@ -341,6 +341,5 @@ Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele
 
 | Schimbare | De ce | Cum s-a verificat |
 |---|---|---|
-| Hook-ul și `superboris/SKILL.md` cer skill-ul `herdr` | comenzile herdr din rulare trebuie să respecte skill-ul oficial (ID-uri din JSON, `--no-focus`, închiderea doar a taburilor proprii) | `tests/test_hook.py`; ieșirea hook-ului citită pe un prompt real |
-| Regulile „Documente” și „Aprobare și decizii” în `reguli_planner.md` | învățate în rularea `oferte_ai_chimica`, nu ajunseseră în repo | diff față de copia instalată |
-
+| Hook-ul și `superboris/SKILL.md` cer skill-ul `herdr` (în herdr, după verificarea opțiunilor) | comenzile herdr din rulare trebuie să respecte skill-ul oficial (ID-uri din JSON, `--no-focus`, închiderea doar a taburilor proprii) | `tests/test_hook.py::test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in_herdr` (pică pe textul vechi); ieșirea hook-ului citită pe un prompt real |
+| Regulile „Documente” și „Aprobare și decizii” în `reguli_planner.md` | învățate în rularea `oferte_ai_chimica`, nu ajunseseră în repo | erau necomise în working tree-ul copiei instalate (`git diff`), lipsă din `origin/main` |
