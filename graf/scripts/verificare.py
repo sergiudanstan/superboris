@@ -3,8 +3,9 @@
 Fiecare strat are o parte deterministă, în cod, care nu poate fi convinsă, și una de agent, din afara builderului:
 - formal: un verificator formal (lanțul `critic`, alt agent decât builderul) scrie invarianții, pre- și postcondițiile
   în `_graf/formal/<nod>/proprietati.md` și le codifică în `test_prop_*.py`; runner-ul le rulează, împreună cu
-  analiza statică disponibilă. O proprietate picată respinge lucrarea, cu contraexemplul în feedback. La aprobarea
-  nodului proprietățile se îngheață (`.inghetat/`): o relaxare ulterioară e restaurată și respinsă.
+  analiza statică disponibilă. O proprietate picată respinge lucrarea, cu contraexemplul în feedback. Proprietățile
+  se îngheață (`.inghetat/`) imediat ce le scrie verificatorul: o relaxare sau o ștergere ulterioară e restaurată și
+  respinsă; proprietăți noi vin doar după o schimbare Meta a nodului (`formal_dezghetat`).
 - mutanți: runner-ul schimbă câte un operator în ieșirile de cod (`+`/`-`, `<`/`<=`, `==`/`!=`, `and`/`or`,
   `True`/`False`, un `return` scos, o constantă +1) și rulează verificarea nodului pe fiecare mutant, în paralel, în
   copii temporare. Sub prag, nodul e respins, cu mutanții supraviețuitori.
@@ -36,14 +37,18 @@ PRAG, MAX = 0.8, 40      # implicit pentru `mutanti`
 # argumentele cu nume ale căror constante nu se mută: schimbarea lor nu se vede în rezultat (`reverse=`, `ndigits=`
 # și restul se mută)
 FLAGURI_INERTE = {"exist_ok", "parents", "missing_ok", "ignore_errors", "flush", "indent", "ensure_ascii",
-                  "sort_keys", "encoding", "errors", "check", "capture_output", "text", "daemon"}
+                  "sort_keys", "encoding", "errors", "daemon"}
 IGNORA_COPIE = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 
 
 def unelte():
     """Uneltele opționale găsite pe mașină: {nume: cale sau True}. Lipsa lor nu oprește nimic."""
     u: dict[str, object] = {x: shutil.which(x) for x in ("mypy", "pyright", "node")}
-    u.update({x: importlib.util.find_spec(x) is not None for x in ("hypothesis", "z3")})
+    # hypothesis și z3 se caută cu `python -I`, ca proprietățile: ce vede doar runner-ul (PYTHONPATH, site-ul
+    # utilizatorului) nu le e disponibil
+    r = _ruleaza([sys.executable, "-I", "-c", "import importlib.util as u; print(*[x for x in ('hypothesis', 'z3') "
+                  "if u.find_spec(x)])"], None, timeout=60)
+    u.update({x: True for x in (r.stdout.split() if r.returncode == 0 else [])})
     return {k: v for k, v in u.items() if v}
 
 
@@ -115,7 +120,7 @@ def agent_formal(R, nid, n, builder, nr):
     """Verificatorul formal scrie proprietățile, o dată pe nod (cât timp lipsesc). Alt agent decât builderul, din
     lanțul `critic`, cu regula de familie a criticilor (`politica.critic_alt_model`)."""
     d = dir_formal(R, nid)
-    if proprietati(d) and starea_formala(R, nid)["scris"]:
+    if starea_formala(R, nid)["scris"]:  # scrise o dată: o ștergere e restaurată și respinsă de `formal`
         return True
     # ce e în folder fără `formal_scris` în jurnal nu e al verificatorului (de exemplu, scris de builder): se golește
     shutil.rmtree(d, ignore_errors=True)
@@ -263,7 +268,11 @@ def _coada(text, n=30):
     return "```\n" + "\n".join((text or "").strip().splitlines()[-n:]) + "\n```"
 
 
-RULEAZA_PROP = ("import runpy, sys; f, w = sys.argv[1], sys.argv[2]; sys.argv = [f]; sys.path.append(w); "
+RULEAZA_PROP = ("import runpy, sys, random, importlib\n"
+                "for x in ('hypothesis', 'z3'):\n"
+                "    try: importlib.import_module(x)\n"
+                "    except ImportError: pass\n"
+                "f, w = sys.argv[1], sys.argv[2]; sys.argv = [f]; sys.path.insert(0, w)\n"
                 "runpy.run_path(f, run_name='__main__')")
 
 
@@ -283,8 +292,9 @@ def formal(R, n):
     L, ok, picate = [], True, []
     fisiere = proprietati(d)
     for f in fisiere:
-        # -I: fără PYTHONPATH, fără site-ul utilizatorului, fără folderul curent pe sys.path (un `sitecustomize.py` sau
-        # `random.py` lăsat de builder în folderul de lucru nu se încarcă); folderul de lucru vine la coada căutării
+        # -I: fără PYTHONPATH, fără site-ul utilizatorului, fără folderul curent pe sys.path (un `sitecustomize.py`
+        # lăsat de builder nu se încarcă); `random`, hypothesis și z3 se încarcă înainte, din mediu, apoi folderul
+        # de lucru vine primul (un livrabil `calendar.py` e cel testat, nu modulul standard)
         r = _ruleaza([sys.executable, "-I", "-B", "-X", "utf8", "-c", RULEAZA_PROP, str(f), str(w)], w)
         if r.returncode:
             ok = False
@@ -458,6 +468,16 @@ def fara_mutanti(R, n):
     for f in ("node_modules", ".venv", "venv"):
         if (w / f).exists():
             return f"folderul are {f}: copiile mutanților ar fi prea mari sau fără dependențe"
+    total, gd = 0, Path(R.gd).resolve()
+    for r, foldere, nume in os.walk(w):  # ce copiază `mutanti` (fără `_graf` și cache-uri), de până la max+1 ori
+        foldere[:] = [x for x in foldere if x not in IGNORA_COPIE and Path(r, x).resolve() != gd]
+        for x in nume:
+            try:
+                total += Path(r, x).lstat().st_size
+            except OSError:
+                pass
+        if total > R.MAX_COPIE:
+            return f"folderul de lucru e prea mare pentru copiile mutanților (peste {R.MAX_COPIE // (1024 * 1024)} MB)"
     return None
 
 
@@ -471,7 +491,9 @@ def mutanti(R, n, cfg=None, durata=None):
     radacina = w.resolve()
     # o cale absolută sau cu `../` (din graf.yaml sau de la Meta) ar muta fișierul original, în afara copiei
     fisiere = [f for f in fisiere if not Path(f).is_absolute() and not str(f).startswith(("/", "\\"))
-               and radacina in (radacina / f).resolve().parents]
+               and radacina in (radacina / f).resolve().parents
+               and not any((radacina / f).parents[k].is_symlink() for k in range(len(Path(f).parts) - 1))
+               and not (radacina / f).is_symlink()]
     lista = genereaza(w, fisiere, cfg["max"])
     timeout = max(60, int(10 * durata)) if durata else 300
     gd = Path(R.gd).resolve()
@@ -529,10 +551,12 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
     if formal_activ(R, n):
         agent_formal(R, nid, n, builder, nr)
         ok, text, det = formal(R, n)
-        R.log(nid, "formal_trecut" if ok else "formal_picat", **det)
+        gol = ok and not det.get("proprietati")  # fără proprietăți a trecut doar analiza statică: nu e dovadă
+        R.log(nid, "formal_fara_proprietati" if gol else "formal_trecut" if ok else "formal_picat", **det)
         if not ok:
             return False, "## Verificarea formală a picat (proprietăți scrise de verificatorul formal)\n" + text
-        texte.append("Verificarea formală: trecută.\n" + text)
+        texte.append(("Verificarea formală: fără proprietăți (doar analiza statică).\n" if gol else
+                      "Verificarea formală: trecută.\n") + text)
     cfg = config_mutanti(R, n)
     motiv = cfg and fara_mutanti(R, n)
     if motiv:
@@ -571,6 +595,10 @@ def cli(cmd, a, g):
         ok, text, _ = formal(R, n)
         print(text)
         return 0 if ok else 1
+    motiv = fara_mutanti(R, n)
+    if motiv:
+        print(f"Mutanți: săriți ({motiv}).")
+        return 1
     t0 = time.monotonic()
     ok0, out = R.verifica(n)
     if not ok0:
