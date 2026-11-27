@@ -1,6 +1,7 @@
 # stare de rulare, scrisă de runner
 graf/stare_agenti.json
 graf/echipe.json
+graf/note_rulari.jsonl
 graf/modele_descoperite.json
 
 # Python
@@ -21,3 +22,6 @@ build/
 dist/
 *.egg-info/
 node_modules/
+
+# istoricul băncii de evaluare (graf.py bench run), stare de rulare
+graf/bench/istoric.jsonl

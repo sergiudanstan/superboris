@@ -1,6 +1,6 @@
 # Sarcina `{{ID}}` — rularea „{{RULARE}}”, iterația {{ITER}}
 
-Director de lucru: `{{DIR}}`. Lucrezi singur: nu întrebi utilizatorul nimic și nu aștepți confirmări.
+Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatorul nimic și nu aștepți confirmări.
 
 ## Ce ai de făcut
 {{SARCINA}}

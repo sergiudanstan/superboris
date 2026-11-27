@@ -6,6 +6,106 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-11-27
+
+Asked by the user after comparing superboris with the conditions of an orchestrator that learns. 0.2.27 and 0.2.28
+are reserved for the parallel branches `noduri-izolate` and `banca-evaluare`.
+
+### Changed
+- The Meta-Agent no longer changes base rules on its own: `max_reguli_meta` defaults to 0, so every rule it proposes
+  waits in `_graf/reguli_propuse.md`; `graf.py reguli_propuse <graf.yaml> [--accepta N] [--respinge M]` lists them and
+  applies the user's decision one by one (decisions logged in `reguli_propuse.jsonl`).
+
+### Added
+- `graf.py nota <graf.yaml> <1-5> ["<sentence>"]`: the user's rating of a run, kept in `stare.json` and, per superboris
+  version, in `graf/note_rulari.jsonl` (not committed); the retro ends by asking for it.
+
+### Fixed (review of the unified PR #38)
+- Isolation is opt-in (`rulare.izolare` defaults to `niciuna`) and marked experimental: the agent's tab starts in the
+  run folder while the guards (secret scan, `protejat`, writes outside `iesiri`) look only at the copy, and `resume`
+  rebuilds copies from scratch; to be redone. With `auto`, it is also prudent: a parallel node stays in the run folder, logged as `izolare_sarita` with the reason, when the
+  folder has `.git`, `node_modules`, `.venv` or `venv`, when its check or brief uses the run folder's absolute path,
+  when `_graf` is the run folder itself, or when the folder is over 200 MB. Before, `izolare: auto` broke graphs that
+  passed on main (absolute paths failed every iteration; git in the copy worked on the real repo; dependencies were
+  missing). Symlinks stay symlinks in the copy; a partial copy left by a failed rename no longer stops the node.
+- `graf.py reguli_propuse` checks every role before writing anything, and it and the runner write `reguli_propuse.md`
+  under a file lock (between processes); a multi-line Meta rule is kept on one line.
+- `graf.py nota` writes `_graf/nota.json` instead of `stare.json`, which the runner rewrites from memory.
+- `bench compara`: one extra iteration is agent noise; a regression is more than one and over 25%.
+- The Meta rule proposal takes the file lock outside the run lock and survives a busy lock (`propunere_neinscrisa`);
+  the planner rule, the chain warning and SKILL.md no longer say isolation is the default.
+
+### Fixed
+- A node approved and then stopped during the Meta step is no longer re-run on `resume` (seen live in
+  `patrulater_html`: the approved test node was rebuilt from scratch); the approval is on disk before the Meta step.
+
+## [0.2.28] - 2026-11-27
+
+An evaluation bench, asked by the user: without one, a rule or a code change that makes results worse goes unseen.
+
+### Added
+- Three reference tasks in `graf/bench/` (`calc_py`, `patrulater_html`, `nota_md`): a small graph each, no plan review,
+  `meta: la_probleme`, no approval and no final critic, plus an acceptance gate (`accept.py`) independent of the node's
+  own verification. `calc_py` runs hidden tests; `patrulater_html` checks the HTML with the standard library and, when
+  Playwright has Chromium, the displayed area on load and after dragging a vertex; `nota_md` checks headings, their
+  order and the options table.
+- `graf.py bench run [--sarcina X] [--dir D]`: a fresh run folder per task (default
+  `~/Downloads/_bench/v<version>/<task>-<time>/`), the runner in the same process as `graf.py run`, then the gate; one
+  JSON line per run in `graf/bench/istoric.jsonl` (run state, not committed) with the version, acceptance, runner exit
+  code, minutes, iterations per node, handoffs, agents and Meta interventions, read by name from `_graf/`.
+- `graf.py bench compara [--fata-de VERSION]`: the newest version in the history against the previous one (semver
+  order) or the given one; `--istoric F` reads another history (the installed copy's, when releasing from a
+  worktree). A regression is a task that passed and now fails, a median time per task over +50%, or more
+  iterations in total; exit 1 on regression, 0 otherwise, 2 without data.
+- `/livrare` runs `bench compara` before tagging when the history has the current version; a regression stops the
+  release until the user explains it. `bench run` stays optional: it uses real quota.
+
+## [0.2.27] - 2026-11-27
+
+### Added
+- Isolated parallel nodes (`rulare.izolare`, default `auto`): a node that can run at the same time as another
+  unfinished node works in its own copy of the run folder (`_graf/wt/<node>/`, without `_graf`, `.git`,
+  `node_modules`, `.venv` and caches). The builder, critics, questions, the `protejat` snapshot, the secret scan and
+  the gate (also `graf.py verifica`) all use the copy. After approval only the files in `iesiri` (new, changed or
+  deleted) come back to the run folder, before downstream nodes start; anything else stays in the copy and is reported
+  to the critics. A failed node keeps its copy for inspection (named in `retro.md`); `run`/`resume` remove old copies.
+  A chain graph makes no copy; `integrare`, read-all nodes, nodes without `iesiri`, analysts and planners stay in the
+  run folder. `izolare: niciuna` keeps the previous behaviour.
+- With isolation, tabs still start in the run folder: team tabs serve many nodes, and the codex/agy trust entry and
+  the sandbox write zone belong to that folder, which contains both the copy and `_graf`.
+
+### Changed
+- The planner text pushes for width: with isolation, nodes with disjoint `iesiri` run in parallel safely and a chain
+  is justified only by a consumed file (or a shared resource). The "chain graph" warning says so too.
+
+## [0.2.26] - 2026-11-27
+
+Found in the live test run `patrulater_html` (Windows, real agents), plus two ideas from recent papers.
+
+### Fixed
+- A team tab whose agent ran out of quota or left it is closed right after the handoff (asked by the user), instead
+  of staying open and idle until the end of the run.
+- herdr's `agent_not_running` (grok leaving its tab on Windows) is a handoff, not an error that sank the plan critic.
+- codex's absolute reset time on a wrapped screen line ("try again at Nov 29th, 2026 11:34 AM") is read; before, the
+  agent was skipped for the default 5 hours only.
+- Plan critics: when an external critic fails, Claude takes over too (asked by the user), logged as
+  `preluare_claude` with `familie_comuna: true` because the plan is Claude's own.
+- The hook asks for the `herdr` skill deterministically (only with `HERDR_ENV=1`) and "before any herdr command".
+- Review of PR #38: the team tab of an agent that is no longer running is closed too (before, it left the registry
+  but stayed open, orphaned); an invalid or past absolute reset date no longer raises or unblocks the agent.
+- The fake herdr in the tests recognises the Windows panel preparation (`$env:INVATARE_OPRIT='1'`): 19 tests that
+  failed only on Windows now pass.
+
+### Added
+- A dose limit for rules the Meta-Agent writes from its own runs (`max_reguli_meta`, default 2 per run); the rest wait
+  in `_graf/reguli_propuse.md` and the retro lists both (recursive degradation on synthetic data, Knowledge-Based
+  Systems 354, 2026).
+- A per-critic checklist (`_graf/liste/<node>.critic<k>.md`): requirements decomposed into yes/no questions with
+  evidence, written at the first iteration, reused afterwards, editable by the user (Rec-CoT-Eval, Computer Speech &
+  Language 100, 2026).
+- Planner rule from the test run: phone and touch requirements are exercised directly by the gate (meta viewport,
+  `touch-action`, a CDP touch drag).
+
 ## [0.2.25] - 2026-11-27
 
 ### Added

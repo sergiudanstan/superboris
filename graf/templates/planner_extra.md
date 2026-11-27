@@ -4,7 +4,7 @@ Scrie subsarcinile în `{{GRAF_NOU}}` ca listă YAML. Fiecare nod are câmpurile
 - `id`: unic, scurt;
 - `tip`: `mecanic` (pași exacți, model slab), `cod`, `continut` sau `judecata`;
 - `brief`: sarcina completă și autonomă; agentul nu vede nimic altceva;
-- `iesiri`: fișierele produse. Un folder se scrie cu `/` la sfârșit, mai ales când numele are punct (`release-1.2/`, `.github/`). Runner-ul raportează criticilor fișierele scrise în afara `iesiri` ale oricărui nod; nu respinge automat, deoarece după ora modificării nu se poate ști ce nod paralel a scris;
+- `iesiri`: fișierele produse. Un folder se scrie cu `/` la sfârșit, mai ales când numele are punct (`release-1.2/`, `.github/`). Cu `rulare.izolare: auto` (opt-in, experimental), un nod care poate rula deodată cu altele lucrează într-o copie proprie a folderului rulării, iar după aprobare în folderul rulării ajung doar fișierele din `iesiri`: o ieșire nedeclarată rămâne în copie și se pierde. Runner-ul raportează criticilor fișierele scrise în afara `iesiri`; nu respinge automat;
 - `verificare`: o comandă shell, rulată în directorul de lucru, care întoarce exit 0 doar dacă ieșirea e corectă (teste, script, grep, ffprobe…);
 - `depinde_de`: id-urile nodurilor de care depinde;
 - opțional `intrari`: fișierele produse de alte noduri pe care nodul le citește (cele din `iesiri` ale nodurilor din `depinde_de`). Orice nod cu `depinde_de` are `intrari`; fără ele, muchia nu se poate verifica. Nu inventa căi: doar fișiere pe care dependența chiar le scrie;
@@ -14,7 +14,7 @@ Scrie subsarcinile în `{{GRAF_NOU}}` ca listă YAML. Fiecare nod are câmpurile
 
 Gândește sistemic:
 - împarte după interfețe clare: fiecare nod produce fișiere pe care le consumă altele, iar formatul se fixează în brief;
-- paralelizează ce e independent; nu lega nodurile fără motiv;
+- paralelizează ce e independent: nodurile cu `iesiri` disjuncte rulează deodată, în același folder (fără izolare, implicit), deci fișierele temporare și build-urile lor au nume proprii; cu `izolare: auto` fiecare are copia lui. Un lanț se justifică doar printr-un fișier consumat (sau o resursă comună), nu prin teama de conflicte;
 - dă munca mecanică nodurilor `mecanic`, cu pași exacți, ca să meargă la modelele ieftine;
 - fiecare nod are o verificare care chiar prinde eșecul, nu doar existența fișierului;
 - verificarea se potrivește domeniului: comandă sau suită de teste pentru cod și date, browser cu capturi pentru interfețe, cadre-cheie pentru film și imagini, pagini randate pentru documente;

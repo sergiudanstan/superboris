@@ -1,6 +1,6 @@
 # Critică încrucișată pentru nodul `{{ID}}`
 
-Director: `{{DIR}}`. Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un model din altă familie: judecă independent, nu fi politicos cu lucrarea și nu modifica fișierele.
+Director: `{{DIR}}`.{{IZOLARE}} Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un model din altă familie: judecă independent, nu fi politicos cu lucrarea și nu modifica fișierele.
 
 ## Perspectiva ta
 {{PERSPECTIVA}}
@@ -28,6 +28,16 @@ Director: `{{DIR}}`. Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un mo
 4. **Securitate (NIS2):** secrete în cod sau loguri, injecții, pachete nefixate sau din surse neoficiale, date trimise în afară, privilegii inutile, controale de securitate dezactivate. Oricare dintre ele, introdusă de acest nod sau rămasă în ieșirile lui, înseamnă `MODIFICARI`, indiferent de proporționalitate. O problemă de securitate pe care nodul nu a adus-o și nu o poate repara (fișiere scrise de alte noduri, unelte instalate global, setări ale mașinii) o scrii la observații, cu riscul numit explicit: o rezolvă nodul care a introdus-o sau criticul de sistem, nu builderul acesta.
 
 {{REGULI}}
+
+## Lista de verificare
+`{{LISTA}}` ține cerințele lucrării descompuse în întrebări verificabile, câte una pe rând, de forma
+`- R2.1 Aria iese pozitivă la ambele sensuri de parcurgere? (cum: comanda sau fișierul de citit)`.
+- Dacă fișierul nu există, scrie-l întâi, din sarcină, analiză și brief: fiecare cerință în 2–5 întrebări la care se
+  răspunde cu DA sau NU și o dovadă (comandă rulată, fișier:linie, captură). Cerințele de securitate intră și ele.
+- Dacă există (de la o iterație anterioară sau editat de utilizator), îl folosești așa cum e: poți adăuga întrebări,
+  dar nu scoți și nu reformulezi una existentă.
+- În răspuns, după prima linie, răspunzi la fiecare întrebare: `R2.1 DA — <dovada>` sau `R2.1 NU — <ce lipsește>`.
+  Un NU care ar da un rezultat greșit la folosirea reală înseamnă `MODIFICARI`; restul trece la observații.
 
 ## Proporționalitate
 Rigoarea criticii se potrivește cu mărimea și riscul sarcinii. Ceri doar modificările fără de care rezultatul ar fi greșit sau s-ar strica la folosirea reală descrisă în sarcină. Nu ceri robustețe, cazuri limită sau formalism peste ce cere sarcina. Ce e doar „ar fi mai bine” trece la observații și nu blochează aprobarea: `APROBAT` urmat de observații e un răspuns valid.

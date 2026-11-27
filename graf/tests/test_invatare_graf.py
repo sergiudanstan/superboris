@@ -37,7 +37,7 @@ def repo_neatins():
 
 
 def rand_meta(m, regula=REGULA, rol="builder", nid="a"):
-    m.scrie([A])
+    m.scrie([A], max_reguli_meta=99)  # calea în care Meta are voie să scrie (implicit 0 de la v0.2.28)
     R = graf.Rulare(m.gfile)
     R.aplica_meta([{"actiune": "sablon", "rol": rol, "regula": regula}], nid)
     return R
@@ -55,7 +55,7 @@ def comenzi_de_pornire(m):
 def test_variabila_ajunge_in_shell_inaintea_agentului(m, monkeypatch):
     monkeypatch.setattr(graf, "WINDOWS", False)
     m.agenti(agenti={"lent": GROK})
-    m.scrie([A])
+    m.scrie([A], max_reguli_meta=99)  # calea în care Meta are voie să scrie (implicit 0 de la v0.2.28)
     R = graf.Rulare(m.gfile)
     R.porneste("lent", "lent · a")                      # kind cu `agent start`
     R.porneste("slab", "slab · a")                      # kind shell
@@ -68,7 +68,7 @@ def test_variabila_ajunge_in_shell_inaintea_agentului(m, monkeypatch):
 
 def test_pe_windows_forma_e_cea_din_powershell(m, monkeypatch):
     monkeypatch.setattr(graf, "WINDOWS", True)
-    m.scrie([A])
+    m.scrie([A], max_reguli_meta=99)  # calea în care Meta are voie să scrie (implicit 0 de la v0.2.28)
     graf.Rulare(m.gfile).porneste("slab", "slab · a")
     assert comenzi_de_pornire(m) == ["$env:INVATARE_OPRIT='1'", "fals"]
 
@@ -147,7 +147,7 @@ def test_doua_reguli_identice_in_paralel_se_scriu_o_singura_data(m, monkeypatch)
     """Runda 3: potrivirea ieșise de sub lacăt, așa că două noduri Meta cu aceeași regulă, în paralel, treceau amândouă
     de potrivire și o scriau de două ori. Bariera ține firele împreună doar dacă nu le oprește un lacăt."""
     import threading
-    m.scrie([A])
+    m.scrie([A], max_reguli_meta=99)  # calea în care Meta are voie să scrie (implicit 0 de la v0.2.28)
     R = graf.Rulare(m.gfile)
     assert graf._invatare() is I            # modulul încărcat dinainte: aici se probează doar lacătul regulilor
     bariera = threading.Barrier(2, timeout=1.0)

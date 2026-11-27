@@ -1,0 +1,22 @@
+# Sarcina de referință patrulater_html: o pagină HTML de sine stătătoare, interactivă.
+rulare:
+  nume: bench_patrulater_html
+  dir: .                   # bench run îl înlocuiește cu folderul rulării
+  sarcina: O pagină index.html, un singur fișier, cu un patrulater SVG cu 4 vârfuri trăgabile și aria afișată.
+  revizie_plan: false
+  aprobare: false
+  meta: la_probleme
+  critic_final: false
+noduri:
+  - id: pagina
+    tip: cod
+    brief: |
+      Scrie index.html: un singur fișier, cu CSS și JavaScript în el, fără nicio resursă externă (fără CDN, fonturi,
+      imagini sau alte fișiere locale).
+      - În HTML: `<svg id="scena">` cu `<polygon id="patrulater" points="…">`, unde `points` are cele 4 vârfuri inițiale,
+        și câte un `<circle>` pe fiecare vârf, cu id-urile `v0`, `v1`, `v2`, `v3`, în ordinea vârfurilor.
+      - Fiecare cerc se trage cu mouse-ul (pointer events); la mutare, vârful poligonului și aria se actualizează.
+      - Aria poligonului (formula lui Gauss, în unitățile SVG ale lui `points`) se afișează ca număr, cu cel mult două
+        zecimale, în elementul cu `id="aria"`, de la încărcarea paginii.
+    iesiri: [index.html]
+    verificare: grep -q 'id="patrulater"' index.html && grep -q 'id="aria"' index.html && ! grep -Eq '(src|href)="(https?:)?//' index.html

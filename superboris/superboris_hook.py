@@ -11,6 +11,7 @@ de sistem (notificări de sarcini în fundal, rapoartele subagenților, memento-
 în câmpul de scriere (hooks/register.ts): ce e colorat activează, ce nu e colorat nu activează.
 """
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -57,7 +58,10 @@ def citeste(p):
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None}
 
 
-def context(o):
+def context(o, in_herdr=None):
+    """`in_herdr`: sesiunea rulează într-un panou herdr (implicit din HERDR_ENV=1); doar atunci se cere skill-ul `herdr`."""
+    if in_herdr is None:
+        in_herdr = os.environ.get("HERDR_ENV") == "1"
     aprobare = "da" if o["aprobare"] else f"nu (din „{o['din_aprobare']}”)"
     analiza = {"auto": "proporțională (decizi tu după mărimea sarcinii)", "da": f"da (din „{o['din_analiza']}”)",
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
@@ -65,9 +69,9 @@ def context(o):
             f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}. "
             "Dacă mesajul cere o sarcină de executat, verifică întâi că expresia din care a fost citită o opțiune "
             "chiar asta voia să spună; apoi invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu pas, cu "
-            "aceste opțiuni, iar dacă sesiunea rulează în herdr (HERDR_ENV=1) încarcă și skill-ul `herdr` (Skill "
-            "tool), după care faci orice comandă herdr din rulare. Dacă mesajul doar discută sau configurează "
-            "metoda, nu porni nimic și răspunde normal.")
+            "aceste opțiuni" + (", iar înainte de orice comandă herdr din rulare încarcă și skill-ul `herdr` (Skill "
+                                "tool): sesiunea rulează în herdr (HERDR_ENV=1)" if in_herdr else "") +
+            ". Dacă mesajul doar discută sau configurează metoda, nu porni nimic și răspunde normal.")
 
 
 def main():
