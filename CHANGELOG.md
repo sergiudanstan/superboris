@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-11-27
+
+Asked by the user after comparing superboris with the conditions of an orchestrator that learns. 0.2.27 and 0.2.28
+are reserved for the parallel branches `noduri-izolate` and `banca-evaluare`.
+
+### Changed
+- The Meta-Agent no longer changes base rules on its own: `max_reguli_meta` defaults to 0, so every rule it proposes
+  waits in `_graf/reguli_propuse.md`; `graf.py reguli_propuse <graf.yaml> [--accepta N] [--respinge M]` lists them and
+  applies the user's decision one by one (decisions logged in `reguli_propuse.jsonl`).
+
+### Added
+- `graf.py nota <graf.yaml> <1-5> ["<sentence>"]`: the user's rating of a run, kept in `stare.json` and, per superboris
+  version, in `graf/note_rulari.jsonl` (not committed); the retro ends by asking for it.
+
+### Fixed
+- A node approved and then stopped during the Meta step is no longer re-run on `resume` (seen live in
+  `patrulater_html`: the approved test node was rebuilt from scratch); the approval is on disk before the Meta step.
+
 ## [0.2.28] - 2026-11-27
 
 An evaluation bench, asked by the user: without one, a rule or a code change that makes results worse goes unseen.

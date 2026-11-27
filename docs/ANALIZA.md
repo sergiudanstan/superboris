@@ -393,3 +393,12 @@ Rămâne deschis: nicio rulare pe viu cu izolare încă; o verificare sau un bri
 | `--istoric F` la `run` și `compara` | livrarea se face din worktree, iar istoricul comun e al copiei instalate; fără opțiune, worktree-ul ar avea doar versiunea nouă și n-ar avea cu ce compara | `test_compara_citeste_istoricul_dat_cu_optiunea_istoric` (scris după cod, nu a picat întâi) |
 | `/livrare` rulează `bench compara` înainte de etichetă, dacă istoricul are versiunea curentă | o regresie oprește release-ul până o explică utilizatorul; `bench run` rămâne la alegere, consumă cotă | citit în `.claude/commands/livrare.md`; `graf/SKILL.md` cere banca după o schimbare de comportament a runner-ului |
 
+**v0.2.29 (27.11.2026): Meta propune, omul decide; nota utilizatorului; aprobarea nu se pierde la resume.** Utilizatorul a comparat superboris cu condițiile unui orchestrator care învață și a cerut implementarea lor una câte una, fiecare cu o probă. Versiunile 0.2.27 și 0.2.28 sunt ale ramurilor paralele `noduri-izolate` și `banca-evaluare`.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `max_reguli_meta: 0` implicit; `graf.py reguli_propuse` listează, acceptă și respinge | orchestratorul nu își modifică singur regulile de bază fără aprobarea utilizatorului | `test_implicit_meta_nu_scrie_nicio_regula_de_baza`, `test_acceptarea_muta_regula_in_fisierul_rolului_si_respingerea_o_scoate`, `test_un_numar_inexistent_nu_schimba_nimic` |
+| `graf.py nota` și secțiunea „Nota ta” din retro | feedback uman scurt, măsurabil pe versiune, alături de verificările automate | `test_nota_se_pastreaza_in_stare_si_in_istoricul_notelor`, `test_nota_in_afara_intervalului_e_refuzata` (0, 6, „patru”, 3.5), `test_retro_cere_nota` |
+| Aprobarea pe disc înainte de pasul Meta; `resume` nu reia nodul aprobat | văzut pe viu: nodul `teste` aprobat a fost refăcut de la zero după oprire | `test_aprobarea_e_pe_disc_inainte_de_pasul_meta`, `test_resume_nu_reia_nodul_aprobat_ramas_in_coordonare`, `test_nodul_reprogramat_de_meta_pierde_marcajul_de_aprobare` (pică fără reparație) |
+| Testele căii „Meta are voie să scrie” primesc `max_reguli_meta` explicit | implicitul s-a schimbat; logica de dublură rămâne testată | `graf/tests/test_invatare_graf.py` |
+
