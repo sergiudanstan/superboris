@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-11-27
+
+Found in the live test run `patrulater_html` (Windows, real agents), plus two ideas from recent papers.
+
+### Fixed
+- A team tab whose agent ran out of quota or left it is closed right after the handoff (asked by the user), instead
+  of staying open and idle until the end of the run.
+- herdr's `agent_not_running` (grok leaving its tab on Windows) is a handoff, not an error that sank the plan critic.
+- codex's absolute reset time on a wrapped screen line ("try again at Nov 29th, 2026 11:34 AM") is read; before, the
+  agent was skipped for the default 5 hours only.
+- Plan critics: when an external critic fails, Claude takes over too (asked by the user), logged as
+  `preluare_claude` with `familie_comuna: true` because the plan is Claude's own.
+- The hook asks for the `herdr` skill deterministically (only with `HERDR_ENV=1`) and "before any herdr command".
+- The fake herdr in the tests recognises the Windows panel preparation (`$env:INVATARE_OPRIT='1'`): 19 tests that
+  failed only on Windows now pass.
+
+### Added
+- A dose limit for rules the Meta-Agent writes from its own runs (`max_reguli_meta`, default 2 per run); the rest wait
+  in `_graf/reguli_propuse.md` and the retro lists both (recursive degradation on synthetic data, Knowledge-Based
+  Systems 354, 2026).
+- A per-critic checklist (`_graf/liste/<node>.critic<k>.md`): requirements decomposed into yes/no questions with
+  evidence, written at the first iteration, reused afterwards, editable by the user (Rec-CoT-Eval, Computer Speech &
+  Language 100, 2026).
+- Planner rule from the test run: phone and touch requirements are exercised directly by the gate (meta viewport,
+  `touch-action`, a CDP touch drag).
+
 ## [0.2.25] - 2026-11-27
 
 ### Added

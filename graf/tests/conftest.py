@@ -113,6 +113,7 @@ class HerdrFals:
         self.integrari = ""     # textul lui `herdr integration status`
         self.morti = set()       # panouri în care agentul nu mai există: orice mesaj trimis acolo dă agent_not_found
         self.iesiti = set()      # panouri din care agentul a ieșit: a rămas shell-ul, care ar executa orice text primit
+        self.nu_ruleaza = set()  # agenți la care `agent prompt` dă agent_not_running (văzut pe viu la grok, 27.11.2026)
         self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
         self.shell = "zsh"       # argv0 al shell-ului rămas (pe Windows herdr dă calea întreagă, cu .exe)
         self.codare = "utf-8"    # codarea în care agenții scriu gata și răspunsurile („utf-16”: `>` din Windows PowerShell)
@@ -150,6 +151,9 @@ class HerdrFals:
                 raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
             r = self._apel(("pane",) + a[1:])
             return {"agent": r["pane"]} if c[1] == "get" else r
+        if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.nu_ruleaza:
+            raise RuntimeError('herdr: {"error":{"code":"agent_not_running","message":"agent is no longer running '
+                               'in the target pane"},"id":"cli:agent:prompt"}')
         if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.fara_activitate:
             self._prompt(self.panouri[a[2]], a[3])
             raise RuntimeError('herdr: {"error":{"code":"agent_prompt_stalled","message":"no agent activity"}}')
@@ -191,8 +195,8 @@ class HerdrFals:
             raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target %s not found"}}' % a[2])
         if c == ("pane", "run"):
             p = self.panouri[a[2]]
-            if a[3].startswith("unalias "):  # comandă de shell dinaintea lui `agent start`: nu pornește nimic
-                return ""
+            if a[3].startswith("unalias ") or a[3] == graf.pregatire_panou():  # pregătirea panoului (pe Windows doar
+                return ""                                              # `$env:INVATARE_OPRIT=…`): nu pornește nimic
             if not p["pornit"]:
                 p["pornit"] = True  # prima comandă e pornirea agentului
                 p["comanda"] = a[3]

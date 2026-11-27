@@ -852,6 +852,9 @@ class Rulare:
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
+        # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice”: o doză mică pe rulare, restul
+        # așteaptă în _graf/reguli_propuse.md (degradarea recursivă la date sintetice, Knowledge-Based Systems 2026)
+        self.max_reguli_meta = r.get("max_reguli_meta", 2)
         self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
         self.meta_lock = threading.Lock()
         self.max_taburi = r.get("max_taburi", 6)
@@ -1069,24 +1072,25 @@ class Rulare:
         incet = {a for a, d in durate.items() if d and d >= self.timp_critic and d > LENT_FACTOR * cel_mai_bun}
         return sorted(baza, key=lambda a: (self.penalizare(a, tip), a in incet))
 
-    def alege(self, n, tip, exclude, fara_familii=(), lista=None):
+    def alege(self, n, tip, exclude, fara_familii=(), lista=None, aceeasi_familie=False):
         """Primul agent disponibil din lanț. `lista` (preluarea de către Claude) înlocuiește lanțul și ține strict
         regula familiilor: criticul unui nod construit de Claude nu e tot Claude."""
-        for strict in ((True,) if lista is not None else (True, False)):
+        for strict in ((True,) if lista is not None and not aceeasi_familie else (True, False)):
             for a in (self.lant(n, tip) if lista is None else lista):
                 if a not in exclude and self.disponibil(a) and not (strict and self.familie(a) in fara_familii):
                     return a
             if not fara_familii:
                 return None
 
-    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True, lista=None):
+    def alege_in_grup(self, grup, nid, n, tip, exclude, fara_familii=(), noteaza=True, lista=None, aceeasi_familie=False):
         """Ca `alege`, pentru sarcini care rulează în paralel și trebuie judecate de agenți diferiți.
         `grup` = {sarcină: agentul ei}: `nid` nu primește niciodată agentul altei sarcini din grup și,
         cât există alternativă, nici familia lui. Alegerea și notarea ei se fac împreună, sub lacăt;
         altfel două fire ar alege același agent. `noteaza=False` doar întreabă cine ar fi ales."""
         with self.lock:
             altii = {a for i, a in grup.items() if i != nid}
-            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii}, lista)
+            agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii}, lista,
+                               aceeasi_familie)
             if noteaza:
                 grup.pop(nid, None)
                 if agent:
@@ -1101,7 +1105,10 @@ class Rulare:
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
-        m = [l for l in txt.splitlines() if QUOTA.search(l)]
+        linii = txt.splitlines()
+        m = [l for l in linii if QUOTA.search(l)]
+        # ecranul rupe fraza pe rânduri: ora de reset poate sta pe rândul de după mesaj (codex, 27.11.2026)
+        urmat = " ".join(l + " " + (linii[i + 1] if i + 1 < len(linii) else "") for i, l in enumerate(linii) if QUOTA.search(l))
         sec = 0
         for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
@@ -1123,6 +1130,12 @@ class Rulare:
                 pana = c if c > acum_ else c.replace(year=c.year + 1)
             else:
                 pana = c if c > acum_ else c + dt.timedelta(days=1)
+        abs_ = re.search(r"try again at (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
+                         r"\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)  # codex: „try again at Nov 29th, 2026 11:34 AM”
+        if abs_ and not sec:
+            h = int(abs_[4]) % 12 + (12 if (abs_[6] or "").lower() == "pm" else 0) if abs_[6] else int(abs_[4])
+            pana = dt.datetime(int(abs_[3]), "janfebmaraprmayjunjulaugsepoctnovdec".index(abs_[1].lower()) // 3 + 1,
+                               int(abs_[2]), h, int(abs_[5]))
         cota = self.cfg["agenti"].get(agent, {}).get("cota")  # agenții de pe același abonament au o singură cotă
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
@@ -1350,6 +1363,27 @@ class Rulare:
             self.log(nid, "context_golit", agent=agent, comanda=cmd)
         return e["pane"], e["tab"]
 
+    def lista_verificare(self, cheie):
+        """Fișierul cu cerințele descompuse în întrebări verificabile, al unui critic (nod + perspectivă): îl scrie
+        criticul la prima iterație, îl refolosește la următoarele, iar utilizatorul îl poate edita (Rec-CoT-Eval,
+        Computer Speech & Language 2026). Unul pe critic, ca doi critici paraleli să nu scrie același fișier."""
+        f = self.gd / "liste" / f"{cheie}.md"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        return f
+
+    def inchide_tab_cazut(self, agent, nid, tab, motiv):
+        """Tabul agentului rămas fără cotă sau ieșit se închide imediat după predare, și când e tab de echipă: agentul
+        nu mai poate lucra acolo până la reset, iar un tab lăsat deschis doar ține memorie (cerut de utilizator,
+        27.11.2026). La următoarea sarcină agentul primește, dacă e cazul, un tab nou."""
+        with self.lock:
+            de_echipa = [a for a, e in self.echipa.items() if e["tab"] == tab]
+            for a in de_echipa:
+                self.echipa.pop(a)
+        if de_echipa:
+            registru_echipe(lambda reg: reg.pop(tab, None))
+        herdr("tab", "close", tab, check=False)
+        self.log(nid, "tab_inchis", agent=agent, tab=tab, motiv=motiv, de_echipa=bool(de_echipa))
+
     def elibereaza(self, tab, inchide=True):
         """Tabul unui membru al echipei rămâne deschis și devine liber; celelalte taburi se închid
         (`inchide=False`: rămân deschise pentru inspecție, după un eșec)."""
@@ -1424,6 +1458,8 @@ class Rulare:
             except RuntimeError as e:
                 if "agent_prompt_stalled" in str(e):
                     return "fara_activitate"
+                if "agent_not_running" in str(e):  # herdr: agentul nu mai rulează în panou (grok pe Windows, 27.11)
+                    raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})") from e
                 if '"code":"timeout"' not in str(e):
                     raise
         return "trimis"
@@ -1554,7 +1590,7 @@ class Rulare:
         return f
 
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,
-                produs=()):
+                produs=(), preluare_aceeasi_familie=False):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
         (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
@@ -1567,9 +1603,10 @@ class Rulare:
         produs = [Path(p) for p in produs] or ([self.dir / x for x in n.get("iesiri", [])] if tip == "analiza" else [])
 
         def alege(lant, exclude, noteaza=True, lista=None):
+            relax = lista is not None and preluare_aceeasi_familie
             def unul(exclude):
-                return (self.alege(n, lant, exclude, fara_familii, lista) if grup is None
-                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza, lista))
+                return (self.alege(n, lant, exclude, fara_familii, lista, relax) if grup is None
+                        else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza, lista, relax))
             if lista is not None:
                 return unul(exclude)
             if tip != "critic":
@@ -1585,7 +1622,8 @@ class Rulare:
                     # ca la înlocuirea criticului lent: un agent oprit pentru lentoare nu mai primește critici
                     agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
                     if agent:
-                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent)
+                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent,
+                                 **({"familie_comuna": True} if self.familie(agent) in fara_familii else {}))
                         if n.get("doar") and agent not in lista(n.get("agenti")):
                             self.log(nid, "preluare_in_afara_listei", agent=agent, lista=lista(n.get("agenti")))
                 cazut = None
@@ -1680,7 +1718,10 @@ class Rulare:
             self.stat(agent, tip, "predari")
             self.log(nid, "predare", de_la=agent, motiv=rez)
             self.salveaza()
-            self.elibereaza(tab)
+            if rez in ("epuizat", "inchis"):  # fără cotă sau ieșit: tabul nu mai e bun la nimic (cerut 27.11.2026)
+                self.inchide_tab_cazut(agent, nid, tab, rez)
+            else:
+                self.elibereaza(tab)
             sesiune, mesaj = None, None
             if rez != "lent":  # criticul lent nu „nu merge”: îl înlocuiește lanțul `rapid`, ca până acum
                 cazut = (agent, rez)
@@ -1888,8 +1929,9 @@ class Rulare:
             gc = self.semn(f"{nid}~critic{k}.{nr}")
             rc = self.gd / "raspunsuri" / f"{nid}.critic{k}.{nr}.md"
             bc = self.gd / "briefs" / f"{nid}.critic{k}.{nr}.md"
+            lista_v = self.lista_verificare(f"{nid}.critic{k}")
             scrie_pentru_agenti(bc, self.sablon(
-                "brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder,
+                "brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder, LISTA=lista_v,
                 PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                 IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
                 VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
@@ -2367,7 +2409,10 @@ class Rulare:
         def critic(k, persp, bc, rc, gc):
             nid = f"_plan~critic{k}"
             try:
-                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup, produs=[rc])
+                # planul e al lui Claude, dar când un critic extern cade preia tot Claude (cerut de utilizator,
+                # 27.11.2026): independența e mai slabă, iar jurnalul o spune (`familie_comuna`)
+                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup, produs=[rc],
+                                  preluare_aceeasi_familie=True)
                 if not cs:
                     return
                 self.elibereaza(cs[2])
@@ -2392,6 +2437,7 @@ class Rulare:
                           self.gd / "briefs" / f"_plan.critic{k}.md")
             scrie_pentru_agenti(bc, self.sablon(
                 "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
+                LISTA=self.lista_verificare(f"_plan.critic{k}"),
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
                 "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
@@ -2586,8 +2632,19 @@ class Rulare:
                     return
             except Exception:
                 I = None
-            with self.lock, open(fisier, "a", encoding="utf-8") as f:
-                f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            with self.lock:
+                scrise = self.stare.setdefault("reguli_meta", [])
+                if len(scrise) >= self.max_reguli_meta:
+                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul
+                    with open(self.gd / "reguli_propuse.md", "a", encoding="utf-8") as f:
+                        f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                    self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
+                    self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
+                    return
+                scrise.append({"rol": rol, "regula": regula[:300]})
+                with open(fisier, "a", encoding="utf-8") as f:
+                    f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            self.log(nid or "_meta", "regula_meta_scrisa", rol=rol, regula=regula[:200])
             if I is not None:
                 try:
                     I.adauga(regula, f"superboris:{rol}", "rulare", self.nume, nou=True, doar_registru=True, fisier=str(fisier))
@@ -2807,6 +2864,13 @@ class Rulare:
                           | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
+        scrise, amanate = self.stare.get("reguli_meta", []), self.stare.get("reguli_amanate", [])
+        if scrise or amanate:
+            L += ["\n## Reguli scrise de Meta-Agent (sursă: rularea, nu o corectură a utilizatorului)"]
+            L += [f"- scrisă în reguli_{x['rol']}.md: {x['regula'][:160]}" for x in scrise]
+            if amanate:
+                L += [f"- {len(amanate)} amânate peste doza de {self.max_reguli_meta} pe rulare, în "
+                      f"`{cale(self.gd / 'reguli_propuse.md')}`: Claude le citește și le adaugă doar pe cele confirmate"]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev

@@ -343,3 +343,16 @@ Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele
 |---|---|---|
 | Hook-ul și `superboris/SKILL.md` cer skill-ul `herdr` (în herdr, după verificarea opțiunilor) | comenzile herdr din rulare trebuie să respecte skill-ul oficial (ID-uri din JSON, `--no-focus`, închiderea doar a taburilor proprii) | `tests/test_hook.py::test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in_herdr` (pică pe textul vechi); ieșirea hook-ului citită pe un prompt real |
 | Regulile „Documente” și „Aprobare și decizii” în `reguli_planner.md` | învățate în rularea `oferte_ai_chimica`, nu ajunseseră în repo | erau necomise în working tree-ul copiei instalate (`git diff`), lipsă din `origin/main` |
+
+**v0.2.26 (27.11.2026): ce a arătat rularea de test `patrulater_html` și două idei din articole.** Rularea reală pe Windows (codex fără cotă, grok și vibe ieșiți din taburi) a scos patru defecte. Utilizatorul a cerut două reguli: tabul agentului căzut se închide imediat, iar când un agent cade preia Claude. Din cele opt articole trimise de utilizator s-au luat doar ideile necesare: doza de reguli sintetice și lista de verificare descompusă. Rutarea Pareto, gruparea ierarhică a regulilor și al treilea critic la dezacord au rămas pe dinafară. Dezacordul se rezolvă deja conservator, prin MODIFICARI.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Tabul agentului epuizat/ieșit se închide după predare | rămânea deschis și ocupa memorie (16 GB, rulări cu ~10 taburi) | `test_tabul_de_echipa_al_agentului_epuizat_e_inchis_imediat` |
+| `agent_not_running` → predare | critica planului a căzut cu RuntimeError la grok | `test_agentul_care_nu_mai_ruleaza_intr_un_tab_suplimentar_e_predat_nu_cade_nodul` |
+| Ora de reset absolută, pe rândul următor | codex ocolit 5 h în loc de ~2 zile | `test_ora_de_reset_scrisa_ca_data_absoluta_pe_doua_randuri` (ecranul real) |
+| Claude preia și la criticii planului | cerut de utilizator; familia anthropic era exclusă strict | `test_criticul_planului_cazut_e_preluat_de_claude_chiar_daca_planul_e_al_lui_claude` |
+| Doza de reguli Meta pe rulare | regulile sintetice degradează baza de reguli fără o limită | `test_peste_doza_regulile_meta_asteapta_in_reguli_propuse` |
+| Lista de verificare per critic | cerințe descompuse, refolosite între iterații, editabile | `test_criticul_primeste_lista_lui_de_verificare_aceeasi_la_fiecare_iteratie` |
+| Herdr-ul fals recunoaște pregătirea panoului pe Windows | 19 teste picau doar pe Windows | suita: de la 26 la 7 eșecuri pe Windows, cele 7 existau și pe main |
+
