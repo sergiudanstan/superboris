@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-11-27
+
+From a second architecture proposal the user brought (an incident-investigation agent): the control plane is
+deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs to the parallel branch
+`verificare-automata`.
+
+### Added
+- `TRANZITII` and `Rulare.trece`: every node state change goes through one table (`asteapta` → `ruleaza`/`blocat`,
+  `asteapta` → `esuat` on an exception, `ruleaza` → `aprobat`/`coordonare`/`esuat`, `coordonare` → `aprobat`/`esuat`,
+  anything → `asteapta` for a restart or a
+  Meta reschedule). A transition outside it is not applied and leaves `tranzitie_nepermisa` in the log; a node reaches
+  `aprobat` only after `ruleaza`. A test keeps direct `status` writes out of `graf.py`.
+- Node field `cvorum: k`: the node starts once at least k dependencies are approved and the others have ended (failed
+  or blocked), with a `cvorum` event naming the missing ones; below k it is blocked. The analysis synthesis has
+  `cvorum: 2`: one lens failing on its whole chain no longer stops the analysis.
+- `verifica_analiza` on a synthesis next to the lens reports requires a `## Limitări` section naming every lens whose
+  report is missing or invalid; `graf.py analiza` exits 0 when the synthesis passed with a quorum.
+
+### Fixed
+- Briefs no longer point to an `ANALIZA.md` that failed its check (a rejected synthesis stays on disk).
+- Tests: fake builders that returned `write_text`'s character count made the node fail with `TypeError` instead of
+  the intended path; the Meta-reschedule test now starts from `ruleaza`, as the dispatcher does.
+
+### Fixed (independent review of PR #46)
+- On `resume`, a node approved on a quorum whose dependencies are still not approved goes back to `asteapta` (with its
+  approved descendants, `cvorum_refacut` in the log): a resumed analysis kept „Limitări” for a lens that had passed.
+- An `ANALIZA.md` left out of the briefs leaves one `analiza_omisa` event with its problems; the check runs once per
+  file version, not for every brief.
+- „Limitări” must name the lens as a whole word („riscurile” does not name `risc`); `graf.py analiza` turns exit 2
+  into 0 only when the missing nodes are lenses.
+- Second review round: `deblocheaza` knows `cvorum` (a node blocked below its quorum is released once a rescheduled
+  dependency brings the quorum back); the analysis check's cache key includes the lens reports.
+- Third review round: a lens counts as named in its exact form or as a stem after „lentila”/„raportul” („lentila
+  tehnică” passed for nobody after round 1, so a quorum synthesis written naturally was rejected); `asteapta` →
+  `esuat` is allowed, so an exception in a node rescheduled by Meta fails it instead of restarting it forever.
+
 ## [0.2.32] - 2026-11-27
 
 Asked by the user after a conversation about orchestration (idle agents, routing, auditability ahead of more autonomous
