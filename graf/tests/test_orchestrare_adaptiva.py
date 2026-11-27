@@ -6,7 +6,8 @@ Contractul pe care îl fixează testele (ANALIZA „Contracte și convenții”,
   și câte o intrare `### Iterația <it> (<agent>): <fel>` pentru fiecare iterație respinsă (primele 15 linii ale
   feedbackului ei); cel mult 3 intrări și 3000 de caractere de la titlu până la capătul istoricului, tăiere din față.
   Brieful iterației 1 nu are titlul.
-- R3: `amprenta_eroare(out, *radacini)`: rădăcinile → `<DIR>` în ordinea dată, cifrele → `0`, spațiile comprimate,
+- R3: `amprenta_eroare(out, *radacini)`: rădăcinile → `<DIR>` în ordinea dată, apoi doar cifrele fără sens → `0` (ore cu
+  secunde, durate cu unitate, `fișier.ext:linie` cu extensie de sursă, `linia N`, adrese hex; revizia PR #48), spațiile comprimate,
   litere mici, SHA-256, primele 12 hex. Două `verificare_picata` la rând cu aceeași amprentă → un `eroare_repetata`
   și nodul `esuat` după 2 iterații, cu `ultim_feedback` care începe cu PREFIX; orice alt deznodământ resetează.
 - R4: `verificare_trece_pe_gol` când verificarea trece înainte ca builderul să scrie ceva, iar NOTA ajunge în brieful
@@ -280,3 +281,26 @@ def test_repetata_fara_escaladare_garda_nu_se_aplica(m):
     m.scrie([nd("a", max_iter=4, escaladare=False)])  # același agent își repară lucrarea, ca analiștii
     m.run()
     assert m.ev("eroare_repetata", nod="a") == [] and m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+# ---------- revizia PR #48, runda 3 ----------
+def test_repetata_amprenta_nu_confunda_porturi_si_rapoarte(m):
+    amp = getattr(graf, "amprenta_eroare")
+    assert amp("connect example.com:443 refused") != amp("connect example.com:80 refused")
+    assert amp("expected 3:25 got 3:26") != amp("expected 9:10 got 9:11")
+    assert amp("la 12:03:44 în m.py:17") == amp("la 09:15:02 în m.py:230")  # perturbare: ora și linia nu contează
+
+
+def test_repetata_verificarea_pe_mai_multe_randuri_fara_iesire(m):
+    m.fals.builderi["a"] = builder(["x", "y", "TRECE"])
+    m.scrie([nd("a", max_iter=4, verificare="true\nhead -n 1 out.txt | grep -qx TRECE")])  # tăcută, pe două rânduri
+    m.run()
+    assert m.ev("eroare_repetata", nod="a") == [] and m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_repetata_doua_timeouturi_la_rand_opresc_bucla(m, monkeypatch):
+    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.3)
+    m.fals.builderi["a"] = builder(["x"])
+    m.scrie([nd("a", max_iter=4, verificare="sleep 5")])
+    m.run()
+    assert len(m.ev("eroare_repetata", nod="a")) == 1 and m.stare()["noduri"]["a"]["iter"] == 2
