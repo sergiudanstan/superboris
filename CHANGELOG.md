@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-11-27
+
+Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive orchestration read by Claude
+(`surse/SINTEZA.md` in the run folder): three small loop guards with the best evidence-to-cost ratio, no new routing.
+0.2.33 belongs to the parallel branch `verificare-automata`, which also logs the routing rationale on `start`.
+
+### Added
+- Builder history (`text_istoric_builder`): from the third attempt on, after two rejections, the builder brief's
+  feedback ends with `## Încercări anterioare ale nodului`, one entry per rejected attempt (agent, kind of failure,
+  first 15 lines of its feedback), at most 3 entries and 3000 characters, trimmed from the front. The second attempt's
+  brief keeps only the current feedback, as before (a single entry would repeat it). Kept in memory only.
+- Repeated-error guard (`amprenta_eroare`): two failed verifications in a row with the same fingerprint (paths,
+  memory addresses, dated timestamps and durations normalised, whitespace and case too; counts, line numbers and
+  compared values are kept; SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
+  `motiv`, never the raw output) and send the node down the usual failure path to Meta, with `ultim_feedback`
+  prefixed by the diagnosis. Any other outcome (critic rejection, protected file, secret, fragment, approval) resets it.
+- Vacuous-verification check (`verificare_pe_gol`), opt-in with `rulare.verificare_pe_gol: true`: once, on a node's
+  first attempt, if it has `verificare` and
+  `iesiri` but no file matches them (globs and folders count), the verification runs before the builder. If it passes,
+  a `verificare_trece_pe_gol` event is logged and every critic brief of the node gets a note to judge the outputs
+  themselves. Nothing is rejected.
+
+### Changed
+- `Rulare.nod` only gains hooks for the three guards; no new keys in `stare.json` or `stare_agenti.json`.
+- Cost: with `verificare_pe_gol: true`, a node's verification runs once more, before the builder (a slow
+  verification or one with side effects pays it once per node); off by default for that reason. A repeated error from two different agents
+  also stops the loop: the same failure on a stronger model is the clearest sign the cause is the spec or the
+  environment, and Meta gets the node.
+
+### Fixed (independent review of PR #48)
+- The error fingerprint normalises only digits that vary without meaning (clock times, durations, `file:line`,
+  `line N`, hex addresses): „3 failed, 7 passed” and „1 failed, 9 passed” were the same fingerprint, so a builder making
+  progress was stopped. An empty root no longer spreads `<DIR>` between every character.
+- The vacuous-verification check runs before the protected-files snapshot: a verification that writes a protected file
+  was blamed on the builder at its first attempt.
+- Second review round: decimals and `:N` are normalised only as durations with a unit and as `file.ext:line`, so
+  `"failed":3` and `"failed":1` or `coverage 61.2%` and `79.9%` differ; the guard skips a verification that printed
+  nothing (two silent failures can have different causes) and nodes with `escaladare: false` (they fix their own
+  output on the same agent, like the analysts).
+- Third review round: a verification's output is read between its fences (a multi-line command fooled the
+  empty-output check), and a timeout counts as output, so two timeouts in a row stop the loop; `file.ext:line` needs a
+  source-file extension and clock times need seconds (`example.com:443` and `3:25` are no longer normalised away).
+- Fourth review round, the user's call (a false negative is harmless, a false positive cuts escalation): line numbers
+  are no longer normalised at all (`line 5` → `line 9` is progress), and the vacuous-verification check is opt-in.
+- Fifth review round: a history entry keeps the start and the tail of the feedback (where the summary is), without
+  ``` lines (an unclosed fence swallowed the brief sections after it); the fingerprint normalises only safe noise
+  (hex addresses of 6+ digits, timestamps with a date, durations after „in/took/la”), so `expected 0x10`, `limit 3 s`
+  and compared clock times stay; `rulare.verificare_pe_gol` must be true or false.
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is
