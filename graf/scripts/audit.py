@@ -183,7 +183,7 @@ def construieste(R):
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
     cron = [_intrare(e) for _, e in alese]
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
-                "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_sigure(R)]
+                "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
                 for (k, e), x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
@@ -478,11 +478,28 @@ def semnaturi(R):
     return sem
 
 
+def _semnaturi_verificate(R):
+    """Doar semnăturile cu HMAC corect intră în cronologia auditului: o intrare scrisă de un agent în
+    `semnaturi.json` nu apare acolo ca aprobare umană (auditorul-agent citește `audit.md`)."""
+    cheie = _cheie()
+    return [s for s in _semnaturi_sigure(R) if cheie is not None and _hmac_corect(cheie, s)]
+
+
 def _semnaturi_sigure(R):
     try:
         return semnaturi(R)
     except SemnaturiStricate:
         return []
+
+
+def _hmac_corect(cheie, s):
+    """HMAC-ul semnăturii, comparat în timp constant; orice formă nepotrivită (de exemplu caractere non-ASCII, scrise
+    de un agent ca să blocheze documentul) e „HMAC incorect”, nu o excepție. `audit_sha` intră în HMAC doar ca
+    informație: `audit.json` se poate rescrie legitim după semnare (un audit reluat), deci nu se compară cu fișierul."""
+    try:
+        return hmac.compare_digest(_hmac(cheie, s).encode("ascii"), str(s["hmac"]).encode("ascii"))
+    except (UnicodeEncodeError, KeyError, TypeError, ValueError):
+        return False
 
 
 def _cale_cheie():
@@ -574,7 +591,7 @@ def construieste_responsabilitate(R, a=None):
         cheie = _cheie()
         if cheie is None:
             motive.append("cheia semnăturii lipsește: HMAC-ul nu se poate verifica")
-        elif not hmac.compare_digest(_hmac(cheie, ultima), ultima["hmac"]):
+        elif not _hmac_corect(cheie, ultima):
             motive.append("HMAC incorect: semnătura nu a fost dată de `graf.py semneaza` cu cheia acestei mașini sau a fost schimbată")
         if diferite:
             motive.append("hash-urile livrabilelor s-au schimbat după semnătură")
@@ -616,7 +633,7 @@ def text_responsabilitate(r):
     if not s:
         L.append("- **Nesemnat.** Acceptarea: `graf.py semneaza <graf.yaml> \"<nume sau rol>\"`.")
     else:
-        L.append(f"- Semnat de **{_md(s['cine'])}** ({_md(s['utilizator'])}) la {s['cand']}, pentru {len(s['hashuri'])} fișiere.")
+        L.append(f"- Semnat de **{_md(s['cine'])}** ({_md(s['utilizator'])}) la {_md(s['cand'])}, pentru {len(s['hashuri'])} fișiere.")
         L.append("- Semnătura e valabilă și acoperă livrabilele de acum." if s["valabila"] else
                  f"- **Semnătura nu e valabilă**: {_md('; '.join(s['motive']))}"
                  + (f" ({_md(', '.join(s['neacoperite']))})" if s["neacoperite"] else "") + ".")

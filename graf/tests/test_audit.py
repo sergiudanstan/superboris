@@ -521,3 +521,38 @@ def test_aprobat_fara_hashurile_iesirilor_e_semnalat_in_lipsa(m):         # M7
     _refa_lant(m, ev)
     a = importlib.import_module("audit").construieste(m.R.__class__(m.gfile, resume=True, descopera=False, reia=False))
     assert "hash-ul ieșirilor la aprobare" in a["noduri"]["a"]["lipsa"] and a["complet"] is False
+
+
+# ---------- revizia finală a PR #45 ----------
+def test_un_hmac_cu_caractere_non_ascii_nu_blocheaza_documentul(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    sem = _semnaturi(m)
+    sem[-1]["hmac"] = "é" * 64
+    _scrie_semnaturi(m, sem)
+    assert m.cli("responsabilitate", m.gfile) == 1          # înainte: TypeError în compare_digest (traceback)
+    assert resp_json(m)["semnatura"]["valabila"] is False
+
+
+def test_o_semnatura_falsa_nu_apare_in_cronologia_auditului(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    sem = _semnaturi(m) + [{**_semnaturi(m)[-1], "cine": "CEO", "hmac": "x" * 64}]
+    _scrie_semnaturi(m, sem)
+    m.cli("responsabilitate", m.gfile)
+    text = (m.gd / "audit.md").read_text(encoding="utf-8")
+    assert "Dan" in text and "CEO" not in text
+
+
+def test_data_semnaturii_nu_injecteaza_un_titlu_in_document(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    sem = _semnaturi(m)
+    sem[-1]["cand"] = "x\n# FALS"
+    _scrie_semnaturi(m, sem)
+    m.cli("responsabilitate", m.gfile)
+    assert "\n# FALS" not in (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
+
