@@ -279,9 +279,10 @@ def test_o_lanturile_au_doar_familiile_alese_de_utilizator():
 def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
     """Hotărât de utilizator pe 24.11.2026, după măsurători: o critică durează în medie 1 min 14 s la codex,
     1 min 01 s la Gemini și sub un minut la vibe."""
+    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). Criticul e alt model Claude decât builderul; codex, Gemini și qwen rămân rezerve.
     lant = _cfg()["rutare"]["critic"]
-    assert lant[:3] == ["codex", "agy-hydrogen", "vibe"]
-    assert lant[3] == "qwen"   # cerut de utilizator pe 26.11.2026: qwen lucrează și ca critic, din altă familie
+    assert lant[:2] == ["claude-sonnet", "claude"]
+    assert lant[2:5] == ["codex", "agy-hydrogen", "qwen"]
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
@@ -294,15 +295,12 @@ def test_p_lantul_meta_e_in_ordinea_puterii():
     assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
 
 
-def test_p_claude_ul_utilizatorului_e_ultimul_in_fiecare_lant():
+def test_p_claude_e_primul_in_fiecare_lant():
+    """Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). Înainte, Claude-ul utilizatorului stătea la urmă; agenții externi rămân acum doar rezervă."""
     cfg = _cfg()
     for tip, lant in cfg["rutare"].items():
-        if tip == "mecanic":      # aici claude-haiku stă după forță, intenționat (sarcini ușoare, model ieftin)
-            continue
-        if tip == "meta":         # aici utilizatorul a cerut Opus din Claude-ul lui primul (24.11.2026)
-            continue
         fel = [cfg["agenti"][a]["kind"] == "claude" for a in lant]
-        assert fel == sorted(fel), f"lanțul {tip}: un agent claude stă înaintea altora: {lant}"
+        assert fel == sorted(fel, reverse=True), f"lanțul {tip}: un agent extern stă înaintea lui Claude: {lant}"
 
 
 # ====================== găsite la revizia de design ======================
@@ -727,4 +725,4 @@ def test_o_echipa_implicita_are_doar_familiile_alese(m):
     rulare = {"nume": "t", "dir": str(m.dir), "critic_final": False, "meta": "niciodata"}
     nod = {"id": "a", "tip": "mecanic", "brief": "x", "iesiri": ["a.txt"], "verificare": "true"}
     m.gfile.write_text(yaml.safe_dump({"rulare": rulare, "noduri": [nod]}, allow_unicode=True), encoding="utf-8")
-    assert graf.Rulare(m.gfile).echipa_cfg == ["codex", "agy", "qwen", "vibe"]
+    assert graf.Rulare(m.gfile).echipa_cfg == ["claude-sonnet", "claude"]   # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).

@@ -104,12 +104,13 @@ def test_agenti_yaml_real_vibe_e_a_cincea_familie(m, monkeypatch):
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
     m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', critic_final: false, meta: niciodata}}\nnoduri: []\n", encoding="utf-8")
     R = graf.Rulare(m.gfile)                          # fără `echipa` în yaml: echipa implicită
-    assert R.familie("vibe") == "mistral" and "vibe" in R.echipa_cfg
+    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). vibe rămâne rezervă în lanțuri, dar nu mai are tab de echipă deschis din oficiu
+    assert R.familie("vibe") == "mistral" and "vibe" not in R.echipa_cfg
     for tip in ("mecanic", "cod", "critic", "analiza"):
         assert "vibe" in R.cfg["rutare"][tip], tip
     assert R.disponibil("vibe")                       # plan gratuit: nu e exclus de politica de cost
     lentile = R.cfg["rutare"]["analiza"][:3]
-    assert len({R.familie(a) for a in lentile}) == 3  # cele trei lentile pornesc pe trei familii
+    assert len(set(lentile)) == 3                     # cele trei lentile pornesc pe trei agenți diferiți
     monkeypatch.setenv("MISTRAL_API_KEY", "x")        # cu o cheie API în mediu ar plăti pe token: exclus
     assert not graf.Rulare(m.gfile).disponibil("vibe")
 
@@ -242,7 +243,6 @@ def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_agy_sonnet_e_rezerva():
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
-    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "codex", "tehnic": "agy-hydrogen", "risc": "vibe"}
-    assert lant[3] == "agy-sonnet"                             # prima rezervă a oricărei lentile
-    familie = lambda a: cfg["agenti"][a].get("familie") or cfg["agenti"][a]["kind"]
-    assert len({familie(a) for a in lant[:3]}) == 3
+    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
+    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "codex"}
+    assert lant[3] == "agy-hydrogen"                           # prima rezervă a oricărei lentile
