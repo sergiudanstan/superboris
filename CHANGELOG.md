@@ -18,18 +18,20 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   first 15 lines of its feedback), at most 3 entries and 3000 characters, trimmed from the front. The second attempt's
   brief keeps only the current feedback, as before (a single entry would repeat it). Kept in memory only.
 - Repeated-error guard (`amprenta_eroare`): two failed verifications in a row with the same fingerprint (paths,
-  digits, whitespace and case normalised, SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
+  clock times, durations and hex addresses normalised, whitespace and case too; counts and line numbers are kept;
+  SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
   `motiv`, never the raw output) and send the node down the usual failure path to Meta, with `ultim_feedback`
   prefixed by the diagnosis. Any other outcome (critic rejection, protected file, secret, fragment, approval) resets it.
-- Vacuous-verification check (`verificare_pe_gol`): once, on a node's first attempt, if it has `verificare` and
+- Vacuous-verification check (`verificare_pe_gol`), opt-in with `rulare.verificare_pe_gol: true`: once, on a node's
+  first attempt, if it has `verificare` and
   `iesiri` but no file matches them (globs and folders count), the verification runs before the builder. If it passes,
   a `verificare_trece_pe_gol` event is logged and every critic brief of the node gets a note to judge the outputs
   themselves. Nothing is rejected.
 
 ### Changed
 - `Rulare.nod` only gains hooks for the three guards; no new keys in `stare.json` or `stare_agenti.json`.
-- Cost: the vacuous-verification check runs a node's verification once more, before the builder; a slow verification
-  or one with side effects (a build, written files) pays it once per node. A repeated error from two different agents
+- Cost: with `verificare_pe_gol: true`, a node's verification runs once more, before the builder (a slow
+  verification or one with side effects pays it once per node); off by default for that reason. A repeated error from two different agents
   also stops the loop: the same failure on a stronger model is the clearest sign the cause is the spec or the
   environment, and Meta gets the node.
 
@@ -46,6 +48,8 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
 - Third review round: a verification's output is read between its fences (a multi-line command fooled the
   empty-output check), and a timeout counts as output, so two timeouts in a row stop the loop; `file.ext:line` needs a
   source-file extension and clock times need seconds (`example.com:443` and `3:25` are no longer normalised away).
+- Fourth review round, the user's call (a false negative is harmless, a false positive cuts escalation): line numbers
+  are no longer normalised at all (`line 5` → `line 9` is progress), and the vacuous-verification check is opt-in.
 
 ## [0.2.34] - 2026-11-27
 

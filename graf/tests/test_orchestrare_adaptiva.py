@@ -7,7 +7,8 @@ Contractul pe care îl fixează testele (ANALIZA „Contracte și convenții”,
   feedbackului ei); cel mult 3 intrări și 3000 de caractere de la titlu până la capătul istoricului, tăiere din față.
   Brieful iterației 1 nu are titlul.
 - R3: `amprenta_eroare(out, *radacini)`: rădăcinile → `<DIR>` în ordinea dată, apoi doar cifrele fără sens → `0` (ore cu
-  secunde, durate cu unitate, `fișier.ext:linie` cu extensie de sursă, `linia N`, adrese hex; revizia PR #48), spațiile comprimate,
+  secunde, durate cu unitate, adrese hex); numerele de linie rămân (decizia utilizatorului după revizia PR #48:
+  un fals negativ e inofensiv, un fals pozitiv taie escaladarea), spațiile comprimate,
   litere mici, SHA-256, primele 12 hex. Două `verificare_picata` la rând cu aceeași amprentă → un `eroare_repetata`
   și nodul `esuat` după 2 iterații, cu `ultim_feedback` care începe cu PREFIX; orice alt deznodământ resetează.
 - R4: `verificare_trece_pe_gol` când verificarea trece înainte ca builderul să scrie ceva, iar NOTA ajunge în brieful
@@ -126,15 +127,15 @@ def test_repetata_amprenta_normalizeaza(m):
     amp = getattr(graf, "amprenta_eroare")
     wt, rad = "/tmp/rulare/_graf/wt/a", "/tmp/rulare"
     x = amp(f"Eroare  la 0.53s în {wt}/m.py:17", wt, rad)
-    y = amp(f"eroare la 0.61s ÎN {rad}/m.py:203", wt, rad)
+    y = amp(f"eroare la 0.61s ÎN {rad}/m.py:17", wt, rad)
     assert x == y and re.fullmatch(r"[0-9a-f]{12}", x)
     # copia nodului se înlocuiește înaintea folderului rulării care o conține
-    assert x == hashlib.sha256("eroare la 0.0s în <dir>/m.py:0".encode()).hexdigest()[:12]
+    assert x == hashlib.sha256("eroare la 0.0s în <dir>/m.py:17".encode()).hexdigest()[:12]
     assert amp("eroare la modulul alfa", wt, rad) != amp("eroare la modulul beta", wt, rad)
 
 
 def test_repetata_doar_cifre_opreste_dupa_doua(m):
-    texte = [f"Eroare {MARCAJ} în modul.py, linia 17, durata 0.53s", f"Eroare {MARCAJ} în modul.py, linia 23, durata 0.61s"]
+    texte = [f"Eroare {MARCAJ} în modul.py, linia 17, durata 0.53s", f"Eroare {MARCAJ} în modul.py, linia 17, durata 0.61s"]
     m.fals.builderi["a"] = builder(texte)
     m.scrie([nd("a", max_iter=4)])
     m.run()
@@ -157,7 +158,7 @@ def test_repetata_doar_cifre_opreste_dupa_doua(m):
 
 def test_repetata_iesire_lunga_pastreaza_prefixul(m):
     def lung(k):
-        return "\n".join(f"test_{i}: aserțiune picată la linia {i * k}, durata 0.{k}{i}s în suita de acceptare"
+        return "\n".join(f"test_{i}: aserțiune picată la linia {i}, durata 0.{k}{i}s în suita de acceptare"
                          for i in range(120))
     m.fals.builderi["a"] = builder([lung(3), lung(7)])
     m.scrie([nd("a", max_iter=4)])
@@ -199,7 +200,7 @@ def briefuri_critic(m, nid):
 
 def test_gol_verificare_true_semnalata(m):
     m.fals.critici["a"] = ["MODIFICARI\n- încă o dată\n"]
-    m.scrie([nd("a", verificare="true", critic=1, max_iter=3)])
+    m.scrie([nd("a", verificare="true", critic=1, max_iter=3)], verificare_pe_gol=True)
     m.run()
     ev = m.ev("verificare_trece_pe_gol", nod="a")
     assert len(ev) == 1, "verificarea care trece fără ieșiri nu e semnalată"
@@ -212,7 +213,7 @@ def test_gol_verificare_true_semnalata(m):
 
 def test_gol_test_f_neutru(m):
     m.fals.critici["a"] = ["MODIFICARI\n- încă o dată\n"]
-    m.scrie([nd("a", verificare="test -f out.txt", critic=1, max_iter=3)])
+    m.scrie([nd("a", verificare="test -f out.txt", critic=1, max_iter=3)], verificare_pe_gol=True)
     m.run()
     assert m.ev("verificare_trece_pe_gol") == []
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"
@@ -227,7 +228,7 @@ def test_gol_glob_neutru(m):
     def scrie(ctx):
         (ctx.dir / "out" / "b.txt").write_text("b\n", encoding="utf-8")
     m.fals.builderi["a"] = scrie
-    m.scrie([nd("a", iesiri=["out/*.txt"], verificare="echo rulare >> contor.log; true", max_iter=2)])
+    m.scrie([nd("a", iesiri=["out/*.txt"], verificare="echo rulare >> contor.log; true", max_iter=2)], verificare_pe_gol=True)
     m.run()
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"
     assert m.ev("verificare_trece_pe_gol") == []
@@ -253,7 +254,7 @@ def test_repetata_progresul_pe_contoare_nu_opreste_bucla(m):
 def test_gol_verificarea_pe_gol_nu_e_atribuita_builderului(m):
     (m.dir / "p.txt").write_text("protejat\n", encoding="utf-8")
     m.scrie([{"id": "a", "tip": "mecanic", "brief": "Scrie out.txt.", "iesiri": ["out.txt"], "protejat": ["p.txt"],
-              "verificare": "echo verificat >> p.txt", "critic": 0, "max_iter": 2}])
+              "verificare": "echo verificat >> p.txt", "critic": 0, "max_iter": 2}], verificare_pe_gol=True)
     assert m.run() == 0
     st = m.stare()["noduri"]["a"]
     assert st["status"] == "aprobat" and st["iter"] == 1        # nu „protejat” la iterația 1
@@ -266,7 +267,7 @@ def test_repetata_amprenta_pastreaza_valorile_din_json_si_procente(m):
     assert amp('{"failed":3,"passed":7}') != amp('{"failed":1,"passed":9}')
     assert amp("coverage 61.2% < 80") != amp("coverage 79.9% < 80")
     assert amp("assert 0.5 == 0.9") != amp("assert 0.7 == 0.9")
-    assert amp("FAILED m.py:17 in 0.53s") == amp("FAILED m.py:203 in 1.07s")  # perturbare: linia și durata nu contează
+    assert amp("FAILED m.py:17 in 0.53s") == amp("FAILED m.py:17 in 1.07s")  # perturbare: durata nu contează
 
 
 def test_repetata_verificarea_fara_iesire_nu_declanseaza_garda(m):
@@ -288,7 +289,7 @@ def test_repetata_amprenta_nu_confunda_porturi_si_rapoarte(m):
     amp = getattr(graf, "amprenta_eroare")
     assert amp("connect example.com:443 refused") != amp("connect example.com:80 refused")
     assert amp("expected 3:25 got 3:26") != amp("expected 9:10 got 9:11")
-    assert amp("la 12:03:44 în m.py:17") == amp("la 09:15:02 în m.py:230")  # perturbare: ora și linia nu contează
+    assert amp("la 12:03:44 în m.py:17") == amp("la 09:15:02 în m.py:17")  # perturbare: ora nu contează
 
 
 def test_repetata_verificarea_pe_mai_multe_randuri_fara_iesire(m):
@@ -304,3 +305,18 @@ def test_repetata_doua_timeouturi_la_rand_opresc_bucla(m, monkeypatch):
     m.scrie([nd("a", max_iter=4, verificare="sleep 5")])
     m.run()
     assert len(m.ev("eroare_repetata", nod="a")) == 1 and m.stare()["noduri"]["a"]["iter"] == 2
+
+
+# ---------- decizia de după revizia PR #48, runda 4: varianta prudentă ----------
+def test_repetata_liniile_diferite_nu_sunt_aceeasi_eroare(m):
+    amp = getattr(graf, "amprenta_eroare")
+    assert amp('File "<string>", line 5, in <module>\nAssertionError') != amp('File "<string>", line 9, in <module>\nAssertionError')
+    assert amp("m.py:17: AssertionError") != amp("m.py:23: AssertionError")
+
+
+def test_gol_implicit_oprita_nu_ruleaza_verificarea_in_plus(m):
+    m.fals.builderi["a"] = builder(["TRECE"])
+    m.scrie([nd("a", verificare="echo rulare >> contor.log; head -n 1 out.txt | grep -qx TRECE", critic=0, max_iter=2)])
+    assert m.run() == 0
+    assert m.ev("verificare_trece_pe_gol", nod="a") == []
+    assert (m.dir / "contor.log").read_text(encoding="utf-8").count("rulare") == 1  # doar verificarea de după builder
