@@ -22,7 +22,7 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
   least 3 anchors each), the runner asks a different critic for a second opinion (`a_doua_opinie`, brief and answer
   in `<node>.opinie<k>.<nr>.md`, its own checklist) instead of escalating another builder. The judge is never one of
   the node's rejected builders or a critic of the round, sees both rejections (the same files can carry a new
-  problem) and says on its second line whether the objection is founded. Approved: that seat counts as approved.
+  problem) and says on a line of its own, after the checklist, whether the objection is founded. Approved: that seat counts as approved.
   Founded: the objection reaches the builder with both texts and never asks again. Unfounded but another problem:
   the builder gets only the judge's finding. Two different critics saying the same thing, an objection that changed,
   a failed verification in between, no other critic or no answer leave the loop as before. Events carry the
@@ -64,6 +64,11 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
   lines, since the brief puts security questions there and almost every answer has an `R4 DA — no secrets` line
   (which switched the guard off in practice), and its stems have word boundaries (`tokens.py`, `secrets.py` or
   a test sandbox are not security).
+- Review by agy on the round-5 commit: the previous rejection counts for security too (a security objection
+  reworded without the keyword stays with the critic), a judge's own tab is closed when it fails after starting,
+  an `APROBAT` that is not accepted reaches the builder as the critic's objection alone (it was shown as a
+  confirmation), and the judge gets the rejections without checklist lines, so a long checklist no longer pushes
+  the objection past the 3000-character cut.
 
 ## [0.2.35] - 2026-11-27
 

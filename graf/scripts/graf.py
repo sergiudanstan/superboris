@@ -694,7 +694,7 @@ SECURITATE_OBIECTIE = re.compile(
     r"securitat|\bnis2\b|\bsecret(?:e|ul|ele|ului|elor)?\b|\btoken(?:ul|uri|urile|ului|ilor|i|ii)?\b|\bparol[aăei]"
     r"|\bpassword|\bcredential|cheie api|api key|\binjec|shell\s*=\s*true|\beval\(|\bxss\b|traversal|\btls\b"
     r"|\bssl\b|\bcertificat|\bprivilegi|\bsudo\b|nefixat|nepinned|unpinned|\bcve-|vulnerab|exfiltr"
-    r"|trimis\w* în afar|date personale|\bgdpr\b|dezactivat\w* (?:verificar|control|protec)", re.I)
+    r"|trimis\w* [îi]n afar|date personale|\bgdpr\b|dezactivat\w* (?:verificar|control|protec)", re.I)
 
 
 # pe rândul deja curățat de spații la capete și tăiat la 300 de caractere: prefixul are o singură clasă de
@@ -2474,8 +2474,8 @@ class Rulare:
         verificarea automată trecută (`nod` dă garda doar nodurilor cu `verificare` reală), cauza e mai probabil
         criticul decât builderul: un alt critic judecă obiecția, în loc să mai fie escaladat un builder. Judecătorul
         (niciun builder respins al nodului, niciun critic al rundei: `ocupati`) vede ambele respingeri, pentru că
-        aceleași fișiere pot purta o problemă nouă, lucrează pe lista lui de verificare și spune pe al doilea rând
-        dacă obiecția e întemeiată:
+        aceleași fișiere pot purta o problemă nouă, lucrează pe lista lui de verificare și spune pe un rând separat,
+        după listă, dacă obiecția e întemeiată (`OBIECȚIA: ÎNTEMEIATĂ` sau `NEÎNTEMEIATĂ`):
         - `APROBAT`: locul `k` contează aprobat; dacă același critic o repetă, se cere din nou altă opinie;
         - `MODIFICARI` cu obiecția neîntemeiată: builderul primește doar ce a găsit judecătorul;
         - `MODIFICARI` altfel: obiecția e confirmată, ajunge la builder cu ambele texte și nu mai cere altă opinie
@@ -2491,7 +2491,8 @@ class Rulare:
             return ok, r
         anc, ant = ancore_obiectie(r), obiectii.get(k)
         sim = asemanare_obiectii(anc, ant[1]) if ant and ant[0] == agent else 0.0
-        if sim >= PRAG_OBIECTIE and not ant[3] and obiectie_de_securitate(r):
+        # și respingerea anterioară: o obiecție de securitate reformulată fără cuvântul-cheie rămâne tot la critic
+        if sim >= PRAG_OBIECTIE and not ant[3] and (obiectie_de_securitate(r) or obiectie_de_securitate(ant[2])):
             # o obiecție de securitate rămâne la critic, bucla merge ca înainte; ocolirea rămâne în jurnal
             self.log(nid, "obiectie_repetata", iter=it, critic=agent, perspectiva=persp, similaritate=round(sim, 2),
                      a_doua_opinie=False, motiv="obiecție de securitate: rămâne la critic, fără a doua opinie")
@@ -2505,7 +2506,8 @@ class Rulare:
                  a_doua_opinie=True, motiv=f"același critic, a doua respingere la rând cu aceleași ancore (Jaccard {sim:.2f} ≥ "
                        f"{PRAG_OBIECTIE}), cu verificarea automată trecută")
         comune = ", ".join(f"`{x}`" for x in sorted(anc & ant[1])[:8])
-        fara_bloc = lambda x: "\n".join(l for l in curata(x).splitlines()
+        # fără lista de verificare (`R… DA`), ca obiecția de la coada unei liste lungi să încapă în 3000 de caractere
+        fara_bloc = lambda x: "\n".join(l for l in curata(corp_obiectie(x)).splitlines()
                                         if not l.strip().startswith(("```", "~~~")))[:3000]
         nota = (f"\n\n## A doua opinie, cerută de runner\nCriticul `{agent}` ({persp}) a respins de două ori la rând "
                 f"lucrarea nodului, cu ancore comune ({comune}), deși verificarea automată a trecut de fiecare dată. "
@@ -2544,6 +2546,9 @@ class Rulare:
                 for tab in self.echipa.values():
                     if tab["ocupat"] == f"{nid}~opinie{k}":
                         tab["ocupat"] = None
+            for eticheta, tab in list(self.deschise.items()):  # iar cel deschis doar pentru el se închide, ca la plan
+                if eticheta.endswith(f" · {nid}~opinie{k}"):
+                    herdr("tab", "close", tab, check=False)
             self.log(nid, "a_doua_opinie", iter=it, critic=None, contra=agent, verdict="eroare",
                      motiv=f"a doua opinie a căzut ({type(e).__name__}): obiecția rămâne, bucla merge ca înainte")
             return ok, r
@@ -2576,6 +2581,8 @@ class Rulare:
                 "aprobat": "obiecția repetată nu blochează sarcina",
                 "alta_problema": "obiecția repetată nu blochează sarcina, dar a doua opinie a găsit altă problemă",
                 "modificari": "obiecția repetată e confirmată"}[verdict]))
+        if respins:  # APROBAT fără etichetă sau contradictoriu: obiecția rămâne așa cum a scris-o criticul
+            return False, r
         if ok2 or neintemeiata:
             obiectii[k] = (agent, anc, r, False)  # anulată: dacă același critic o repetă, altă opinie din nou
             return ok2, "" if ok2 else f"A doua opinie ({cs[0]}) a găsit obiecția neîntemeiată, dar cere:\n{r2}"
