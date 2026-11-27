@@ -253,3 +253,41 @@ def test_doua_rulari_pastreaza_termenul_de_epuizare_cel_mai_lung():
     graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-29T11:34:00", "reset la 29"))
     graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-27T13:00:00", "implicit 5 h"))
     assert sa["codex"]["epuizat_pana"] == "2026-11-29T11:34:00" and sa["codex"]["mesaj"] == "reset la 29"
+
+
+# ---------- Claude întâi (27.11.2026: „prefer să fie toate pe claude dacă restul doar stau degeaba”) ----------
+SONNET = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "anthropic"}
+
+
+def test_criticul_e_alt_model_claude_cand_politica_o_permite(m):
+    m.agenti(agenti={"sonnet": SONNET, "opus": SONNET}, rutare={"cod": ["sonnet"], "critic": ["sonnet", "opus", "mediu"]},
+             politica={"critic_alt_model": True})
+    m.scrie([dict(A, tip="cod", critic=1)])
+    assert m.run() == 0
+    assert m.ev("critic_aprobat", critic="opus")                     # nu builderul, dar tot Claude
+    assert m.ev("critic_aceeasi_familie", critic="opus", builder="sonnet")
+
+
+def test_fara_politica_criticul_ramane_din_alta_familie(m):
+    m.agenti(agenti={"sonnet": SONNET, "opus": SONNET}, rutare={"cod": ["sonnet"], "critic": ["sonnet", "opus", "mediu"]},
+             politica={"critic_alt_model": False})
+    m.scrie([dict(A, tip="cod", critic=1)])
+    assert m.run() == 0
+    assert m.ev("critic_aprobat", critic="mediu") and not m.ev("critic_aceeasi_familie")
+
+
+def test_configuratia_reala_pune_claude_primul_si_echipa_doar_claude():
+    import yaml
+    cfg = yaml.safe_load((Path(graf.__file__).parent.parent / "agenti.yaml").read_text(encoding="utf-8"))
+    for tip in ("mecanic", "cod", "continut", "critic", "planner", "judecata", "analiza", "rapid"):
+        assert cfg["rutare"][tip][0].startswith("claude"), tip
+    assert cfg["politica"]["critic_alt_model"] is True
+
+
+def test_echipa_implicita_e_doar_claude(m):
+    import yaml
+    m.scrie([A])
+    g = yaml.safe_load(m.gfile.read_text(encoding="utf-8"))
+    g["rulare"].pop("echipa")                                          # ca într-un graf scris fără `echipa`
+    m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
+    assert graf.Rulare(m.gfile, reia=False).echipa_cfg == ["claude-sonnet", "claude"]

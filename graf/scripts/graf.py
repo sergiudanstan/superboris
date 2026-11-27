@@ -888,7 +888,8 @@ class Rulare:
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
-        self.echipa_cfg = r.get("echipa", ["codex", "agy", "qwen", "vibe"])  # fără grok și opencode (26.11.2026)
+        # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
+        self.echipa_cfg = r.get("echipa", ["claude-sonnet", "claude"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
@@ -2028,6 +2029,11 @@ class Rulare:
             "lor: dacă o cerere anterioară era greșită, spune asta explicit și explică de ce. Altfel lucrarea "
             "oscilează între doi critici.")
 
+    def familii_critic(self, familii):
+        """Familiile excluse pentru un critic. Cu `politica.critic_alt_model` (agenti.yaml, implicit din 27.11.2026)
+        niciuna: criticul e doar alt agent (alt model) decât builderul, de regulă Opus după Sonnet."""
+        return set() if (self.cfg.get("politica") or {}).get("critic_alt_model") else set(familii)
+
     def critici(self, nid, n, builder, it, out, istoric=(), nr=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
@@ -2044,7 +2050,7 @@ class Rulare:
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
         if tip == "planner":
             k_crit = max(k_crit, 2)
-        familii, folositi = {self.familie(builder)}, {builder}
+        familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
         grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
         rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
         cai = []
@@ -2058,6 +2064,8 @@ class Rulare:
             self.elibereaza(cs[2])
             r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
             ok = aprobat(r)
+            if self.familie(cs[0]) == self.familie(builder):  # `politica.critic_alt_model`: independență mai slabă
+                self.log(nid, "critic_aceeasi_familie", critic=cs[0], builder=builder, familie=self.familie(builder))
             self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
             rez[k] = (cs[0], persp, ok, r)
 
@@ -2726,7 +2734,8 @@ class Rulare:
             try:
                 # planul e al lui Claude, dar când un critic extern cade preia tot Claude (cerut de utilizator,
                 # 27.11.2026): independența e mai slabă, iar jurnalul o spune (`familie_comuna`)
-                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup, produs=[rc],
+                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii=self.familii_critic({"anthropic"}),
+                                  grup=grup, produs=[rc],
                                   preluare_aceeasi_familie=True)
                 if not cs:
                     return
@@ -3015,7 +3024,8 @@ class Rulare:
             SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
             ANALIZA=self.ref_analiza("sistem"), PE_WINDOWS=self.pe_windows()))
         builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
-        cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
+        cs = self.executa("_sistem", n, "judecata", bc, gc,
+                          fara_familii=self.familii_critic({self.familie(a) for a in builderi}))
         if not cs:
             return None
         self.elibereaza(cs[2])

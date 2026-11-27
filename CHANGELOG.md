@@ -12,6 +12,13 @@ Optimization and verification of the runner, the hook and the planner rules, fro
 shipped first as 0.2.25 on that branch), together with the Windows fixes from `windows-audit`; both joined into
 one branch after 0.2.29, at the user's request (fewer branches).
 
+### Changed (asked by the user on 2026-11-27: "prefer everything on Claude if the rest just sit idle")
+- Claude first in every routing chain (Sonnet builds, Opus plans and judges); external agents are only fallbacks, for
+  an exhausted Claude quota or an escalation.
+- The default team (`rulare.echipa` left out) is `claude-sonnet` and `claude`: no more idle external tabs.
+- `politica.critic_alt_model: true` in `agenti.yaml`: a critic only has to be another agent than the builder, so Opus
+  reviews Sonnet; the log records `critic_aceeasi_familie`. `false` restores the cross-family rule.
+
 ### Fixed
 - The secret scanner and the handover note (`log/<nod>.preluare.N.md`) walk the run folder with `os.walk` and prune
   `.git`, `node_modules`, Python caches and `_graf` instead of `rglob("*")` over everything; declared outputs outside
