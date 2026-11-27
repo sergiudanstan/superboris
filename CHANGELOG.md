@@ -37,6 +37,11 @@ agents). 0.2.31 is reserved for the parallel branch `verificare-automata`, which
   `graf.py lant` reports such a line at the tail (exit 1) and accepts it in the middle when the next line chains to it.
   The retro and the Meta brief read the log through the same reader (split on `\n` only, broken lines skipped), so
   U+2028 in an event or a broken line no longer stops the retro.
+- Second review round: a node that fell with `eroare` closes on the critical path (as in `concurenta`); a log with no
+  `prev` at all is reported as unverifiable (exit 1), not as an intact chain; an unreadable `stare.json` gives exit 1
+  with a message instead of a traceback; events without `t`/`ev` are skipped and a clock going back gives 0, not a
+  negative duration. Two runners on the same `_graf/` at once would fork the chain (each continues from its own copy
+  of the last hash); `lant` then reports a modified line.
 
 ## [0.2.30] - 2026-11-27
 
