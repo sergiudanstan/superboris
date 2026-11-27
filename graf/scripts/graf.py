@@ -731,7 +731,8 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     lat_lucru = [sum(1 for i in de_lucru if nivel[i] == k) for k in range(1, len(latime) + 1)]
     if len(de_lucru) >= 3 and lat_lucru and max(lat_lucru) == 1 and libere:
         W.append(f"graf lanț: {len(de_lucru)} noduri, lățimea 1 pe fiecare nivel: ce nu depinde de fapt de altceva poate "
-                 "rula în paralel; împarte nodurile sau scrie de ce lanțul e necesar (decizii.md sau un comentariu în fragment)")
+                 "rula în paralel (fiecare nod paralel lucrează în copia lui); împarte nodurile sau scrie de ce lanțul e "
+                 "necesar (decizii.md sau un comentariu în fragment)")
     for t in nd:
         dependenti = [j for j in nd if t in campuri[j]["dep"]]
         for k, a in enumerate(dependenti):
@@ -847,6 +848,11 @@ class Rulare:
         if self.sandbox and self.dir not in self.gd.resolve().parents:
             # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
             raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
+        # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
+        # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
+        self.izolare = r.get("izolare", "auto")
+        if self.izolare not in ("auto", "niciuna"):
+            raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
         self.aprobare = r.get("aprobare", False)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
@@ -901,6 +907,10 @@ class Rulare:
             for s in self.stare["noduri"].values():
                 if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
                     s.update(status="asteapta", iter=0)
+            # copiile izolate ale unei porniri anterioare (noduri eșuate, proces oprit): nodurile lor se reiau de la zero
+            shutil.rmtree(self.gd / "wt", ignore_errors=True)
+            for s in self.stare["noduri"].values():
+                s.pop("copie", None)
         for i in self.noduri:
             self.stare["noduri"].setdefault(i, {"status": "asteapta", "iter": 0, "agenti": []})
         if r.get("sarcina"):
@@ -1564,10 +1574,10 @@ class Rulare:
             if lent and lucreaza and lent(lucrat):
                 return "lent", txt
 
-    def cache_sau_log(self, p, doar_cache=False):
+    def cache_sau_log(self, p, doar_cache=False, baza=None):
         """Fișiere care nu sunt munca cuiva: cache compilat sau de unelte și (fără `doar_cache`) logurile de consolă
-        din folderul rulării."""
-        r = p.relative_to(self.dir)
+        din folderul rulării (`baza`: folderul de lucru al nodului, implicit folderul rulării)."""
+        r = p.relative_to(baza or self.dir)
         return (bool({"__pycache__", ".pytest_cache", "node_modules", ".git"} & set(r.parts))
                 or r.suffix in (".pyc", ".pyo")
                 or (not doar_cache and len(r.parts) == 1 and (r.suffix == ".log" or r.name in ("analiza.out", "runner.out"))))
@@ -1576,10 +1586,11 @@ class Rulare:
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
         # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
         # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
-        iesiri = {self.dir / i for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
-        mod = [cale(p.relative_to(self.dir)) for p in self.dir.rglob("*")
+        d = self.dir_lucru(nid)
+        iesiri = {d / i for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
+        mod = [cale(p.relative_to(d)) for p in d.rglob("*")
                if p.is_file() and p.stat().st_mtime >= start and (p in iesiri or (
-                   self.gd not in p.parents and not self.cache_sau_log(p)))]
+                   (d != self.dir or self.gd not in p.parents) and not self.cache_sau_log(p, baza=d)))]
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
@@ -1839,13 +1850,28 @@ class Rulare:
         rel = f"Nodul tău primește de la: {', '.join(dep) or '-'}; nodurile care depind de el: {', '.join(jos) or '-'}.\n\n"
         return (rel if nid else "") + "\n".join(L)
 
+    def text_izolare(self, nid, rol):
+        """Fraza din brief pentru un nod care lucrează în copia lui (gol altfel). Tabul a pornit în folderul rulării
+        (taburile de echipă servesc multe noduri, iar încrederea agy/codex și zona de scriere a sandbox-ului sunt ale
+        acelui folder): agentul trebuie să știe că lucrează în altă parte."""
+        if self.dir_lucru(nid) == self.dir:
+            return ""
+        if rol == "critic":
+            return (f" Lucrarea e într-o copie proprie a nodului, nu în folderul rulării (`{cale(self.dir)}`): citește și "
+                    "rulează totul din directorul de mai sus; ieșirile ajung în folderul rulării abia după aprobare.")
+        return (f" Lucrezi într-o copie proprie a folderului rulării (`{cale(self.dir)}`), ca nodurile care rulează "
+                "deodată cu tine să nu-ți calce fișierele: rulează orice comandă din directorul de lucru (`cd` acolo "
+                "întâi), nu din folderul în care a pornit tabul. După aprobare, în folderul rulării ajung doar ieșirile "
+                "așteptate; ce scrii în altă parte a copiei rămâne acolo.")
+
     def scrie_brief(self, nid, it, nr, feedback):
         n = self.noduri[nid]
         dep = "\n".join(f"- `{d}`: {', '.join(self.noduri[d].get('iesiri', [])) or '(vezi folderul)'}"
                         for d in n.get("depinde_de", [])) or "(niciuna)"
         f = self.gd / "briefs" / f"{nid}.{nr}.md"
         scrie_pentru_agenti(f, self.sablon(
-            "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir, SARCINA=self.text_brief(n),
+            "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir_lucru(nid), SARCINA=self.text_brief(n),
+            IZOLARE=self.text_izolare(nid, "builder"),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
             ANALIZA=self.ref_analiza("builder"), PE_WINDOWS=self.pe_windows(nid),
@@ -1868,7 +1894,7 @@ class Rulare:
         rasp = self.gd / "raspunsuri" / f"{nid}.q{k}.md"
         gata = self.semn(f"{nid}~q{k}")
         b = self.gd / "briefs" / f"{nid}.q{k}.md"
-        scrie_pentru_agenti(b, self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir, INTREBARE=curata(q),
+        scrie_pentru_agenti(b, self.sablon("brief_raspuns.md", DE_LA=de_la, ID=nid, DIR=self.dir_lucru(nid), INTREBARE=curata(q),
                                            SARCINA=self.text_brief(n), RASPUNS=rasp, GATA=gata))
         rasp.unlink(missing_ok=True)
         s = self.executa(f"{nid}~q{k}", n2, tip, b, gata, exclude={de_la})
@@ -1931,7 +1957,8 @@ class Rulare:
             bc = self.gd / "briefs" / f"{nid}.critic{k}.{nr}.md"
             lista_v = self.lista_verificare(f"{nid}.critic{k}")
             scrie_pentru_agenti(bc, self.sablon(
-                "brief_critic.md", ID=nid, DIR=self.dir, BUILDER=builder, LISTA=lista_v,
+                "brief_critic.md", ID=nid, DIR=self.dir_lucru(nid), IZOLARE=self.text_izolare(nid, "critic"),
+                BUILDER=builder, LISTA=lista_v,
                 PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                 IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
                 VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
@@ -2098,14 +2125,15 @@ class Rulare:
         cmd = n.get("verificare")
         if not cmd:
             return True, ""
+        cwd = self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: poarta judecă munca lui, nu a vecinilor
         # grup de procese propriu: la depășirea timpului se oprește toată verificarea, nu doar shell-ul
         # (un copil rămas în viață ține deschis pipe-ul de ieșire, iar runner-ul ar aștepta după el)
         job = None
         if WINDOWS:  # verificările sunt comenzi POSIX (test -f, |, &&): rulează în Git Bash, ca la Claude Code
-            p, job = porneste_in_job([bash_windows(), "-c", cmd], cwd=self.dir, stdout=subprocess.PIPE,
+            p, job = porneste_in_job([bash_windows(), "-c", cmd], cwd=cwd, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, errors="replace", encoding="utf-8")
         else:
-            p = subprocess.Popen(cmd, shell=True, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, errors="replace", start_new_session=True, encoding="utf-8")
         try:
             iesire, _ = p.communicate(timeout=TIMEOUT_VERIFICARE)
@@ -2130,12 +2158,12 @@ class Rulare:
                         r"|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[baprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{30,}"
                         r"|(?i:(password|passwd|secret|api_?key|token)\s*[:=]\s*['\"][^'\"\s]{8,}['\"])")
 
-    def scaneaza_secrete(self, start_iso):
-        """Fișierele modificate în nod (în afara _graf) nu au voie să conțină secrete (NIS2)."""
+    def scaneaza_secrete(self, start_iso, nid=None):
+        """Fișierele modificate în nod (în afara _graf; în copia lui, dacă e izolat) nu au voie să conțină secrete (NIS2)."""
         start = dt.datetime.fromisoformat(start_iso).timestamp()
-        gasite = []
-        for p in self.dir.rglob("*"):
-            if (p.is_file() and self.gd not in p.parents and not self.cache_sau_log(p, doar_cache=True)
+        gasite, d = [], self.dir_lucru(nid) if nid else self.dir
+        for p in d.rglob("*"):
+            if (p.is_file() and (d != self.dir or self.gd not in p.parents) and not self.cache_sau_log(p, True, d)
                     and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
                     octeti = p.read_bytes()
@@ -2151,7 +2179,7 @@ class Rulare:
                         # pe Windows, Set-Content scrie în pagina de cod a sistemului: tot text, tot poate ține un secret
                         text = octeti.decode(pagina_de_cod(), errors="replace")
                     if self.SECRET.search(text):
-                        gasite.append(cale(p.relative_to(self.dir)))
+                        gasite.append(cale(p.relative_to(d)))
                 except Exception:
                     pass
         return gasite
@@ -2166,22 +2194,125 @@ class Rulare:
         if not lista(n.get("iesiri")):
             return []
         start = dt.datetime.fromisoformat(start_iso).timestamp()
-        with self.lock:
-            iesiri = [x for m in self.noduri.values() for x in lista(m.get("iesiri"))]
+        w = self.dir_lucru(n.get("id", "_"))
+        with self.lock:  # în copia lui scrie doar nodul: se compară cu `iesiri` lui, singurele care ajung în rulare
+            iesiri = lista(n.get("iesiri")) if w != self.dir else [x for m in self.noduri.values() for x in lista(m.get("iesiri"))]
         gasite = []
-        for radacina, foldere, fisiere in os.walk(self.dir):
+        for radacina, foldere, fisiere in os.walk(w):
             foldere[:] = sorted(d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd)
             for nume in sorted(fisiere):
                 p = Path(radacina) / nume
                 try:
-                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p) and p.stat().st_mtime >= start
+                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p, baza=w) and p.stat().st_mtime >= start
                 except OSError:
                     continue
                 if modificat:
-                    rel = cale(p.relative_to(self.dir))
+                    rel = cale(p.relative_to(w))
                     if not self.in_iesiri(rel, iesiri):
                         gasite.append(rel)
         return sorted(gasite)[:20]
+
+    # ---------- izolare: copia de lucru a unui nod care rulează deodată cu altele ----------
+    def dir_lucru(self, nid):
+        """Folderul în care lucrează nodul `nid` (builderul, criticii, întrebările, poarta lui): copia lui, dacă e izolat,
+        altfel folderul rulării. `nid` poate fi și al unei sarcini a nodului (`a~critic0`)."""
+        with self.lock:
+            c = (self.stare["noduri"].get(str(nid).split("~")[0]) or {}).get("copie")
+        return Path(c) if c else self.dir
+
+    def de_izolat(self, nid):
+        """Cu `izolare: auto`, nodul primește o copie dacă poate rula deodată cu un alt nod care n-a terminat: unul care
+        nu-i e nici strămoș, nici urmaș (lățimea nivelului peste 1, sau un nivel vecin încă în lucru). Un graf-lanț nu
+        plătește nimic. Rămân în folderul rulării: `integrare`, nodul care citește sau scrie tot (`.`), nodul fără
+        `iesiri` (n-ar avea ce aduce înapoi), analiștii și plannerii (scriu în `_graf`)."""
+        if self.izolare != "auto":
+            return False
+        with self.lock:
+            n = self.noduri[nid]
+            if n.get("tip") in ("analiza", "planner") or str(nid) == "integrare" or not lista(n.get("iesiri")) \
+                    or any(_acopera_tot(norm(x, self.dir)) for c in ("intrari", "iesiri") for x in lista(n.get(c))):
+                return False
+            ordonati = self.stramosi(nid) | {j for j in self.noduri if nid in self.stramosi(j)}
+            return any(j != nid and j not in ordonati and self.stare["noduri"].get(j, {}).get("status") in PENDING
+                       for j in self.noduri)
+
+    def fisiere_iesiri(self, radacina, iesiri):
+        """Fișierele de sub `radacina` potrivite de `iesiri` (relative, cu `/`), fără `_graf` și folderele de unelte."""
+        rez = set()
+        for r, foldere, nume in os.walk(radacina):
+            foldere[:] = [x for x in foldere if x not in self.FARA_RAPORT and Path(r, x) != self.gd]
+            rez |= {cale(Path(r, x).relative_to(radacina)) for x in nume}
+        return {x for x in rez if self.in_iesiri(x, iesiri)}
+
+    def pregateste_copie(self, nid):
+        """Copia folderului rulării în care lucrează nodul izolat, în `_graf/wt/<nod>/`: fără `_graf` și fără folderele
+        de unelte și cache (`FARA_RAPORT`: .git, node_modules, .venv…). Copie, nu hardlink: un agent care rescrie un
+        fișier pe loc ar schimba și originalul. `copy2` păstrează ora modificării, deci „modificat în nod” rămâne
+        corect. Copia unei încercări eșuate (Meta a reluat nodul) e înlocuită de una nouă, a folderului rulării de acum,
+        peste care trec `iesiri` din cea veche: reluarea continuă pe munca ei, ca în folderul comun. Întoarce (copia,
+        fișierele din `iesiri` care existau în folderul rulării), pentru `aduce_inapoi`."""
+        w = self.gd / "wt" / self.dir_instantaneu(nid).name
+        iesiri = lista(self.noduri[nid].get("iesiri"))
+        vechi = w.with_name(w.name + ".vechi")
+        shutil.rmtree(vechi, ignore_errors=True)
+        if w.is_dir():
+            try:
+                w.rename(vechi)
+            except OSError:  # un fișier ținut deschis (Windows): încercarea veche se pierde, copia nouă nu
+                shutil.rmtree(w, ignore_errors=True)
+        sari = lambda d, nume: [x for x in nume if x in self.FARA_RAPORT or Path(d, x) == self.gd]
+        shutil.copytree(self.dir, w, ignore=sari, ignore_dangling_symlinks=True)
+        initiale = self.fisiere_iesiri(w, iesiri)
+        if vechi.is_dir():
+            for rel in self.fisiere_iesiri(vechi, iesiri):
+                (w / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(vechi / rel, w / rel)
+            shutil.rmtree(vechi, ignore_errors=True)
+        with self.lock:
+            self.stare["noduri"][nid]["copie"] = str(w)
+        self.log(nid, "copie_creata", copie=cale(w))
+        return w, initiale
+
+    def aduce_inapoi(self, nid, w, initiale):
+        """Nodul izolat a fost aprobat: fișierele din `iesiri` noi sau schimbate trec din copie în folderul rulării, iar
+        cele din `iesiri` care existau la copiere și au fost șterse în copie se șterg și acolo. Restul copiei rămâne."""
+        iesiri = lista(self.noduri[nid].get("iesiri"))
+        acum_in_copie = self.fisiere_iesiri(w, iesiri)
+        filecmp.clear_cache()
+        aduse = []
+        for rel in sorted(acum_in_copie):
+            sursa, tinta = w / rel, self.dir / rel
+            if not (tinta.is_file() and filecmp.cmp(sursa, tinta, shallow=False)):
+                tinta.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(sursa, tinta)
+                aduse.append(rel)
+        sterse = sorted(initiale - acum_in_copie)
+        for rel in sterse:
+            (self.dir / rel).unlink(missing_ok=True)
+        self.log(nid, "copie_adusa", aduse=len(aduse), fisiere=aduse[:20], sterse=sterse[:20])
+
+    def sterge_copia(self, nid):
+        with self.lock:
+            c = self.stare["noduri"][nid].pop("copie", None)
+        if c:
+            shutil.rmtree(c, ignore_errors=True)
+
+    def curata_copiile(self):
+        """La final rămân doar copiile nodurilor eșuate, pentru inspecție (numite în retro); `run`/`resume` le șterg."""
+        with self.lock:
+            pastrate = set()
+            for s in self.stare["noduri"].values():
+                if s.get("copie") and s["status"] == "esuat":
+                    pastrate.add(Path(s["copie"]))
+                else:
+                    s.pop("copie", None)
+        wt = self.gd / "wt"
+        if wt.is_dir():
+            for p in wt.iterdir():
+                if p not in pastrate:
+                    shutil.rmtree(p, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                wt.rmdir()  # doar dacă a rămas gol
 
     def dir_instantaneu(self, nid):
         """Folderul copiei lui `protejat` pentru nodul `nid`; id-ul (scris și de planner) nu poate ieși din `_graf`, iar
@@ -2201,20 +2332,21 @@ class Rulare:
         care e folder existent sau se termină cu `/` ocrotește tot folderul (`folder/**/*`). Copia stă pe disc, în
         `_graf/instantanee/<nod>/`, nu în memorie: un folder protejat poate avea date mari. Întoarce {rel: copia}."""
         copie, baza = {}, self.dir_instantaneu(n.get("id", "_")) / str(threading.get_ident())
+        d = self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: acolo lucrează builderul
         shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
         for g in n.get("protejat", []):
-            if str(g).endswith(("/", "\\")) or (self.dir / g).is_dir():
+            if str(g).endswith(("/", "\\")) or (d / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
                 folder = True
             else:
                 folder = False
-            for p in self.dir.glob(g):
+            for p in d.glob(g):
                 # nicio intrare nu ia copiile (`**/*` s-ar copia în ele la nesfârșit) și nici starea runner-ului, când
                 # `_graf` e un subfolder al rulării; folderul întreg nu ia nici cache-ul de unelte (ca la R5)
-                if self.gd / "instantanee" in p.parents or (self.gd != self.dir and self.gd in p.parents) \
-                        or folder and self.FARA_RAPORT & set(p.relative_to(self.dir).parts):
+                if self.gd / "instantanee" in p.parents or (d == self.dir and self.gd != self.dir and self.gd in p.parents) \
+                        or folder and self.FARA_RAPORT & set(p.relative_to(d).parts):
                     continue
-                rel = cale(p.relative_to(self.dir))
+                rel = cale(p.relative_to(d))
                 if p.is_file() and rel not in copie:
                     copie[rel] = baza / str(len(copie))  # numerotată: `rel` poate avea `..`
                     copie[rel].parent.mkdir(parents=True, exist_ok=True)
@@ -2253,12 +2385,14 @@ class Rulare:
         with self.lock:
             stramosi = self.stramosi(nid) if nid else set()
             stari = {i: s.get("status") for i, s in self.stare["noduri"].items()}
-            iesiri_vecini = [x for i, m in self.noduri.items()
+            d = self.dir_lucru(nid) if nid else self.dir
+            # în copia nodului izolat nu scrie niciun vecin: acolo se restaurează tot
+            iesiri_vecini = [] if d != self.dir else [x for i, m in self.noduri.items()
                              if i != nid and i not in stramosi and stari.get(i, "asteapta") not in ("asteapta", "blocat")
                              for x in lista(m.get("iesiri"))]
         filecmp.clear_cache()  # cache-ul ține după mărime și mtime: o rescriere cu mtime păstrat ar trece drept „la fel”
         for rel, copia in list(copie.items()):
-            p = self.dir / rel
+            p = d / rel
             la_fel = p.is_file() and filecmp.cmp(p, copia, shallow=False)
             if nid and iesiri_vecini and self.in_iesiri(rel, iesiri_vecini):
                 if not p.exists():
@@ -2279,6 +2413,8 @@ class Rulare:
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
         feedback, ses, respinsi, istoric = "", None, set(), []
+        # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
+        copie = self.pregateste_copie(nid) if self.de_izolat(nid) or self.dir_lucru(nid) != self.dir else None
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
@@ -2298,7 +2434,7 @@ class Rulare:
                     if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale(brief)}; la final creează {cale(gata)}."))
             if not ses:
                 break
-            secrete = self.scaneaza_secrete(s["start"])
+            secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
             if secrete and not atinse:
@@ -2333,9 +2469,11 @@ class Rulare:
                 afara = self.scrieri_in_afara(n, s["start"])
                 if afara:
                     self.log(nid, "scriere_in_afara_iesirilor", fisiere=afara)
-                    out += ("\n\n" if out else "") + ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` "
-                                                       f"niciunui nod: {', '.join(afara)} — judecă dacă nodul a scris "
-                                                       "unde nu trebuia.")
+                    out += ("\n\n" if out else "") + (
+                        (f"Fișiere modificate în copia nodului, care nu apar în `iesiri` lui: {', '.join(afara)} — nu "
+                         "ajung în folderul rulării; judecă dacă nodul a scris unde nu trebuia sau și-a uitat o ieșire.")
+                        if copie else ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: "
+                                       f"{', '.join(afara)} — judecă dacă nodul a scris unde nu trebuia."))
                 ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
                 if not ok:
                     self.stat(ses[0], tip, "respins_de_critic")
@@ -2352,6 +2490,9 @@ class Rulare:
                 if ses is None:
                     feedback += self.nota_preluare(respinsi)
                 continue
+            if copie:  # nodurile din aval și Meta-Agentul văd ieșirile în folderul rulării
+                self.aduce_inapoi(nid, *copie)
+                self.sterge_copia(nid)
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             self.log(nid, "aprobat", iter=it, agent=ses[0])
@@ -2374,7 +2515,8 @@ class Rulare:
             self.elibereaza(ses[2], inchide=False)
         self.log(nid, "esuat", iter=s["iter"], tab_ramas_deschis=ses[2] if ses else None)
         s.update(status="coordonare", ultim_feedback=feedback[-3000:])
-        if self.mod_meta != "niciodata" and self.meta("nod_esuat", nid, feedback[-3000:]) \
+        detalii = feedback[-3000:] + (f"\n\nLucrarea nodului e în copia lui izolată: {cale(copie[0])}" if copie else "")
+        if self.mod_meta != "niciodata" and self.meta("nod_esuat", nid, detalii) \
                 and s["status"] == "asteapta":
             return  # Meta-Agentul a reprogramat nodul
         if s["status"] == "coordonare":
@@ -2436,7 +2578,7 @@ class Rulare:
             rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
             scrie_pentru_agenti(bc, self.sablon(
-                "brief_critic.md", ID="plan", DIR=self.dir, BUILDER="Claude (coordonatorul)",
+                "brief_critic.md", ID="plan", DIR=self.dir, IZOLARE="", BUILDER="Claude (coordonatorul)",
                 LISTA=self.lista_verificare(f"_plan.critic{k}"),
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
@@ -2798,6 +2940,7 @@ class Rulare:
                     self.stare.pop("critic_sistem", None)
                     self.salveaza()
                     return "reia"
+        self.curata_copiile()
         self.stare["final"] = acum()
         self.salveaza()
         self.retro()
@@ -2864,6 +3007,10 @@ class Rulare:
                           | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
+        pastrate = [(i, s["copie"]) for i, s in self.stare["noduri"].items() if s.get("copie")]
+        if pastrate:
+            L += ["\n## Copii izolate păstrate (noduri eșuate; `run` sau `resume` le șterg)"]
+            L += [f"- `{i}`: {cale(Path(c))}" for i, c in pastrate]
         scrise, amanate = self.stare.get("reguli_meta", []), self.stare.get("reguli_amanate", [])
         if scrise or amanate:
             L += ["\n## Reguli scrise de Meta-Agent (sursă: rularea, nu o corectură a utilizatorului)"]
