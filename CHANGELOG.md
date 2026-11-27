@@ -14,7 +14,8 @@ deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs
 
 ### Added
 - `TRANZITII` and `Rulare.trece`: every node state change goes through one table (`asteapta` → `ruleaza`/`blocat`,
-  `ruleaza` → `aprobat`/`coordonare`/`esuat`, `coordonare` → `aprobat`/`esuat`, anything → `asteapta` for a restart or a
+  `asteapta` → `esuat` on an exception, `ruleaza` → `aprobat`/`coordonare`/`esuat`, `coordonare` → `aprobat`/`esuat`,
+  anything → `asteapta` for a restart or a
   Meta reschedule). A transition outside it is not applied and leaves `tranzitie_nepermisa` in the log; a node reaches
   `aprobat` only after `ruleaza`. A test keeps direct `status` writes out of `graf.py`.
 - Node field `cvorum: k`: the node starts once at least k dependencies are approved and the others have ended (failed
@@ -37,6 +38,9 @@ deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs
   into 0 only when the missing nodes are lenses.
 - Second review round: `deblocheaza` knows `cvorum` (a node blocked below its quorum is released once a rescheduled
   dependency brings the quorum back); the analysis check's cache key includes the lens reports.
+- Third review round: a lens counts as named in its exact form or as a stem after „lentila”/„raportul” („lentila
+  tehnică” passed for nobody after round 1, so a quorum synthesis written naturally was rejected); `asteapta` →
+  `esuat` is allowed, so an exception in a node rescheduled by Meta fails it instead of restarting it forever.
 
 ## [0.2.32] - 2026-11-27
 

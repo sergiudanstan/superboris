@@ -112,7 +112,7 @@ PENDING = ("asteapta", "ruleaza", "coordonare")
 # Orice altceva e refuzat de `trece` și notat în jurnal: un LLM propune, codul decide. Un nod ajunge `aprobat` doar
 # după `ruleaza` (direct sau prin `coordonare`, pasul Meta de după aprobare).
 TRANZITII = {
-    "asteapta": {"ruleaza", "blocat"},
+    "asteapta": {"ruleaza", "blocat", "esuat"},  # esuat: excepție după o reprogramare Meta (altfel s-ar relua la nesfârșit)
     "ruleaza": {"aprobat", "coordonare", "esuat"},
     "coordonare": {"aprobat", "esuat"},
     "blocat": set(), "esuat": set(), "aprobat": set(),
@@ -557,7 +557,11 @@ def probleme_limitari(f):
         elif in_ea:
             sectiune.append(fara_diacritice(l))
     text = " ".join(sectiune).lower()
-    nenumite = [l for l in lipsa if not re.search(rf"\b{l}\b", text)]  # „riscurile” nu numește lentila `risc`
+    # numită: exact (`tehnic`) sau ca rădăcină după „lentila”/„raportul” („lentila tehnică”, „rapoartele de cerințe și
+    # tehnice”); „riscurile de implementare” sau „aspectele tehnice” nu numesc nicio lentilă
+    radacina = {"cerinte": "cerint", "tehnic": "tehnic", "risc": "risc"}
+    nenumite = [l for l in lipsa if not (re.search(rf"\b{l}\b", text) or re.search(
+        rf"\b(?:lentil|raport|rapoart)\w*\W+(?:\w+\W+){{0,3}}?{radacina[l]}\w*", text))]
     return [(f"raportul lentilei {nenumite[0]} lipsește sau e invalid" if len(nenumite) == 1 else
              f"rapoartele lentilelor {', '.join(nenumite)} lipsesc sau sunt invalide")
             + ": secțiunea „## Limitări” trebuie să numească fiecare lentilă lipsă și ce nu acoperă analiza fără ea"] \
