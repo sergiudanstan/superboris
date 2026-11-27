@@ -1131,7 +1131,7 @@ class Rulare:
             else:
                 pana = c if c > acum_ else c + dt.timedelta(days=1)
         abs_ = re.search(r"try again at\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
-                         r"\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)  # codex: „try again at Nov 29th, 2026 11:34 AM”
+                         r"\s+(\d{4}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)  # codex: „try again at Nov 29th, 2026 11:34 AM”
         if abs_ and not sec:
             h = int(abs_[4]) % 12 + (12 if (abs_[6] or "").lower() == "pm" else 0) if abs_[6] else int(abs_[4])
             try:  # o dată invalidă (30 februarie, ora 24) sau din trecut (mesaj vechi pe ecran) nu se folosește

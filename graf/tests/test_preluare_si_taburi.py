@@ -7,9 +7,13 @@
   nu o citea și îl ocolea doar 5 ore;
 - la criticii planului nu prelua Claude: planul l-a scris Claude, deci familia anthropic era exclusă strict, iar
   predarea mergea la următorul agent extern (cerut de utilizator: când unul nu mai are, îl înlocuiește Claude)."""
+import datetime as _dt
+
 import pytest
 
 import graf
+
+AN = _dt.date.today().year + 1
 
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
 CU_RESET = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa", "reset": "/clear"}
@@ -42,10 +46,18 @@ def test_ora_de_reset_scrisa_ca_data_absoluta_pe_doua_randuri(m):
     m.scrie([A])
     R = graf.Rulare(m.gfile, reia=False)
     ecran = ("■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://\n"
-             "chatgpt.com/settings/usage to purchase more credits or try again at Nov 29th, 2026 11:34 AM.\n"
+             f"chatgpt.com/settings/usage to purchase more credits or try again at Nov 29th, {AN} 11:34 AM.\n"
              "› Ask Codex to do anything\n")
     R.marcheaza_epuizat("slab", ecran)
-    assert R.sa["slab"]["epuizat_pana"] == "2026-11-29T11:34:00"
+    assert R.sa["slab"]["epuizat_pana"] == f"{AN}-11-29T11:34:00"   # anul viitor: testul nu expiră (revizia PR #38)
+
+
+@pytest.mark.parametrize("forma", ["Dec 2, {an} at 3:00 PM", "Dec 2nd {an}, 3:00 PM", "Dec 2nd, {an} 3:00 PM"])
+def test_variantele_datei_absolute_de_reset(m, forma):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.marcheaza_epuizat("slab", "You've hit your usage limit. Try again at " + forma.format(an=AN) + ".\n")
+    assert R.sa["slab"]["epuizat_pana"] == f"{AN}-12-02T15:00:00"
 
 
 def test_criticul_planului_cazut_e_preluat_de_claude_chiar_daca_planul_e_al_lui_claude(m):
