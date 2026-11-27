@@ -688,10 +688,13 @@ MIN_ANCORE = 3
 # o obiecție de securitate e `MODIFICARI` „indiferent de proporționalitate” (brief_critic.md, NIS2): nu se judecă din nou
 # categoriile din regula 4 a briefului (secrete, injecții, pachete nefixate, date trimise în afară, privilegii,
 # controale dezactivate); un fals pozitiv („tokeni epuizați”) pierde doar economia, nu corectitudinea
+# cu limite de cuvânt, ca `tokens.py`, `secrets.py` sau „sandboxul de test” să nu treacă drept securitate (revizia
+# PR #51, runda 6); se caută pe textul fără lista de verificare (`obiectie_de_securitate`)
 SECURITATE_OBIECTIE = re.compile(
-    r"securitat|\bnis2\b|secret|token|parol|password|credential|cheie api|api key|injec|shell\s*=\s*true|\beval\("
-    r"|\bxss\b|traversal|\btls\b|\bssl\b|certificat|privilegi|\bsudo\b|sandbox|nefixat|nepinned|unpinned|\bcve-"
-    r"|vulnerab|exfiltr|trimis\w* în afar|date personale|\bgdpr\b|dezactivat\w* (?:verificar|control|protec)", re.I)
+    r"securitat|\bnis2\b|\bsecret(?:e|ul|ele|ului|elor)?\b|\btoken(?:ul|uri|urile|ului|ilor|i|ii)?\b|\bparol[aăei]"
+    r"|\bpassword|\bcredential|cheie api|api key|\binjec|shell\s*=\s*true|\beval\(|\bxss\b|traversal|\btls\b"
+    r"|\bssl\b|\bcertificat|\bprivilegi|\bsudo\b|nefixat|nepinned|unpinned|\bcve-|vulnerab|exfiltr"
+    r"|trimis\w* în afar|date personale|\bgdpr\b|dezactivat\w* (?:verificar|control|protec)", re.I)
 
 
 # pe rândul deja curățat de spații la capete și tăiat la 300 de caractere: prefixul are o singură clasă de
@@ -699,6 +702,20 @@ SECURITATE_OBIECTIE = re.compile(
 RAND_DA = re.compile(r"(?:[-*]\s|\d+\.\s)?[\s*_`|]{0,8}R\d+(?:\.\d+)*[\s*_`:—–|-]{0,8}DA\b"
                      r"|\|[^|]{0,40}\bR\d+(?:\.\d+)*\b[^|]{0,8}\|(?:[^|]*\|)?[\s*_`]{0,4}DA[\s*_`]{0,4}\|", re.I)
 SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")  # ca în CommonMark: deschiderea și închiderea au aceeași lungime
+
+
+def corp_obiectie(text):
+    """Textul unei respingeri fără cuvântul verdictului și fără rândurile `R… DA` din lista de verificare, din primele
+    20 000 de caractere (un critic care varsă un log întreg nu face extragerea pătratică)."""
+    corp = re.sub(r"^[\s#>*_`-]*(?:MODIFICARI|APROBAT)\b[`*_]*[^\w`\n]*", "", str(text).lstrip()[:20000], count=1,
+                  flags=re.I)
+    return "\n".join(x for x in corp.splitlines() if not RAND_DA.match(x.strip()[:300]))
+
+
+def obiectie_de_securitate(text):
+    """O respingere de securitate, după regula 4 din brieful criticului: lista de verificare nu contează (șablonul cere
+    și cerințele de securitate acolo, deci aproape orice răspuns are un rând „R4 DA — fără secrete”)."""
+    return bool(SECURITATE_OBIECTIE.search(corp_obiectie(text)))
 
 
 def ancore_obiectie(text):
@@ -709,9 +726,7 @@ def ancore_obiectie(text):
     obiecții diferite să pară una. Spanurile se citesc ca în Markdown, cu închiderea de aceeași lungime ca
     deschiderea (un `D4`, un `` `` gol sau un ``cod`` dublu nu decalează perechile de pe rând), iar căile se caută
     doar în afara lor (`build/prev/p01.png` nu mai dă și `prev/p01.png`). Se citesc primele 20 000 de caractere."""
-    corp = re.sub(r"^[\s#>*_`-]*(?:MODIFICARI|APROBAT)\b[`*_]*[^\w`\n]*", "", str(text).lstrip()[:20000], count=1,
-                  flags=re.I)  # un critic care varsă un log întreg nu face extragerea pătratică
-    t = "\n".join(x for x in corp.splitlines() if not RAND_DA.match(x.strip()[:300]))
+    t = corp_obiectie(text)
     a = {m[2].strip().lower() for m in SPAN.finditer(t) if 3 <= len(m[2].strip()) <= 160}
     afara = SPAN.sub(" ", t)
     a |= {x.lower().rstrip(".,;:)") for x in re.findall(
@@ -2466,7 +2481,7 @@ class Rulare:
         - `MODIFICARI` altfel: obiecția e confirmată, ajunge la builder cu ambele texte și nu mai cere altă opinie
           („încheiată”), ca și când nu e alt critic disponibil sau judecătorul nu scrie răspunsul.
         Două critici diferite care spun același lucru nu declanșează garda: acolo obiecția e deja confirmată, iar o
-        obiecție de securitate (`SECURITATE_OBIECTIE`) nu se judecă din nou. `APROBAT` cu `OBIECȚIA: ÎNTEMEIATĂ` e
+        obiecție de securitate (`obiectie_de_securitate`) nu se judecă din nou. `APROBAT` cu `OBIECȚIA: ÎNTEMEIATĂ` e
         contradictoriu, iar `APROBAT` fără etichetă nu anulează nimic: obiecția rămâne. O obiecție de securitate
         ocolită apare în jurnal ca `obiectie_repetata` cu `a_doua_opinie: false`.
         Întoarce (aprobat, răspunsul de dat builderului) pentru locul `k`."""
@@ -2476,7 +2491,7 @@ class Rulare:
             return ok, r
         anc, ant = ancore_obiectie(r), obiectii.get(k)
         sim = asemanare_obiectii(anc, ant[1]) if ant and ant[0] == agent else 0.0
-        if sim >= PRAG_OBIECTIE and not ant[3] and SECURITATE_OBIECTIE.search(r):
+        if sim >= PRAG_OBIECTIE and not ant[3] and obiectie_de_securitate(r):
             # o obiecție de securitate rămâne la critic, bucla merge ca înainte; ocolirea rămâne în jurnal
             self.log(nid, "obiectie_repetata", iter=it, critic=agent, perspectiva=persp, similaritate=round(sim, 2),
                      a_doua_opinie=False, motiv="obiecție de securitate: rămâne la critic, fără a doua opinie")
