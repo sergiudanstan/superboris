@@ -107,6 +107,16 @@ def test_compara_fata_de_o_versiune_data_si_ordinea_semver(bench):
     assert bench.main(["compara", "--fata-de", "0.2.8"]) == 1
 
 
+
+def test_compara_citeste_istoricul_dat_cu_optiunea_istoric(bench, tmp_path):
+    # livrarea rulează din worktree, iar istoricul comun e al copiei instalate
+    f = tmp_path / "instalat" / "istoric.jsonl"
+    f.parent.mkdir()
+    scrie_istoric(f, [rand("0.2.27", "calc_py"), rand("0.2.28", "calc_py", accept=False)])
+    assert bench.main(["compara"]) == 2                               # istoricul implicit e gol
+    assert bench.main(["compara", "--istoric", str(f)]) == 1
+
+
 # ---------- porțile de acceptare ----------
 CALC_BUN = """
 def add(a, b):
