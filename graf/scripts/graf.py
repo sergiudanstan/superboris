@@ -628,6 +628,38 @@ def amprenta(nod):
     return hashlib.sha1(json.dumps(nod, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
 
 
+# ---------- orchestrare adaptivă: istoricul builderului, eroarea repetată, verificarea pe gol ----------
+PREFIX_EROARE_REPETATA = ("Aceeași eroare la două încercări la rând: cauza e probabil în specificație, mediu sau "
+                          "verificare, nu în builder.")
+NOTA_PE_GOL = "Atenție: verificarea a trecut și înainte ca builderul să scrie ceva; judecă tu ieșirile."
+
+
+def amprenta_eroare(out, *radacini):
+    """Amprenta ieșirii unei verificări picate, pentru garda de eroare repetată (alt lucru decât `amprenta(nod)`).
+    Două ieșiri care diferă doar prin căi, timpi, numere de linie, spații sau majuscule au aceeași amprentă: fiecare
+    rădăcină devine `<DIR>`, în ordinea dată (copia nodului înaintea folderului rulării care o conține), orice șir de
+    cifre devine `0`, spațiile se comprimă, totul trece la litere mici. SHA-256, primele 12 caractere hex."""
+    t = str(out)
+    for r in radacini:
+        t = t.replace(str(r), "<DIR>")
+    t = re.sub(r"\s+", " ", re.sub(r"\d+", "0", t)).lower()
+    return hashlib.sha256(t.encode()).hexdigest()[:12]
+
+
+def text_istoric_builder(istoric):
+    """Istoricul încercărilor respinse ale nodului, pus în FEEDBACK după feedbackul curent: builderul vede ce s-a
+    încercat deja, nu doar ultima respingere. Cel mult ultimele 3 intrări și 3000 de caractere de la titlu până la
+    capăt; ce depășește se taie din față (întâi intrările întregi, apoi caracterele). Gol sub două încercări respinse:
+    singura intrare ar repeta feedbackul curent (iar brieful iterației 2 rămâne ca înainte)."""
+    if len(istoric) < 2:
+        return ""
+    titlu = "## Încercări anterioare ale nodului\n"
+    intrari = list(istoric[-3:])
+    while len(intrari) > 1 and len(titlu) + len("\n\n".join(intrari)) > 3000:
+        intrari.pop(0)
+    return "\n\n" + titlu + "\n\n".join(intrari)[-(3000 - len(titlu)):]
+
+
 def model_din(args):
     for i, x in enumerate(args):
         if x in ("-m", "--model") and i + 1 < len(args):
@@ -2814,20 +2846,37 @@ class Rulare:
                 atinse.append(rel)
         return atinse
 
+    def verificare_pe_gol(self, nid, n):
+        """Verificarea care trece pe gol: la prima încercare a nodului, dacă are `verificare` și `iesiri`, dar niciun
+        fișier potrivit de ele (glob-urile și folderele contează, prin `fisiere_iesiri`), verificarea rulează o dată,
+        înainte de builder. Dacă trece, nu deosebește o lucrare bună de lipsa ei: evenimentul `verificare_trece_pe_gol`
+        și True, iar `nod` le cere criticilor să judece ei ieșirile. Nu respinge nimic și nu scrie în stare."""
+        iesiri = lista(n.get("iesiri"))
+        if self.stare["noduri"][nid].get("nr", 0) != 0 or not n.get("verificare") or not iesiri \
+                or self.fisiere_iesiri(self.dir_lucru(nid), iesiri):
+            return False
+        ok, _ = self.verifica(n)
+        if ok:
+            self.log(nid, "verificare_trece_pe_gol", comanda=str(n["verificare"])[:300],
+                     motiv="verificarea a trecut fără niciun fișier potrivit de `iesiri`, înainte de builder")
+        return ok
+
     def nod(self, nid):
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
         feedback, ses, respinsi, istoric = "", None, set(), []
+        istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
         copie = self.pregateste_copie(nid) if self.de_izolat(nid) or self.dir_lucru(nid) != self.dir else None
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
+        pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
             s["nr"] = s.get("nr", 0) + 1   # numărul încercării: nu se resetează, deci numele fișierelor nu se repetă
             it, nr = s["iter"], s["nr"]
             self.salveaza()
-            brief = self.scrie_brief(nid, it, nr, feedback)
+            brief = self.scrie_brief(nid, it, nr, feedback + text_istoric_builder(istoric_b))
             gata = self.semn(f"{nid}.{nr}")
             ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
             k = 0
@@ -2862,14 +2911,17 @@ class Rulare:
                     if not ok_fragment:
                         ok, fragment_respins = False, mesaj
             if not ok and (atinse or secrete):
+                fel = "protejat"
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Lucrare respinsă la iterația {it}\n{out}"
             elif fragment_respins:
+                fel = "fragment"
                 self.log(nid, "fragment_respins", iter=it, agent=ses[0], mesaj=fragment_respins[:500])
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = (f"## Fragmentul de graf e respins la iterația {it}\n{fragment_respins}\n"
                             "Repară fragmentul, apoi rulează `valideaza`.")
             elif not ok:
+                fel = "verificare"
                 self.log(nid, "verificare_picata", iter=it, agent=ses[0])
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
@@ -2882,18 +2934,30 @@ class Rulare:
                          "ajung în folderul rulării; judecă dacă nodul a scris unde nu trebuia sau și-a uitat o ieșire.")
                         if copie else ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: "
                                        f"{', '.join(afara)} — judecă dacă nodul a scris unde nu trebuia."))
+                if pe_gol:  # `verifica` rescrie `out` la fiecare iterație: nota se pune din nou
+                    out += ("\n\n" if out else "") + NOTA_PE_GOL
                 ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
                 if not ok:
+                    fel = "critic"
                     self.stat(ses[0], tip, "respins_de_critic")
                     feedback = obs
                     istoric.append(f"### Iterația {it}\n{obs}")
                 elif (eroare := self.adauga_graf_nou(nid)):
-                    ok = False  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
+                    ok, fel = False, "fragment"  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
                     self.log(nid, "fragment_respins", iter=it, agent=ses[0], la="aprobare", mesaj=eroare[:500])
                     self.stat(ses[0], tip, "verificari_picate")
                     feedback = (f"## Fragmentul de graf e respins la aprobare\n{eroare}\n"
                                 "Repară fragmentul, apoi rulează `valideaza`.")
             if not ok:
+                istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + "\n".join(feedback.splitlines()[:15]))
+                # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
+                amp = amprenta_eroare(out, self.dir_lucru(nid), self.dir) if fel == "verificare" else None
+                if amp and amp == amp_ant:
+                    self.log(nid, "eroare_repetata", iter=it, agent=ses[0], agent_anterior=ag_ant, amprenta=amp,
+                             motiv="aceeași amprentă de eroare la două verificări picate la rând")
+                    feedback = PREFIX_EROARE_REPETATA + "\n" + feedback[-(3000 - len(PREFIX_EROARE_REPETATA) - 1):]
+                    break  # traseul existent de eșec: Meta primește nodul
+                amp_ant, ag_ant = amp, ses[0]
                 ses = self.escaladeaza(nid, n, ses, respinsi)
                 if ses is None:
                     feedback += self.nota_preluare(respinsi)

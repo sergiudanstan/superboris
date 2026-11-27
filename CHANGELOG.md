@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-11-27
+
+Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive orchestration read by Claude
+(`surse/SINTEZA.md` in the run folder): three small loop guards with the best evidence-to-cost ratio, no new routing.
+0.2.33 belongs to the parallel branch `verificare-automata`, which also logs the routing rationale on `start`.
+
+### Added
+- Builder history (`text_istoric_builder`): from the third attempt on, after two rejections, the builder brief's
+  feedback ends with `## Încercări anterioare ale nodului`, one entry per rejected attempt (agent, kind of failure,
+  first 15 lines of its feedback), at most 3 entries and 3000 characters, trimmed from the front. The second attempt's
+  brief keeps only the current feedback, as before (a single entry would repeat it). Kept in memory only.
+- Repeated-error guard (`amprenta_eroare`): two failed verifications in a row with the same fingerprint (paths,
+  digits, whitespace and case normalised, SHA-256) stop the loop with one `eroare_repetata` event (fingerprint and
+  `motiv`, never the raw output) and send the node down the usual failure path to Meta, with `ultim_feedback`
+  prefixed by the diagnosis. Any other outcome (critic rejection, protected file, secret, fragment, approval) resets it.
+- Vacuous-verification check (`verificare_pe_gol`): once, on a node's first attempt, if it has `verificare` and
+  `iesiri` but no file matches them (globs and folders count), the verification runs before the builder. If it passes,
+  a `verificare_trece_pe_gol` event is logged and every critic brief of the node gets a note to judge the outputs
+  themselves. Nothing is rejected.
+
+### Changed
+- `Rulare.nod` only gains hooks for the three guards; no new keys in `stare.json` or `stare_agenti.json`.
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is
