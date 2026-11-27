@@ -21,7 +21,7 @@
   graf.py bench run [--sarcina X] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
-  graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în stare și în note_rulari.jsonl)
+  graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -778,7 +778,7 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     lat_lucru = [sum(1 for i in de_lucru if nivel[i] == k) for k in range(1, len(latime) + 1)]
     if len(de_lucru) >= 3 and lat_lucru and max(lat_lucru) == 1 and libere:
         W.append(f"graf lanț: {len(de_lucru)} noduri, lățimea 1 pe fiecare nivel: ce nu depinde de fapt de altceva poate "
-                 "rula în paralel (fiecare nod paralel lucrează în copia lui); împarte nodurile sau scrie de ce lanțul e "
+                 "rula în paralel (cu iesiri disjuncte; cu `izolare: auto`, fiecare în copia lui); împarte nodurile sau scrie de ce lanțul e "
                  "necesar (decizii.md sau un comentariu în fragment)")
     for t in nd:
         dependenti = [j for j in nd if t in campuri[j]["dep"]]
@@ -897,7 +897,9 @@ class Rulare:
             raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
         # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
         # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
-        self.izolare = r.get("izolare", "auto")
+        # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
+        # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
+        self.izolare = r.get("izolare", "niciuna")
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
         self.aprobare = r.get("aprobare", False)
@@ -2348,8 +2350,46 @@ class Rulare:
                     or any(_acopera_tot(norm(x, self.dir)) for c in ("intrari", "iesiri") for x in lista(n.get(c))):
                 return False
             ordonati = self.stramosi(nid) | {j for j in self.noduri if nid in self.stramosi(j)}
-            return any(j != nid and j not in ordonati and self.stare["noduri"].get(j, {}).get("status") in PENDING
-                       for j in self.noduri)
+            paralel = any(j != nid and j not in ordonati and self.stare["noduri"].get(j, {}).get("status") in PENDING
+                          for j in self.noduri)
+        if not paralel:
+            return False
+        motiv = self.fara_izolare(nid)
+        if motiv:
+            self.log(nid, "izolare_sarita", motiv=motiv)
+            return False
+        return True
+
+    MAX_COPIE = 200 * 1024 * 1024  # octeți: peste atât, folderul rulării nu se mai copiază pe fiecare nod paralel
+
+    def fara_izolare(self, nid):
+        """De ce nodul paralel rămâne totuși în folderul rulării (izolare prudentă, revizia PR #38): cazurile în care o
+        copie ar strica un graf care merge în folderul comun. Fără motiv: None."""
+        if self.gd == self.dir:
+            return "_graf e chiar folderul rulării: copia l-ar cuprinde"
+        for f in (".git", "node_modules", ".venv", "venv"):
+            if (self.dir / f).exists():
+                return f"folderul rulării are {f}: în copie git ar lucra pe repo-ul real, iar dependențele ar lipsi"
+        n = self.noduri[nid]
+        text = f"{n.get('verificare') or ''}\n{n.get('brief') or ''}"
+        for forma in {cale(self.dir), str(self.dir)}:
+            if forma.lower() in text.lower():
+                return "verificarea sau brieful folosesc calea absolută a folderului rulării, nu căi relative"
+        if not hasattr(self, "_marime_dir"):
+            total = 0
+            for r, foldere, nume in os.walk(self.dir):
+                foldere[:] = [x for x in foldere if x not in self.FARA_RAPORT and Path(r, x) != self.gd]
+                for x in nume:
+                    try:
+                        total += Path(r, x).lstat().st_size
+                    except OSError:
+                        pass
+                if total > self.MAX_COPIE:
+                    break
+            self._marime_dir = total
+        if self._marime_dir > self.MAX_COPIE:
+            return f"folderul rulării e prea mare pentru o copie pe nod (peste {self.MAX_COPIE // (1024 * 1024)} MB)"
+        return None
 
     def fisiere_iesiri(self, radacina, iesiri):
         """Fișierele de sub `radacina` potrivite de `iesiri` (relative, cu `/`), fără `_graf` și folderele de unelte."""
@@ -2376,7 +2416,9 @@ class Rulare:
             except OSError:  # un fișier ținut deschis (Windows): încercarea veche se pierde, copia nouă nu
                 shutil.rmtree(w, ignore_errors=True)
         sari = lambda d, nume: [x for x in nume if x in self.FARA_RAPORT or Path(d, x) == self.gd]
-        shutil.copytree(self.dir, w, ignore=sari, ignore_dangling_symlinks=True)
+        # legăturile simbolice rămân legături (un set de date mare din afară nu se copiază), iar o copie rămasă
+        # parțial după un rename eșuat nu oprește nodul
+        shutil.copytree(self.dir, w, ignore=sari, symlinks=True, dirs_exist_ok=True)
         initiale = self.fisiere_iesiri(w, iesiri)
         if vechi.is_dir():
             for rel in self.fisiere_iesiri(vechi, iesiri):
@@ -2869,6 +2911,7 @@ class Rulare:
         scrie: `incalcare` pe lecția din registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul
         registrului ocupat peste 2 s → ca până acum. Potrivirea, scrierea și înregistrarea stau împreună sub
         _LACAT_REGULI (alt lacăt decât self.lock, ca rulările să nu aștepte registrul)."""
+        regula = " ".join(str(regula).split())  # un singur rând: altfel restul ar deveni „format necunoscut”
         with _LACAT_REGULI:
             fisier = SKILL / "templates" / f"reguli_{rol}.md"
             I = _invatare()
@@ -2899,21 +2942,30 @@ class Rulare:
                 I = None
             with self.lock:
                 scrise = self.stare.setdefault("reguli_meta", [])
-                if len(scrise) >= self.max_reguli_meta:
-                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se
-                    # numără pe toată rularea, și după `resume` (contorul stă în stare.json).
-                    fp = self.gd / "reguli_propuse.md"
-                    if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
-                        self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
-                        return
-                    with open(fp, "a", encoding="utf-8") as f:
-                        f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                propune = len(scrise) >= self.max_reguli_meta
+                if not propune:
+                    scrise.append({"rol": rol, "regula": regula[:300]})
+                    with open(fisier, "a", encoding="utf-8") as f:
+                        f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            if propune:
+                # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se numără pe
+                # toată rularea, și după `resume` (contorul stă în stare.json). Lacătul pe fișier (și comanda
+                # `reguli_propuse` scrie aici) se ia în afara lui self.lock: un lacăt rămas nu oprește celelalte fire.
+                fp = self.gd / "reguli_propuse.md"
+                try:
+                    with lacat_fisier(fp.with_name(fp.name + ".lock")):
+                        if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
+                            self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
+                            return
+                        with open(fp, "a", encoding="utf-8") as f:
+                            f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                except TimeoutError:
+                    self.log(nid or "_meta", "propunere_neinscrisa", rol=rol, regula=regula[:200],
+                             motiv="lacătul reguli_propuse.md ocupat")
+                with self.lock:
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
-                    self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
-                    return
-                scrise.append({"rol": rol, "regula": regula[:300]})
-                with open(fisier, "a", encoding="utf-8") as f:
-                    f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
+                return
             self.log(nid or "_meta", "regula_meta_scrisa", rol=rol, regula=regula[:200])
             if I is not None:
                 try:
@@ -3288,12 +3340,44 @@ def versiune_superboris():
         return ""
 
 
+@contextlib.contextmanager
+def lacat_fisier(f, asteapta=10.0):
+    """Lacăt între procese pe fișierul `f` (creat exclusiv; șters la ieșire). Un lacăt rămas de la un proces mort mai
+    vechi de 60 s se ignoră. Fără lacăt în `asteapta` secunde: TimeoutError."""
+    f = Path(f)
+    start = time.time()
+    while True:
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if dt.datetime.now().timestamp() - f.stat().st_mtime > 60:
+                    f.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue
+            if time.time() - start > asteapta:
+                raise TimeoutError(f"lacătul {f} e ocupat")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        f.unlink(missing_ok=True)
+
+
 def reguli_propuse(gfile, accepta=(), respinge=()):
     """Regulile propuse de Meta-Agent într-o rulare: fără numere doar le listează; cu numere (de la 1) le mută pe
     cele acceptate în reguli_<rol>.md (cu „aprobată <data>”) și le scoate pe cele respinse. Un număr inexistent nu
     schimbă nimic (exit 2). Fiecare decizie rămâne în reguli_propuse.jsonl, lângă fișier."""
     gd = Path(gfile).resolve().parent
     f = gd / "reguli_propuse.md"
+    with lacat_fisier(f.with_name(f.name + ".lock")):  # runner-ul poate adăuga o propunere chiar acum
+        return _reguli_propuse(gd, f, accepta, respinge)
+
+
+def _reguli_propuse(gd, f, accepta, respinge):
     linii = [l for l in (citeste_text(f).splitlines() if f.exists() else []) if l.strip()]
     propuse = [PROPUSA.match(l) for l in linii]
     if not accepta and not respinge:
@@ -3306,14 +3390,15 @@ def reguli_propuse(gfile, accepta=(), respinge=()):
     if any(not (1 <= i <= len(linii)) or not propuse[i - 1] for i in alese) or len(set(alese)) != len(alese):
         print(f"numere valide: 1–{len(linii)}, fiecare o singură dată; nu s-a schimbat nimic", file=sys.stderr)
         return 2
+    necunoscute = [propuse[i - 1][1] for i in alese if propuse[i - 1][1] not in ("builder", "critic", "planner", "analist")]
+    if necunoscute:  # validate toate înainte de orice scriere: altfel o parte s-ar scrie, iar propunerile ar rămâne
+        print(f"rol necunoscut: {', '.join(necunoscute)}; nu s-a schimbat nimic", file=sys.stderr)
+        return 2
     zi = acum()[:10]
     with _LACAT_REGULI:
         for i in alese:
             mt = propuse[i - 1]
             rol, regula, sursa = mt[1], mt[2], mt[3] or "meta"
-            if rol not in ("builder", "critic", "planner", "analist"):
-                print(f"rol necunoscut: {rol}", file=sys.stderr)
-                return 2
             decizie = "acceptata" if i in accepta else "respinsa"
             if decizie == "acceptata":
                 with open(SKILL / "templates" / f"reguli_{rol}.md", "a", encoding="utf-8") as g:
@@ -3334,14 +3419,12 @@ def nota_rulare(gfile, nota, fraza=""):
         return 2
     nota = int(nota)
     gd = Path(gfile).resolve().parent
-    fs = gd / "stare.json"
-    st = json.loads(citeste_text(fs)) if fs.exists() else {}
     rul = (yaml.safe_load(citeste_text(Path(gfile))) or {}).get("rulare") or {}
     nume = rul.get("nume", gd.parent.name)
     intrare = {"t": acum(), "rulare": nume, "dir": str(gd.parent), "versiune": versiune_superboris(),
                "nota": nota, "fraza": str(fraza)[:500]}
-    st["nota"] = intrare
-    fs.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    # în fișierul ei, nu în stare.json: runner-ul îl rescrie din memorie la fiecare `salveaza`
+    (gd / "nota.json").write_text(json.dumps(intrare, ensure_ascii=False, indent=1), encoding="utf-8")
     with open(SKILL / "note_rulari.jsonl", "a", encoding="utf-8") as g:
         g.write(json.dumps(intrare, ensure_ascii=False) + "\n")
     print(f"nota {nota} păstrată pentru {nume} (superboris {intrare['versiune'] or '?'})")

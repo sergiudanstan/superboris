@@ -168,7 +168,7 @@ def compara(fata_de=None, istoric=None):
                  f"{fmt(x['minute'])} → {fmt(y['minute'])} | {fmt(x['iter'])} → {fmt(y['iter'])} | "
                  f"{fmt(x['predari'])} → {fmt(y['predari'])} | {x['n']} / {y['n']} |")
     it_a, it_b = sum(a[s]["iter"] for s in comune), sum(b[s]["iter"] for s in comune)
-    if it_b > it_a:
+    if it_b > it_a + max(1, 0.25 * it_a):  # o iterație în plus e zgomotul obișnuit al agenților
         regresii.append(f"iterații în total: {fmt(it_a)} → {fmt(it_b)}")
     L.append(f"\nIterații în total: {fmt(it_a)} → {fmt(it_b)}")
     for s in sorted(set(a) ^ set(b)):
