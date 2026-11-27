@@ -47,6 +47,21 @@ are reserved for the parallel branches `noduri-izolate` and `banca-evaluare`.
 - `graf.py nota <graf.yaml> <1-5> ["<sentence>"]`: the user's rating of a run, kept in `stare.json` and, per superboris
   version, in `graf/note_rulari.jsonl` (not committed); the retro ends by asking for it.
 
+### Fixed (review of the unified PR #38)
+- Isolation is opt-in (`rulare.izolare` defaults to `niciuna`) and marked experimental: the agent's tab starts in the
+  run folder while the guards (secret scan, `protejat`, writes outside `iesiri`) look only at the copy, and `resume`
+  rebuilds copies from scratch; to be redone. With `auto`, it is also prudent: a parallel node stays in the run folder, logged as `izolare_sarita` with the reason, when the
+  folder has `.git`, `node_modules`, `.venv` or `venv`, when its check or brief uses the run folder's absolute path,
+  when `_graf` is the run folder itself, or when the folder is over 200 MB. Before, `izolare: auto` broke graphs that
+  passed on main (absolute paths failed every iteration; git in the copy worked on the real repo; dependencies were
+  missing). Symlinks stay symlinks in the copy; a partial copy left by a failed rename no longer stops the node.
+- `graf.py reguli_propuse` checks every role before writing anything, and it and the runner write `reguli_propuse.md`
+  under a file lock (between processes); a multi-line Meta rule is kept on one line.
+- `graf.py nota` writes `_graf/nota.json` instead of `stare.json`, which the runner rewrites from memory.
+- `bench compara`: one extra iteration is agent noise; a regression is more than one and over 25%.
+- The Meta rule proposal takes the file lock outside the run lock and survives a busy lock (`propunere_neinscrisa`);
+  the planner rule, the chain warning and SKILL.md no longer say isolation is the default.
+
 ### Fixed
 - A node approved and then stopped during the Meta step is no longer re-run on `resume` (seen live in
   `patrulater_html`: the approved test node was rebuilt from scratch); the approval is on disk before the Meta step.

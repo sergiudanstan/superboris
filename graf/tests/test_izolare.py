@@ -8,6 +8,20 @@ import pytest
 import graf
 
 
+@pytest.fixture(autouse=True)
+def izolare_ceruta(m):
+    """De la revizia PR #38 izolarea e opt-in (`izolare: niciuna` implicit): testele de aici o cer explicit."""
+    original = m.scrie
+    m.scrie = lambda noduri, **r: original(noduri, **{"izolare": "auto", **r})
+    m.scrie_implicit = original
+
+
+def test_implicit_nu_se_izoleaza_nimic(m):
+    m.scrie_implicit([nd("a"), nd("b")])                               # fără `izolare` în rulare
+    assert m.run() == 0
+    assert not m.ev("copie_creata")                                    # înainte: `auto` implicit, două copii
+
+
 def nd(i, **kw):
     return {"id": i, "tip": "mecanic", "brief": f"Scrie {i}.txt.", "iesiri": [f"{i}.txt"], "critic": 0,
             "verificare": f"test -f {i}.txt", **kw}
@@ -185,7 +199,8 @@ def test_un_folder_din_iesiri_si_un_fisier_sters_ajung_in_folderul_rularii(m):
 
 
 def test_copia_nu_ia_starea_runnerului_si_folderele_de_unelte(m):
-    for d in (".git", "node_modules", "__pycache__", ".venv", "src"):
+    # .git, node_modules și .venv opresc de tot izolarea (testele de mai jos); aici: cache-urile nu ajung în copie
+    for d in ("__pycache__", ".pytest_cache", "src"):
         (m.dir / d).mkdir()
         (m.dir / d / "x.txt").write_text("x\n", encoding="utf-8")
     m.scrie([nd("a"), nd("b")])
@@ -216,3 +231,36 @@ def test_nodul_esuat_reluat_de_meta_isi_regaseste_iesirile_in_copia_noua(m):
     assert vazut == [None, "prima\n"] and (m.dir / "a.txt").read_text(encoding="utf-8") == "gata\n"
     meta = [p for p in m.fals.prompturi if p[1] == "meta"]
     assert meta and "copia lui izolată" in m.brief(meta[0][3])
+
+
+# ---------- revizia PR #38 unificat: izolarea implicită e prudentă (cazurile care treceau pe main nu se strică) ----------
+def doi_paraleli(m, **kw):
+    return [nd("a", max_iter=1, **kw), nd("b", max_iter=1, **kw)]
+
+
+@pytest.mark.parametrize("folder", [".git", "node_modules", ".venv"])
+def test_folderul_cu_repo_sau_dependente_nu_se_izoleaza(m, folder):
+    (m.dir / folder).mkdir()
+    m.scrie(doi_paraleli(m))
+    assert m.run() == 0
+    assert not m.ev("copie_creata") and m.ev("izolare_sarita")         # înainte: copii fără .git / dependențe
+
+
+def test_verificarea_cu_calea_absoluta_a_rularii_nu_se_izoleaza(m):
+    m.scrie([nd("a", max_iter=1, verificare=f"test -f '{graf.cale(m.dir)}/a.txt'"), nd("b", max_iter=1)])
+    assert m.run() == 0                                                # înainte: rc 2, nodul a pica la fiecare iterație
+    assert not m.ev("copie_creata", nod="a") and m.ev("izolare_sarita", nod="a")
+
+
+def test_graf_in_chiar_folderul_rularii_nu_se_izoleaza(m):
+    m.scrie(doi_paraleli(m), dir=str(m.gd))
+    assert m.run() == 0
+    assert not m.ev("copie_creata")
+
+
+def test_folderul_prea_mare_nu_se_copiaza(m, monkeypatch):
+    monkeypatch.setattr(graf.Rulare, "MAX_COPIE", 10)                   # octeți: orice folder real îl depășește
+    (m.dir / "date.bin").write_bytes(b"x" * 100)
+    m.scrie(doi_paraleli(m))
+    assert m.run() == 0
+    assert not m.ev("copie_creata") and any("mare" in e.get("motiv", "") for e in m.ev("izolare_sarita"))
