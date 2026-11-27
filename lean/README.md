@@ -35,9 +35,10 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 | `modificare_prinsa` | `Jurnal.lean` | un rând modificat singur, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
 | `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris, cu același `prev`, fără ca lanțul să se rupă |
 | `cu_ancora_modificare_prinsa` | `Jurnal.lean` | cu ancora `(n, h)` din `stare.json`, orice rând până la al n-lea e prins, inclusiv al n-lea |
+| `ancora_intacta_trece` | `Jurnal.lean` | un jurnal intact, cu ancora la zi, trece și verificarea cu ancoră (fără alarme false) |
 | `dupa_ancora_nu_e_prins` | `Jurnal.lean` | limita ancorei: un rând scris după ultima salvare nu e acoperit de ea |
 
-Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 19 teoreme-cheie, iar testul cere cel mult `propext` și
+Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 21 de teoreme-cheie, iar testul cere cel mult `propext` și
 `Quot.sound` (nucleul Lean); un `native_decide` sau o axiomă proprie ar apărea acolo. În plus, testul compilează din
 nou fiecare fișier și cere să nu apară `sorry` nicăieri, nici într-o lemă ajutătoare. Enunțurile acestor teoreme sunt
 fixate în `Superboris/Enunturi.lean`: o concluzie slăbită sau o ipoteză în plus nu mai trec.
@@ -51,8 +52,9 @@ trebuie: rândul pus în locul altuia nu are același hash ca rândul înlocuit,
 - Codul Python însuși: modelul e transcris de mână (în afara tabelelor generate), iar egalitatea cu Python e
   verificată prin testul diferențial pe cazurile mici, nu demonstrată. Testul diferențial include și valori de
   `cvorum` pe care `verifica_graf` le refuză (0, peste numărul dependențelor): sunt comparate, nu și demonstrate.
-- Pornirea din altă stare decât `asteapta`: runner-ul creează orice nod în `asteapta`, dar la `resume` citește starea
-  din `stare.json`; un fișier editat de mână nu e acoperit.
+- Pornirea din altă stare decât `asteapta`: runner-ul creează orice nod în `asteapta`, iar la `resume` întoarce în
+  `asteapta` orice nod neîncheiat (păzit de `test_resume_porneste_din_nou_orice_nod_neincheiat`); un `stare.json`
+  editat de mână cu un nod `aprobat` nu e acoperit.
 - Jurnalul gol: modelul îl socotește valid, iar `verifica_lant` îl raportează ca „fără lanț” (exit 1); teoremele
   despre jurnal privesc jurnale nevide. Pentru jurnal nu există test diferențial: verificarea e transcrisă de mână.
 - Teoremele despre cvorum privesc decizia dintr-un moment, nu un invariant pe toată rularea: o dependență
