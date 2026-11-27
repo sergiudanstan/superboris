@@ -467,3 +467,21 @@ def test_obiectie_de_securitate_ocolita_lasa_urma_in_jurnal(m):
     m.run()
     (e,) = m.ev("obiectie_repetata", nod="a")
     assert e["a_doua_opinie"] is False and "securitate" in e["motiv"] and opinii(m) == []
+
+
+# ---------- revizia PR #51, runda 6 ----------
+def test_obiectie_lista_de_verificare_cu_securitate_nu_opreste_garda(m):
+    # șablonul cere și cerințele de securitate în listă: un rând „R4 DA — fără secrete” nu face obiecția una de securitate
+    lista = "R1.1 DA — fișierele există\nR4.1 DA — fără secrete, tokenuri sau injecții în cod\n"
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1 + lista, OBIECTIE_2 + lista]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["aprobat"]
+
+
+def test_obiectie_securitate_fara_alarme_pe_nume_de_fisiere():
+    for x in ("MODIFICARI\n- `tokens.py` nu exportă `parse()`", "MODIFICARI\n- Sandboxul de test e ok, dar `a.py` pică",
+              "MODIFICARI\n- `secrets.py` lipsește din `iesiri`"):
+        assert not graf.obiectie_de_securitate(x), x
+    assert graf.obiectie_de_securitate("MODIFICARI\n- tokenul de acces e în clar în `config.yaml`")

@@ -60,6 +60,10 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
 - Fifth review round: a judge's `APROBAT` overrules the objection only with `OBIECȚIA: NEÎNTEMEIATĂ` (without the
   label the objection stays), and a security objection that skips the second opinion is logged as
   `obiectie_repetata` with `a_doua_opinie: false`.
+- Sixth review round: the security check (`obiectie_de_securitate`) reads the rejection without its checklist
+  lines, since the brief puts security questions there and almost every answer has an `R4 DA — no secrets` line
+  (which switched the guard off in practice), and its stems have word boundaries (`tokens.py`, `secrets.py` or
+  a test sandbox are not security).
 
 ## [0.2.35] - 2026-11-27
 
