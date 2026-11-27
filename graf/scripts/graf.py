@@ -1382,6 +1382,8 @@ class Rulare:
             if status != vechi and status != "asteapta" and status not in TRANZITII.get(vechi, ()):
                 self.log(nid, "tranzitie_nepermisa", de_la=vechi, la=status)
                 return False
+            if status == "asteapta":
+                s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
             s.update(status=status, **campuri)
             return True
 
@@ -2728,15 +2730,17 @@ class Rulare:
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
                    ".ruff_cache"}
 
-    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None):
+    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20):
         """Fișierele din folderul rulării modificate de la pornirea nodului, care nu apar în `iesiri` niciunui nod
         (cel mult 20). Nu respinge nimic: după ora modificării nu se știe care dintre două noduri paralele a scris
         fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
         verificării nodului; ce s-a modificat după ea e artefactul comenzii de verificare (raport, coverage, build), nu
-        al builderului, și se notează în `ignora` (cale → ora modificării): rămâne ignorat cât timp nu se schimbă."""
+        al builderului, și se notează în `ignora` (cale → ora modificării): rămâne ignorat cât timp nu se schimbă.
+        `start_ts`: ora exactă a pornirii; `start_iso` are precizie de o secundă, deci un fișier scris în aceeași
+        secundă, dar înaintea pornirii, ar părea al nodului. `limita`: câte fișiere se întorc (`None` = toate)."""
         if not lista(n.get("iesiri")):
             return []
-        start = dt.datetime.fromisoformat(start_iso).timestamp()
+        start = start_ts if start_ts is not None else dt.datetime.fromisoformat(start_iso).timestamp()
         w = self.dir_lucru(n.get("id", "_"))
         with self.lock:  # în copia lui scrie doar nodul: se compară cu `iesiri` lui, singurele care ajung în rulare
             iesiri = lista(n.get("iesiri")) if w != self.dir else [x for m in self.noduri.values() for x in lista(m.get("iesiri"))]
@@ -2759,7 +2763,19 @@ class Rulare:
                         continue
                     if not self.in_iesiri(rel, iesiri):
                         gasite.append(rel)
-        return sorted(gasite)[:20]
+        return sorted(gasite)[:limita]
+
+    def judeca_afara(self, nid, afara, copie):
+        """Decizia asupra fișierelor scrise în afara `iesiri` (lista întreagă): `(fișierele rămase după ce se scot cele
+        readuse la HEAD, respins, motivul nerespingerii)`. Respins: `iesiri_stricte` și (copie izolată sau atribuire
+        sigură). Verificat formal în `graf/lean/Superboris/Graf.lean`."""
+        if afara:
+            refacute = self.urmarite_git(nid, afara)[1]
+            afara = [x for x in afara if x not in refacute]
+        if not afara or not self.iesiri_stricte:
+            return afara, False, None
+        motiv = None if copie else self.atribuire_nesigura(nid)
+        return afara, motiv is None, motiv
 
     def reseteaza_izolarea(self, nid):
         """Nodul pornește în folderul comun (prima rulare sau după un `reia`): marcajul `izolat` al unei încercări
@@ -3080,6 +3096,7 @@ class Rulare:
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
+        start_ts = dt.datetime.now().timestamp()  # `start` are precizie de o secundă; vezi `scrieri_in_afara` (doar în memorie)
         feedback, ses, respinsi, istoric = "", None, set(), []
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
@@ -3091,7 +3108,7 @@ class Rulare:
         inainte_pe_gol = dt.datetime.now().timestamp()
         pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
         if self.iesiri_stricte and self.pe_gol_activ:  # nici fișierele scrise atunci (vezi `din_verificare`)
-            self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare)
+            self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
@@ -3129,6 +3146,8 @@ class Rulare:
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
                 ok, out = self.verifica(n)
+                if not ok:  # artefactele unei verificări picate se notează și ele: la iterația următoare nu sunt ale builderului
+                    self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare, start_ts=start_ts)
                 if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
                     ok_fragment, mesaj = self.verifica_fragment(nid)
                     if not ok_fragment:
@@ -3149,19 +3168,18 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
-                afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare)
-                if afara:
-                    refacute = self.urmarite_git(nid, afara)[1]
-                    afara = [x for x in afara if x not in refacute]
+                # lista întreagă, plafonul de 20 doar la afișare: altfel 20 de fișiere readuse la HEAD ascund o scriere străină
+                afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare,
+                                              start_ts=start_ts, limita=None)
+                afara, respins, motiv = self.judeca_afara(nid, afara, copie)
+                afara = afara[:20]
                 respins_afara = None
                 if afara:
                     self.log(nid, "scriere_in_afara_iesirilor", fisiere=afara)
-                    if self.iesiri_stricte:
-                        motiv = None if copie else self.atribuire_nesigura(nid)
-                        if motiv is None:
-                            respins_afara = afara
-                        else:
-                            self.log(nid, "scriere_in_afara_nerespinsa", fisiere=afara, motiv=motiv)
+                    if respins:
+                        respins_afara = afara
+                    elif motiv is not None:
+                        self.log(nid, "scriere_in_afara_nerespinsa", fisiere=afara, motiv=motiv)
                     out += ("\n\n" if out else "") + (
                         (f"Fișiere modificate în copia nodului, care nu apar în `iesiri` lui: {', '.join(afara)} — nu "
                          "ajung în folderul rulării; judecă dacă nodul a scris unde nu trebuia sau și-a uitat o ieșire.")
