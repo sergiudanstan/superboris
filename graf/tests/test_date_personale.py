@@ -111,3 +111,88 @@ def test_auto_cu_flag_ocoleste(m, tmp_path, monkeypatch):
     assert m.cli("auto", "Scrie lui ion@exemplu.ro", tmp_path / "proiect", "--fara-aprobare",
                  "--permite-date-personale") == 0
     assert "permite_date_personale: true" in (tmp_path / "proiect" / "_graf" / "graf.yaml").read_text(encoding="utf-8")
+
+
+# ---------- revizia PR #50: fals pozitive și opțiunea ----------
+@pytest.mark.parametrize("text", [
+    "ședința e pe 03.12.2026 10:00 CET", "termen 08.12.2026 09", "pe 03/12/2026 10:00", "la 03-12-2026 1234 de lei",
+    "id 0722123456789 în log", "serie 07221234567 8", "pe 03.12.2026 0722"])
+def test_data_sau_cifre_lipite_nu_sunt_telefon(text):
+    assert "telefon" not in tipuri(text)
+
+
+@pytest.mark.parametrize("tel", ["0722 123 456", "+40 722 123 456", "0264.123.456", "0040722123456"])
+def test_telefon_real_prins_si_langa_o_data(tel):
+    assert tipuri(f"sună la {tel}.") == ["telefon"]
+    assert tipuri(f"pe 03.12.2026 10:00 sună la {tel}, mulțumesc") == ["telefon"]
+
+
+@pytest.mark.parametrize("text", [
+    "clone git@github.com:org/repo.git", "remote user@host:cale/repo", "versiunea foo@2.0.beta", "pachet@1.2.3",
+    "x@v2.0.1", "adresa git@github.com", "a@b.c1"])
+def test_ssh_versiuni_si_git_nu_sunt_email(text):
+    assert tipuri(text) == []
+
+
+def test_email_real_prins_si_cu_doua_puncte_dupa():
+    assert tipuri("scrie la ion.popescu@exemplu.ro: mulțumesc") == ["email"]
+    assert tipuri("Contact: ion.popescu@mail.exemplu.ro.") == ["email"]
+
+
+@pytest.mark.parametrize("baza", [
+    "180131112345",   # luna 13
+    "180000112345",   # luna 00
+    "180013212345",   # ziua 32
+    "180023012345",   # 30 februarie
+    "180043112345",   # 31 aprilie
+    "180010199123",   # județ 99
+    "180010100123",   # județ 00
+    "180010149123", "180010150123", "180010153123"])   # județe 49, 50, 53
+def test_cnp_cu_control_bun_dar_data_sau_judet_invalide_nu_e_prins(baza):
+    assert tipuri(f"nr {cnp(baza)}") == []
+
+
+@pytest.mark.parametrize("baza", [
+    "180010112345", "180022912345",   # 29 februarie 1980 (an bisect)
+    "180010101123", "180010146123", "180010147123", "180010148123", "180010151123", "180010152123",
+    "512031512345",                   # S=5 (născut 2000+)
+    "912010112345"])                  # S=9 (străin cu CNP)
+def test_cnp_real_prins(baza):
+    assert tipuri(f"nr {cnp(baza)}") == ["CNP"]
+
+
+def test_cnp_februarie_29_nebisect_nu_e_prins():
+    assert tipuri(f"nr {cnp('185022912345')}") == []   # 1985 nu e an bisect
+
+
+def test_fals_pozitive_cnp_pe_10000_de_timestamp_uri_in_ms_sub_1_la_suta():
+    ts = [1_700_000_000_000 + k * 7_919_003 for k in range(10_000)]
+    prinse = sum(1 for t in ts if tipuri(str(t)) == ["CNP"])
+    assert prinse < 100, f"{prinse} din 10000 prinse"
+
+
+@pytest.mark.parametrize("valoare", ["false", "true", "da", 1, 0, None])
+def test_permite_date_personale_nebool_e_refuzat(m, valoare):
+    m.scrie([A], sarcina="Fă a.txt.", permite_date_personale=valoare)
+    with pytest.raises(ValueError, match="permite_date_personale"):
+        graf.Rulare(m.gfile, descopera=False)
+
+
+def test_permite_date_personale_nebool_e_refuzat_si_la_analiza(m):
+    m.scrie([], sarcina="Fă ceva.", permite_date_personale="false")
+    cod = m.cli("analiza", m.gfile)
+    assert cod not in (0, 2, None) and "permite_date_personale" in str(cod)
+
+
+def test_run_refuza_date_personale_din_brief_si_numeste_nodul(m):
+    b = dict(A, id="b", iesiri=["b.txt"], verificare="test -f b.txt", brief="Scrie lui ion.popescu@exemplu.ro.")
+    m.scrie([A, b], sarcina="Fă a.txt.")
+    cod = m.cli("run", m.gfile)
+    assert cod not in (0, 2, 3, None) and "email" in cod and "`b`" in cod and "ion.popescu@exemplu.ro" not in cod
+    assert not m.fals.prompturi
+
+
+def test_brief_cu_date_personale_trece_cu_permite(m):
+    b = dict(A, brief="Contact public: contact@exemplu.ro.")
+    m.scrie([b], sarcina="Fă a.txt.", permite_date_personale=True)
+    assert m.cli("run", m.gfile) == 0 and m.fals.prompturi
