@@ -1,0 +1,169 @@
+"""Verificarea automată, straturile 3 și 4 (v0.2.31): auditul deciziilor și documentul de responsabilitate.
+Fiecare test prinde un caz rău plauzibil: un fișier schimbat după aprobare, o decizie de rutare fără motiv, o
+dependență cu licență necunoscută, un e-mail personal într-o ieșire, o semnătură care nu mai acoperă livrabilul."""
+import hashlib
+import json
+
+A = {"id": "a", "tip": "mecanic", "brief": "scrie a.txt", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+
+
+def sha(f):
+    return hashlib.sha256(f.read_bytes()).hexdigest()
+
+
+def audit_json(m):
+    return json.loads((m.gd / "audit.json").read_text(encoding="utf-8"))
+
+
+def resp_json(m):
+    return json.loads((m.gd / "responsabilitate.json").read_text(encoding="utf-8"))
+
+
+# ---------- 3. auditul deciziilor ----------
+def test_rularea_scrie_un_audit_complet_in_ordine_cronologica(m):
+    m.scrie([A])
+    assert m.run() == 0
+    a = audit_json(m)
+    assert a["complet"] is True and not a["probleme"]
+    assert (m.gd / "audit.md").exists()
+    t = [x["t"] for x in a["cronologie"]]
+    assert t == sorted(t)
+    fel = {x["fel"] for x in a["cronologie"]}
+    assert {"rutare", "verificare", "aprobare"} <= fel
+    start = [x for x in a["cronologie"] if x["fel"] == "rutare" and x["nod"] == "a"][0]
+    assert start["agent"] == "slab" and "lanțul mecanic" in start["motiv"]
+    poarta = [x for x in a["cronologie"] if x["fel"] == "verificare" and x["nod"] == "a"][0]
+    assert poarta["comanda"] == "test -f a.txt" and poarta["exit"] == 0 and "durata" in poarta
+    assert poarta["iesiri"] == {"a.txt": sha(m.dir / "a.txt")}
+    assert a["noduri"]["a"]["critic"] == "critic: 0"          # nod mecanic cu poartă: fără critic, declarat
+    assert m.cli("audit", m.gfile) == 0
+
+
+def test_un_fisier_schimbat_dupa_aprobare_face_auditul_incomplet(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    (m.dir / "a.txt").write_text("schimbat de mână\n", encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("audit", m.gfile) == 1
+    out = capsys.readouterr().out
+    assert "a.txt" in out and "schimbat după aprobare" in out
+    assert audit_json(m)["complet"] is False
+
+
+def test_o_decizie_de_rutare_fara_motiv_e_semnalata(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    ev = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()]
+    for e in ev:
+        if e["ev"] == "start":
+            e.pop("rutare")
+    f.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in ev), encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("audit", m.gfile) == 1
+    assert "fără motiv" in capsys.readouterr().out
+
+
+def test_un_nod_care_schimba_iesirea_altuia_dupa_aprobare_nu_lasa_rularea_sa_iasa_0(m):
+    def b(ctx):
+        (ctx.dir / "b.txt").write_text("b\n", encoding="utf-8")
+        (ctx.dir / "a.txt").write_text("rescris de b\n", encoding="utf-8")   # nedeclarat în iesiri lui b
+    m.fals.builderi["b"] = b
+    m.scrie([A, {"id": "b", "tip": "mecanic", "brief": "scrie b.txt", "iesiri": ["b.txt"], "depinde_de": ["a"],
+                 "verificare": "test -f b.txt"}])
+    assert m.run() == 2
+    assert m.ev("audit_incomplet")
+    assert any("a.txt" in p for p in audit_json(m)["probleme"])
+
+
+def test_iesirea_declarata_si_de_nodul_din_aval_poate_fi_rescrisa(m):
+    def b(ctx):
+        (ctx.dir / "a.txt").write_text("rescris de b, declarat\n", encoding="utf-8")
+    m.fals.builderi["b"] = b
+    m.scrie([A, {"id": "b", "tip": "mecanic", "brief": "rescrie a.txt", "iesiri": ["a.txt"], "depinde_de": ["a"],
+                 "verificare": "test -f a.txt"}])
+    assert m.run() == 0
+    assert audit_json(m)["complet"] is True
+
+
+def test_auditul_cuprinde_verdictele_criticilor_aprobarea_umana_si_regulile(m):
+    m.scrie([{**A, "critic": 1}], revizie_plan=True, aprobare=True)
+    assert m.run() == 3
+    assert m.cli("resume", m.gfile) == 0
+    a = audit_json(m)
+    verdict = [x for x in a["cronologie"] if x["fel"] == "critic" and x["nod"] == "a"]
+    assert verdict and verdict[0]["verdict"] == "APROBAT" and verdict[0]["fisier"].endswith("a.critic0.1.md")
+    assert [x for x in a["cronologie"] if x["fel"] == "aprobare_umana"]
+    assert "reguli" in a and all("sha256" in r for r in a["reguli"])
+
+
+def test_auditorul_e_alt_agent_decat_builderii_si_scrie_anomaliile(m):
+    m.fals.audit = ["ANOMALII\n- predarea de la slab nu are motiv clar\n"]
+    m.scrie([A], auditor=True)
+    assert m.run() == 0                                   # anomaliile auditorului se raportează, nu blochează
+    audit = [a for a, f, n, _ in m.fals.prompturi if f == "audit"]
+    builderi = {a for a, f, n, _ in m.fals.prompturi if f == "builder"}
+    assert len(audit) == 1 and audit[0] not in builderi
+    assert (m.gd / "audit.md").as_posix() in m.brief("_audit.md")
+    assert m.ev("auditor", anomalii=True)
+    assert "predarea de la slab" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+# ---------- 4. responsabilitate ----------
+def test_responsabilitatea_semnaleaza_licenta_necunoscuta_si_datele_personale(m):
+    def b(ctx):
+        (ctx.dir / "requirements.txt").write_text("pyyaml\npachet-inexistent-zzz==1.0\n", encoding="utf-8")
+        (ctx.dir / "date.txt").write_text("Contact: ion.popescu@gmail.com, tel. 0722 123 456\n"
+                                          "Exemplu: test@example.com\n", encoding="utf-8")
+    m.fals.builderi["d"] = b
+    m.scrie([{"id": "d", "tip": "mecanic", "brief": "R1: dependențele; R2: datele de contact",
+              "iesiri": ["requirements.txt", "date.txt"], "verificare": "test -f date.txt"}])
+    assert m.run() == 0
+    r = resp_json(m)
+    liv = {x["fisier"]: x for x in r["livrabile"]}
+    assert liv["date.txt"]["sha256"] == sha(m.dir / "date.txt")
+    p = liv["date.txt"]["produs_de"]
+    assert p["agent"] == "slab" and p["plata"] == "test" and p["furnizor"] == "alfa"
+    assert set(liv["date.txt"]["cerinte"]) == {"R1", "R2"} and liv["date.txt"]["dovezi"]
+    dep = {d["nume"]: d for d in r["dependente"]}
+    assert dep["pachet-inexistent-zzz"]["licenta"] is None and dep["pachet-inexistent-zzz"]["semnalat"]
+    assert dep["pyyaml"]["licenta"] and not dep["pyyaml"]["semnalat"]
+    gdpr = r["gdpr"]
+    assert any(g["fisier"] == "date.txt" and g["fel"] == "e-mail" and "ion.popescu@gmail.com" in g["valoare"] for g in gdpr)
+    assert any(g["fel"] == "telefon" for g in gdpr)
+    assert not any("example.com" in g["valoare"] for g in gdpr)
+    assert r["secrete"] == []
+    md = (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
+    assert "art. 50" in md and "generat" in md.lower() and "pachet-inexistent-zzz" in md
+
+
+def test_un_cnp_valid_e_semnalat_unul_invalid_nu(m):
+    m.fals.builderi["d"] = lambda ctx: (ctx.dir / "d.txt").write_text(
+        "CNP 1800101221144 și 1234567890123\n", encoding="utf-8") and None
+    m.scrie([{"id": "d", "tip": "mecanic", "brief": "d", "iesiri": ["d.txt"], "verificare": "test -f d.txt"}])
+    assert m.run() == 0
+    cnp = [g["valoare"] for g in resp_json(m)["gdpr"] if g["fel"] == "CNP"]
+    assert cnp == ["1800101221144"]
+
+
+def test_semnatura_umana_acopera_hashurile_acceptate(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("responsabilitate", m.gfile) == 1             # nesemnat: livrarea nu are pe nimeni care răspunde
+    assert m.cli("semneaza", m.gfile, "Dan (proprietar)") == 0
+    s = json.loads((m.gd / "semnaturi.json").read_text(encoding="utf-8"))[-1]
+    assert s["cine"] == "Dan (proprietar)" and s["cand"] and s["hashuri"] == {"a.txt": sha(m.dir / "a.txt")}
+    md = (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
+    assert "Dan (proprietar)" in md and "rămâne a omului care semnează" in md
+    assert m.cli("responsabilitate", m.gfile) == 0
+    (m.dir / "a.txt").write_text("altceva\n", encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("responsabilitate", m.gfile) == 1
+    assert "a.txt" in capsys.readouterr().out
+
+
+def test_criticul_de_sistem_verifica_documentul_de_responsabilitate(m):
+    m.scrie([A], critic_final=True)
+    assert m.run() == 0
+    assert (m.gd / "responsabilitate.md").as_posix() in m.brief("_sistem.md")
+
