@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-11-27
+
+### Added
+- superboris loads the official `herdr` skill together with `graf`: the magic-word hook asks for it and
+  `superboris/SKILL.md` says so, so every herdr command in a run follows the official rules (`HERDR_ENV=1`, IDs read
+  from JSON, `--no-focus`, only tabs the run opened are closed).
+- Two planner rules learned on 2026-11-25 (`oferte_ai_chimica`), until now only in the installed copy: gates for
+  documents (whole texts against the PDF body, tables cell by cell, mutant self-test in the integration gate) and
+  approval/decisions (`aprobare: true` stops only after a plan review; user decisions numbered in `decizii.md`).
+
 ## [0.2.24] - 2026-11-26
 
 0.2.23 is reserved for the open PR from the `optimizare` branch.
