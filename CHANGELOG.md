@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.37] - 2026-11-27
+
+From the run logs, not from the papers: across 25 real runs (1387 events), `verificare_picata` appears 4 times and
+`critic_modificari` 64 times, so the loop that burns builders is at the critic. In three runs the same critic
+rejected the same thing two or three times in a row with the automated check passing, every rejection escalated
+to a new builder, and in the clearest case (Robot_FiveBar, node `cad`) Meta then found the work correct. 0.2.36
+belongs to the parallel branch `garzi-securitate`.
+
+### Added
+- Repeated-objection guard (`obiectie_repetata`): when the same critic agent, on the same critic seat, rejects a
+  second time in a row with the same objection (Jaccard ≥ 0.45 over its anchors: backticked spans and file paths,
+  checklist `R… DA` lines left out, at least 3 anchors each), the runner asks a different critic for a second opinion
+  (`a_doua_opinie`, brief and answer in `<node>.opinie<k>.<nr>.md`) instead of escalating another builder. If it
+  approves, that seat counts as approved; if it rejects, the objection is confirmed, reaches the builder with both
+  texts and never asks again. Two different critics saying the same thing, an objection that changed, a failed
+  verification in between, or no other critic available leave the loop as before. Events carry the critic, the
+  similarity and `motiv`, never the critic's text. In memory only: no new keys in `stare.json`.
+
+### Changed
+- Cost: one critic call (2–7 min in the logs) when the guard fires, against a builder attempt (14–55 min) and, at
+  the end of the chain, a Meta step. Replayed over the 25 runs, it fires on exactly the three repeated objections
+  and on none of the 16 pairs where the same or another critic raised something new.
+- Tests: the fake herdr answers `<node>.opinie<k>.<nr>.md` briefs from `opinii` (default `APROBAT`).
+
 ## [0.2.35] - 2026-11-27
 
 Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive orchestration read by Claude
