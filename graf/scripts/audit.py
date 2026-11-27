@@ -8,6 +8,16 @@ Partea deterministă, la finalul rulării și la cerere:
 - `_graf/responsabilitate.json` și `.md`: pentru fiecare livrabil sha256, cine l-a produs (agent, model, furnizor,
   plată), cerințele și dovezile, licențele dependențelor declarate, secretele, semnalele GDPR (euristic, local) și
   declarația de conținut generat de AI. Semnătura umană (`graf.py semneaza`) acoperă hash-urile de atunci.
+  Datele personale găsite (GDPR) apar doar mascate (primele 2 și ultimele 2 caractere), cu fișierul și linia.
+
+Semnătura umană: `cine`, `cand`, hash-urile livrabilelor, ultimul hash al jurnalului și sha256 al `audit.json` din
+momentul semnării primesc un HMAC-SHA256, cu o cheie ținută în afara folderului rulării
+(`~/.claude/superboris/semnatura.key`, 32 de octeți aleatori, 0600, creată la prima semnare; calea poate fi dată prin
+variabila de mediu `SUPERBORIS_CHEIE_SEMNATURA`). Valabilă e doar semnătura cu HMAC corect, cu hash-uri care se
+potrivesc cu fișierele de acum, al cărei hash de jurnal e încă un rând al lanțului de acum și dată pe un audit complet.
+LIMITĂ, spusă deschis: un agent cu drepturile utilizatorului, fără sandbox, poate citi cheia și poate semna el. HMAC-ul
+oprește falsificarea din folderul rulării (un agent care scrie doar `_graf/semnaturi.json`) și falsificarea naivă; garanția
+deplină cere semnarea în afara mașinii, de exemplu un commit sau o etichetă GPG a hash-ului jurnalului.
 
 Partea de agent: auditorul (lanțul `judecata`, alt agent decât builderii) citește audit.md și scrie anomaliile.
 
@@ -16,10 +26,14 @@ Partea de agent: auditorul (lanțul `judecata`, alt agent decât builderii) cite
   graf.py responsabilitate <graf.yaml>      regenerează documentul; exit 0 doar cu audit complet și semnătură valabilă
 """
 import difflib
+import getpass
 import hashlib
+import hmac
 import importlib.metadata
 import json
+import os
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -55,6 +69,22 @@ EMAIL_REZERVAT = re.compile(r"@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|
 TELEFON = re.compile(r"(?<![\d+])(?:(?:\+|00)40[\s.-]?|0)7\d{2}[\s.-]?\d{3}[\s.-]?\d{3}(?!\d)"
                      r"|(?<![\d+])\+\d{1,3}[\s.-]?\d{3}[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)")
 CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
+
+
+def _md(x):
+    """Text din jurnal sau din linia de comandă, făcut inofensiv în markdown: fără linii noi (nu poate începe un titlu),
+    backtick-uri și `|` escapate."""
+    return re.sub(r"[\r\n\u2028\u2029]+", " ", str(x)).replace("`", "\\`").replace("|", "\\|")
+
+
+def _md_bloc(x):
+    """Ca `_md`, pentru un bloc de cod: liniile rămân, dar un ``` nu mai poate închide blocul."""
+    return str(x).replace("\r", "").replace("`", "\\`")
+
+
+def _masca(v):
+    v = str(v)
+    return v[:2] + "*" * (len(v) - 4) + v[-2:] if len(v) > 4 else "*" * len(v)
 
 
 def _g(R):
@@ -146,10 +176,14 @@ def construieste(R):
     # e „vechi”: avertisment, nu problemă
     granita = next((k for k, e in enumerate(ev) if e["ev"] == "pornire" and e.get("audit")), len(ev))
     avertismente = []
+    if granita == len(ev) and any(s.get("status") == "aprobat" for n_, s in R.stare["noduri"].items()
+                                  if not n_.startswith("_")):
+        avertismente.append("granița de audit lipsește (nicio `pornire` marcată `audit`): toată rularea e tratată ca de "
+                            "dinainte de audit, iar lipsurile nodurilor aprobate nu se socotesc probleme")
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
     cron = [_intrare(e) for _, e in alese]
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
-                "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in semnaturi(R)]
+                "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_sigure(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
                 for (k, e), x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
@@ -222,35 +256,37 @@ def construieste(R):
 
 def _detalii(x):
     if x["fel"] == "rutare":
-        return f"{x.get('agent') or '-'}: {x.get('motiv') or '**FĂRĂ MOTIV**'}"
+        return f"{_md(x.get('agent') or '-')}: {_md(x['motiv']) if x.get('motiv') else '**FĂRĂ MOTIV**'}"
     if x["fel"] == "verificare" and x["ev"] == "poarta":
-        return (f"`{x.get('comanda') or '(fără comandă)'}` exit {x.get('exit')}, {x.get('durata')} s, "
-                f"ieșiri {', '.join(f'{k} {v[:12]}' for k, v in (x.get('iesiri') or {}).items()) or '-'}")
+        return (f"`{_md(x.get('comanda') or '(fără comandă)')}` exit {x.get('exit')}, {x.get('durata')} s, "
+                f"ieșiri {', '.join(f'{_md(k)} {v[:12]}' for k, v in (x.get('iesiri') or {}).items()) or '-'}")
     if x["fel"] == "critic":
-        return f"{x.get('critic') or '-'} ({x.get('perspectiva') or '-'}): {x['verdict']} {x.get('fisier') or ''}"
+        return f"{_md(x.get('critic') or '-')} ({_md(x.get('perspectiva') or '-')}): {x['verdict']} {_md(x.get('fisier') or '')}"
     if x["ev"] == "meta_plan":
-        return "diff de plan:\n\n```diff\n" + (x.get("diff") or "") + "\n```\n"
+        return "diff de plan:\n\n```diff\n" + _md_bloc(x.get("diff") or "") + "\n```\n"
     rest = {k: v for k, v in x.items() if k not in ("t", "nod", "fel", "ev")}
-    return json.dumps(rest, ensure_ascii=False)[:400]
+    return _md(json.dumps(rest, ensure_ascii=False)[:400])
 
 
 def text_audit(a):
     L = [f"# Audit — {a['rulare']}", "", f"Generat {a['generat']}. Complet: **{'da' if a['complet'] else 'NU'}**."]
     if a["probleme"]:
-        L += ["", "## Probleme"] + [f"- {p}" for p in a["probleme"]]
+        L += ["", "## Probleme"] + [f"- {_md(p)}" for p in a["probleme"]]
+    if a.get("avertismente"):
+        L += ["", "## Avertismente"] + [f"- {_md(p)}" for p in a["avertismente"]]
     L += ["", "## Noduri aprobate", "| nod | builder | poartă | critic | aprobat | lipsește |", "|---|---|---|---|---|---|"]
-    L += [f"| {i} | {d.get('builder')} | `{d.get('poarta')}` | {d.get('critic')} | {d.get('aprobat', '-')} | "
-          f"{', '.join(d['lipsa']) or '-'} |" for i, d in a["noduri"].items()]
+    L += [f"| {_md(i)} | {_md(d.get('builder'))} | `{_md(d.get('poarta'))}` | {_md(d.get('critic'))} | "
+          f"{d.get('aprobat', '-')} | {', '.join(d['lipsa']) or '-'} |" for i, d in a["noduri"].items()]
     L += ["", "## Cronologie", "| ora | nod | fel | detalii |", "|---|---|---|---|"]
     for x in a["cronologie"]:
         det = _detalii(x)
         if "\n" in det:
-            L += [f"| {x['t']} | {x['nod']} | {x['fel']} | vezi mai jos |", "", det, "",
+            L += [f"| {x['t']} | {_md(x['nod'])} | {x['fel']} | vezi mai jos |", "", det, "",
                   "| ora | nod | fel | detalii |", "|---|---|---|---|"]
         else:
-            L.append(f"| {x['t']} | {x['nod']} | {x['fel']} | {det.replace('|', '/')} |")
+            L.append(f"| {x['t']} | {_md(x['nod'])} | {x['fel']} | {det} |")
     L += ["", "## Reguli aplicate (șabloanele din briefuri)"] + [f"- {r['fisier']}: {r['sha256'][:16]}" for r in a["reguli"]]
-    L += [f"- scrisă de Meta-Agent în reguli_{r.get('rol')}.md: {str(r.get('regula'))[:160]}" for r in a["reguli_meta"]]
+    L += [f"- scrisă de Meta-Agent în reguli_{_md(r.get('rol'))}.md: {_md(str(r.get('regula'))[:160])}" for r in a["reguli_meta"]]
     if a.get("auditor"):
         au = a["auditor"]
         L += ["", f"## Auditor: {au['agent']}", "Anomalii: " + ("da" if au["anomalii"] else "niciuna"), "", au["text"]]
@@ -395,11 +431,13 @@ def _cnp_valid(s):
 
 
 def gdpr(text, rel):
-    """Date personale aparente: e-mail, telefon, CNP. Doar euristic și local; nimic nu pleacă din mașină."""
-    rez = [{"fisier": rel, "fel": "e-mail", "valoare": m[0]} for m in EMAIL.finditer(text)
-           if not EMAIL_REZERVAT.search(m[0])]
-    rez += [{"fisier": rel, "fel": "telefon", "valoare": m[0]} for m in TELEFON.finditer(text)]
-    rez += [{"fisier": rel, "fel": "CNP", "valoare": m[0]} for m in CNP.finditer(text) if _cnp_valid(m[0])]
+    """Date personale aparente: e-mail, telefon, CNP (IBAN nu e căutat). Doar euristic și local; nimic nu pleacă din
+    mașină, iar rezultatul are valoarea mascată (primele 2 și ultimele 2 caractere), fișierul și linia."""
+    def g(fel, m):  # valoarea brută nu iese din funcție: doar forma mascată, fișierul și linia
+        return {"fisier": rel, "linie": text.count("\n", 0, m.start()) + 1, "fel": fel, "valoare": _masca(m[0])}
+    rez = [g("e-mail", m) for m in EMAIL.finditer(text) if not EMAIL_REZERVAT.search(m[0])]
+    rez += [g("telefon", m) for m in TELEFON.finditer(text)]
+    rez += [g("CNP", m) for m in CNP.finditer(text) if _cnp_valid(m[0])]
     return rez
 
 
@@ -415,12 +453,81 @@ def _text(f):
     return b.decode("utf-8", errors="replace")
 
 
+class SemnaturiStricate(ValueError):
+    """`semnaturi.json` nu e o listă de semnături cu câmpurile cerute: nu se tratează ca listă goală."""
+
+
+_CAMPURI = {"cine": str, "cand": str, "utilizator": str, "hashuri": dict, "jurnal": str, "audit_sha": str,
+            "audit_complet": bool, "hmac": str}
+
+
 def semnaturi(R):
     f = R.gd / "semnaturi.json"
-    try:
-        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
-    except ValueError:
+    if not f.exists():
         return []
+    try:
+        sem = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SemnaturiStricate(f"semnaturi.json nu se poate citi ({e.__class__.__name__}): îl repară omul, nu se suprascrie")
+    if not isinstance(sem, list):
+        raise SemnaturiStricate("semnaturi.json nu e o listă")
+    for k, x in enumerate(sem, 1):
+        rau = [c for c, t in _CAMPURI.items() if not isinstance(x, dict) or not isinstance(x.get(c), t)]
+        if rau:
+            raise SemnaturiStricate(f"semnaturi.json: intrarea {k} nu are câmpurile cerute ({', '.join(rau)})")
+    return sem
+
+
+def _semnaturi_sigure(R):
+    try:
+        return semnaturi(R)
+    except SemnaturiStricate:
+        return []
+
+
+def _cale_cheie():
+    return Path(os.environ.get("SUPERBORIS_CHEIE_SEMNATURA") or Path.home() / ".claude" / "superboris" / "semnatura.key")
+
+
+def _cheie(creeaza=False):
+    """Cheia HMAC (32 de octeți), în afara folderului rulării. Creată doar la semnare, cu 0600."""
+    f = _cale_cheie()
+    if not f.exists() and creeaza:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "wb") as x:
+                x.write(secrets.token_bytes(32))
+    try:
+        k = f.read_bytes()
+    except OSError:
+        return None
+    return k if len(k) >= 16 else None
+
+
+def _hmac(cheie, x):
+    corp = {c: x[c] for c in ("cine", "cand", "utilizator", "hashuri", "jurnal", "audit_sha", "audit_complet")}
+    return hmac.new(cheie, json.dumps(corp, sort_keys=True, ensure_ascii=False).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _hashuri_jurnal(R):
+    """Hash-urile tuturor rândurilor jurnalului (plus ZERO, ancora unui jurnal gol)."""
+    g = _g(R)
+    f = R.gd / "log" / "evenimente.jsonl"
+    return {g.ZERO} | ({g.hash_rand(l) for l in g.randuri_jurnal(f)} if f.exists() else set())
+
+
+def _cine_invalid(cine):
+    if not cine:
+        return "lipsește numele sau rolul celui care acceptă"
+    if len(cine) > 80:
+        return "numele sau rolul are peste 80 de caractere"
+    if any(c in cine for c in "\n\r`|") or cine.startswith("#"):
+        return "numele sau rolul nu poate conține linii noi, backtick, `|` și nici să înceapă cu `#`"
+    return None
 
 
 def construieste_responsabilitate(R, a=None):
@@ -454,15 +561,33 @@ def construieste_responsabilitate(R, a=None):
     texte = {x["fisier"]: _text(R.dir / x["fisier"]) for x in livrabile}
     secrete = sorted(rel for rel, t in texte.items() if t and R.SECRET.search(t))
     date = [d for rel, t in texte.items() if t for d in gdpr(t, rel)]
-    sem = semnaturi(R)
+    eroare = None
+    try:
+        sem = semnaturi(R)
+    except SemnaturiStricate as e:
+        sem, eroare = [], str(e)
     acum_h = {x["fisier"]: x["sha256"] for x in livrabile}
     ultima = sem[-1] if sem else None
     if ultima:
         diferite = sorted(k for k in set(acum_h) | set(ultima["hashuri"]) if acum_h.get(k) != ultima["hashuri"].get(k))
-        ultima = {**ultima, "valabila": not diferite, "neacoperite": diferite}
+        motive = []
+        cheie = _cheie()
+        if cheie is None:
+            motive.append("cheia semnăturii lipsește: HMAC-ul nu se poate verifica")
+        elif not hmac.compare_digest(_hmac(cheie, ultima), ultima["hmac"]):
+            motive.append("HMAC incorect: semnătura nu a fost dată de `graf.py semneaza` cu cheia acestei mașini sau a fost schimbată")
+        if diferite:
+            motive.append("hash-urile livrabilelor s-au schimbat după semnătură")
+        if not acum_h:
+            motive.append("semnătura nu acoperă niciun livrabil")
+        if ultima["jurnal"] not in _hashuri_jurnal(R):
+            motive.append("hash-ul jurnalului ancorat la semnare nu mai e în lanțul de acum (jurnal rescris sau tăiat)")
+        if not ultima["audit_complet"]:
+            motive.append("semnătura a fost dată pe un audit incomplet")
+        ultima = {**ultima, "valabila": not motive, "neacoperite": diferite, "motive": motive}
     return {"rulare": R.nume, "generat": g.acum(), "audit_complet": a["complet"], "livrabile": livrabile,
             "dependente": dependente(R, list(acum_h)), "secrete": secrete, "gdpr": date,
-            "declaratie_ai": DECLARATIE, "semnatura": ultima, "semnaturi": len(sem)}
+            "declaratie_ai": DECLARATIE, "semnatura": ultima, "semnaturi": len(sem), "eroare_semnaturi": eroare}
 
 
 def text_responsabilitate(r):
@@ -471,26 +596,30 @@ def text_responsabilitate(r):
          "| fișier | sha256 | produs de | model | furnizor | plată | cerințe |", "|---|---|---|---|---|---|---|"]
     for x in r["livrabile"]:
         p = x["produs_de"]
-        L.append(f"| {x['fisier']}{' (aprobat înainte de audit)' if x.get('vechi') else ''} | `{x['sha256'][:16]}` | {p['agent']} | {p['model']} | {p['furnizor']} | "
-                 f"{p['plata']} | {', '.join(x['cerinte']) or '(nedeclarate)'} |")
+        L.append(f"| {_md(x['fisier'])}{' (aprobat înainte de audit)' if x.get('vechi') else ''} | `{x['sha256'][:16]}` | "
+                 f"{_md(p['agent'])} | {_md(p['model'])} | {_md(p['furnizor'])} | {_md(p['plata'])} | "
+                 f"{_md(', '.join(x['cerinte'])) or '(nedeclarate)'} |")
     L += ["", "### Dovezi"]
     for x in r["livrabile"]:
-        L += [f"- `{x['fisier']}` (nodul `{x['nod']}`):"] + [f"  - {d}" for d in x["dovezi"] or ["(niciuna)"]]
+        L += [f"- `{_md(x['fisier'])}` (nodul `{_md(x['nod'])}`):"] + [f"  - {_md(d)}" for d in x["dovezi"] or ["(niciuna)"]]
     L += ["", "## Dependențe declarate și licențe"]
-    L += [f"- {d['nume']} ({d['ecosistem']}, din {d['declarat_in']}): "
+    L += [f"- {_md(d['nume'])} ({d['ecosistem']}, din {_md(d['declarat_in'])}): "
           + (d["licenta"] if d["licenta"] else "**licență necunoscută: de verificat înainte de livrare**")
           for d in r["dependente"]] or ["- niciuna declarată în livrabile"]
-    L += ["", "## Scanerul de secrete", "- " + (", ".join(r["secrete"]) + ": arată a secret" if r["secrete"] else "nimic găsit")]
+    L += ["", "## Scanerul de secrete", "- " + (_md(", ".join(r["secrete"])) + ": arată a secret" if r["secrete"] else "nimic găsit")]
     L += ["", "## Semnale GDPR (euristic, local; nimic nu a fost trimis în afară)"]
-    L += [f"- {d['fisier']}: {d['fel']} `{d['valoare']}`" for d in r["gdpr"]] or ["- niciunul"]
+    L += [f"- {_md(d['fisier'])}, linia {d['linie']}: {d['fel']} `{_md(d['valoare'])}` (mascat)" for d in r["gdpr"]] or ["- niciunul"]
     L += ["", "## Declarație de conținut generat de AI", DECLARATIE, "", "## Acceptare umană"]
     s = r["semnatura"]
+    if r.get("eroare_semnaturi"):
+        L.append(f"- **Eroare în semnaturi.json**: {_md(r['eroare_semnaturi'])}")
     if not s:
         L.append("- **Nesemnat.** Acceptarea: `graf.py semneaza <graf.yaml> \"<nume sau rol>\"`.")
     else:
-        L.append(f"- Semnat de **{s['cine']}** la {s['cand']}, pentru {len(s['hashuri'])} fișiere.")
-        L.append("- Semnătura acoperă livrabilele de acum." if s["valabila"] else
-                 f"- **Semnătura nu acoperă livrabilele de acum**: {', '.join(s['neacoperite'])} (schimbate după semnătură).")
+        L.append(f"- Semnat de **{_md(s['cine'])}** ({_md(s['utilizator'])}) la {s['cand']}, pentru {len(s['hashuri'])} fișiere.")
+        L.append("- Semnătura e valabilă și acoperă livrabilele de acum." if s["valabila"] else
+                 f"- **Semnătura nu e valabilă**: {_md('; '.join(s['motive']))}"
+                 + (f" ({_md(', '.join(s['neacoperite']))})" if s["neacoperite"] else "") + ".")
         L.append("- Responsabilitatea pentru livrare rămâne a omului care semnează.")
     return "\n".join(L) + "\n"
 
@@ -545,29 +674,52 @@ def cli(cmd, a, g):
         return 0 if x["complet"] else 1
     if cmd == "semneaza":
         cine = a[1].strip()
-        if not cine:
-            return "semneaza: lipsește numele sau rolul celui care acceptă"
+        eroare = _cine_invalid(cine)
+        if eroare:
+            print(f"semneaza: {eroare}", file=sys.stderr)
+            return 2
         if not R.stare.get("final"):  # alt proces ar scrie în același jurnal: lanțul de hash-uri s-ar rupe
             return "semneaza: rularea nu s-a încheiat (lipsește `final` în stare.json); semnează după final"
+        try:
+            vechi = semnaturi(R)
+        except SemnaturiStricate as e:
+            print(f"semneaza: {e}", file=sys.stderr)
+            return 2
+        try:
+            cheie = _cheie(creeaza=True)
+        except OSError as e:
+            cheie = None
+            print(f"semneaza: cheia nu se poate crea ({e})", file=sys.stderr)
+        if cheie is None:
+            print(f"semneaza: lipsește o cheie utilizabilă la {_cale_cheie()}", file=sys.stderr)
+            return 2
         x = scrie_audit(R)
         r = construieste_responsabilitate(R, x)
-        sem = semnaturi(R) + [{"cine": cine, "cand": g.acum(), "audit_complet": x["complet"],
-                               "hashuri": {l["fisier"]: l["sha256"] for l in r["livrabile"]}}]
+        intrare = {"cine": cine, "cand": g.acum(), "utilizator": getpass.getuser(), "audit_complet": x["complet"],
+                   "hashuri": {l["fisier"]: l["sha256"] for l in r["livrabile"]},
+                   "jurnal": g.capat_jurnal(R.gd / "log" / "evenimente.jsonl")["h"],
+                   "audit_sha": sha256(R.gd / "audit.json")}
+        sem = vechi + [{**intrare, "hmac": _hmac(cheie, intrare)}]
         (R.gd / "semnaturi.json").write_text(json.dumps(sem, indent=1, ensure_ascii=False), encoding="utf-8")
         # semnătura stă în semnaturi.json, nu în jurnal: alt proces nu are voie să scrie în lanțul rulării
         scrie_responsabilitate(R, x)
         print(f"semnat de {cine}: {len(sem[-1]['hashuri'])} fișiere; {g.cale(R.gd / 'responsabilitate.md')}")
         if not x["complet"]:
-            print("ATENȚIE: auditul e incomplet; semnătura nu face livrarea valabilă până nu e complet.")
+            print("ATENȚIE: auditul e incomplet; semnătura nu face livrarea valabilă, nici după ce auditul se completează.")
+        if not sem[-1]["hashuri"]:
+            print("ATENȚIE: nu există livrabile aprobate; o semnătură pe zero livrabile nu e valabilă.")
         return 0
     x = scrie_audit(R)
     r = scrie_responsabilitate(R, x)
     s = r["semnatura"]
     motive = ([] if x["complet"] else ["auditul e incomplet: " + "; ".join(x["probleme"][:10])])
-    if not s:
+    if r["eroare_semnaturi"]:
+        motive.append(r["eroare_semnaturi"])
+    elif not s:
         motive.append("nesemnat: `graf.py semneaza <graf.yaml> \"<nume sau rol>\"`")
     elif not s["valabila"]:
-        motive.append(f"semnătura lui {s['cine']} nu acoperă: {', '.join(s['neacoperite'])}")
+        motive.append(f"semnătura lui {s['cine']} nu e valabilă: " + "; ".join(s["motive"])
+                      + (f" ({', '.join(s['neacoperite'])})" if s["neacoperite"] else ""))
     print(f"responsabilitate: {g.cale(R.gd / 'responsabilitate.md')}")
     for m in motive:
         print(f"- {m}")

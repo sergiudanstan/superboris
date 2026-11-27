@@ -457,7 +457,7 @@ def test_proprietatile_sterse_de_builder_sunt_restaurate_nu_rescrise(m, monkeypa
     assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
 
 
-def test_fara_proprietati_formal_nu_trece_drept_dovada_si_nu_recheama_verificatorul(m, monkeypatch):
+def test_fara_proprietati_formal_nu_trece_drept_dovada_si_recheama_verificatorul(m, monkeypatch):
     fara_unelte(monkeypatch)
     m.fals.builderi["calc"] = builder_calc(CALC_BUN)
 
@@ -470,7 +470,9 @@ def test_fara_proprietati_formal_nu_trece_drept_dovada_si_nu_recheama_verificato
     m.fals.critici["calc"] = ["MODIFICARI\n- încă o dată\n"]
     m.scrie([NOD_CALC], formal=True)
     assert m.run() == 0
-    assert len([p for p in m.fals.prompturi if p[1] == "formal"]) == 1   # înainte: câte un verificator pe iterație
+    # fără proprietăți `formal_scris` nu se loghează: verificatorul e chemat din nou, ca builderul să nu le scrie el
+    assert len([p for p in m.fals.prompturi if p[1] == "formal"]) == 2
+    assert not m.ev("formal_scris", nod="calc")
     assert not m.ev("formal_trecut", nod="calc") and m.ev("formal_fara_proprietati", nod="calc")
     resp = json.loads((m.gd / "responsabilitate.json").read_text(encoding="utf-8"))
     dovezi = [d for x in resp["livrabile"] if x["nod"] == "calc" for d in x["dovezi"]]
@@ -547,3 +549,177 @@ def test_un_nod_sters_si_readaugat_sau_cu_contract_nou_dezgheata_proprietatile(m
 def test_flagurile_care_schimba_comportamentul_se_muta():
     desc = [d for _, d, _ in vf().mutatii_python("import subprocess\ndef f(c):\n    return subprocess.run(c, check=True)\n")]
     assert "`True` → `False`" in desc
+
+
+def test_proprietatile_nu_vad_secretele_din_mediul_utilizatorului(m, monkeypatch, capsys):
+    fara_unelte(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-SECRET123")
+    monkeypatch.setenv("CEVA_TOKEN", "tok-SECRET456")
+    monkeypatch.setenv("GH_ENTERPRISE_URL", "gh-SECRET789")
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+
+    def dp(ctx):
+        formalist(ctx)
+        if ctx.fel == "formal":     # proprietate scrisă de agent care încearcă să citească secrete și le tipărește
+            (ctx.gd / "formal" / ctx.nod / "test_prop_env.py").write_text(
+                "import os\nprint('K=', os.environ.get('ANTHROPIC_API_KEY'), os.environ.get('CEVA_TOKEN'), "
+                "os.environ.get('GH_ENTERPRISE_URL'), 'PATH=', bool(os.environ.get('PATH')))\nassert False\n",
+                encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.scrie([NOD_CALC], formal=True)
+    m.run()
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    iesire = capsys.readouterr().out
+    assert "K= None None None PATH= True" in iesire
+    assert "SECRET" not in iesire
+    assert vf().mediu_curat({"MY_PASSWORD": "x", "HOME": "/h", "LC_ALL": "C", "AWS_REGION": "r", "OPENAI_X": "1",
+                             "Path": "p", "PYTHONUTF8": "1", "XAI_KEY": "1"}) == {
+        "HOME": "/h", "LC_ALL": "C", "Path": "p", "PYTHONUTF8": "1"}
+
+
+def test_o_proprietate_noua_adaugata_de_builder_dupa_inghetare_e_stearsa(m, monkeypatch, capsys):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formalist
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    nou = m.gd / "formal" / "calc" / "test_prop_nou.py"
+    nou.write_text("print('prea ușor')\n", encoding="utf-8")    # builderul adaugă o proprietate după înghețare
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "test_prop_nou.py" in capsys.readouterr().out         # mesajul spune ce a fost atins
+    assert not nou.exists()                                       # proprietatea nouă a fost ștearsă
+
+
+def _formal_cu(m, monkeypatch, prop, cod=CALC_BUN):
+    """Rulează nodul cu proprietatea `prop` scrisă de verificator; întoarce ieșirea comenzii `formal` și exit-ul."""
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(cod)
+
+    def dp(ctx):
+        if ctx.fel == "formal":
+            d = ctx.gd / "formal" / ctx.nod
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "proprietati.md").write_text("- absolut(x) >= 0\n", encoding="utf-8")
+            (d / "test_prop_absolut.py").write_text(prop, encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.scrie([dict(NOD_CALC, max_iter=1)], formal=True)
+    m.run()
+
+
+def test_o_proprietate_in_stil_pytest_care_pica_nu_trece(m, monkeypatch, capsys):
+    _formal_cu(m, monkeypatch, "from calc import absolut\n\ndef test_x():\n    assert absolut(-1) == -1\n")
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "assert" in capsys.readouterr().out.lower()
+
+
+def test_o_proprietate_in_stil_pytest_care_trece_trece(m, monkeypatch, capsys):
+    _formal_cu(m, monkeypatch, "from calc import absolut\n\ndef test_x():\n    assert absolut(-1) == 1\n")
+    assert m.cli("formal", m.gfile, "calc") == 0
+
+
+@pytest.mark.parametrize("iesire", ["import os\nos._exit(0)\n", "import sys\nsys.exit(0)\n",
+                                    "raise SystemExit(0)\n"])
+def test_codul_care_iese_cu_0_la_import_nu_trece_proprietatea(m, monkeypatch, capsys, iesire):
+    _formal_cu(m, monkeypatch, PROP, cod=CALC_GRESIT + iesire)
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "au picat" in capsys.readouterr().out
+
+
+def test_o_proprietate_goala_e_respinsa(m, monkeypatch, capsys):
+    _formal_cu(m, monkeypatch, "from calc import absolut\nprint('ok')\n")
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "goal" in capsys.readouterr().out.lower()
+
+
+def test_builderul_nu_isi_scrie_proprietatile_cand_verificatorul_a_scris_doar_md(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+
+    def dp(ctx):
+        d = ctx.gd / "formal" / "calc"
+        if ctx.fel == "formal":
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "proprietati.md").write_text("- absolut(x) >= 0\n", encoding="utf-8")
+        elif ctx.fel == "builder" and ctx.nr >= 2:      # a doua iterație: builderul își scrie o „proprietate”
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "test_prop_mea.py").write_text("assert True\n", encoding="utf-8")
+    m.fals.dupa_prompt = dp
+    m.fals.critici["calc"] = ["MODIFICARI\n- încă o dată\n"]
+    m.scrie([NOD_CALC], formal=True)
+    m.run()
+    assert not m.ev("formal_scris", nod="calc") and not m.ev("formal_trecut", nod="calc")
+    assert not (m.gd / "formal" / "calc" / ".inghetat").exists()
+
+
+def _legatura(link, tinta):
+    try:
+        link.symlink_to(tinta)
+    except OSError:
+        pytest.skip("legăturile simbolice cer privilegii pe această mașină")
+
+
+def test_o_proprietate_inlocuita_cu_o_legatura_simbolica_e_restaurata(m, monkeypatch, capsys, tmp_path):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formalist
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    f = m.gd / "formal" / "calc" / "test_prop_absolut.py"
+    afara = tmp_path / "afara.py"
+    afara.write_text(PROP, encoding="utf-8")      # aceiași octeți: comparația pe conținut nu o vede
+    f.unlink()
+    _legatura(f, afara)
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "test_prop_absolut.py" in capsys.readouterr().out
+    assert not f.is_symlink() and f.read_text(encoding="utf-8") == PROP
+
+
+def test_o_legatura_simbolica_in_copia_inghetata_e_copie_schimbata(m, monkeypatch, capsys, tmp_path):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formalist
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    c = m.gd / "formal" / "calc" / ".inghetat" / "test_prop_absolut.py"
+    afara = tmp_path / "afara.py"
+    afara.write_text(PROP, encoding="utf-8")
+    c.unlink()
+    _legatura(c, afara)
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "copia înghețată" in capsys.readouterr().out.lower()
+
+
+def test_un_fisier_in_plus_in_copia_inghetata_e_copie_schimbata(m, monkeypatch, capsys):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formalist
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    (m.gd / "formal" / "calc" / ".inghetat" / "test_prop_extra.py").write_text("print(1)\n", encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "copia înghețată" in capsys.readouterr().out.lower()
+
+
+def test_mutantii_nu_ating_fisierele_care_nu_sunt_cod(tmp_path):
+    (tmp_path / "README.md").write_text("a + b == c if x < y else True\n", encoding="utf-8")
+    (tmp_path / "note.txt").write_text("1 + 2 and 3\n", encoding="utf-8")
+    assert vf().genereaza(tmp_path, ["README.md", "note.txt"], 40) == []
+
+
+def test_un_director_parinte_legatura_simbolica_nu_se_muta(m):
+    (m.dir / "real").mkdir()
+    (m.dir / "real" / "calc.py").write_text(COD, encoding="utf-8")
+    _legatura(m.dir / "leg", m.dir / "real")           # rezolvă în interiorul folderului, deci trece de primul filtru
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie([NODURI_TESTE[0], {**NODURI_TESTE[1], "mutanti": {"fisiere": ["leg/calc.py"]}}])
+    R = graf.Rulare(m.gfile, reia=False)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["fisiere"] == [] and r["total"] == 0

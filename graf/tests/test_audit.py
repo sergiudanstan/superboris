@@ -4,8 +4,17 @@ dependență cu licență necunoscută, un e-mail personal într-o ieșire, o se
 import hashlib
 import importlib
 import json
+import stat
+
+import pytest
 
 A = {"id": "a", "tip": "mecanic", "brief": "scrie a.txt", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+
+
+@pytest.fixture(autouse=True)
+def _cheie_semnatura(tmp_path, monkeypatch):
+    """Cheia semnăturii stă în afara rulării; testele o țin într-un fișier temporar, nu în ~/.claude."""
+    monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(tmp_path / "cheie" / "semnatura.key"))
 
 
 def sha(f):
@@ -130,7 +139,8 @@ def test_responsabilitatea_semnaleaza_licenta_necunoscuta_si_datele_personale(m)
     assert dep["pachet-inexistent-zzz"]["licenta"] is None and dep["pachet-inexistent-zzz"]["semnalat"]
     assert dep["pyyaml"]["licenta"] and not dep["pyyaml"]["semnalat"]
     gdpr = r["gdpr"]
-    assert any(g["fisier"] == "date.txt" and g["fel"] == "e-mail" and "ion.popescu@gmail.com" in g["valoare"] for g in gdpr)
+    assert any(g["fisier"] == "date.txt" and g["fel"] == "e-mail" and g["valoare"] == "io" + "*" * 17 + "om"
+               for g in gdpr)
     assert any(g["fel"] == "telefon" for g in gdpr)
     assert not any("example.com" in g["valoare"] for g in gdpr)
     assert r["secrete"] == []
@@ -144,7 +154,7 @@ def test_un_cnp_valid_e_semnalat_unul_invalid_nu(m):
     m.scrie([{"id": "d", "tip": "mecanic", "brief": "d", "iesiri": ["d.txt"], "verificare": "test -f d.txt"}])
     assert m.run() == 0
     cnp = [g["valoare"] for g in resp_json(m)["gdpr"] if g["fel"] == "CNP"]
-    assert cnp == ["1800101221144"]
+    assert cnp == ["18*********44"]                                      # doar forma mascată; CNP-ul invalid lipsește
 
 
 def test_semnatura_umana_acopera_hashurile_acceptate(m, capsys):
@@ -343,3 +353,171 @@ def test_codul_de_iesire_al_portii_nu_se_ia_din_textul_comenzii(m):
     m.scrie([dict(A, verificare="test -f a.txt || (exit 1)")])
     assert m.run() == 0
     assert [e["exit"] for e in m.ev("poarta", nod="a")] == [0]          # înainte: 1, luat din comandă
+
+
+# ---------- revizia a treia a PR #45: semnătura, date personale, markdown, mutanți ----------
+def _semnaturi(m):
+    return json.loads((m.gd / "semnaturi.json").read_text(encoding="utf-8"))
+
+
+def _scrie_semnaturi(m, sem):
+    (m.gd / "semnaturi.json").write_text(json.dumps(sem), encoding="utf-8")
+
+
+def _refa_lant(m, ev):
+    """Jurnalul rescris din `ev`, cu lanțul de hash-uri refăcut (ca de un agent care falsifică jurnalul)."""
+    import graf
+    randuri, prev = [], graf.ZERO
+    for e in ev:
+        e["prev"] = prev
+        randuri.append(json.dumps(e, ensure_ascii=False))
+        prev = graf.hash_rand(randuri[-1])
+    (m.gd / "log" / "evenimente.jsonl").write_text("".join(r + "\n" for r in randuri), encoding="utf-8")
+    st = m.stare()
+    st.pop("jurnal", None)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+
+
+def _jurnal(m):
+    return [json.loads(l) for l in (m.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_o_semnatura_scrisa_de_un_agent_in_folderul_rularii_nu_e_valabila(m):
+    m.scrie([A])
+    assert m.run() == 0
+    _scrie_semnaturi(m, [{"cine": "Cineva Important", "cand": "2026-11-27T10:00:00",
+                          "audit_complet": True, "hashuri": {"a.txt": sha(m.dir / "a.txt")}}])
+    assert m.cli("responsabilitate", m.gfile) != 0                       # înainte: 0, semnătura falsă era acceptată
+
+
+def test_semnatura_cu_hmac_stricat_pe_audit_complet_nu_e_valabila(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    assert m.cli("responsabilitate", m.gfile) == 0
+    sem = _semnaturi(m)
+    sem[-1]["cine"] = "Altcineva"                                        # câmp acoperit de HMAC
+    _scrie_semnaturi(m, sem)
+    assert audit_json(m)["complet"] is True
+    assert m.cli("responsabilitate", m.gfile) != 0
+    assert resp_json(m)["semnatura"]["valabila"] is False
+
+
+def test_cheia_e_in_afara_rularii_cu_permisiuni_0600_si_semnatura_poarta_utilizatorul(m):
+    import getpass, os
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    cheie = os.environ["SUPERBORIS_CHEIE_SEMNATURA"]
+    assert os.path.getsize(cheie) == 32 and stat.S_IMODE(os.stat(cheie).st_mode) == 0o600
+    assert not os.path.abspath(cheie).startswith(str(m.dir))
+    s = _semnaturi(m)[-1]
+    assert s["utilizator"] == getpass.getuser() and len(s["hmac"]) == 64 and s["audit_sha"] and s["jurnal"]
+
+
+@pytest.mark.parametrize("cine", ["Dan\nAlt rand", "Dan\rx", "Dan `x`", "Dan | x", "# Titlu", "x" * 81])
+def test_numele_semnatarului_cu_caractere_periculoase_e_refuzat(m, cine):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, cine) == 2
+    assert not (m.gd / "semnaturi.json").exists()
+
+
+def test_semnaturi_json_stricat_nu_e_lista_goala(m):
+    m.scrie([A])
+    assert m.run() == 0
+    for stricat in ("{nu e json", json.dumps([{"cine": "Dan"}])):
+        (m.gd / "semnaturi.json").write_text(stricat, encoding="utf-8")
+        assert m.cli("semneaza", m.gfile, "Dan") != 0                    # înainte: suprascria cu lista nouă
+        assert (m.gd / "semnaturi.json").read_text(encoding="utf-8") == stricat
+        assert m.cli("responsabilitate", m.gfile) != 0
+
+
+def test_semnatura_pe_un_jurnal_care_nu_mai_contine_hashul_ancorat_nu_e_valabila(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    ev = _jurnal(m)
+    ev[-1]["nota"] = "rescris după semnătură"                           # ultimul rând (cel ancorat) se schimbă
+    _refa_lant(m, ev)
+    assert m.cli("responsabilitate", m.gfile) != 0
+    s = resp_json(m)["semnatura"]
+    assert s["valabila"] is False and any("jurnal" in x for x in s["motive"])
+
+
+def test_semnatura_data_pe_un_audit_incomplet_ramane_nevalabila(m):
+    m.scrie([A])
+    assert m.run() == 0
+    (m.dir / "a.txt").write_text("schimbat\n", encoding="utf-8")        # auditul devine incomplet
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    s = resp_json(m)["semnatura"]
+    assert s["valabila"] is False and any("incomplet" in x for x in s["motive"])
+    assert _semnaturi(m)[-1]["audit_complet"] is False
+
+
+def test_o_semnatura_pe_zero_livrabile_nu_e_valabila(m):
+    m.scrie([{"id": "z", "tip": "mecanic", "brief": "nimic", "verificare": "true"}])
+    assert m.run() == 0
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    assert resp_json(m)["livrabile"] == []
+    assert m.cli("responsabilitate", m.gfile) != 0
+
+
+def test_datele_personale_apar_doar_mascate_cu_fisier_si_linie(m):
+    m.fals.builderi["d"] = lambda ctx: (ctx.dir / "d.txt").write_text(
+        "prima\nContact ion.popescu@gmail.com, tel 0722 123 456, CNP 1800101221144\n", encoding="utf-8") and None
+    m.scrie([{"id": "d", "tip": "mecanic", "brief": "d", "iesiri": ["d.txt"], "verificare": "test -f d.txt"}])
+    assert m.run() == 0
+    gdpr = resp_json(m)["gdpr"]
+    assert gdpr and all(g["fisier"] == "d.txt" and g["linie"] == 2 for g in gdpr)
+    brut = (m.gd / "responsabilitate.json").read_text(encoding="utf-8") + (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
+    for valoare in ("ion.popescu@gmail.com", "0722 123 456", "1800101221144"):
+        assert valoare not in brut
+    assert {g["valoare"] for g in gdpr if g["fel"] == "CNP"} == {"18*********44"}
+
+
+def test_textul_din_jurnal_e_neutralizat_pentru_markdown(m):
+    m.scrie([A])
+    assert m.run() == 0
+    m.R.log("a", "predare", agent="slab", motiv="x\n# Titlu fals `cod`")
+    m.R.log("a", "meta_plan", diff="-vechi\n+```\n# alt titlu")
+    importlib.import_module("audit").scrie_audit(m.R)
+    md = (m.gd / "audit.md").read_text(encoding="utf-8")
+    linii = md.splitlines()
+    assert "# Titlu fals" in md and not any(l.startswith("# Titlu") for l in linii)
+    assert "`cod`" not in md.replace("\\`", "")
+    assert not any(l.startswith("+```") for l in linii)                   # fence-ul din diff nu se mai închide
+
+
+def test_granita_de_audit_lipsa_cu_noduri_aprobate_e_avertizata_in_audit(m):
+    m.scrie([A])
+    assert m.run() == 0
+    _jurnal_vechi(m)
+    a = importlib.import_module("audit").construieste(m.R.__class__(m.gfile, resume=True, descopera=False, reia=False))
+    assert any("granița de audit lipsește" in x for x in a["avertismente"])
+    importlib.import_module("audit").scrie_audit(m.R)
+    assert "granița de audit lipsește" in (m.gd / "audit.md").read_text(encoding="utf-8")
+
+
+def test_nod_aprobat_cu_poarta_picata_face_auditul_incomplet(m):          # M1
+    m.scrie([A])
+    assert m.run() == 0
+    ev = _jurnal(m)
+    for e in ev:
+        if e["ev"] == "poarta":
+            e["ok"] = False
+    _refa_lant(m, ev)
+    a = importlib.import_module("audit").construieste(m.R.__class__(m.gfile, resume=True, descopera=False, reia=False))
+    assert a["complet"] is False and any("poartă trecută" in p for p in a["probleme"])
+
+
+def test_aprobat_fara_hashurile_iesirilor_e_semnalat_in_lipsa(m):         # M7
+    m.scrie([A])
+    assert m.run() == 0
+    ev = _jurnal(m)
+    for e in ev:
+        if e["ev"] == "aprobat":
+            e.pop("iesiri", None)
+    _refa_lant(m, ev)
+    a = importlib.import_module("audit").construieste(m.R.__class__(m.gfile, resume=True, descopera=False, reia=False))
+    assert "hash-ul ieșirilor la aprobare" in a["noduri"]["a"]["lipsa"] and a["complet"] is False
