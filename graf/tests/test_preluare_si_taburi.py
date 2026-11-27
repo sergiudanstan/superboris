@@ -76,7 +76,7 @@ def test_peste_doza_regulile_meta_asteapta_in_reguli_propuse(m, monkeypatch):
     assert m.ev("regula_amanata", rol="builder")
     R.retro()
     retro = (m.gd / "retro.md").read_text(encoding="utf-8")
-    assert "Reguli scrise de Meta-Agent" in retro and "1 amânate peste doza de 2" in retro
+    assert "Reguli scrise de Meta-Agent" in retro and "1 propuse (doza de reguli scrise direct: 2" in retro
 
 
 # ---------- lista de verificare a criticului (cerințele descompuse în întrebări, refolosite între iterații) ----------
