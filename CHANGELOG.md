@@ -47,6 +47,33 @@ Four guards from an external review of the method (security, privacy, human cont
   not the builder's; the rejection message asks to delete only new files and to restore existing ones
   (`git checkout -- <f>` in a git folder), and a tracked file identical to HEAD no longer counts; the `izolat` mark
   is cleared when a node restarts in the shared folder.
+- Merge with 0.2.35: files written by the empty-output check before the builder no longer count as the builder's
+  under `iesiri_stricte`.
+
+### Added (formal verification)
+- `graf/lean/`: Lean 4 models (core only, no Mathlib) of `verificare_obligatorie`, `iesiri_stricte`, the Meta
+  approval guard and the CNP/IBAN detector, with theorems proved without `sorry`/`admit`/custom axioms
+  (non-escalation of Meta changes over any sequence of interventions, no wrong-node rejection in the shared folder,
+  verification artefacts never blamed on the builder, IBAN single-digit and adjacent-transposition detection, exact
+  CNP check-digit blind spots, CNP false-positive density ≈ 0.18 %). Generators write test vectors to
+  `graf/lean/vectori/` (≤ 250 KB each); `graf/tests/test_lean_{date,meta,graf}.py` require `graf.py` to give the
+  model's verdict on every case, offline; `graf/tests/test_lean.py` rejects holes and, with `SUPERBORIS_LEAN=1`,
+  rebuilds the project and compares the committed vectors.
+
+### Fixed (found by the Lean models and the second independent review of PR #50)
+- `iesiri_stricte`: `final` left over when a node restarts (a running node looked finished); `start` kept to the
+  second (a file written just before the node started was blamed on it); artefacts of a failed verification; the
+  20-file cap applied before the git filter; a stray file committed by the builder passed as „restored” (now compared
+  with the commit at node start); a builder file rewritten by the verification command passed as an artefact.
+- Meta guard: authorised agents are a set that only grows (an approval no longer drops agents and raises false
+  alarms); removing a `depinde_de` entry needs approval; `escaladare` needs approval only when the action re-enables
+  it; `aplica_meta` is atomic (`[reia b, sterge b]` used to leave the graph half-applied and hang the run), and
+  `null` where a list is expected is a clear `ValueError`; briefs added during the run (planner fragments, Meta
+  `adauga`/`imparte`/`reia`/`modifica`) are scanned for personal data.
+- Personal-data guard: IBAN in lower or mixed case is detected; check digits 02–98 and the per-country length from
+  the SWIFT IBAN Registry (Release 99, via Wikipedia, cross-checked with schwifty) are required, so hex identifiers no
+  longer match; text is normalised before matching (Unicode spaces and digits, invisible characters), phone numbers
+  with `.`/`-`/`/`, brackets or `(0)` and grouped CNPs are caught, email accepts IDN domains.
 
 ## [0.2.35] - 2026-11-27
 
