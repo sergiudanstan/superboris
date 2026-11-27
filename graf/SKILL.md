@@ -107,7 +107,7 @@ Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `
 | **Prompts** | briefuri generate din `templates/`. Fiecare agent își vede locul în graf și, dacă există, analiza. |
 | **Agents** | La fiecare pornire, modelele se descoperă cu `agy models`, din `~/.codex/models_cache.json` și din aliasurile claude. Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar. Vezi `graf.py modele`. |
 | **Loops** | builder → `verificare` (exit 0) → critici încrucișați → aprobat. Dacă verificarea sau criticii resping lucrarea, aceasta trece automat la **următorul model, mai puternic**, din lanț, cu feedbackul primit și pornind de la fișierele existente. Criticul următor vede ce au cerut criticii dinainte. |
-| **Graphs** | Nodurile independente rulează în paralel, în taburi separate, cel mult `max_taburi`, fiecare în copia lui a folderului (`rulare.izolare`). Agenții își pun întrebări între ei prin runner (`CATRE: <rol/agent>`). |
+| **Graphs** | Nodurile independente rulează în paralel, în taburi separate, cel mult `max_taburi`, în folderul rulării; cu `rulare.izolare: auto` (opt-in), fiecare în copia lui. Agenții își pun întrebări între ei prin runner (`CATRE: <rol/agent>`). |
 | **Agents That Build Agents** | Meta-Agentul adaptează graful și scrie reguli. Statisticile din `stare_agenti.json` coboară automat în lanț modelele respinse în peste 50% din cazuri pe un tip. La final, un critic de sistem judecă întregul rezultat. |
 
 ## Meta-Agentul: graful e dinamic, nu prestabilit

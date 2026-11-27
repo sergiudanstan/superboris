@@ -32,6 +32,8 @@ are reserved for the parallel branches `noduri-izolate` and `banca-evaluare`.
   under a file lock (between processes); a multi-line Meta rule is kept on one line.
 - `graf.py nota` writes `_graf/nota.json` instead of `stare.json`, which the runner rewrites from memory.
 - `bench compara`: one extra iteration is agent noise; a regression is more than one and over 25%.
+- The Meta rule proposal takes the file lock outside the run lock and survives a busy lock (`propunere_neinscrisa`);
+  the planner rule, the chain warning and SKILL.md no longer say isolation is the default.
 
 ### Fixed
 - A node approved and then stopped during the Meta step is no longer re-run on `resume` (seen live in

@@ -180,3 +180,18 @@ def test_reguli_propuse_si_runnerul_scriu_sub_acelasi_lacat_de_fisier(m, monkeyp
     R.regula_meta("critic", R2, "a")
     assert m.cli("reguli_propuse", m.gfile, "--respinge", "1") == 0
     assert vazut == ["reguli_propuse.md.lock", "reguli_propuse.md.lock"]
+
+
+def test_lacatul_ocupat_nu_tine_firele_runnerului_si_nu_arunca(m, monkeypatch):
+    """Revizia 5: lacătul pe fișier se lua sub self.lock (toate firele așteptau 10 s), iar TimeoutError nu era prins."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    vazut = {}
+
+    def ocupat(f, **kw):
+        vazut["sub_self_lock"] = R.lock._is_owned()                   # înainte: True (celelalte fire așteptau)
+        raise TimeoutError("ocupat")
+    monkeypatch.setattr(graf, "lacat_fisier", ocupat)
+    R.regula_meta("builder", R1, "a")                                 # înainte: TimeoutError necapturat
+    assert vazut == {"sub_self_lock": False}
+    assert m.ev("propunere_neinscrisa") and m.ev("regula_amanata")
