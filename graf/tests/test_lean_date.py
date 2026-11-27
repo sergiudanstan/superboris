@@ -11,7 +11,8 @@ Formatul JSON (versiune 3, compact):
    "etichete": ["valid", ...],                      # tabela de etichete, indexată de caz
    "cnp":  [[eticheta, "șir", valid], ...],         # valid: 1 sau 0
    "iban": [[eticheta, "șir", valid, detect], ...]} # valid, detect: 1, 0 sau -1 (necunoscut)
-- `cnp.valid`: șirul întreg e un CNP valid. Se compară cu `date_personale(șir)` (conține un CNP?) și, pe șirurile de 13 cifre
+- `cnp.valid`: șirul întreg e un CNP valid, simplu sau grupat (`cnpDetect`: 13 cifre, sau grupările `1 800101 221144` și
+  `1 80 01 01 22 114 4` cu același separator din ` `, `-`, `- `, ` -`, ` - `). Se compară cu `date_personale(șir)` (conține un CNP?) și, pe șirurile de 13 cifre
   ASCII cu prima cifră 1-9, și cu `cnp_valid(șir)`.
 - `iban.valid`: `iban_valid(șir)` (-1: șirul nu e alfanumeric ASCII, Python ar ridica ValueError).
 - `iban.detect`: `date_personale(șir)` conține un IBAN (-1: modelul nu spune nimic, de ex. regexul ar potrivi doar o parte).
@@ -42,7 +43,12 @@ def test_format_si_acoperire():
     assert sum(d == 1 for *_, d in IBAN) >= 100 and sum(d == 0 for *_, d in IBAN) >= 100
     e_cnp = {t for t, *_ in CNP}
     assert {"valid", "control", "control_r", "luna", "feb29", "zi_margine", "judet", "prima_0", "forma", "subst",
-            "subst_coliziune"} <= e_cnp
+            "subst_coliziune", "grupat", "grupat_control", "grupat_luna",
+            "grupat_judet", "grupat_separatori_diferiti", "grupat_dublu_spatiu", "grupat_neuzual",
+            "grupat_sep_neprevazut"} <= e_cnp
+    # CNP cu separatori: 2 grupări x 5 separatori x 8 CNP-uri valide, toate prinse; formele nevalide sau neuzuale, niciuna
+    assert sum(v for t, _, v in CNP if t == "grupat") == 80
+    assert not any(v for t, _, v in CNP if t.startswith("grupat_"))
     assert any(t == "subst_coliziune" and v for t, _, v in CNP)  # coliziunea 1 <-> 10 chiar scapă
     # fiecare județ de la 00 la 99 și 29 februarie la toate primele cifre
     assert len([1 for t, *_ in CNP if t == "judet"]) == 100

@@ -578,9 +578,21 @@ DP_CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
 # litere mari sau mici (IGNORECASE cu ASCII: fără „ſ”/„K” Unicode); cifre și \b tot ASCII
 DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE | re.ASCII)
 # nu se potrivește forma SSH `user@host:cale` (după domeniu urmează `:` lipit de o cale) și nici un TLD lipit de alte caractere
-DP_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])(?!:[\w~/.])")
+DP_EMAIL = re.compile(r"(?:[^\W_]|[._%+-])+@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)*\.[^\W\d_]{2,}(?![\w-])(?!:[\w~/.])")
 # nu se potrivește nici cu cifre după număr, nici cu un separator urmat de cifră (restul unei date sau al unui număr mai lung)
-DP_TEL = re.compile(r"(?<![\w+.-])(?:(?:\+|00)40[ .-]?|0)[2378](?:[ .-]?\d){8}(?!\d)(?![./-]\d)")
+# prefix: 0, +40 / 0040, cu `(` în jurul prefixului național sau `(0)` după +40; separatori ` .-/` și `)` între cifre;
+# după număr: nu cifră, nu `.cifră`, iar `-`/`/` + cifră doar dacă urmează un interior/variantă de 1-3 cifre
+# (`0722123456/7`) sau un al doilea număr (`0722123456-0733123456`), nu un an sau o dată (`0722123456/2026`)
+DP_TEL = re.compile(
+    r"(?<![\w+.-])(?:(?:\+|00)40[ .\-/]?(?:\(0\)[ .\-/]?)?|\(?0)[2378](?:[ .\-/]?\)?[ .\-/]?\d){8}"
+    r"(?!\d)(?!\.\d)(?![-/](?!(?:\d{1,3}(?!\d|[./-]\d)|0[2378]\d{8}(?!\d)))\d)")
+# sfârșitul unui prefix de telefon (07xx, 02x, +40 …) chiar înaintea unui „an” de două cifre: `0722.12.34.56` nu e o dată
+DP_PREFIX_TEL = re.compile(r"(?:(?:\+|00)40[ .\-/]?(?:\(0\)[ .\-/]?)?|\(?0)\(?[2378]\d{1,2}\)?[ .\-/]?$")
+# CNP cu separatori, cu grupările uzuale S AALLZZ JJNNNC și S AA LL ZZ JJ NNN C; același separator peste tot
+# (` `, `-`, `- `, ` -`, ` - `)
+DP_CNP_GRUPAT = (
+    re.compile(r"(?<!\d)([1-9])( - |- | -|-| )(\d{6})\2(\d{6})(?!\d)"),
+    re.compile(r"(?<!\d)([1-9])( - |- | -|-| )(\d{2})\2(\d{2})\2(\d{2})\2(\d{2})\2(\d{3})\2(\d)(?!\d)"))
 # o dată (zz.ll.aaaa, zz/ll/aaaa, zz-ll-aaaa) nu e telefon: se șterge din text înainte de căutarea telefoanelor
 DP_DATA = re.compile(r"(?<!\d)\d{1,2}([./-])\d{1,2}\1\d{2,4}(?!\d)")
 # județe în CNP: 01-46 (județe, București = 40, sectoarele 1-6 = 41-46), 47-48 (sectoarele 7-8, vechi), 51 Călărași, 52 Giurgiu
@@ -632,16 +644,52 @@ def email_valid(e):
     """Exclude `git@gazdă` (contul comun al gazdelor git, nu o persoană) și domeniile fără nicio etichetă cu litere
     înaintea TLD-ului (`foo@2.0.beta` e o versiune)."""
     local, domeniu = e.rsplit("@", 1)
-    return local.lower() != "git" and any(re.search(r"[A-Za-z]", e_) for e_ in domeniu.split(".")[:-1])
+    return local.lower() != "git" and any(re.search(r"[^\W\d_]", e_) for e_ in domeniu.split(".")[:-1])
+
+
+def _dp_normal(text):
+    """Forma pe care caută detectorul (textul trimis agenților rămâne neatins): spațiile Unicode (NBSP, NNBSP, thin
+    space …) devin spațiu, cifrele Unicode (lățime completă, arabo-indice …) cifre ASCII, cratimele Unicode `-`,
+    iar caracterele invizibile (soft hyphen, ZWSP, ZWJ …) dispar."""
+    if text.isascii():
+        return text
+    ies = []
+    for ch in text:
+        cat = unicodedata.category(ch) if not ch.isascii() else ""
+        if cat == "Zs":
+            ies.append(" ")
+        elif cat == "Nd":
+            ies.append(str(unicodedata.digit(ch)))
+        elif cat == "Pd" or ch == "\u2212":
+            ies.append("-")
+        elif cat != "Cf":
+            ies.append(ch)
+    return "".join(ies)
+
+
+def _fara_date(text):
+    """Înlocuiește datele (zz.ll.aaaa) cu `#`, ca să nu fie luate drept telefon, dar NU când „data” cu an de două cifre
+    vine imediat după un prefix de telefon (`0722.12.34.56`, `0722-12-34-56`)."""
+    def inlocuieste(m):
+        if len(m[0].rsplit(m[1], 1)[1]) == 2 and DP_PREFIX_TEL.search(text, 0, m.start()):
+            return m[0]
+        return "#"
+    return DP_DATA.sub(inlocuieste, text)
 
 
 def date_personale(text):
-    """[(tip, valoare mascată)] pentru CNP valid (control, dată, județ), IBAN cu mod-97, email și telefon românesc.
-    Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
+    """[(tip, valoare mascată)] pentru CNP valid (control, dată, județ; și cu separatori), IBAN cu mod-97, email și
+    telefon românesc. Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
+    text = _dp_normal(text)
     gasite = []
     for m in DP_CNP.finditer(text):
         if cnp_valid(m[0]):
             gasite.append(("CNP", m[0]))
+    for rx in DP_CNP_GRUPAT:
+        for m in rx.finditer(text):
+            cifre = m[1] + "".join(m.groups()[2:])
+            if cnp_valid(cifre):
+                gasite.append(("CNP", cifre))
     for m in DP_IBAN.finditer(text):
         grupe = m[0].split(" ") if " " in m[0] else [m[0]]
         while grupe and not iban_valid("".join(grupe)):
@@ -649,7 +697,7 @@ def date_personale(text):
         if grupe:
             gasite.append(("IBAN", m[0]))
     gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text) if email_valid(m[0])]
-    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(DP_DATA.sub("#", text))]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(text))]
     return [(t, v[:2] + "…") for t, v in gasite]
 
 
