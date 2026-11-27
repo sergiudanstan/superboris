@@ -36,9 +36,9 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   environment, and Meta gets the node.
 
 ### Fixed (independent review of PR #48)
-- The error fingerprint normalises only digits that vary without meaning (clock times, durations, `file:line`,
-  `line N`, hex addresses): „3 failed, 7 passed” and „1 failed, 9 passed” were the same fingerprint, so a builder making
-  progress was stopped. An empty root no longer spreads `<DIR>` between every character.
+- The error fingerprint no longer treats a builder making progress as a repeated error („3 failed, 7 passed” and
+  „1 failed, 9 passed” were the same fingerprint); what is normalised was narrowed in later rounds, see below. An empty
+  root no longer spreads `<DIR>` between every character.
 - The vacuous-verification check runs before the protected-files snapshot: a verification that writes a protected file
   was blamed on the builder at its first attempt.
 - Second review round: decimals and `:N` are normalised only as durations with a unit and as `file.ext:line`, so
