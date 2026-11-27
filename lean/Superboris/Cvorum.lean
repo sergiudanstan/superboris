@@ -32,9 +32,6 @@ def decizie (deps : List Stare) : Option Nat → Decizie
     else if nrAprobate deps ≥ k then .porneste
     else .blocheaza
 
-/-- `deblocheaza` eliberează un nod blocat exact când dispecerul nu l-ar bloca la loc: aceeași funcție decide. -/
-def liber (deps : List Stare) (k : Option Nat) : Bool := decizie deps k != .blocheaza
-
 theorem nrAprobate_toate {deps : List Stare} (h : ∀ d ∈ deps, d = .aprobat) : nrAprobate deps = deps.length := by
   unfold nrAprobate
   rw [List.filter_eq_self.mpr]
@@ -161,11 +158,5 @@ theorem asteapta_doar_cu_dependente_in_lucru (deps : List Stare) (k : Option Nat
         have hfe : ¬ (d = .esuat ∨ d = .blocat) := fun hx =>
           hany (List.any_eq_true.mpr ⟨d, hd, by rcases hx with rfl | rfl <;> rfl⟩)
         cases d <;> simp_all [pending]
-
-/-- Consecvență prin construcție, nu o teoremă cu conținut: `liber` e definit din `decizie`. Garanția reală, că
-`deblocheaza` și dispecerul chiar folosesc aceeași funcție, o păzește testul pe sursă din tests/test_lean.py. -/
-theorem deblocare_consecventa (deps : List Stare) (k : Option Nat) :
-    liber deps k = true ↔ decizie deps k ≠ .blocheaza := by
-  simp [liber]
 
 end Superboris

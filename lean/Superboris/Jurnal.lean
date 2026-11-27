@@ -142,6 +142,13 @@ rândul `n` are hash-ul `h` (`zero` pentru `n = 0`). În cod, ancora se scrie la
 def lantAncorat (H : Rand α β → β) (zero : β) (n : Nat) (h : β) (l : List (Rand α β)) : Bool :=
   lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h
 
+/-- **O coadă tăiată sub ancoră e prinsă:** dacă jurnalul are mai puțin de `n` rânduri, verificarea cu ancoră pică
+(„coada a fost tăiată” în `verifica_lant`). -/
+theorem ancora_peste_lungime_respinsa (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat) (h : β)
+    (hn : l.length < n) : lantAncorat H zero n h l = false := by
+  have : decide (n ≤ l.length) = false := by simp; omega
+  simp [lantAncorat, this]
+
 /-- **Cu ancora, orice rând până la cel ancorat e prins**, inclusiv rândul ancorat însuși (care poate fi ultimul). -/
 theorem cu_ancora_modificare_prinsa (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat)
     (hn : n ≤ l.length) (hv : lantValid H zero l = true) (i : Nat) (hi : i < n) (r' : Rand α β)

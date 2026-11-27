@@ -6,9 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.2.36] - 2026-11-27
+## [0.2.38] - 2026-11-27
 
-Asked by the user: verify the runner's deterministic logic with Lean.
+Asked by the user: verify the runner's deterministic logic with Lean. 0.2.36 and 0.2.37 are taken by the parallel
+PRs #50 and #51.
 
 ### Added
 - `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. On any path `trece`
