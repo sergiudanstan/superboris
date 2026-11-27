@@ -114,9 +114,16 @@ Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un
 
 Cuvântul activează metoda doar scris ca atare. Între ghilimele, backtick-uri sau paranteze, într-o cale ori cu sufix (`superboris-ul`) e doar o mențiune, iar mesajele altor sesiuni sau ale subagenților nu-l declanșează.
 
+### În timpul rulării
+
+- **Taburi.** Fiecare agent lucrează în tabul lui din workspace-ul herdr curent, etichetat `<agent> · <nod>`; taburile de echipă (`echipa`) rămân deschise și primesc rând pe rând sarcini, iar tabul unui agent fără cotă se închide. Poți intra oricând într-un tab să vezi ce face agentul.
+- **Notificări.** herdr anunță, cu sunet, oprirea pentru aprobare (planul e în `_graf/graf_propus.md`) și sfârșitul rulării.
+- **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; runner-ul scrie ce face în `~/Downloads/<nume>/runner.out`, iar fiecare eveniment în `_graf/log/evenimente.jsonl`.
+- **Oprire și reluare.** Claude pornește runner-ul în fundal, fără să răspundă la Ctrl+C (altfel întreruperea unei ture l-ar opri). Se oprește cu `kill -TERM` pe procesul `graf.py run|resume`, apoi se reia cu `resume`: nodurile aprobate rămân aprobate, cele în lucru o iau de la capăt. `resume` înseamnă „aprob” doar după o oprire pentru aprobare.
+
 ## Planul: noduri și opțiuni
 
-Un nod, așa cum apare în `_graf/graf.yaml` (exemplul complet: [graf/templates/graf_exemplu.yaml](graf/templates/graf_exemplu.yaml)):
+Un plan mic, cu două noduri în serie, așa cum apare în `_graf/graf.yaml` (un exemplu mai mare, cu noduri paralele: [graf/templates/graf_exemplu.yaml](graf/templates/graf_exemplu.yaml)):
 
 ```yaml
 rulare:
@@ -155,6 +162,8 @@ noduri:
 | `protejat` | fișiere pe care builderul nu are voie să le schimbe (testele de acceptare); o atingere respinge iterația și se restaurează | — |
 | `resurse` | resurse comune (un GPU, o licență, un port) care serializează nodurile care le împart | — |
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește, după ce toate s-au încheiat | toate |
+
+Tipurile de nod aleg lanțul de agenți: `mecanic` pentru sarcini simple și deterministe (fișiere, conversii, comenzi), `cod` pentru programare, `continut` pentru texte, documente și prezentări, `judecata` pentru evaluări și decizii, iar `planner` pentru un nod care propune noduri noi în timpul rulării (un fragment de graf, validat de runner înainte să intre în plan).
 
 ### Opțiunile rulării (`rulare:`)
 
@@ -250,7 +259,7 @@ Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agen�
 
 ## Comenzi
 
-Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `python3 graf/scripts/graf.py`, pe un Python cu PyYAML). Claude le folosește singur; ele sunt utile și de mână.
+Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `python3 graf/scripts/graf.py`, pe un Python cu PyYAML). Claude le folosește singur; ele sunt utile și de mână. `run` și `resume` ies cu 0 când toate nodurile sunt aprobate, cu 2 când rămân noduri neaprobate și cu 3 când rularea așteaptă aprobarea planului.
 
 | Comandă | Ce face |
 |---|---|
