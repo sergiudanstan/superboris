@@ -35,6 +35,8 @@ deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs
   file version, not for every brief.
 - „Limitări” must name the lens as a whole word („riscurile” does not name `risc`); `graf.py analiza` turns exit 2
   into 0 only when the missing nodes are lenses.
+- Second review round: `deblocheaza` knows `cvorum` (a node blocked below its quorum is released once a rescheduled
+  dependency brings the quorum back); the analysis check's cache key includes the lens reports.
 
 ## [0.2.32] - 2026-11-27
 

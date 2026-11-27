@@ -2074,7 +2074,9 @@ class Rulare:
             return ""
         # o sinteză respinsă de verificare rămâne pe disc: briefurile nu trimit la ea, iar jurnalul spune o dată de ce
         with self.lock:
-            cheie = f.stat().st_mtime_ns
+            # verificarea depinde și de rapoartele lentilelor (`probleme_limitari`): cheia le cuprinde
+            cheie = tuple(x.stat().st_mtime_ns if x.exists() else 0
+                          for x in [f] + [f.parent / f"{l}.md" for l in LENTILE])
             if self.analiza_ok is None or self.analiza_ok[0] != cheie:
                 probleme = probleme_analiza(citeste_text(f), "sinteza") + probleme_limitari(f)
                 self.analiza_ok = (cheie, probleme)
@@ -3228,8 +3230,11 @@ class Rulare:
         while schimbat:
             schimbat = False
             for i, n in self.noduri.items():
-                if st[i]["status"] == "blocat" and not any(st[d]["status"] in ("esuat", "blocat")
-                                                           for d in n.get("depinde_de", [])):
+                deps = [st[d]["status"] for d in n.get("depinde_de", [])]
+                k = n.get("cvorum")  # cu cvorum: blocat rămâne doar cine are toate dependențele încheiate și sub k aprobate
+                liber = (any(d in PENDING for d in deps) or sum(d == "aprobat" for d in deps) >= k) if k is not None \
+                    else not any(d in ("esuat", "blocat") for d in deps)
+                if st[i]["status"] == "blocat" and liber:
                     self.trece(i, "asteapta")
                     schimbat = True
 

@@ -44,7 +44,7 @@ noduri: []
 
 Lentilele rulează în paralel, fiecare pe altă familie de model (lanțul `rutare.analiza` din `agenti.yaml`). Forma rapoartelor o verifică `graf.py verifica_analiza`.
 
-**După.** Exit 0 = `ANALIZA.md` e gata; sinteza pornește și cu 2 din 3 lentile (`cvorum`), iar atunci numește lentila lipsă la „## Limitări”, pe care Claude le spune utilizatorului. Exit 2 = analiza e incompletă: Claude citește ce există (`graf.py status _graf/analiza/graf.yaml`, rapoartele lentilelor) și fie o reia (`graf.py resume _graf/analiza/graf.yaml`), fie merge mai departe fără ea. Analiza e consultativă: nu blochează rularea.
+**După.** Exit 0 = `ANALIZA.md` e gata; sinteza pornește și cu 2 din 3 lentile (`cvorum`), iar atunci numește lentila lipsă la „## Limitări”, pe care Claude le spune utilizatorului. Exit 2 = analiza e incompletă: Claude citește ce există (`graf.py status _graf/analiza/graf.yaml`, rapoartele lentilelor) și fie o reia (`graf.py resume _graf/analiza/graf.yaml`), fie merge mai departe fără ea. Analiza e consultativă: nu blochează rularea. Un `ANALIZA.md` care nu trece verificarea (scris de mână, de o versiune veche, cu o lentilă lipsă nenumită) nu ajunge în briefuri: runner-ul tipărește și scrie în jurnal `analiza_omisa` cu problemele, iar Claude i le spune utilizatorului.
 1. Claude citește `ANALIZA.md` critic. El are memoria utilizatorului, analiștii nu: ce e greșit corectează în `_graf/analiza/decizii.md`.
 2. Întrebările deschise (Q1…): în modul cu aprobare, Claude îi pune utilizatorului doar pe cele al căror răspuns schimbă planul. Restul devin ipoteze. În `--auto` nu întreabă nimic.
 3. Răspunsurile, ipotezele adoptate și corecturile se scriu în `_graf/analiza/decizii.md`. Briefurile trimit la ambele fișiere.
