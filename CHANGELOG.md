@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.36] - 2026-11-27
+
+Asked by the user: verify the runner's deterministic logic with Lean.
+
+### Added
+- `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. A node never reaches
+  `aprobat` without passing through `ruleaza` on any path `trece` accepts; with `cvorum`, a node never starts while a
+  dependency is still pending, starts when all are approved, and is blocked only when the quorum can no longer be
+  reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes `verifica_lant`, any modified line but
+  the last breaks the chain, the last one is caught only with the anchor (a proven limit). Only the `propext` and
+  `Quot.sound` axioms; no `sorry`.
+- The model is tied to the code three ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
+  into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a differential test compares the Lean
+  model with `Rulare.trece` and `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; adding the
+  unsafe transition `asteapta → aprobat` to the table must break the transitions proof. The tests that need Lean are
+  skipped where `lake` is missing.
+
+### Changed
+- The dispatcher's decision for a waiting node is now one pure function, `decizie_dependente(deps, k)`, used both by the
+  dispatcher and by `deblocheaza` (same behaviour, one place to model).
+
 ## [0.2.35] - 2026-11-27
 
 Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive orchestration read by Claude

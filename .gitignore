@@ -26,3 +26,6 @@ node_modules/
 
 # istoricul băncii de evaluare (graf.py bench run), stare de rulare
 graf/bench/istoric.jsonl
+
+# Lean: artefactele lui lake
+lean/.lake/
