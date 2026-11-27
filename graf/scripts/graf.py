@@ -3121,7 +3121,7 @@ class Rulare:
                         raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
-                    if {"brief", "iesiri"} & set(campuri):  # cerințe noi: proprietățile formale vechi nu mai țin
+                    if {"brief", "iesiri", "cerinte"} & set(campuri):  # cerințe noi: proprietățile vechi nu mai țin
                         dezghetate.add(x)
                 elif act in ("adauga", "imparte"):
                     lista = a.get("noduri") or []
@@ -3139,6 +3139,8 @@ class Rulare:
                         tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
                         tot[x].update(campuri)
                         resetate.add(x)
+                        if {"brief", "iesiri", "cerinte"} & set(campuri):
+                            dezghetate.add(x)
                 elif act == "sterge":
                     if any(x in n.get("depinde_de", []) for i, n in tot.items() if i != x) or st.get(x, {}).get("status") \
                             in ("ruleaza", "aprobat"):
@@ -3321,6 +3323,7 @@ class Rulare:
         if not self.ws:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
+        self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`); `audit: 1` marchează versiunea
         # care scrie evenimentele auditului: ce e dinaintea ei nu se judecă după ele (revizia PR #45)

@@ -3,6 +3,7 @@ builderului și mutanți generați de runner pe ieșirile de cod. Fiecare test p
 o proprietate încălcată, teste slabe cu mutanți supraviețuitori, proprietăți relaxate după aprobare."""
 import importlib
 import shutil
+import sys
 
 import pytest
 
@@ -235,3 +236,134 @@ def test_o_actiune_meta_respinsa_nu_dezgheata_proprietatile(m):
         R.aplica_meta([{"actiune": "modifica", "nod": "calc", "brief": "alt brief"},
                        {"actiune": "modifica", "nod": "nu_exista", "brief": "x"}], "calc")
     assert (d / ".inghetat").exists()
+
+
+# ---------- revizia a doua a PR #45 ----------
+def test_calea_absoluta_in_forma_git_bash_sare_si_ea_mutantii(m):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    p = graf.cale(m.dir)
+    bash = "/" + p[0].lower() + p[2:] if p[1:2] == ":" else p     # /c/Users/... pe Windows, neschimbat în rest
+    m.scrie([NODURI_TESTE[0], dict(NODURI_TESTE[1], verificare=f"cd '{bash}' && python3 -B test_calc.py")])
+    R = graf.Rulare(m.gfile, reia=False)
+    assert vf().fara_mutanti(R, R.noduri["teste_calc"])
+
+
+def test_o_copie_esuata_a_unui_mutant_nu_doboara_nodul(m, monkeypatch):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_TESTE)
+    R = graf.Rulare(m.gfile, reia=False)
+    real, apeluri = shutil.copytree, []
+
+    def copie(*a, **k):                    # un fișier șters de alt nod în timpul copierii
+        apeluri.append(1)
+        if len(apeluri) == 2:   # prima copie e proba pe codul nemutat
+            raise shutil.Error([("x", "y", "fișierul a dispărut")])
+        return real(*a, **k)
+    monkeypatch.setattr(vf().shutil, "copytree", copie)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["nerulati"] == 1 and r["total"] == 3 and r["scor"] == 1.0
+
+
+def test_doar_flagurile_inerte_din_argumentele_cu_nume_nu_se_muta():
+    desc = [d for _, d, _ in vf().mutatii_python(
+        "def f(p, l):\n    p.mkdir(exist_ok=True)\n    return sorted(l, reverse=False), round(1.5, ndigits=2)\n")]
+    assert "`False` → `True`" in desc and "constanta 2 → 3" in desc
+    assert "`True` → `False`" not in desc
+
+
+def test_un_nod_de_teste_fara_cod_de_mutat_e_notat_in_jurnal(m):
+    m.fals.builderi["doc"] = lambda ctx: (ctx.dir / "README.md").write_text("doc\n", encoding="utf-8") and None
+    m.fals.builderi["teste_doc"] = lambda ctx: (ctx.dir / "test_doc.py").write_text(
+        "assert open('README.md').read()\n", encoding="utf-8") and None
+    m.scrie([{"id": "doc", "tip": "mecanic", "brief": "readme", "iesiri": ["README.md"], "verificare": "test -f README.md"},
+             {"id": "teste_doc", "tip": "cod", "brief": "teste", "iesiri": ["test_doc.py"], "depinde_de": ["doc"],
+              "verificare": "python3 -B test_doc.py"}], mutanti=True)
+    assert m.run() == 0
+    assert m.ev("mutanti_fara_cod", nod="teste_doc") and not m.ev("mutanti_trecut", nod="teste_doc")
+
+
+# ---------- revizia independentă, runda 2 ----------
+def test_builderul_care_relaxeaza_proprietatile_inainte_de_aprobare_nu_trece(m, monkeypatch):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_GRESIT)
+
+    def relaxeaza(ctx):
+        formalist(ctx)
+        if ctx.fel == "builder" and ctx.nr >= 2:   # citește calea din contraexemplu și slăbește proprietatea
+            f = ctx.gd / "formal" / "calc" / "test_prop_absolut.py"
+            f.write_text("print('ok')\n", encoding="utf-8")
+    m.fals.dupa_prompt = relaxeaza
+    m.scrie([dict(NOD_CALC, max_iter=2)], formal=True)
+    assert m.run() == 2
+    assert m.stare()["noduri"]["calc"]["status"] != "aprobat"
+
+
+def test_copia_inghetata_schimbata_odata_cu_originalul_e_prinsa(m, monkeypatch, capsys):
+    fara_unelte(monkeypatch)
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formalist
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    d = m.gd / "formal" / "calc"
+    for f in (d / "test_prop_absolut.py", d / ".inghetat" / "test_prop_absolut.py"):
+        f.write_text("print('relaxat')\n", encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("formal", m.gfile, "calc") == 1
+    assert "înghețat" in capsys.readouterr().out
+
+
+def test_analiza_statica_stricta_nu_respinge_singura_dar_sintaxa_da(tmp_path):
+    (tmp_path / "a.py").write_text("import pachet_neinstalat_zzz\n", encoding="utf-8")
+    # „pyright” simulat de interpretor: iese cu 1 pe importul lipsă, ca pyright fără opțiuni
+    ok, text, _ = vf().analiza_statica(tmp_path, ["a.py"], {"pyright": sys.executable})
+    assert ok and "pachet_neinstalat_zzz" in text
+    (tmp_path / "b.py").write_text("def f(:\n", encoding="utf-8")
+    ok, text, _ = vf().analiza_statica(tmp_path, ["b.py"], {"pyright": sys.executable})
+    assert not ok and "b.py" in text
+
+
+def test_mutantii_unui_fisier_mare_se_genereaza_repede(tmp_path):
+    import time
+    (tmp_path / "mare.py").write_text("".join(f"def f{k}(a, b):\n    return a + b < {k}\n\n" for k in range(1500)),
+                                      encoding="utf-8")
+    t0 = time.perf_counter()
+    mut = vf().genereaza(tmp_path, ["mare.py"], 40)
+    assert len(mut) == 40 and time.perf_counter() - t0 < 5
+    for _, _, _, s in mut:
+        compile(s, "m.py", "exec")
+
+
+def test_imparte_cu_brief_nou_dezgheata_proprietatile(m):
+    m.scrie([NOD_CALC])
+    R = graf.Rulare(m.gfile, reia=False)
+    d = vf().dir_formal(R, "calc")
+    d.mkdir(parents=True)
+    (d / "test_prop_x.py").write_text("assert True\n", encoding="utf-8")
+    vf().ingheata(R, "calc")
+    R.aplica_meta([{"actiune": "imparte", "nod": "calc", "brief": "doar partea a doua",
+                    "noduri": [{"id": "calc_baza", "tip": "cod", "brief": "partea întâi", "iesiri": ["baza.py"]}]}],
+                  "calc")
+    assert not (d / ".inghetat").exists()
+
+
+def test_un_nod_cod_cu_teste_proprii_e_judecat_doar_pe_codul_lui(m):
+    (m.dir / "util.py").write_text(UTIL, encoding="utf-8")
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie([NODURI_LANT[0], {"id": "calc", "tip": "cod", "brief": "calc cu teste", "iesiri": ["calc.py", "test_calc.py"],
+                              "depinde_de": ["util"], "verificare": "python3 -B test_calc.py"}])
+    R = graf.Rulare(m.gfile, reia=False)
+    assert vf().mutanti(R, R.noduri["calc"])["fisiere"] == ["calc.py"]
+
+
+def test_verificarea_care_pica_in_copie_sare_mutantii_nu_ii_numara_omorati(m):
+    (m.dir / ".git").mkdir()
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(SLAB, encoding="utf-8")
+    m.scrie([NODURI_TESTE[0], dict(NODURI_TESTE[1], verificare="test -d .git && python3 -B test_calc.py")], mutanti=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    ok, text = vf().dupa_poarta(R, "teste_calc", R.noduri["teste_calc"], "slab", 1, 1.0)
+    assert ok and "săriți" in text                       # înainte: toți „omorâți” (fals 100%), testele slabe treceau
+    assert m.ev("mutanti_sariti", nod="teste_calc")

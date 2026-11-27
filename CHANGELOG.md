@@ -67,6 +67,27 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
 - `graf.py semneaza` refuses while the run has no `final`, and no longer writes to `log/evenimente.jsonl` (another
   process would fork the hash chain); signatures come into the audit chronology from `semnaturi.json`.
 
+### Fixed (second review round of PR #45)
+- Formal properties are frozen as soon as the verifier writes them, with their sha256 in the log: a builder that
+  relaxed `test_prop_*.py` before approval (the path is in the counterexample's traceback) got wrong code approved;
+  a frozen copy changed together with the original is caught by its hash.
+- Static analysis rejects only syntax errors (`py_compile`, `node --check`); mypy or pyright only report: pyright
+  without the project's configuration rejected correct code (missing imports, optional members).
+- Mutants are built only for the sampled sites, by changing the node in place and re-printing only the top-level
+  statement that holds it: a 4,500-line file took over a minute before the first mutant ran, now about half a second.
+- A failed copy for one mutant (a file another node deleted) marks that mutant as not run instead of failing the node;
+  the verification is first run on an unmutated copy, and mutants are skipped when it fails there (e.g. it needs
+  `.git`), instead of counting every mutant as killed.
+- The Git Bash form of the run folder path (`/c/Users/...`) also skips mutants; only inert keyword flags keep their
+  constants (`reverse=`, `ndigits=` are mutated again); a `teste_*` node with nothing to mutate logs
+  `mutanti_fara_cod`; a `cod` node with its own tests is judged on its own code only.
+- `imparte` and a `cerinte` change unfreeze properties too; `resume` clears `final`, so `semneaza` waits for the new
+  end; outputs of nodes approved before the audit existed get their current hashes, marked `vechi`, and enter the
+  accountability document and the signature.
+- The audit checks that the approving critic is from the approved iteration, lists the new verification events, runs
+  in linear time on large logs, survives an auditor exception (`audit_eroare`, exit 2, retro still written) and reads
+  `FĂRĂ_ANOMALII` with diacritics.
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is

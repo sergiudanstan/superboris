@@ -17,7 +17,7 @@ stdlib (generator cu sămânță fixă, `py_compile`), iar evenimentul spune ce 
 """
 import ast
 import concurrent.futures
-import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -33,6 +33,10 @@ from pathlib import Path
 COD = (".py", ".js", ".mjs", ".cjs")
 TIMEOUT_PROP = 300       # secunde pentru un fișier de proprietăți
 PRAG, MAX = 0.8, 40      # implicit pentru `mutanti`
+# argumentele cu nume ale căror constante nu se mută: schimbarea lor nu se vede în rezultat (`reverse=`, `ndigits=`
+# și restul se mută)
+FLAGURI_INERTE = {"exist_ok", "parents", "missing_ok", "ignore_errors", "flush", "indent", "ensure_ascii",
+                  "sort_keys", "encoding", "errors", "check", "capture_output", "text", "daemon"}
 IGNORA_COPIE = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 
 
@@ -133,11 +137,17 @@ def agent_formal(R, nid, n, builder, nr):
         return False
     R.elibereaza(cs[2])
     R.log(nid, "formal_scris", agent=cs[0], builder=builder, fisiere=[f.name for f in proprietati(d)])
+    ingheata(R, nid)  # de acum builderul nu le mai poate relaxa: o schimbare e restaurată și respinsă
     return True
 
 
+def _sha(f):
+    return hashlib.sha256(f.read_bytes()).hexdigest()
+
+
 def ingheata(R, nid):
-    """Copia proprietăților la aprobarea nodului: de aici înainte nu se mai relaxează."""
+    """Copia proprietăților, luată cum le-a scris verificatorul (și, dacă lipsea, la aprobare). Hash-urile copiei
+    intră în jurnal: o copie schimbată odată cu originalul se vede (`formal`)."""
     d = dir_formal(R, nid)
     if not proprietati(d) or (d / ".inghetat").exists():
         return
@@ -145,7 +155,19 @@ def ingheata(R, nid):
     for f in [d / "proprietati.md"] + proprietati(d):
         if f.exists():
             shutil.copyfile(f, d / ".inghetat" / f.name)
-    R.log(nid, "formal_inghetat", fisiere=sorted(f.name for f in (d / ".inghetat").iterdir()))
+    R.log(nid, "formal_inghetat", hashuri={f.name: _sha(f) for f in sorted((d / ".inghetat").iterdir())})
+
+
+def copie_schimbata(R, nid):
+    """Fișierele copiei înghețate care nu mai au hash-ul din jurnal (ultimul `formal_inghetat` al nodului)."""
+    i = dir_formal(R, nid) / ".inghetat"
+    ev = [e for e in _g(R).evenimente_jurnal(R.gd / "log" / "evenimente.jsonl")
+          if e.get("nod") == nid and e.get("ev") == "formal_inghetat" and "hashuri" in e]
+    if not i.is_dir() or not ev:
+        return []
+    h = ev[-1]["hashuri"]
+    acum = {f.name: _sha(f) for f in i.iterdir()}
+    return sorted(k for k in set(h) | set(acum) if h.get(k) != acum.get(k))
 
 
 def restaureaza_inghetate(d):
@@ -167,24 +189,28 @@ def restaureaza_inghetate(d):
 
 
 def analiza_statica(w, fisiere, u):
-    """(ok, text, lipsă): mypy sau pyright pe Python (altfel py_compile, stdlib), `node --check` pe JS."""
+    """(ok, text, lipsă). Respinge doar sintaxa: `py_compile` pe Python, `node --check` pe JS. mypy sau pyright,
+    când există, doar raportează: fără configurația proiectului (pachete din alt mediu, tipuri opționale) ar respinge
+    cod corect pe care builderul nu-l poate repara."""
     py = [f for f in fisiere if f.endswith(".py")]
     js = [f for f in fisiere if f.endswith((".js", ".mjs", ".cjs"))]
     ok, L, lipsa = True, [], []
     if py:
+        r = _ruleaza([sys.executable, "-B", "-m", "py_compile", *py], w)
+        if r.returncode:
+            ok = False
+            L.append(f"`py_compile` (exit {r.returncode}):\n{_coada(r.stdout + r.stderr)}")
         if u.get("mypy"):
             cmd = [u["mypy"], "--ignore-missing-imports", "--no-color-output", "--no-error-summary", *py]
         elif u.get("pyright"):
             cmd = [u["pyright"], *py]
         else:
-            lipsa.append("mypy/pyright (rezerva: py_compile)")
-            cmd = [sys.executable, "-B", "-m", "py_compile", *py]
-        r = _ruleaza(cmd, w)
-        if r.returncode:
-            ok = False
-            L.append(f"`{Path(cmd[0]).name}` (exit {r.returncode}):\n{_coada(r.stdout)}")
-        else:
-            L.append(f"`{Path(cmd[0]).name}`: fără erori")
+            cmd = None
+            lipsa.append("mypy/pyright (doar py_compile)")
+        if cmd and ok:
+            r = _ruleaza(cmd, w)
+            L.append(f"`{Path(cmd[0]).name}` (exit {r.returncode}, doar raportat, nu respinge):\n"
+                     f"{_coada(r.stdout + r.stderr)}" if r.returncode else f"`{Path(cmd[0]).name}`: fără erori")
     if js:
         if u.get("node"):
             for f in js:
@@ -217,6 +243,11 @@ def formal(R, n):
     """Partea deterministă: (ok, text, detalii). Restaurează întâi proprietățile înghețate și relaxate."""
     nid, u = n["id"], unelte()
     d, w = dir_formal(R, nid), R.dir_lucru(nid)
+    schimbate = copie_schimbata(R, nid)
+    if schimbate:
+        return False, (f"Copia înghețată a proprietăților formale nu mai e cea din jurnal: {', '.join(schimbate)}. "
+                       "Proprietățile nu se pot restaura; nodul se reia doar cu un verificator formal nou "
+                       "(Meta: `reia` cu brief nou)."), {"copie_schimbata": schimbate}
     atinse = restaureaza_inghetate(d)
     if atinse:
         return False, (f"Proprietățile formale sunt înghețate de la aprobare, iar {', '.join(atinse)} fusese schimbat. "
@@ -260,8 +291,8 @@ def _locuri(arbore):
     for x in ast.walk(arbore):  # `if __name__ == "__main__"` nu e logică de testat
         if isinstance(x, ast.Compare) and isinstance(x.left, ast.Name) and x.left.id == "__name__":
             sarite.add(id(x))
-    for x in ast.walk(arbore):  # `exist_ok=True`, `flush=True`, `indent=1`: mutanți echivalenți, imposibil de omorât
-        if isinstance(x, ast.keyword) and isinstance(x.value, ast.Constant):
+    for x in ast.walk(arbore):  # flaguri fără efect asupra rezultatului: mutanți echivalenți, imposibil de omorât
+        if isinstance(x, ast.keyword) and x.arg in FLAGURI_INERTE and isinstance(x.value, ast.Constant):
             sarite.add(id(x.value))
     L = []
     for x in ast.walk(arbore):
@@ -285,28 +316,53 @@ def _locuri(arbore):
     return L
 
 
+def _sus(baza):
+    """Instrucțiunile de nivel superior, cu rândurile lor (decoratorii incluși): (început, sfârșit, instrucțiune)."""
+    return [(min([s.lineno] + [d.lineno for d in getattr(s, "decorator_list", [])]), s.end_lineno, s) for s in baza.body]
+
+
+def _mutant_python(baza, loc, linii=None, sus=None):
+    """Sursa mutantului de la locul `loc` (din `_locuri(baza)`): nodul se schimbă pe loc, se scrie doar instrucțiunea de
+    nivel superior care îl conține, în sursa originală (cu `linii`, rândurile ei), apoi nodul se pune la loc. Fără copia
+    arborelui și fără rescrierea fișierului întreg: un fișier mare are mii de locuri."""
+    x, camp, i, _ = loc
+    if camp == "ops":
+        vechi = x.ops[i]
+        x.ops[i] = _SCHIMB[type(vechi)]()
+    else:
+        vechi = getattr(x, camp)
+        if camp == "op":
+            x.op = _SCHIMB[type(vechi)]()
+        elif isinstance(x, ast.Return):
+            x.value = None
+        elif isinstance(vechi, bool):
+            x.value = not vechi
+        else:
+            x.value = vechi + 1
+    try:
+        if linii is not None:
+            cuprinse = [(a, b, s) for a, b, s in sus or _sus(baza) if a <= x.lineno <= b]
+            if len(cuprinse) == 1:
+                a, b, s = cuprinse[0]
+                vecini = [1 for a2, b2, s2 in sus or _sus(baza) if s2 is not s and a2 <= b and b2 >= a]
+                if not vecini:  # `a = 1; b = 2` pe același rând: rămâne rescrierea întreagă
+                    return "".join(linii[:a - 1]) + ast.unparse(s) + "\n" + "".join(linii[b:])
+        return ast.unparse(baza) + "\n"
+    finally:
+        if camp == "ops":
+            x.ops[i] = vechi
+        else:
+            setattr(x, camp, vechi)
+
+
 def mutatii_python(src):
     """[(linie, descriere, sursa mutantului)], câte o mutație pe mutant."""
     try:
         baza = ast.parse(src)
     except SyntaxError:
         return []
-    rez = []
-    for k, (x0, _, _, desc) in enumerate(_locuri(baza)):
-        arbore = copy.deepcopy(baza)
-        x, camp, i, _ = _locuri(arbore)[k]
-        if camp == "op":
-            x.op = _SCHIMB[type(x.op)]()
-        elif camp == "ops":
-            x.ops[i] = _SCHIMB[type(x.ops[i])]()
-        elif isinstance(x, ast.Return):
-            x.value = None
-        elif isinstance(x.value, bool):
-            x.value = not x.value
-        else:
-            x.value += 1
-        rez.append((x0.lineno, desc, ast.unparse(arbore) + "\n"))
-    return rez
+    linii, sus = src.splitlines(keepends=True), _sus(baza)
+    return [(loc[0].lineno, loc[3], _mutant_python(baza, loc, linii, sus)) for loc in _locuri(baza)]
 
 
 _JS = re.compile(r"""(?P<sir>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/)"""
@@ -337,23 +393,32 @@ def mutatii_js(src):
 
 def genereaza(w, fisiere, maxim):
     """Mutanții tuturor fișierelor, cel mult `maxim` (eșantion stabil, sămânță fixă): [(fișier, linie, desc, sursă)]."""
-    tot = []
+    tot = []   # (fișier, linie, descriere, sursa sau (arbore, k)): sursa Python se construiește doar după eșantionare
     for rel in fisiere:
         try:
             src = (Path(w) / rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        f = mutatii_python if rel.endswith(".py") else mutatii_js
-        tot += [(rel, *x) for x in f(src)]
+        if rel.endswith(".py"):
+            try:
+                baza = ast.parse(src)
+            except SyntaxError:
+                continue
+            linii, sus = src.splitlines(keepends=True), _sus(baza)
+            tot += [(rel, loc[0].lineno, loc[3], (baza, loc, linii, sus)) for loc in _locuri(baza)]
+        else:
+            tot += [(rel, *x) for x in mutatii_js(src)]
     if len(tot) > maxim:
         tot = sorted(random.Random(0).sample(tot, maxim), key=lambda x: (x[0], x[1], x[2]))
-    return tot
+    return [(f, l, d, s if isinstance(s, str) else _mutant_python(*s)) for f, l, d, s in tot]
 
 
 def fara_mutanti(R, n):
     """De ce mutanții nu se pot rula în copii temporare (atunci se sar, cu motiv în jurnal), sau None."""
     v = str(n.get("verificare") or "")
-    for forma in {_g(R).cale(R.dir), str(R.dir)}:
+    p = _g(R).cale(R.dir)
+    forme = {p, str(R.dir)} | ({"/" + p[0].lower() + p[2:]} if p[1:2] == ":" else set())  # și /c/Users/… (Git Bash)
+    for forma in forme:
         if forma.lower() in v.lower():
             return "verificarea folosește calea absolută a folderului rulării: mutanții ar testa codul original"
     w = Path(R.dir_lucru(n["id"]))
@@ -368,7 +433,8 @@ def mutanti(R, n, cfg=None, durata=None):
     {scor, omorati, total, prag, supravietuitori: [{fisier, linie, mutatie}], fisiere}."""
     cfg = cfg or config_mutanti(R, n) or {"prag": PRAG, "max": MAX, "fisiere": None}
     w = Path(R.dir_lucru(n["id"]))
-    fisiere = cfg.get("fisiere") or fisiere_cod(R, n, cu_stramosi=True)
+    # nodul de teste judecă codul dependențelor lui directe; un nod `cod` cu teste proprii, doar codul lui
+    fisiere = cfg.get("fisiere") or fisiere_cod(R, n, cu_stramosi=str(n["id"]).startswith("teste_"))
     lista = genereaza(w, fisiere, cfg["max"])
     timeout = max(60, int(10 * durata)) if durata else 300
     gd = Path(R.gd).resolve()
@@ -377,29 +443,41 @@ def mutanti(R, n, cfg=None, durata=None):
         return [x for x in nume if x in IGNORA_COPIE or Path(d, x).resolve() == gd]
 
     def unul(m):
-        rel, _, _, src = m
+        rel, _, _, src = m if m else (None, None, None, None)
         tmp = Path(tempfile.mkdtemp(prefix="mutant-"))
         try:
             copie = tmp / "d"
-            shutil.copytree(w, copie, ignore=ignora, symlinks=True)
-            (copie / rel).write_text(src, encoding="utf-8")
+            try:  # fără izolare, alt nod poate scrie (sau șterge) în folder chiar acum
+                shutil.copytree(w, copie, ignore=ignora, symlinks=True)
+                if rel:
+                    (copie / rel).write_text(src, encoding="utf-8")
+            except (shutil.Error, OSError):
+                return None   # nerulat: nu intră nici la omorâți, nici la supraviețuitori
             ok, _ = R.verifica(n, cwd=copie, timeout=timeout)
             return not ok   # omorât: testele au picat pe mutant
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    if lista and unul(None) is True:  # proba: verificarea trebuie să treacă pe copia nemutată (o copie eșuată nu e proba)
+        return {"scor": 1.0, "omorati": 0, "total": 0, "nerulati": 0, "prag": cfg["prag"], "supravietuitori": [],
+                "fisiere": fisiere, "sarit": "verificarea pică (sau nu rulează) pe copia nemutată a folderului: "
+                                         "depinde de ceva ce copia nu are (.git, căi absolute, fișiere din afară)"}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 2))) as ex:
         omorati = list(ex.map(unul, lista))
-    supr = [{"fisier": f, "linie": l, "mutatie": d} for (f, l, d, _), o in zip(lista, omorati) if not o]
-    total = len(lista)
-    return {"scor": round(sum(omorati) / total, 4) if total else 1.0, "omorati": sum(omorati), "total": total,
-            "prag": cfg["prag"], "supravietuitori": supr, "fisiere": fisiere}
+    supr = [{"fisier": f, "linie": l, "mutatie": d} for (f, l, d, _), o in zip(lista, omorati) if o is False]
+    nerulati = sum(o is None for o in omorati)
+    total, ucisi = len(lista) - nerulati, sum(o is True for o in omorati)
+    return {"scor": round(ucisi / total, 4) if total else 1.0, "omorati": ucisi, "total": total,
+            "nerulati": nerulati, "prag": cfg["prag"], "supravietuitori": supr, "fisiere": fisiere}
 
 
 def text_mutanti(r):
     if not r["total"]:
+        if r.get("nerulati"):
+            return f"Mutanți: niciunul rulat ({r['nerulati']} copii eșuate: alt nod scria în folder)."
         return f"Mutanți: niciunul generat din {', '.join(r['fisiere']) or '(niciun fișier de cod)'}."
-    L = [f"Mutanți: {r['omorati']} omorâți din {r['total']} mutanți ({r['scor']:.0%}; prag {r['prag']:.0%})."]
+    L = [f"Mutanți: {r['omorati']} omorâți din {r['total']} mutanți ({r['scor']:.0%}; prag {r['prag']:.0%})."
+         + (f" {r['nerulati']} nerulați (copia a eșuat: alt nod scria în folder)." if r.get("nerulati") else "")]
     if r["supravietuitori"]:
         L.append("Mutanți supraviețuitori (testele trec și pe codul schimbat):")
         L += [f"- {s['fisier']}:{s['linie']}: {s['mutatie']}" for s in r["supravietuitori"]]
@@ -426,7 +504,15 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
         cfg = None
     if cfg:
         r = mutanti(R, n, cfg, durata)
-        sub = r["total"] and r["scor"] < cfg["prag"]
+        if r.get("sarit"):
+            R.log(nid, "mutanti_sariti", motiv=r["sarit"])
+            texte.append(f"Mutanți: săriți ({r['sarit']}).")
+            return True, "\n\n".join(texte)
+        if not r["total"]:  # nimic de mutat: se spune în jurnal, nu trece drept „100%”
+            R.log(nid, "mutanti_fara_cod", fisiere=r["fisiere"], nerulati=r["nerulati"])
+            texte.append(text_mutanti(r))
+            return True, "\n\n".join(texte)
+        sub = r["scor"] < cfg["prag"]
         R.log(nid, "mutanti_sub_prag" if sub else "mutanti_trecut",
               **{k: v for k, v in r.items() if k != "fisiere"})
         if sub:
@@ -455,6 +541,9 @@ def cli(cmd, a, g):
         return 1
     cfg = config_mutanti(R, n) or {"prag": PRAG, "max": MAX, "fisiere": None}
     r = mutanti(R, n, cfg, time.monotonic() - t0)
+    if r.get("sarit"):
+        print(f"Mutanți: săriți ({r['sarit']}).")
+        return 1
     print(text_mutanti(r))
     print(json.dumps({k: r[k] for k in ("scor", "omorati", "total", "prag")}))
     return 0 if r["scor"] >= r["prag"] else 1
