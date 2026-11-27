@@ -76,7 +76,8 @@ def fel_brief(nume):
             return fel, "_meta" if fel == "meta" else "_plan", int(m[1])
     if nume == "_sistem.md":
         return "sistem", "_sistem", 0
-    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.q(\d+)\.md", "raspuns"),
+    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.opinie\d+\.(\d+)\.md", "opinie"),
+                       (r"(.+)\.q(\d+)\.md", "raspuns"),
                        (r"(.+)\.(\d+)\.md", "builder")):
         m = re.fullmatch(tipar, nume)
         if m:
@@ -94,6 +95,7 @@ class HerdrFals:
         self.panouri = {}     # pane_id -> {"agent", "text", "tab", "pornit"}
         self.prompturi = []   # (agent, fel, nod, numele briefului)
         self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
+        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT
         self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
         self.meta = []        # deciziile Meta-Agentului (dict sau text YAML); apoi „continua”
@@ -300,6 +302,9 @@ class HerdrFals:
             return self.plan[ctx.nr]
         if fel in ("critic", "critic_plan"):
             lista = self.critici.get(nod, [])
+            return lista.pop(0) if lista else "APROBAT\n"
+        if fel == "opinie":
+            lista = self.opinii.get(nod, [])
             return lista.pop(0) if lista else "APROBAT\n"
         if fel == "sistem":
             return self.sistem.pop(0) if self.sistem else "APROBAT\n"
