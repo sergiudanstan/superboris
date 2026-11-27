@@ -1,0 +1,138 @@
+"""Cerute de utilizator pe 27.11.2026, după comparația cu condițiile unui orchestrator care învață:
+- Meta-Agentul nu își mai schimbă singur regulile de bază: implicit (`max_reguli_meta: 0`) tot ce propune așteaptă în
+  `_graf/reguli_propuse.md`, iar `graf.py reguli_propuse` le arată și le acceptă sau le respinge, una câte una;
+- la finalul unei rulări, utilizatorul dă o notă (1–5) și o frază: `graf.py nota`, care o păstrează în stare,
+  în `note_rulari.jsonl` (lângă stare_agenti.json) și, dacă e cazul, în registrul invatare."""
+import json
+
+import pytest
+
+import graf
+
+A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
+R1 = "Capturile de ecran se fac după ce fonturile s-au încărcat complet."
+R2 = "Un fișier CSV exportat declară separatorul zecimal în antet."
+
+
+@pytest.fixture(autouse=True)
+def fara_registru(monkeypatch):
+    monkeypatch.setattr(graf, "_invatare", lambda: None)
+
+
+def reguli(m, rol="builder"):
+    return (m.skill / "templates" / f"reguli_{rol}.md").read_text(encoding="utf-8")
+
+
+# ---------- regulile Meta doar prin aprobare ----------
+def test_implicit_meta_nu_scrie_nicio_regula_de_baza(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    inainte = reguli(m)
+    R.regula_meta("builder", R1, "a")
+    assert reguli(m) == inainte                                    # înainte: se scria direct (doza era 2)
+    assert R1 in (m.gd / "reguli_propuse.md").read_text(encoding="utf-8")
+
+
+def test_reguli_propuse_le_listeaza_numerotate(m, capsys):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    R.regula_meta("critic", R2, "a")
+    assert m.cli("reguli_propuse", m.gfile) == 0
+    out = capsys.readouterr().out
+    assert "1. [builder]" in out and R1 in out and "2. [critic]" in out and R2 in out
+
+
+def test_acceptarea_muta_regula_in_fisierul_rolului_si_respingerea_o_scoate(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    R.regula_meta("critic", R2, "a")
+    inainte_c = reguli(m, "critic")
+    assert m.cli("reguli_propuse", m.gfile, "--accepta", "1", "--respinge", "2") == 0
+    assert R1 in reguli(m) and "aprobată" in reguli(m).splitlines()[-1]
+    assert reguli(m, "critic") == inainte_c                         # respinsa nu ajunge în briefuri
+    assert (m.gd / "reguli_propuse.md").read_text(encoding="utf-8").strip() == ""
+    jurnal = [json.loads(l) for l in (m.gd / "reguli_propuse.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(j["decizie"], j["rol"]) for j in jurnal] == [("acceptata", "builder"), ("respinsa", "critic")]
+
+
+def test_un_numar_inexistent_nu_schimba_nimic(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    inainte = (m.gd / "reguli_propuse.md").read_text(encoding="utf-8")
+    assert m.cli("reguli_propuse", m.gfile, "--accepta", "7") == 2
+    assert (m.gd / "reguli_propuse.md").read_text(encoding="utf-8") == inainte and R1 not in reguli(m)
+
+
+# ---------- nota utilizatorului ----------
+def test_nota_se_pastreaza_in_stare_si_in_istoricul_notelor(m):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("nota", m.gfile, "4", "bun, dar prea lent pentru un HTML simplu") == 0
+    assert m.stare()["nota"]["nota"] == 4
+    note = [json.loads(l) for l in (m.skill / "note_rulari.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert note[-1]["nota"] == 4 and note[-1]["rulare"] == "t" and "prea lent" in note[-1]["fraza"]
+    assert note[-1]["versiune"]                                     # versiunea superboris la care s-a dat nota
+
+
+@pytest.mark.parametrize("gresit", ["0", "6", "patru", "3.5"])
+def test_nota_in_afara_intervalului_e_refuzata(m, gresit):
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.cli("nota", m.gfile, gresit) == 2
+    assert not (m.skill / "note_rulari.jsonl").exists()
+
+
+def test_retro_cere_nota(m):
+    m.scrie([A])
+    assert m.run() == 0
+    retro = (m.gd / "retro.md").read_text(encoding="utf-8")
+    assert "## Nota ta" in retro and "graf.py nota" in retro
+
+
+# ---------- un nod aprobat, oprit în timpul pasului Meta, nu se reia la resume (văzut pe viu în patrulater_html) ----------
+B = {"id": "b", "tip": "mecanic", "brief": "Scrie b.txt.", "iesiri": ["b.txt"], "verificare": "test -f b.txt",
+     "critic": 0, "depinde_de": ["a"], "intrari": ["a.txt"]}
+
+
+def test_aprobarea_e_pe_disc_inainte_de_pasul_meta(m, monkeypatch):
+    vazut = {}
+
+    def meta(self, declansator, nid, text):
+        vazut[declansator] = json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))["noduri"][nid]
+        return False
+    monkeypatch.setattr(graf.Rulare, "meta", meta)
+    m.scrie([A, B], meta="mereu")
+    assert m.run() == 0
+    assert vazut["nod_aprobat"].get("aprobat_in_asteptare", {}).get("agent")   # înainte: nimic pe disc
+
+
+def test_resume_nu_reia_nodul_aprobat_ramas_in_coordonare(m):
+    m.scrie([A, B])
+    assert m.run() == 0
+    st = json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))
+    st["noduri"]["a"].update(status="coordonare", aprobat_in_asteptare={"agent": "slab", "final": "x"})
+    st["noduri"]["b"].update(status="asteapta", iter=0)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    porniri = len(m.ev("start", nod="a"))
+    assert m.run("resume") == 0
+    assert len(m.ev("start", nod="a")) == porniri                    # înainte: nodul a pornea din nou
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat" and m.stare()["noduri"]["b"]["status"] == "aprobat"
+
+
+def test_nodul_reprogramat_de_meta_pierde_marcajul_de_aprobare(m, monkeypatch):
+    def meta(self, declansator, nid, text):
+        if declansator == "nod_aprobat":
+            self.stare["noduri"][nid]["status"] = "asteapta"          # Meta reia chiar acest nod
+            self.oprire_meta = True
+        return True
+    monkeypatch.setattr(graf.Rulare, "meta", meta)
+    m.scrie([dict(A, max_iter=1), B], meta="mereu")
+    R = graf.Rulare(m.gfile)
+    n = R.noduri["a"]
+    R.stare["noduri"]["a"]["iter"] = 0
+    R.nod("a")                                                       # aprobat → Meta îl reia → rămâne „asteapta”
+    assert R.stare["noduri"]["a"]["status"] == "asteapta"
+    assert "aprobat_in_asteptare" not in R.stare["noduri"]["a"]       # altfel un resume l-ar da drept aprobat
