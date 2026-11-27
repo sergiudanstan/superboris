@@ -1,0 +1,23 @@
+# Sarcina de referință nota_md: un document Markdown scurt, cu secțiuni fixe și un tabel.
+rulare:
+  nume: bench_nota_md
+  dir: .                   # bench run îl înlocuiește cu folderul rulării
+  sarcina: O notă de decizie scurtă, NOTA.md, despre SQLite sau fișiere JSON pentru un utilitar local.
+  revizie_plan: false
+  aprobare: false
+  meta: la_probleme
+  critic_final: false
+noduri:
+  - id: nota
+    tip: continut
+    brief: |
+      Scrie NOTA.md, o notă de decizie scurtă (sub 300 de cuvinte), în română: un utilitar local își ține datele
+      în SQLite sau în fișiere JSON?
+      Structura e fixă:
+      - prima linie: titlul, ca `# <titlu>`;
+      - apoi, exact în ordinea asta, secțiunile `## Context`, `## Opțiuni`, `## Decizie`, `## Consecințe`,
+        fiecare cu cel puțin o propoziție;
+      - în `## Opțiuni`, un tabel Markdown cu antetul `| Opțiune | Avantaje | Dezavantaje |`, rândul separator
+        și câte un rând pentru SQLite și pentru JSON.
+    iesiri: [NOTA.md]
+    verificare: grep -q '^## Decizie' NOTA.md && grep -q '^| *Opțiune' NOTA.md
