@@ -1,21 +1,25 @@
 # Demonstrații Lean pentru runner-ul superboris
 
 Logica deterministă a lui `graf/scripts/graf.py`, modelată și demonstrată în Lean 4 (fără Mathlib). Lean nu verifică
-direct codul Python: demonstrațiile sunt despre un model, iar legătura modelului cu codul o țin trei mecanisme:
+direct codul Python: demonstrațiile sunt despre un model, iar legătura modelului cu codul o țin patru mecanisme:
 
 1. **Tabelele vin din cod.** `genereaza.py` citește `TRANZITII` și `PENDING` din `graf.py` (cu `ast`, fără să-l
    importe) și scrie `Superboris/Generat.lean`. `tests/test_lean.py` pică dacă fișierul generat rămâne în urma codului.
 2. **Funcțiile se compară pe toate cazurile mici.** `Superboris/Diferential.lean` evaluează modelul pe toate cele 36 de
    perechi de stări și pe toate listele de cel mult 3 dependențe cu 5 valori de `cvorum` (1295 de cazuri); testul le
    compară cu `Rulare.trece` și `decizie_dependente` din Python.
-3. **Demonstrațiile nu trec pe gol.** Testul adaugă în tabel tranziția interzisă `asteapta → aprobat` și cere ca
-   demonstrația tranzițiilor să nu mai compileze.
+3. **Codul chiar folosește funcția modelată.** Un test pe sursă cere ca dispecerul (`run_o_data`) și `deblocheaza` să
+   apeleze `decizie_dependente`; o întoarcere la logica scrisă direct în dispecer e prinsă.
+4. **Demonstrațiile nu trec pe gol.** Testul perturbă fiecare model (tranziția interzisă `asteapta → aprobat` în
+   tabel; cvorumul care nu mai așteaptă dependențele; verificarea jurnalului care uită de `prev`) și cere ca exact
+   demonstrația modulului perturbat să nu mai compileze.
 
 ## Ce e demonstrat
 
 | Teoremă | Fișier | Spune |
 |---|---|---|
-| `aprobat_doar_dupa_ruleaza` | `Tranzitii.lean` | pe orice drum de stări acceptat de `trece`, `aprobat` e precedat de `ruleaza` |
+| `aprobat_doar_dupa_ruleaza_de_la_reluare` | `Tranzitii.lean` | pe orice drum de stări acceptat de `trece`, între ultima intrare în `asteapta` și `aprobat` se află `ruleaza` (o reluare cere o nouă rulare) |
+| `inainte_de_aprobat`, `inainte_de_coordonare` | `Tranzitii.lean` | `aprobat` se atinge doar din `ruleaza` sau `coordonare`, iar `coordonare` doar din `ruleaza` |
 | `refuzate`, `reluare_mereu_permisa` | `Tranzitii.lean` | tranzițiile nesigure sunt refuzate; din orice stare se poate reveni în `asteapta` |
 | `cvorum_nu_porneste_inainte` | `Cvorum.lean` | cu `cvorum`, un nod nu pornește cât o dependență e încă în lucru |
 | `cvorum_porneste_cu_toate_aprobate` | `Cvorum.lean` | cu un `cvorum` valid, toate dependențele aprobate pornesc nodul |
@@ -23,17 +27,27 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 | `fara_cvorum_porneste_doar_cu_toate`, `fara_cvorum_porneste_cu_toate` | `Cvorum.lean` | fără `cvorum`, pornirea cere exact toate dependențele aprobate |
 | `deblocare_consecventa` | `Cvorum.lean` | `deblocheaza` și dispecerul folosesc aceeași decizie: un nod eliberat nu e blocat la loc |
 | `log_pastreaza_lantul` | `Jurnal.lean` | un jurnal scris doar prin `log` trece verificarea (fără alarme false) |
-| `modificare_prinsa` | `Jurnal.lean` | orice rând modificat, în afară de ultimul, rupe lanțul |
-| `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris fără ancoră |
-| `cu_ancora_orice_modificare_prinsa` | `Jurnal.lean` | cu ancora din `stare.json`, orice rând modificat e prins |
+| `modificare_prinsa` | `Jurnal.lean` | orice rând modificat, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
+| `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris, cu același `prev`, fără ca lanțul să se rupă |
+| `cu_ancora_modificare_prinsa` | `Jurnal.lean` | cu ancora `(n, h)` din `stare.json`, orice rând până la al n-lea e prins, inclusiv al n-lea |
+| `dupa_ancora_nu_e_prins` | `Jurnal.lean` | limita ancorei: un rând scris după ultima salvare nu e acoperit de ea |
 
-Axiome folosite: doar `propext` și `Quot.sound` (nucleul Lean); fără `sorry`, `admit` sau axiome proprii. Pentru
-lanțul de hash-uri, singura ipoteză e că funcția de hash nu are coliziuni (`Injectiv`), ca pentru SHA-256.
+Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 15 teoreme-cheie, iar testul cere cel mult `propext` și
+`Quot.sound` (nucleul Lean); un `sorry`, un `native_decide` sau o axiomă proprie ar apărea acolo.
+
+Despre hash nu se presupune injectivitate: niciun hash real nu e injectiv (are mai multe intrări decât valori), iar o
+teoremă cu ipoteza aceasta ar fi adevărată, dar fără conținut pentru SHA-256. Fiecare teoremă cere doar ce îi
+trebuie: rândul pus în locul altuia nu are același hash ca rândul înlocuit, adică absența unei coliziuni găsite anume.
 
 ## Ce nu e demonstrat
 
 - Codul Python însuși: modelul e transcris de mână (în afara tabelelor generate), iar egalitatea cu Python e
-  verificată prin testul diferențial pe cazurile mici, nu demonstrată.
+  verificată prin testul diferențial pe cazurile mici, nu demonstrată. Testul diferențial include și valori de
+  `cvorum` pe care `verifica_graf` le refuză (0, peste numărul dependențelor): sunt comparate, nu și demonstrate.
+- Pornirea din altă stare decât `asteapta`: runner-ul creează orice nod în `asteapta`, dar la `resume` citește starea
+  din `stare.json`; un fișier editat de mână nu e acoperit.
+- Jurnalul gol: modelul îl socotește valid, iar `verifica_lant` îl raportează ca „fără lanț” (exit 1); teoremele
+  despre jurnal privesc jurnale nevide. Pentru jurnal nu există test diferențial: verificarea e transcrisă de mână.
 - Concurența dintre fire, herdr, agenții reali și sistemul de fișiere.
 - Rândurile vechi fără `prev` și rândurile rupte de o oprire bruscă din jurnal (tratate în cod și în teste pytest).
 - Ștergerea și inserarea de rânduri în jurnal: cer ipoteze în plus despre hash (fără punct fix), nemodelate aici.
@@ -44,9 +58,11 @@ lanțul de hash-uri, singura ipoteză e că funcția de hash nu are coliziuni (`
 cd lean
 lake build                                    # demonstrațiile (exit 0 = toate verificate)
 lake env lean Superboris/Diferential.lean     # ieșirea pentru testul diferențial
+lake env lean Superboris/Axiome.lean          # axiomele teoremelor-cheie
 python3 genereaza.py                          # după o schimbare a lui TRANZITII sau PENDING în graf.py
 ```
 
 Cere Lean 4 (`brew install elan-init`, apoi `elan toolchain install stable`; versiunea e fixată în
-`lean-toolchain`). Fără `lake` în PATH, testele care cer Lean din `tests/test_lean.py` sunt sărite, iar testul de
-sincronizare al tabelelor rulează oricum.
+`lean-toolchain`). **Verificarea Lean rulează doar unde e instalat Lean:** fără `lake` în PATH (de exemplu în CI),
+testele care cer Lean din `tests/test_lean.py` sunt sărite, iar o demonstrație stricată nu e prinsă acolo. Rulează
+oricum, și fără Lean, testul de sincronizare al tabelelor și garda că dispecerul folosește `decizie_dependente`.

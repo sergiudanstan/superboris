@@ -57,6 +57,39 @@ theorem aprobat_doar_dupa_ruleaza {rest : List Stare} (h : Drum (.aprobat :: res
   · cases h'
   · exact h'
 
+/-- Varianta tare: ajunge `ruleaza` *de la ultima intrare în `asteapta`*. O reluare sau o reprogramare (orice stare →
+`asteapta`) șterge trecutul: segmentul de drum de după ea trebuie să treacă din nou prin `ruleaza`. -/
+theorem ruleaza_de_la_ultima_asteptare {l : List Stare} (h : Drum l) :
+    (l.head? = some .aprobat ∨ l.head? = some .coordonare) →
+      Stare.ruleaza ∈ l.takeWhile (fun x => x != .asteapta) := by
+  induction h with
+  | init => intro hh; simp at hh
+  | @pas s t rest hd hp ih =>
+    intro hh
+    simp only [List.head?_cons, Option.some.injEq] at hh
+    rcases hh with rfl | rfl
+    · rcases inainte_de_aprobat s hp with rfl | rfl | rfl
+      · simp
+      · have := ih (Or.inr rfl)
+        simp only [List.takeWhile_cons] at this ⊢
+        simp_all
+      · have := ih (Or.inl rfl)
+        simp only [List.takeWhile_cons] at this ⊢
+        simp_all
+    · rcases inainte_de_coordonare s hp with rfl | rfl
+      · simp
+      · have := ih (Or.inr rfl)
+        simp only [List.takeWhile_cons] at this ⊢
+        simp_all
+
+/-- **Un nod ajunge `aprobat` doar după ce a rulat de la ultima reluare:** pe orice drum acceptat de `trece`, între
+ultima intrare în `asteapta` și `aprobat` se află `ruleaza`. -/
+theorem aprobat_doar_dupa_ruleaza_de_la_reluare {rest : List Stare} (h : Drum (.aprobat :: rest)) :
+    Stare.ruleaza ∈ rest.takeWhile (fun x => x != .asteapta) := by
+  have hm := ruleaza_de_la_ultima_asteptare h (Or.inl rfl)
+  simp only [List.takeWhile_cons] at hm
+  simp_all
+
 /-- Tranzițiile care contează pentru siguranță sunt refuzate de `trece`. -/
 theorem refuzate :
     permis .asteapta .aprobat = false ∧ permis .esuat .aprobat = false ∧ permis .blocat .ruleaza = false ∧
