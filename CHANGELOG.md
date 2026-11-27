@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-11-27
+
+From a second architecture proposal the user brought (an incident-investigation agent): the control plane is
+deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs to the parallel branch
+`verificare-automata`.
+
+### Added
+- `TRANZITII` and `Rulare.trece`: every node state change goes through one table (`asteapta` → `ruleaza`/`blocat`,
+  `ruleaza` → `aprobat`/`coordonare`/`esuat`, `coordonare` → `aprobat`/`esuat`, anything → `asteapta` for a restart or a
+  Meta reschedule). A transition outside it is not applied and leaves `tranzitie_nepermisa` in the log; a node reaches
+  `aprobat` only after `ruleaza`. A test keeps direct `status` writes out of `graf.py`.
+- Node field `cvorum: k`: the node starts once at least k dependencies are approved and the others have ended (failed
+  or blocked), with a `cvorum` event naming the missing ones; below k it is blocked. The analysis synthesis has
+  `cvorum: 2`: one lens failing on its whole chain no longer stops the analysis.
+- `verifica_analiza` on a synthesis next to the lens reports requires a `## Limitări` section naming every lens whose
+  report is missing or invalid; `graf.py analiza` exits 0 when the synthesis passed with a quorum.
+
+### Fixed
+- Briefs no longer point to an `ANALIZA.md` that failed its check (a rejected synthesis stays on disk).
+- Tests: fake builders that returned `write_text`'s character count made the node fail with `TypeError` instead of
+  the intended path; the Meta-reschedule test now starts from `ruleaza`, as the dispatcher does.
+
 ## [0.2.32] - 2026-11-27
 
 Asked by the user after a conversation about orchestration (idle agents, routing, auditability ahead of more autonomous
