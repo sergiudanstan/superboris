@@ -22,7 +22,7 @@ AZI = dt.datetime(2026, 11, 27, 10, 0, 0)
 
 
 def cazuri(k):
-    return [c for c in VECTORI if c["k"] == k]
+    return VECTORI[k]
 
 
 def iso(s):
@@ -36,8 +36,8 @@ def R(m):
 
 
 def test_sunt_destule_cazuri():
-    assert len(VECTORI) >= 1000
-    assert {c["k"] for c in VECTORI} == {"a", "b", "c1", "c2"}
+    assert sum(len(v) for v in VECTORI.values()) >= 1000
+    assert set(VECTORI) == {"a", "b", "c1", "c2"} and all(len(v) >= 200 for v in VECTORI.values())
 
 
 def test_a_verificare_obligatorie(R):
@@ -45,18 +45,19 @@ def test_a_verificare_obligatorie(R):
     rau = []
     for c in cazuri("a"):
         noduri = {}
-        for n in c["noduri"]:
+        for i, n in enumerate(c[1]):
             n = json.loads(json.dumps(n).replace("$GD", gd).replace("$DIR", str(R.dir)))
-            n["brief"] = "x"
+            n = {{"t": "tip", "o": "iesiri", "v": "verificare", "f": "fara_verificare"}[k]: v for k, v in n.items()}
+            n.update(id=f"n{i}", brief="x")
             noduri[n["id"]] = n
-        R.verificare_obligatorie = c["activ"]
+        R.verificare_obligatorie = bool(c[0])
         try:
             R.verifica_graf(noduri)
             ok = True
         except ValueError as e:
             assert "verificare" in str(e), (c, e)  # nicio altă regulă nu trebuie să pice pe aceste noduri
             ok = False
-        if ok != c["ok"]:
+        if ok != bool(c[2]):
             rau.append(c)
     assert not rau, rau[:3] if False else [dict(x[0]) for x in rau[:2]] if False else rau[:3]
 
@@ -64,22 +65,23 @@ def test_a_verificare_obligatorie(R):
 def test_b_atribuire_nesigura(R):
     rau = []
     for c in cazuri("b"):
-        R.noduri = {n["id"]: {"id": n["id"], "depinde_de": n["deps"]} for n in c["noduri"]}
+        noduri, nid, start, nesigur = c
+        R.noduri = {f"n{i}": {"id": f"n{i}", "depinde_de": [f"n{d}" for d in n[0]]} for i, n in enumerate(noduri)}
         stare = {}
-        for n in c["noduri"]:
-            s = {"izolat": n["izolat"]}
-            if n.get("status"):
-                s["status"] = n["status"]
-            if "final" in n:
-                s["final"] = iso(n["final"])
-            if n["copie"]:
+        for i, (deps, status, final, izolat, copie) in enumerate(noduri):
+            s = {"izolat": bool(izolat)}
+            if status:
+                s["status"] = status
+            if final is not None:
+                s["final"] = iso(final)
+            if copie:
                 s["copie"] = "/x"
-            stare[n["id"]] = s
-        stare[c["nid"]]["start"] = iso(c["start"]) if c["start"] is not None else None
+            stare[f"n{i}"] = s
+        stare[f"n{nid}"]["start"] = iso(start) if start is not None else None
         R.stare["noduri"] = stare
-        motiv = R.atribuire_nesigura(c["nid"])
-        gasit = None if motiv is None else motiv.split("`")[1]
-        if gasit != c["nesigur"]:
+        motiv = R.atribuire_nesigura(f"n{nid}")
+        gasit = None if motiv is None else int(motiv.split("`")[1][1:])
+        if gasit != nesigur:
             rau.append((c, motiv))
     assert not rau, rau[:3] if False else [dict(x[0]) for x in rau[:2]] if False else rau[:3]
 
@@ -106,8 +108,12 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
     R.dir_lucru = lambda nid: R.dir
     nume = {"nu": "x.txt", "ds": ".DS_Store", "log": "run.log", "pyc": "mod.pyc"}
     rau = []
-    for c in cazuri("c1"):
-        f = nume[c["filtru"]]
+    for areIesiri, start, pana, areIgnora, mt, filtru, inIesiri, ignorat, raportat, nou in cazuri("c1"):
+        c = dict(areIesiri=areIesiri, start=100_000 + 250 * start, mt=100_000 + 250 * mt, inIesiri=inIesiri,
+                 pana=None if pana is None else 100_000 + 250 * pana, areIgnora=areIgnora,
+                 ignorat=None if ignorat is None else 100_000 + 250 * ignorat,
+                 ignora_nou=None if nou is None else 100_000 + 250 * nou, clasa="raportat" if raportat else "-")
+        f = nume[("nu", "ds", "log", "pyc")[filtru]]
         p = R.dir / f
         p.write_text("")
         ns = int(ins.t0 * 1e9) + (c["mt"] - 100_000) * 1_000_000
@@ -136,23 +142,24 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
 
 def test_c2_decizia_din_nod(R, tmp_path, monkeypatch):
     rau = []
-    for c in cazuri("c2"):
-        afara = [f"f{i:02d}.txt" for i in range(len(c["afara"]))]
-        urm = {f for f, (u, _) in zip(afara, c["afara"]) if u}
-        murdare = {f: ("??" if f not in urm else " M") for f, (u, cur) in zip(afara, c["afara"]) if not (u and cur)}
-        b = c["b"]
-        R.iesiri_stricte = c["strict"]
+    for strict, copie, gitOk, startA, (_, bst, bfin, biz, _), cifre, vl in cazuri("c2"):
+        afara = [f"f{i:02d}.txt" for i in range(len(cifre))]
+        bits = [int(x) for x in cifre]
+        urm = {f for f, x in zip(afara, bits) if x >= 2}
+        murdare = {f: ("??" if f not in urm else " M") for f, x in zip(afara, bits) if x != 3}
+        c = {"copie": copie, "verdict": {"r": "respins", "p": "raportat", "i": "ignorat"}[vl]}
+        R.iesiri_stricte = bool(strict)
         R.noduri = {"a": {"id": "a"}, "b": {"id": "b"}}
-        sb = {"izolat": b["izolat"]}
-        if b.get("status"):
-            sb["status"] = b["status"]
-        if "final" in b:
-            sb["final"] = iso(b["final"])
-        R.stare["noduri"] = {"a": {"status": "ruleaza", "start": iso(c["startA"])}, "b": sb}
-        if c["copie"]:
+        sb = {"izolat": bool(biz)}
+        if bst:
+            sb["status"] = bst
+        if bfin is not None:
+            sb["final"] = iso(bfin)
+        R.stare["noduri"] = {"a": {"status": "ruleaza", "start": iso(startA)}, "b": sb}
+        if copie:
             R.stare["noduri"]["a"]["copie"] = str(tmp_path / "copie")
         git = R.dir / ".git"
-        if c["gitOk"]:
+        if gitOk:
             git.mkdir(exist_ok=True)
         elif git.exists():
             git.rmdir()
