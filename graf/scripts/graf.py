@@ -575,7 +575,8 @@ def probleme_limitari(f):
 
 
 DP_CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
-DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+# litere mari sau mici (IGNORECASE cu ASCII: fără „ſ”/„K” Unicode); cifre și \b tot ASCII
+DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE | re.ASCII)
 # nu se potrivește forma SSH `user@host:cale` (după domeniu urmează `:` lipit de o cale) și nici un TLD lipit de alte caractere
 DP_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])(?!:[\w~/.])")
 # nu se potrivește nici cu cifre după număr, nici cu un separator urmat de cifră (restul unei date sau al unui număr mai lung)
@@ -587,8 +588,11 @@ DP_JUDETE = {*range(1, 49), 51, 52}
 
 
 def iban_valid(c):
-    """Mod-97 (ISO 13616) pe IBAN-ul fără spații."""
+    """Mod-97 (ISO 13616) pe IBAN-ul fără spații, litere mari sau mici; cifrele de control (poz. 3-4) sunt 02-98."""
     if not 15 <= len(c) <= 34:
+        return False
+    c = c.upper()
+    if not (c[2:4].isascii() and c[2:4].isdigit() and 2 <= int(c[2:4]) <= 98):
         return False
     n = "".join(str(int(x, 36)) for x in c[4:] + c[:4])
     return int(n) % 97 == 1

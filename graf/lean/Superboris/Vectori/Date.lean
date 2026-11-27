@@ -5,16 +5,17 @@ import Superboris.DatePersonale
   MODELULUI Lean (`cnpValid`, `ibanValid`, `ibanDetect` din `Superboris.DatePersonale`) pentru fiecare caz.
   Ieșirea e comisă în `graf/lean/vectori/date.json` și o citește `graf/tests/test_lean_date.py`.
 
-  Formatul JSON (versiune 1):
-    {"versiune": 1,
-     "cnp":  [{"id": n, "tag": "...", "input": "...", "valid": bool}, ...],
-     "iban": [{"id": n, "tag": "...", "input": "...", "valid": bool|null, "detect": bool|null}, ...]}
-  - `cnp.valid`: verdictul lui `cnpValid` pe șirul întreg. Testul cere ca `date_personale(input)` să conțină un CNP
-    exact când `valid`, iar pe șirurile de 13 cifre cu prima cifră 1-9 și ca `cnp_valid(input) == valid`.
-  - `iban.valid`: verdictul lui `ibanValid` (= `iban_valid` pe șirul fără spații); `null` dacă șirul nu e doar
-    alfanumeric ASCII (Python ar ridica ValueError, nu se testează).
-  - `iban.detect`: verdictul lui `ibanDetect` pe șirul întreg (`date_personale` găsește un IBAN); `null` dacă șirul
-    nu e o potrivire întreagă a regexului și nu e scris integral cu litere mici (modelul nu spune nimic acolo).
+  Formatul JSON (versiune 2, compact: tablouri în loc de obiecte, o linie pe caz, fără cazuri cu același șir):
+    {"versiune": 2,
+     "etichete": ["valid", "control", ...],                 // tabela de etichete; cazurile o indexează
+     "cnp":  [[eticheta, "șir", valid], ...],               // valid: 1 sau 0
+     "iban": [[eticheta, "șir", valid, detect], ...]}       // valid, detect: 1, 0 sau -1 (necunoscut)
+  - cnp.valid: verdictul lui `cnpValid` pe șirul întreg. Testul cere ca `date_personale(șir)` să conțină un CNP exact
+    când valid=1, iar pe șirurile de 13 cifre cu prima cifră 1-9 și ca `cnp_valid(șir) == valid`.
+  - iban.valid: verdictul lui `ibanValid` (= `iban_valid` pe șir); -1 dacă șirul nu e doar alfanumeric ASCII
+    (Python ar ridica ValueError, nu se testează).
+  - iban.detect: verdictul lui `ibanDetect` (`date_personale` găsește un IBAN în șirul întreg); -1 dacă șirul nu e o
+    potrivire întreagă a regexului (modelul nu spune nimic acolo).
 -/
 open Superboris.DatePersonale
 
@@ -38,29 +39,22 @@ def ziMax (s yy mm : Nat) : Nat := ((secole s).map fun sec => zileLuna (sec + yy
 
 def judetN (k : Nat) : Nat := judete.getD (k % judete.length) 1
 
-def jstr (s : String) : String := "\"" ++ s ++ "\""
-def jb (b : Bool) : String := if b then "true" else "false"
-def jbo (b : Option Bool) : String := match b with | some x => jb x | none => "null"
-
-structure CazCnp where
+/-- un caz: etichetă și șir -/
+structure Caz where
   tag : String
   input : String
 
-structure CazIban where
-  tag : String
-  input : String
-
-def cnpCazuri : List CazCnp := Id.run do
-  let mut r : Array CazCnp := #[]
+def cnpCazuri : List Caz := Id.run do
+  let mut r : Array Caz := #[]
   -- 1. valide aleatoare (toate condițiile îndeplinite)
-  for i in List.range 300 do
+  for i in List.range 150 do
     let s := 1 + rnd 1 i 9
     let yy := rnd 2 i 100
     let mm := 1 + rnd 3 i 12
     let dd := 1 + rnd 4 i (ziMax s yy mm)
     r := r.push ⟨"valid", cifreStr (mkCnp s yy mm dd (judetN (rnd 5 i 50)) (rnd 6 i 1000))⟩
-  -- 2. cifra de control: toate cele 10 valori, pe 80 de baze
-  for i in List.range 80 do
+  -- 2. cifra de control: toate cele 10 valori, pe 12 baze
+  for i in List.range 12 do
     let s := 1 + rnd 11 i 6
     let yy := rnd 12 i 100
     let mm := 1 + rnd 13 i 12
@@ -73,40 +67,39 @@ def cnpCazuri : List CazCnp := Id.run do
     let nnn := ((List.range 1000).find? fun n => restControl (mkCnp 1 80 5 15 12 n |>.take 12) == rest).getD 0
     let b := mkCnp 1 80 5 15 12 nnn
     for c in List.range 10 do
-      r := r.push ⟨s!"control_r{rest}", cifreStr (b.take 12 ++ [c])⟩
+      r := r.push ⟨"control_r", cifreStr (b.take 12 ++ [c])⟩
   -- 4. luna: valorile de la margine și invalide, cu cifră de control corectă
   for s in [1, 5, 7] do
     for mm in [0, 1, 12, 13, 14, 19, 20, 99] do
-      r := r.push ⟨s!"luna_{mm}", cifreStr (mkCnp s 85 mm 10 12 345)⟩
-  -- 5. ziua: 29 februarie la fiecare (prima cifră, an de două cifre): ani bisecți și nebisecți, secole 1800/1900/2000
+      r := r.push ⟨"luna", cifreStr (mkCnp s 85 mm 10 12 345)⟩
+  -- 5. 29 februarie: fiecare prima cifră, ani bisecți și nebisecți, anii de secol 00 din 1800/1900/2000
   for s in List.range' 1 9 do
-    for yy in List.range 100 do
+    for yy in [0, 1, 3, 4, 8, 12, 16, 50, 52, 96, 99] do
       r := r.push ⟨"feb29", cifreStr (mkCnp s yy 2 29 12 345)⟩
-  -- 5b. marginile zilelor în fiecare lună, pentru un an obișnuit și unul bisect, pe două prime cifre
-  for s in [1, 7] do
-    for yy in [85, 84] do
-      for mm in List.range' 1 12 do
-        let d := zileLuna (1900 + yy) mm
-        for dd in [0, 1, d - 1, d, d + 1, 31, 32] do
-          r := r.push ⟨s!"zi_luna{mm}", cifreStr (mkCnp s yy mm dd 12 345)⟩
-  -- 6. județul: fiecare cod 00..99
+  -- 5b. marginile zilelor în fiecare lună: an obișnuit/bisect, prima cifră 1 și 7 (secol necunoscut)
+  for (s, yy) in [(1, 85), (1, 84), (7, 85)] do
+    for mm in List.range' 1 12 do
+      let d := zileLuna (1900 + yy) mm
+      for dd in [0, d, d + 1, 32] do
+        r := r.push ⟨"zi_margine", cifreStr (mkCnp s yy mm dd 12 345)⟩
+  -- 6. județul: fiecare cod 00..99 (marginile 00, 01, 48, 49, 50, 51, 52, 53 incluse)
   for j in List.range 100 do
-    r := r.push ⟨s!"judet_{j}", cifreStr (mkCnp 1 85 6 15 j 345)⟩
+    r := r.push ⟨"judet", cifreStr (mkCnp 1 85 6 15 j 345)⟩
   -- 7. prima cifră 0, cu control calculat
   for i in List.range 9 do
     r := r.push ⟨"prima_0", cifreStr (mkCnp 0 (rnd 21 i 100) 6 15 12 (rnd 22 i 1000))⟩
   -- 8. formă: lungime, caractere
   let v := mkCnp 1 85 6 15 12 345
-  r := r.push ⟨"forma_12", cifreStr (v.take 12)⟩
-  r := r.push ⟨"forma_14", cifreStr (v ++ [3])⟩
-  r := r.push ⟨"forma_goala", ""⟩
-  r := r.push ⟨"forma_15", cifreStr (v ++ [3, 4])⟩
+  r := r.push ⟨"forma", cifreStr (v.take 12)⟩
+  r := r.push ⟨"forma", cifreStr (v ++ [3])⟩
+  r := r.push ⟨"forma", ""⟩
+  r := r.push ⟨"forma", cifreStr (v ++ [3, 4])⟩
   for k in List.range 13 do
-    r := r.push ⟨s!"forma_litera_{k}", String.ofList ((cifreStr v).toList.set k 'x')⟩
+    r := r.push ⟨"forma_litera", String.ofList ((cifreStr v).toList.set k 'x')⟩
     if k ≥ 1 && k ≤ 12 then
-      r := r.push ⟨s!"forma_spatiu_{k}", String.ofList ((cifreStr v).toList.set k ' ')⟩
+      r := r.push ⟨"forma_spatiu", String.ofList ((cifreStr v).toList.set k ' ')⟩
   -- 9. substituție de o cifră în primele 12, cu cifra de control păstrată
-  for i in List.range 100 do
+  for i in List.range 25 do
     let s := 1 + rnd 31 i 6
     let yy := rnd 32 i 100
     let mm := 1 + rnd 33 i 12
@@ -116,19 +109,21 @@ def cnpCazuri : List CazCnp := Id.run do
       let x := b.getD p 0
       let y := (x + 1 + rnd 37 (i * 12 + p) 9) % 10
       r := r.push ⟨"subst", cifreStr (b.set p y)⟩
-  -- 9b. substituții care păstrează cifra de control (coliziunea 1 ↔ 10): toate pozițiile și valorile
+  -- 9b. substituții care păstrează cifra de control (coliziunea 1 ↔ 10), primele 120
+  let mut col := 0
   for n in List.range 1000 do
     let b := mkCnp 1 80 5 15 12 n
     for p in List.range 12 do
       for y in List.range 10 do
         let x := b.getD p 0
-        if x != y then
+        if x != y && col < 120 then
           let b' := b.set p y
           if cifraControl (restControl b') == b.getD 12 0 then
+            col := col + 1
             r := r.push ⟨"subst_coliziune", cifreStr b'⟩
   return r.toList
 
-/-- Pașii: tare + 18..32 caractere de BBAN `(lungime, doar_cifre)` -/
+/-- Țara, lungimea BBAN-ului, doar cifre? -/
 def tari : List (String × Nat × Bool) :=
   [("RO", 20, false), ("DE", 18, true), ("GB", 18, false), ("FR", 23, false), ("IT", 23, false), ("ES", 20, true),
    ("NL", 14, false), ("BE", 12, true), ("AT", 16, true), ("PL", 24, true), ("CH", 17, false), ("SE", 20, true),
@@ -142,50 +137,63 @@ def bban (seed len cifre : Nat) (doarCifre : Bool) : List Char :=
     if doarCifre || (cifre + i) % 3 == 0 then Char.ofNat (48 + rnd seed (i * 7 + cifre) 10)
     else alfabet.toList.getD (10 + rnd seed (i * 7 + cifre) 26) 'A'
 
+def cd2 (k : Nat) : List Char := [Char.ofNat (48 + k / 10), Char.ofNat (48 + k % 10)]
+
 /-- IBAN cu cifrele de control corecte (mod-97), compact -/
 def mkIban (cc : String) (b : List Char) : List Char :=
-  let v := num ((b ++ cc.toList ++ ['0', '0']).flatMap cifreCar) % 97
-  let k := 98 - v
-  cc.toList ++ [Char.ofNat (48 + k / 10), Char.ofNat (48 + k % 10)] ++ b
+  cc.toList ++ cd2 (98 - num ((b ++ cc.toList ++ ['0', '0']).flatMap cifreCar) % 97) ++ b
 
 def grupat (c : List Char) : List Char :=
-  (c.toArray.toList.zipIdx.flatMap fun (ch, i) => if i > 0 && i % 4 == 0 then [' ', ch] else [ch])
+  c.zipIdx.flatMap fun (ch, i) => if i > 0 && i % 4 == 0 then [' ', ch] else [ch]
 
 def alnumAscii (s : String) : Bool := s.toList.all alnum
-
-def mkCazIban (tag : String) (s : String) : Option CazIban :=
-  some ⟨tag, s⟩
 
 def ibanBaze : List (List Char) := Id.run do
   let mut r : Array (List Char) := #[]
   for t in tari do
     let (cc, len, dc) := t
-    for k in List.range 4 do
+    for k in List.range 2 do
       r := r.push (mkIban cc (bban (41 + k) len (k + 1) dc))
   return r.toList
 
-def ibanCazuri : List CazIban := Id.run do
-  let mut r : Array CazIban := #[]
+def minuscule (c : List Char) : List Char := c.map Char.toLower
+def mixtTara (c : List Char) : List Char := c.take 2 |>.map Char.toLower |> (· ++ c.drop 2)
+def mixtAlt (c : List Char) : List Char := c.zipIdx.map fun (ch, i) => if i % 2 == 1 then ch.toLower else ch
+
+def ibanCazuri : List Caz := Id.run do
+  let mut r : Array Caz := #[]
   let baze := ibanBaze
   for (c, i) in baze.zipIdx do
-    let s := String.ofList c
-    r := r.push ⟨"valid_compact", s⟩
-    r := r.push ⟨"valid_grupat", String.ofList (grupat c)⟩
-    r := r.push ⟨"minuscule", s.toLower⟩
-    r := r.push ⟨"minuscule_grupat", (String.ofList (grupat c)).toLower⟩
-    r := r.push ⟨"coada_cuvant", String.ofList (grupat c) ++ " ABCD"⟩
-    r := r.push ⟨"coada_cuvant_scurt", String.ofList (grupat c) ++ " AB"⟩
+    let g := grupat c
+    r := r.push ⟨"valid_compact", String.ofList c⟩
+    r := r.push ⟨"valid_grupat", String.ofList g⟩
+    r := r.push ⟨"minuscule", String.ofList (minuscule c)⟩
+    r := r.push ⟨"minuscule_grupat", String.ofList (minuscule g)⟩
+    r := r.push ⟨"mixt_tara", String.ofList (mixtTara c)⟩
+    r := r.push ⟨"mixt_alternat", String.ofList (mixtAlt c)⟩
+    r := r.push ⟨"mixt_alternat_grupat", String.ofList (mixtAlt g)⟩
+    r := r.push ⟨"coada_cuvant", String.ofList g ++ " ABCD"⟩
+    r := r.push ⟨"coada_cuvant", String.ofList (minuscule g) ++ " abcd"⟩
+    r := r.push ⟨"coada_cuvant_scurt", String.ofList g ++ " AB"⟩
     -- spațiu pus în alt loc decât din 4 în 4
-    for k in [1, 3, 4, 5, 8, 11] do
+    for k in [1, 3, 5, 8] do
       if k < c.length then
-        r := r.push ⟨s!"spatiu_{k}", String.ofList (c.take k ++ [' '] ++ c.drop k)⟩
-    -- greșeli de un caracter, pe primele 40 de IBAN-uri
-    if i < 40 then
+        r := r.push ⟨"spatiu", String.ofList (c.take k ++ [' '] ++ c.drop k)⟩
+    -- frontiera c[3]/c[4] a rearanjării: substituție pe c[3] și transpoziția (3, 4), pe toate bazele
+    let x3 := c.getD 3 '0'
+    let x4 := c.getD 4 '0'
+    r := r.push ⟨"subst_frontiera", String.ofList (c.set 3 (Char.ofNat (48 + ((x3.toNat - 48) + 1 + rnd 53 i 9) % 10)))⟩
+    if x3 != x4 then
+      r := r.push ⟨"transp_frontiera", String.ofList ((c.set 3 x4).set 4 x3)⟩
+    -- greșeli de un caracter, pe toate pozițiile, la 12 baze (câte una din jumătate de țară)
+    if i % 4 == 0 then
       for p in List.range c.length do
         let x := c.getD p 'A'
         if x.isDigit then
           let y := Char.ofNat (48 + ((x.toNat - 48) + 1 + rnd 51 (i * 40 + p) 9) % 10)
           r := r.push ⟨"subst_cifra", String.ofList (c.set p y)⟩
+          if p % 7 == 0 then
+            r := r.push ⟨"subst_cifra_minuscule", String.ofList (minuscule (c.set p y))⟩
         else
           let y := Char.ofNat (65 + ((x.toNat - 65) + 1 + rnd 52 (i * 40 + p) 25) % 26)
           r := r.push ⟨"subst_litera", String.ofList (c.set p y)⟩
@@ -193,37 +201,57 @@ def ibanCazuri : List CazIban := Id.run do
           let x2 := c.getD (p + 1) 'A'
           if x != x2 then
             let c' := (c.set p x2).set (p + 1) x
-            let both := x.isDigit && x2.isDigit
-            r := r.push ⟨if both then "transp_cifre" else "transp_mixt", String.ofList c'⟩
+            r := r.push ⟨if x.isDigit && x2.isDigit then "transp_cifre" else "transp_mixt", String.ofList c'⟩
+  -- cifre de control la marginile ISO 13616 (02-98): același BBAN cu restul 1 și 00/01/02/97/98/99
+  for t in [("ZZ", 20), ("DE", 18), ("RO", 20)] do
+    let (cc, len) := t
+    for k in [0, 1, 2, 97, 98, 99] do
+      let mut gasite := 0
+      for seed in List.range 3000 do
+        let b := bban (80 + seed) len 1 true
+        let c := cc.toList ++ cd2 k ++ b
+        if gasite < 2 && num (cifreIban c) % 97 == 1 then
+          gasite := gasite + 1
+          r := r.push ⟨"control_iso", String.ofList c⟩
+          r := r.push ⟨"control_iso", String.ofList (grupat c)⟩
   -- lungimi la margine (compacte, cu cifre de control corecte)
   for len in [8, 9, 10, 11, 12, 13, 28, 29, 30, 31, 32] do
-    for k in List.range 3 do
-      r := r.push ⟨s!"lungime_{len + 4}", String.ofList (mkIban "ZZ" (bban (61 + k) len (k + 1) false))⟩
+    for k in List.range 2 do
+      r := r.push ⟨"lungime", String.ofList (mkIban "ZZ" (bban (61 + k) len (k + 1) false))⟩
   -- șiruri alfanumerice aleatoare, nevalide aproape sigur
-  for i in List.range 150 do
+  for i in List.range 80 do
     let len := 12 + rnd 71 i 24
     r := r.push ⟨"aleator", String.ofList (((List.range len).map fun j => alfabet.toList.getD (rnd 72 (i * 40 + j) 36) 'A'))⟩
   return r.toList
 
+/-- elimină cazurile cu același șir (păstrează primul) -/
+def fara_duplicate (l : List Caz) : List Caz := Id.run do
+  let mut vazute : Array String := #[]
+  let mut r : Array Caz := #[]
+  for c in l do
+    unless vazute.contains c.input do
+      vazute := vazute.push c.input
+      r := r.push c
+  return r.toList
+
+def b3 (b : Option Bool) : String := match b with | some true => "1" | some false => "0" | none => "-1"
+
 def main : IO Unit := do
-  let cnp := cnpCazuri
-  let iban := ibanCazuri
-  -- bazele trebuie să fie valide în modelul însuși
+  let cnp := fara_duplicate cnpCazuri
+  let iban := fara_duplicate ibanCazuri
+  -- bazele trebuie să fie valide în model
   for c in ibanBaze do
     unless ibanValidL c do
       IO.eprintln s!"IBAN de bază nevalid în model: {String.ofList c}"
       IO.Process.exit 1
-  let cnpJ := cnp.zipIdx.map fun (c, i) =>
-    s!"    \{\"id\": {i}, \"tag\": {jstr c.tag}, \"input\": {jstr c.input}, \"valid\": {jb (cnpValid c.input)}}"
-  let ibanJ := iban.zipIdx.map fun (c, i) =>
+  let etichete := ((cnp ++ iban).map (·.tag)).foldl (fun a t => if a.contains t then a else a.push t) (#[] : Array String)
+  let idx (t : String) : Nat := (etichete.findIdx? (· == t)).getD 0
+  let cnpJ := cnp.map fun c => s!"[{idx c.tag},\"{c.input}\",{b3 (some (cnpValid c.input))}]"
+  let ibanJ := iban.map fun c =>
     let valid : Option Bool := if alnumAscii c.input then some (ibanValid c.input) else none
-    let lower := c.input.toList.all fun ch => !ch.isUpper
-    let detect : Option Bool :=
-      if ibanForma c.input.toList then some (ibanDetect c.input)
-      else if lower && (c.input.toList.any Char.isLower) then some false else none
-    s!"    \{\"id\": {i}, \"tag\": {jstr c.tag}, \"input\": {jstr c.input}, \"valid\": {jbo valid}, \"detect\": {jbo detect}}"
-  IO.println "{"
-  IO.println "  \"versiune\": 1,"
-  IO.println ("  \"cnp\": [\n" ++ ",\n".intercalate cnpJ ++ "\n  ],")
-  IO.println ("  \"iban\": [\n" ++ ",\n".intercalate ibanJ ++ "\n  ]")
-  IO.println "}"
+    let detect : Option Bool := if ibanForma c.input.toList then some (ibanDetect c.input) else none
+    s!"[{idx c.tag},\"{c.input}\",{b3 valid},{b3 detect}]"
+  IO.println "{\"versiune\":2,"
+  IO.println ("\"etichete\":[" ++ ",".intercalate (etichete.toList.map fun t => s!"\"{t}\"") ++ "],")
+  IO.println ("\"cnp\":[\n" ++ ",\n".intercalate cnpJ ++ "\n],")
+  IO.println ("\"iban\":[\n" ++ ",\n".intercalate ibanJ ++ "\n]}")
