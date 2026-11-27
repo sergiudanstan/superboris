@@ -31,15 +31,16 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 | `fara_cvorum_blocheaza_iff` | `Cvorum.lean` | fără `cvorum`, un nod se blochează exact când o dependență a eșuat sau e blocată |
 | `asteapta_doar_cu_dependente_in_lucru` | `Cvorum.lean` | cu sau fără `cvorum`, un nod așteaptă doar dacă o dependență e încă în lucru (nu rămâne pe loc) |
 | `tranzitii_spec`, `pending_spec` | `Tranzitii.lean`, `Cvorum.lean` | specificația tabelelor generate: o schimbare a lui `TRANZITII` sau `PENDING` în cod trebuie asumată aici |
-| `deblocare_consecventa` | `Cvorum.lean` | consecvență prin construcție (`liber` e definit din `decizie`); garanția că `deblocheaza` și dispecerul chiar folosesc aceeași funcție o dă testul pe sursă |
 | `log_pastreaza_lantul` | `Jurnal.lean` | un jurnal scris doar prin `log` trece verificarea (fără alarme false) |
 | `modificare_prinsa` | `Jurnal.lean` | un rând modificat singur, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
 | `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris, cu același `prev`, fără ca lanțul să se rupă |
 | `cu_ancora_modificare_prinsa` | `Jurnal.lean` | cu ancora `(n, h)` din `stare.json`, orice rând până la al n-lea e prins, inclusiv al n-lea |
 | `dupa_ancora_nu_e_prins` | `Jurnal.lean` | limita ancorei: un rând scris după ultima salvare nu e acoperit de ea |
 
-Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 18 teoreme-cheie (fără tautologia `deblocare_consecventa`), iar testul cere cel mult `propext` și
-`Quot.sound` (nucleul Lean); un `sorry`, un `native_decide` sau o axiomă proprie ar apărea acolo.
+Axiome: `Superboris/Axiome.lean` tipărește axiomele celor 19 teoreme-cheie, iar testul cere cel mult `propext` și
+`Quot.sound` (nucleul Lean); un `native_decide` sau o axiomă proprie ar apărea acolo. În plus, testul compilează din
+nou fiecare fișier și cere să nu apară `sorry` nicăieri, nici într-o lemă ajutătoare. Enunțurile acestor teoreme sunt
+fixate în `Superboris/Enunturi.lean`: o concluzie slăbită sau o ipoteză în plus nu mai trec.
 
 Despre hash nu se presupune injectivitate: niciun hash real nu e injectiv (are mai multe intrări decât valori), iar o
 teoremă cu ipoteza aceasta ar fi adevărată, dar fără conținut pentru SHA-256. Fiecare teoremă cere doar ce îi

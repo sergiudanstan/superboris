@@ -173,6 +173,29 @@ def test_jurnalul_se_poarta_ca_teoremele_despre_ancora(tmp_path):
     assert graf.verifica_lant(f, {"linii": 2, "h": graf.hash_rand(linii[1])})[0]  # `dupa_ancora_nu_e_prins`
 
 
+def test_jurnalul_prinde_coada_taiata_sub_ancora(tmp_path):
+    f, linii = _jurnal(tmp_path, n=4)
+    ancora = {"linii": 4, "h": graf.hash_rand(linii[3])}
+    for pastrate in (3, 2, 1):  # `ancora_peste_lungime_respinsa`: orice tăiere sub ancoră, nu doar una
+        f.write_text("\n".join(linii[:pastrate]) + "\n", encoding="utf-8")
+        assert not graf.verifica_lant(f, ancora)[0], pastrate
+
+
+def test_deblocheaza_se_opreste_cand_trece_refuza():
+    noduri = {"x": {"depinde_de": ["d"]}, "d": {}}
+    R = _rulare_goala(noduri, {"x": "blocat", "d": "asteapta"})
+    apeluri = []
+
+    def refuza(nid, status, **_):
+        apeluri.append(nid)
+        if len(apeluri) > 50:
+            raise AssertionError("deblocheaza se învârte după un refuz")
+        return False
+    R.trece = refuza
+    R.deblocheaza()
+    assert R.stare["noduri"]["x"]["status"] == "blocat"
+
+
 def test_jurnalul_prinde_ultimul_rand_rescris_fara_prev(tmp_path):
     f, linii = _jurnal(tmp_path)
     o = json.loads(linii[2])
@@ -212,6 +235,10 @@ def test_verificatorul_de_axiome_prinde_sorry():
 def test_lean_compileaza_si_foloseste_doar_axiomele_nucleului():
     r = _lake("build")
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    # fiecare fișier compilat din nou (build-ul din cache nu reafișează avertismentul): niciun `sorry`, nici într-o lemă
+    for f in sorted((LEAN / "Superboris").glob("*.lean")):
+        c = _lake("env", "lean", f"Superboris/{f.name}")
+        assert c.returncode == 0 and "sorry" not in c.stdout + c.stderr, (f.name, (c.stdout + c.stderr)[-1500:])
     a = _lake("env", "lean", "Superboris/Axiome.lean")
     assert a.returncode == 0, a.stdout[-2000:] + a.stderr[-2000:]
     verificate = re.findall(r"^'([^']+)' (?:depends on axioms|does not depend on any axioms)", a.stdout, re.M)
