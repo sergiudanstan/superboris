@@ -646,10 +646,11 @@ def amprenta_eroare(out, *radacini):
         if str(r) not in ("", "."):  # o rădăcină goală ar pune `<DIR>` între toate caracterele
             t = t.replace(str(r), "<DIR>")
     t = re.sub(r"0x[0-9a-f]+", "0x0", t, flags=re.I)                             # adrese
-    t = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", "0:0", t)                         # ore
+    t = re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "0:0", t)                               # ore cu secunde (nu „3:25”)
     t = re.sub(r"\d+\.\d+(?=\s*(?:ms|s|sec)\b)", "0.0", t)                          # durate zecimale
     t = re.sub(r"\b\d+(?=\s*(?:ms|s|sec)\b)", "0", t)                              # durate întregi
-    t = re.sub(r"(\.\w{1,5}):\d+(?::\d+)?", r"\1:0", t)                            # fișier.ext:linie[:coloană]
+    t = re.sub(r"(\.(?:py|pyi|js|mjs|ts|tsx|jsx|m|c|h|cc|cpp|hpp|go|rs|java|kt|rb|sh|scad|yaml|yml|json|toml|md|txt|"
+               r"html|css|ipynb)):\d+(?::\d+)?", r"\1:0", t)                         # fișier.ext:linie (nu un port)
     t = re.sub(r"\b(line|linia|lineno|rândul)\s+\d+", r"\1 0", t, flags=re.I)        # linia 17
     t = re.sub(r"\s+", " ", t).lower()
     return hashlib.sha256(t.encode()).hexdigest()[:12]
@@ -2963,7 +2964,9 @@ class Rulare:
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
                 # o verificare fără ieșire (doar antetul comenzii) nu deosebește cauzele, iar un nod fără escaladare
                 # (analiștii) își repară lucrarea pe același agent: acolo garda nu se aplică (revizia PR #48)
-                corp = out.split("\n", 1)[1].strip("`\n ") if "\n" in out else ""
+                # conținutul dintre ``` (comanda poate avea mai multe rânduri); fără bloc, ca la timeout, tot mesajul
+                bloc = re.search(r"\n```\n(.*)\n```\s*$", out, re.S)
+                corp = (bloc.group(1) if bloc else out).strip()
                 amp = amprenta_eroare(out, self.dir_lucru(nid), self.dir) \
                     if fel == "verificare" and corp and n.get("escaladare", True) is not False else None
                 if amp and amp == amp_ant:

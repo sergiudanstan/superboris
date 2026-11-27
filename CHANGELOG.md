@@ -43,6 +43,9 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   `"failed":3` and `"failed":1` or `coverage 61.2%` and `79.9%` differ; the guard skips a verification that printed
   nothing (two silent failures can have different causes) and nodes with `escaladare: false` (they fix their own
   output on the same agent, like the analysts).
+- Third review round: a verification's output is read between its fences (a multi-line command fooled the
+  empty-output check), and a timeout counts as output, so two timeouts in a row stop the loop; `file.ext:line` needs a
+  source-file extension and clock times need seconds (`example.com:443` and `3:25` are no longer normalised away).
 
 ## [0.2.34] - 2026-11-27
 
