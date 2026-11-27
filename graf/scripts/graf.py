@@ -3088,7 +3088,10 @@ class Rulare:
             self.reseteaza_izolarea(nid)
         din_verificare = {}  # fișiere scrise de comanda de verificare: nu sunt ale builderului
         # înaintea instantaneului: ce scrie verificarea pe gol într-un fișier protejat nu e pus pe seama builderului
+        inainte_pe_gol = dt.datetime.now().timestamp()
         pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
+        if self.iesiri_stricte and self.pe_gol_activ:  # nici fișierele scrise atunci (vezi `din_verificare`)
+            self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare)
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume

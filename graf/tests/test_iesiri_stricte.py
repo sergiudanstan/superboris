@@ -144,3 +144,14 @@ def test_mesajul_in_folder_git_separa_noile_de_cele_urmarite(m):
     brief = m.brief("a.2.md")
     assert "git checkout -- existent.txt" in brief and "Fișiere noi (nou.txt)" in brief
     assert "NU le șterge" in brief and "Șterge-le" not in brief
+
+
+def test_ce_scrie_verificarea_pe_gol_nu_e_vina_builderului(m):
+    """Unirea cu 0.2.35: `verificare_pe_gol` rulează verificarea o dată, înaintea builderului. Un fișier scris doar
+    atunci (aici `lipsa.txt`, când ieșirea încă lipsește) cădea între pornirea nodului și verificarea de după builder,
+    deci `iesiri_stricte` îl punea pe seama builderului și respingea nodul pe nedrept."""
+    m.scrie([nd("a", verificare="test -f a.txt || touch lipsa.txt; test -f a.txt")], izolare="niciuna",
+            iesiri_stricte=True, verificare_pe_gol=True)
+    assert m.run() == 0
+    assert (m.dir / "lipsa.txt").exists()  # martor: verificarea pe gol chiar a rulat și a scris fișierul
+    assert not m.ev("scriere_in_afara_respinsa") and not m.ev("scriere_in_afara_iesirilor")
