@@ -127,12 +127,22 @@ def test_agentul_indreptat_nu_ramane_penalizat_pe_viata():
     assert rulare_goala(sa).penalizare("x", "cod") == 0  # ultimele 10: 3 rele, 7 bune
 
 
-def test_fara_fereastra_decid_contoarele_vechi_iar_esuate_nu_intra_in_ea():
+def test_fara_fereastra_decid_contoarele_vechi_iar_predarile_nu_intra_in_ea():
     vechi = {"x": {"stat": {"cod": {"verificari_picate": 3, "aprobate": 1}}}}
     assert rulare_goala(vechi).penalizare("x", "cod") == 1
-    graf.Rulare.aplica_delta(vechi, ("stat", "x", "cod", "esuate"))
     graf.Rulare.aplica_delta(vechi, ("stat", "x", "cod", "predari"))
     assert "recente" not in vechi["x"]
+
+
+def test_nodurile_esuate_intra_in_fereastra_ca_in_contoarele_vechi():
+    # revizia PR #43: 8 noduri căzute și 3 aprobări dădeau 0 cu fereastra, 1 cu contoarele de dinainte
+    sa = {}
+    for k in ["esuate"] * 8 + ["aprobate"] * 3:
+        graf.Rulare.aplica_delta(sa, ("stat", "x", "cod", k))
+    assert rulare_goala(sa).penalizare("x", "cod") == 1
+    for _ in range(7):
+        graf.Rulare.aplica_delta(sa, ("stat", "x", "cod", "aprobate"))
+    assert rulare_goala(sa).penalizare("x", "cod") == 0  # perturbare: ultimele 10 sunt aprobate
 
 
 def test_verdictul_ocuparii_desparte_dependentele_de_timpul_pierdut_in_noduri():
@@ -154,3 +164,43 @@ def test_verdictul_ocuparii_desparte_dependentele_de_timpul_pierdut_in_noduri():
     assert "doar 2.0 din 40.0 min" in rul(2)             # nodul lung, agentul aproape mereu oprit
     assert "așteptarea vine din dependențe" in rul(35)   # perturbare: agentul a lucrat aproape tot nodul
     assert "| z | 1 | 35.0 | 88% |" in rul(35)
+
+
+
+def test_durata_nodului_din_lantul_critic_nu_numara_oprirea_dintre_porniri():
+    # revizia PR #43: nod pornit, runner oprit 3 ore, `resume`; lanțul critic ieșea 185 min la o fereastră de 10
+    R = graf.Rulare.__new__(graf.Rulare)
+    R.noduri = {"a": {}}
+    E = [{"t": "2026-11-27T10:00:00", "ev": "pornire", "nod": "_graf"},
+         {"t": "2026-11-27T10:00:00", "ev": "start", "nod": "a"},
+         {"t": "2026-11-27T10:05:00", "ev": "tura", "nod": "a", "agent": "x", "sec": 300},
+         {"t": "2026-11-27T13:00:00", "ev": "pornire", "nod": "_graf"},
+         {"t": "2026-11-27T13:00:00", "ev": "start", "nod": "a"},
+         {"t": "2026-11-27T13:05:00", "ev": "tura", "nod": "a", "agent": "x", "sec": 300},
+         {"t": "2026-11-27T13:05:00", "ev": "aprobat", "nod": "a"}]
+    text = "\n".join(R.retro_ocupare(E))
+    assert "Fereastra de lucru 10.0 min" in text and "Lanțul critic: a = 10.0 min" in text, text
+
+
+def test_randul_scris_pe_jumatate_la_o_oprire_bruscă_nu_strica_reluarea(m):
+    m.scrie([A])
+    assert m.run() == 0
+    with open(jurnal(m), "a", encoding="utf-8") as f:
+        f.write('{"t": "2026-11-27T10:00:00", "nod": "a", "ev": "st')  # runner omorât în mijlocul scrierii
+    assert m.cli("lant", m.gfile) == 1  # coada ruptă se raportează, nu trece drept întreagă
+    m.scrie([A, B])
+    assert m.run("resume") == 0
+    linii = graf.randuri_jurnal(jurnal(m))
+    rupt = [i for i, l in enumerate(linii) if l.endswith('"ev": "st')]
+    assert len(rupt) == 1 and json.loads(linii[rupt[0] + 1])["prev"] == graf.hash_rand(linii[rupt[0]])
+    ok, mesaj = graf.verifica_lant(jurnal(m), m.stare()["jurnal"])
+    assert ok and "1 rând rupt" in mesaj, mesaj
+    assert "## Ocupare" in (m.gd / "retro.md").read_text(encoding="utf-8")  # retro-ul citește peste rândul rupt
+
+
+def test_retro_si_meta_citesc_jurnalul_cu_separatori_unicode(m):
+    m.scrie([A])
+    assert m.run() == 0
+    m.R.log("a", "nota", text="rând\u2028altul")
+    m.R.retro()  # cu splitlines(), json.loads pica pe jumătatea de rând
+    assert "## Ocupare" in (m.gd / "retro.md").read_text(encoding="utf-8")

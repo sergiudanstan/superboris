@@ -875,8 +875,8 @@ def concurenta(evenimente, ids):
 
 
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
-# încercările care intră în fereastra `recente` a penalizării (1 = trecută); `esuate` nu, ar număra a doua oară
-REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0}
+# încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
+REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0}
 
 
 def hash_rand(rand):
@@ -888,6 +888,19 @@ def randuri_jurnal(f):
     neescapat cu ensure_ascii=False. Pe Windows, scrierea în mod text pune \\r\\n; \\r se scoate."""
     l = [r.rstrip("\r") for r in Path(f).read_bytes().decode("utf-8").split("\n")]
     return l[:-1] if l and l[-1] == "" else l
+
+
+def evenimente_jurnal(f):
+    """Evenimentele jurnalului. Un rând care nu e obiect JSON (scris pe jumătate la o oprire bruscă) se sare."""
+    ev = []
+    for l in randuri_jurnal(f) if Path(f).exists() else []:
+        try:
+            e = json.loads(l)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            ev.append(e)
+    return ev
 
 
 def capat_jurnal(f):
@@ -902,12 +915,17 @@ def verifica_lant(f, ancora=None):
     Limită: cine rescrie jurnalul și recalculează toate hash-urile, inclusiv în stare.json, trece; garanția deplină
     cere ca ultimul hash să plece de pe mașină (în PR, într-un commit)."""
     linii = randuri_jurnal(f)
-    prev, legate, vechi = ZERO, 0, 0
+    prev, legate, vechi, rupte = ZERO, 0, 0, 0
     for i, l in enumerate(linii, 1):
         try:
             p = json.loads(l).get("prev")
         except (ValueError, AttributeError):
-            return False, f"rândul {i} nu e un obiect JSON"
+            # rândul scris pe jumătate la o oprire bruscă: îl acoperă `prev` al rândului următor; la coadă, nimic
+            if i == len(linii):
+                return False, f"ultimul rând ({i}) nu e un obiect JSON: scris pe jumătate (oprire bruscă) sau stricat"
+            rupte += 1
+            prev = hash_rand(l)
+            continue
         if p is None:
             if legate:
                 return False, f"rândul {i} n-are `prev`, deși lanțul a început: rând inserat sau rescris"
@@ -924,7 +942,8 @@ def verifica_lant(f, ancora=None):
         if (hash_rand(linii[n - 1]) if n else ZERO) != h:
             return False, f"rândul {n} nu mai e cel pe care l-a văzut stare.json la ultima salvare"
     return True, (f"lanț întreg: {legate} rânduri legate" + (f", {vechi} vechi fără `prev` înaintea lor" if vechi else "")
-                  + f"; ultimul hash {prev}")
+                  + (f", {rupte} rând{'uri' if rupte > 1 else ''} rupt{'e' if rupte > 1 else ''} de o oprire bruscă, "
+                     "legat de următorul" if rupte else "") + f"; ultimul hash {prev}")
 
 
 def reunite(intervale):
@@ -1150,6 +1169,9 @@ class Rulare:
             f = self.gd / "log" / "evenimente.jsonl"
             if self.jurnal is None:
                 self.jurnal = capat_jurnal(f)
+                if self.jurnal["linii"] and not f.read_bytes().endswith(b"\n"):
+                    with open(f, "a", encoding="utf-8") as fh:  # rândul rupt de o oprire bruscă rămâne rândul lui
+                        fh.write("\n")
             rand = json.dumps({"t": acum(), "nod": nid, "ev": ev, **kw, "prev": self.jurnal["h"]}, ensure_ascii=False)
             with open(f, "a", encoding="utf-8") as fh:
                 fh.write(rand + "\n")
@@ -2936,7 +2958,7 @@ class Rulare:
                               for i in self.noduri)
             ev = (self.gd / "log" / "evenimente.jsonl")
             ev = "\n".join(re.sub(r', "prev": "[0-9a-f]{64}"', "", l)  # hash-urile lanțului nu-i spun nimic Meta-Agentului
-                           for l in ev.read_text(encoding="utf-8").splitlines()[-40:]) if ev.exists() else ""
+                           for l in randuri_jurnal(ev)[-40:]) if ev.exists() else ""
             noduri = self.plan_yaml()
             agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
                                for t in ROLURI if t != "meta")
@@ -3282,15 +3304,19 @@ class Rulare:
         o = ocupare(ev)
         if not o["agenti"]:
             return ["\n## Ocupare", "\nNicio tură în jurnal (rulare de dinainte de v0.2.32 sau fără agenți)."]
-        t0, t1 = {}, {}
+        # durata nodului: de la primul `start` la verdict, pe fiecare pornire; o oprire (aprobare, cotă) nu intră
+        durate, deschis, ultima = {}, {}, None
         for e in ev:
-            i = str(e.get("nod", ""))
-            if e["ev"] == "start":
-                t0.setdefault(i.split("~")[0], e["t"])
-            elif e["ev"] in ("aprobat", "esuat"):
-                t1[i] = e["t"]
-        durate = {i: (dt.datetime.fromisoformat(t1[i]) - dt.datetime.fromisoformat(t0[i])).total_seconds() / 60
-                  for i in self.noduri if i in t0 and i in t1}
+            t, i = dt.datetime.fromisoformat(e["t"]).timestamp(), str(e.get("nod", ""))
+            if e["ev"] == "pornire":
+                for j, t0 in deschis.items():
+                    durate[j] = durate.get(j, 0.0) + (ultima - t0) / 60
+                deschis.clear()
+            elif e["ev"] == "start":
+                deschis.setdefault(i.split("~")[0], t)
+            elif e["ev"] in ("aprobat", "esuat") and i in deschis:
+                durate[i] = durate.get(i, 0.0) + (t - deschis.pop(i)) / 60
+            ultima = t
         cm, cl = lant_critic(self.noduri, durate)
         f = o["fereastra"]
         L = ["\n## Ocupare",
@@ -3320,7 +3346,7 @@ class Rulare:
         return L
 
     def retro(self):
-        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        ev = evenimente_jurnal(self.gd / "log" / "evenimente.jsonl")
 
         def minute(a, b):
             return (dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60
