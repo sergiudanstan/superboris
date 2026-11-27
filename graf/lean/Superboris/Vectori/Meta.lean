@@ -14,6 +14,7 @@ import Superboris.GardaMeta
   f=fara_verificare b=brief (omis dacă = id) m=max_iter n=depinde_de (omis dacă gol) in=intrari rs=resurse.
   Acțiune: a=tip (r reia, m modifica, + adauga, / imparte, - sterge, s sablon, u rutare, c continua, ? necunoscută),
   x=nod țintă, N=noduri noi, ro=rol, T=tip rutare, O=ordine, plus cheile de nod pentru câmpuri.
+  Brief cu codul 9 = brief cu date personale (`DP` în test); `pd` = rulare.permite_date_personale.
   Caz: am=aprobare_meta (doar dacă e false), pn=fără plan_autorizat, p=plan, x=agenti_autorizati în plus, l=lanțuri (lipsă = cele standard din `lant`), a=acțiuni,
   m=motive, r=rezultatul `aplica` (fără cheia `r` = respins; `r.n`/`r.l` lipsesc dacă nodurile/lanțurile nu s-au schimbat).
 -/
@@ -95,7 +96,7 @@ def genCampuri (p : Nod) : G Campuri := do
   let escaladare ← campOpt p.escaladare (pct 50)
   let cvorum ← campOpt p.cvorum (do pure (1 + (← nat 2)))
   let fv ← maybe 15 (do if (← pct 40) then pure p.fv else pure (← nat 3))
-  let brief ← maybe 20 (nat 5)
+  let brief ← maybe 20 (do if (← pct 20) then pure 9 else nat 5)
   let max_iter ← campOpt p.max_iter (nat 5)
   let depinde_de ← maybe 18 (do if (← pct 40) then pure (p.depinde_de ++ (← sample [3, 4] 1)).eraseDups
                                 else if (← pct 40) then pure p.depinde_de else sample [1, 2, 3, 4] 2)
@@ -119,11 +120,14 @@ def genActiune (plan : List Nod) : G Actiune := do
   else if k < 97 then return .continua
   else return .necunoscuta
 
-def cfgV : Nat → List Nat := fun _ => [0, 1, 2]
+/-- Configurația unui caz: lanțurile `agenti.yaml` din test sunt `[0, 1, 2]`; brief-ul cu codul 9 conține date
+personale, în afară de cazul când rularea are `permite_date_personale`. -/
+def cfgPara (permite : Bool) : Cfg := { lanes := fun _ => [0, 1, 2], rf := fun b => !permite && b == 9 }
 
 def lantStd : List (List Nat) := (List.range 8).map fun _ => [0, 1, 2]
 
 structure Caz where
+  permite : Bool := false
   aprobareMeta : Bool
   planNone : Bool
   plan : List Nod
@@ -140,7 +144,8 @@ def genCaz : G Caz := do
   let actiuni ← many na (genActiune plan)
   let aprobareMeta ← pct 85
   let planNone ← pct 3
-  return { aprobareMeta, planNone, plan, extra, lant, actiuni }
+  let permite ← pct 8
+  return { permite, aprobareMeta, planNone, plan, extra, lant, actiuni }
 
 /-! ## Cazuri de margine (scrise de mână) -/
 
@@ -162,6 +167,22 @@ def margini : List Caz := [
   mk [.rutare 1 []],                                                   -- ordine gol: cfg
   mk [.rutare 8 [1]],                                                  -- tip de rutare invalid
   mk [.imparte 1 [{ id := 3 }] {}],                                    -- imparte cu noduri noi
+  mk [.reia 1 { brief := some 3 }] [{ nX with escaladare := some false }, nY],   -- brief nou pe escaladare:false: liber
+  mk [.reia 1 { escaladare := some (some true) }] [{ nX with escaladare := some false }, nY],  -- repornește: cere
+  mk [.reia 2 {}, .sterge 2],                                          -- reia + sterge: atomic, nodul dispare
+  mk [.adauga [{ id := 3 }], .reia 3 { brief := some 2 }],             -- reia pe un nod adăugat în aceeași intervenție
+  mk [.adauga [{ id := 3 }], .sterge 3],
+  mk [.reia 1 { agenti := some none }],                                -- null în loc de listă
+  mk [.reia 1 { iesiri := some none }],
+  mk [.reia 1 { protejat := some none }],
+  mk [.reia 1 { tip := some none }],                                   -- tip null
+  mk [.reia 1 { depinde_de := some [2] }, .reia 2 { depinde_de := some [1] }],   -- ciclu
+  mk [.reia 1 { depinde_de := some [7] }],                             -- dependență inexistentă
+  mk [.reia 2 { cvorum := some (some 2) }],                            -- cvorum peste numărul dependențelor
+  mk [.reia 2 { brief := some 9 }],                                    -- brief cu date personale: refuzat
+  mk [.adauga [{ id := 3, brief := 9 }]],
+  mk [.imparte 1 [{ id := 3, brief := 9 }] {}],
+  { mk [.reia 2 { brief := some 9 }] with permite := true },           -- permis: se aplică
   mk [.imparte 1 [] { agenti := some (some [2]) }],                    -- imparte fără noduri
   mk [.adauga []],
   mk [.modifica 2 { agenti := some (some [1]) }],                      -- garda globală pe agenți: liber
@@ -275,14 +296,14 @@ def cazRez (c : Caz) : String × String :=
   let S : Stare := { noduri := c.plan, lant := lantFn c.lant }
   let P : PlanAutorizat := { noduri := c.plan, agentiExtra := c.extra, lanes := fun _ => [] }
   let motive := motiveCuGarda c.aprobareMeta (if c.planNone then none else some P) S.lant c.actiuni
-  let ap := aplica cfgV S c.actiuni
+  let ap := aplica (cfgPara c.permite) S c.actiuni
   let rez := match ap with
     | none => []
     | some S' =>
       let lantNou := (List.range 8).map fun t => S'.lant t
       [("r", jobj ((if S'.noduri == c.plan then [] else [("n", jlist (S'.noduri.map nodJson))])
         ++ (if lantNou == c.lant then [] else [("l", jlist (lantNou.map jnats))])))]
-  let json := jobj ((if c.aprobareMeta then [] else [("am", "false")]) ++ (if c.planNone then [("pn", "true")] else [])
+  let json := jobj ((if c.aprobareMeta then [] else [("am", "false")]) ++ (if c.planNone then [("pn", "true")] else []) ++ (if c.permite then [("pd", "true")] else [])
     ++ [("p", jlist (c.plan.map nodJson))] ++ (if c.extra.isEmpty then [] else [("x", jnats c.extra)])
     ++ (if c.lant == lantStd then [] else [("l", jlist (c.lant.map jnats))])
     ++ [("a", jlist (c.actiuni.map actiuneJson)),

@@ -2632,6 +2632,10 @@ class Rulare:
         try:
             with self.lock:
                 noi = self.fragment(f, nid)
+                if not self.permite_dp:   # brief-urile nodurilor noi pleacă la agenți ca cele din graf.yaml
+                    for n in noi:
+                        if msg := refuz_date_personale(str(n.get("brief") or ""), "graf_nou", f"brief-ul nodului `{n['id']}`"):
+                            return False, msg
                 tot = {**self.noduri, **{n["id"]: n for n in noi}}
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} | {nid}
                 erori = siguranta_perechi(tot, self.dir, {n["id"] for n in noi}, gata)
@@ -3459,36 +3463,56 @@ class Rulare:
             self.salveaza()
             return schimbat
 
+    CAMPURI_LISTA = ("agenti", "iesiri", "protejat", "depinde_de", "intrari", "resurse")
+
+    def verifica_campuri_meta(self, act, d, nume):
+        """Un câmp `null` unde se așteaptă listă, sau un brief cu date personale, refuză acțiunea (ValueError) înainte
+        să se aplice orice. `d` = câmpurile acțiunii sau nodul nou, `nume` = nodul. Brief-urile pleacă la agenți, ca cele din graf.yaml
+        (`run`): același detector și aceeași ocolire (`permite_date_personale`)."""
+        for c in self.CAMPURI_LISTA:
+            if c in d and d[c] is None:
+                raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
+        if not self.permite_dp and d.get("brief") is not None:
+            if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`"):
+                raise ValueError(msg)
+
     def aplica_meta(self, actiuni, nid):
+        """Aplică acțiunile Meta-Agentului atomic: totul se calculează și se validează pe copii (`tot`, `extra_nou`,
+        `st_nou`), iar graful și starea se schimbă abia la sfârșit; o eroare oriunde lasă totul neschimbat."""
         CAMPURI = self.CAMPURI_NOD
         with self.lock:
             tot = {i: dict(n) for i, n in self.noduri.items()}
             st = self.stare["noduri"]
+            # un nod adăugat chiar în această intervenție n-are încă stare: așteaptă ca orice nod neînceput
+            stat = lambda x: st.get(x, {}).get("status", "asteapta")  # noqa: E731
             resetate, noi, sabloane, rutare = set(), [], [], {}
             for a in actiuni:
                 act, x = a.get("actiune"), a.get("nod")
                 campuri = {c: a[c] for c in CAMPURI if c in a}
+                if act in ("reia", "modifica", "imparte"):
+                    self.verifica_campuri_meta(act, campuri, x)
                 if act in ("reia", "modifica"):
                     if x not in tot:
                         raise ValueError(f"{act}: nod inexistent {x}")
-                    if act == "modifica" and st[x]["status"] not in ("asteapta", "blocat"):
+                    if act == "modifica" and stat(x) not in ("asteapta", "blocat"):
                         raise ValueError(f"modifica: nodul {x} a pornit deja; folosește reia")
-                    if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                    if x != nid and stat(x) in ("ruleaza", "coordonare"):
                         raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
                 elif act in ("adauga", "imparte"):
-                    lista = a.get("noduri") or []
+                    lista = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
                     for n in lista:
                         if n.get("id") in tot or not n.get("id"):
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
+                        self.verifica_campuri_meta(act, n, n.get("id"))
                         n.setdefault("depinde_de", [])
                         tot[n["id"]] = n
                         noi.append(n)
                     if act == "imparte":
                         if x not in tot:
                             raise ValueError(f"imparte: nod inexistent {x}")
-                        if x != nid and st[x]["status"] in ("ruleaza", "coordonare"):
+                        if x != nid and stat(x) in ("ruleaza", "coordonare"):
                             raise ValueError(f"imparte: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                         tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
                         tot[x].update(campuri)
@@ -3503,13 +3527,18 @@ class Rulare:
                         raise ValueError("sablon: rol trebuie să fie builder/critic/planner/analist")
                     sabloane.append((a["rol"], str(a.get("regula", "")).strip()))
                 elif act == "rutare":
-                    if a.get("tip") not in ROLURI or any(g not in self.cfg["agenti"] for g in a.get("ordine", [])):
+                    if not isinstance(a.get("ordine"), list):
+                        raise ValueError("rutare: `ordine` trebuie să fie o listă de agenți")
+                    if a.get("tip") not in ROLURI or any(g not in self.cfg["agenti"] for g in a["ordine"]):
                         raise ValueError("rutare: tip sau agenți necunoscuți")
                     rutare[a["tip"]] = a["ordine"]
                 elif act in ("continua", None):
                     continue
                 else:
                     raise ValueError(f"acțiune necunoscută {act}")
+            # un nod reluat sau adăugat și apoi șters în aceeași intervenție nu mai există: nu se mai atinge
+            resetate = {i for i in resetate if i in tot}
+            noi = [n for n in noi if n["id"] in tot]
             self.verifica_graf(tot)
             atinse = resetate | {n["id"] for n in noi}
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
@@ -3519,13 +3548,15 @@ class Rulare:
                 erori = [e for e in siguranta_perechi(tot, self.dir, atinse, gata) if e not in vechi]
                 if erori:
                     raise ValueError("paralelism: " + "; ".join(erori))
-            # aplicare (doar după validarea întregului graf)
+            # tot ce poate ridica o excepție se calculează aici, înainte de prima schimbare
             schimbat = bool(resetate or noi or sabloane or rutare or len(tot) != len(self.noduri))
-            self.noduri = tot
             extra = {n["id"]: n for n in self.stare["noduri_extra"]}
             for i in resetate | {n["id"] for n in noi}:
                 extra[i] = {**tot[i], "_yaml": amprenta(self.din_yaml[i])} if i in self.din_yaml else tot[i]
-            self.stare["noduri_extra"] = [n for i, n in extra.items() if i in tot]
+            extra_nou = [n for i, n in extra.items() if i in tot]
+            # aplicare: doar atribuiri, după validarea întregului graf
+            self.noduri = tot
+            self.stare["noduri_extra"] = extra_nou
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
                     st.pop(i)
@@ -3834,7 +3865,7 @@ class Rulare:
                     motive.append(f"`{x}`: fara_verificare")
                 if "doar" in a and not a["doar"] and p.get("doar"):
                     motive.append(f"`{x}`: doar scos (lanț mai larg)")
-                if a.get("escaladare", True) is not False and p.get("escaladare", True) is False:
+                if "escaladare" in a and a["escaladare"] is not False and p.get("escaladare", True) is False:
                     motive.append(f"`{x}`: escaladare repornită")
                 if "depinde_de" in a and set(lista(p.get("depinde_de"))) - set(lista(a["depinde_de"])):
                     motive.append(f"`{x}`: depinde_de scoase")

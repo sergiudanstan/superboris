@@ -16,10 +16,13 @@ import graf
 VECTORI = Path(__file__).resolve().parent.parent / "lean" / "vectori" / "meta.json"
 ROLURI = list(graf.ROLURI)
 
-# erori pe care Python le ridică din motive nemodelate în Lean (`verifica_graf`, `siguranta_perechi`): modelul
-# acceptă mai mult decât codul, deci teoremele din Lean sunt mai tari decât comportamentul real
-ERORI_NEMODELATE = ("KeyError", "TypeError", "inexistent", "ciclu", "paralelism", "invalid", "cvorum", "agent necunoscut", "lipsește brief",
-                    "tip necunoscut", "fara_verificare")
+# singura eroare a lui `aplica_meta` nemodelată în Lean: regula 2 din `siguranta_perechi` (scrieri comune, `protejat`,
+# `intrari` peste `iesiri`, `resurse`). Modelul acceptă atunci mai mult decât codul, deci teoremele sunt mai tari decât
+# comportamentul real. `KeyError`/`TypeError` NU mai sunt tolerate: ar fi o regresie. `nod inexistent`, `tip necunoscut`,
+# `null` în liste, ciclu, dependențe spre noduri inexistente, `cvorum` și brief cu date personale sunt modelate.
+ERORI_NEMODELATE = ("paralelism",)   # `siguranta_perechi`: singura validare nemodelată în Lean
+MAI_STRICT_MAX = 25                  # plafon pe cazurile în care Python respinge și modelul nu (azi: câteva zeci la mie)
+DP = "Scrie raportul și trimite-l lui ion.popescu@gmail.com."   # brief-ul cu codul 9 din vectori
 
 
 def numele_agentilor(R):
@@ -49,7 +52,7 @@ def camp_py(k, v, nume):
     elif k == "fv":
         k, v = "fara_verificare", ("" if v == 0 else f"m{v}")
     elif k == "brief":
-        v = f"b{v}"
+        v = DP if v == 9 else f"b{v}"
     elif k == "depinde_de":
         v = [f"n{i}" for i in v]
     return k, v
@@ -58,7 +61,7 @@ def camp_py(k, v, nume):
 def nod_py(j, nume, cu_id=True):
     """Nodul din vectori -> dict Python ca în graf.yaml. `brief` lipsă înseamnă `b<id>`, `depinde_de` lipsă = []."""
     n = {"id": f"n{j['i']}"} if cu_id else {}
-    n["brief"] = f"b{j['b']}" if "b" in j else f"b{j['i']}"
+    n["brief"] = (DP if j["b"] == 9 else f"b{j['b']}") if "b" in j else f"b{j['i']}"
     n["depinde_de"] = []
     for k, v in j.items():
         if k != "i":
@@ -182,6 +185,7 @@ def test_aplica_meta_ca_in_lean(rulare):
         R.stare["noduri"] = {i_: {"status": "asteapta", "iter": 0, "agenti": []} for i_ in R.noduri}
         R.stare["noduri_extra"] = []
         R.sa["_rutare_meta"] = lanturi(c, v, nume)
+        R.permite_dp = c.get("pd", False)
         actiuni = [actiune_py(a, nume) for a in c["a"]]
         try:
             R.aplica_meta(actiuni, None)
@@ -209,6 +213,7 @@ def test_aplica_meta_ca_in_lean(rulare):
             assert set(R.lant({}, tip)) == {nume[g] for g in lant_lean[t]}, f"cazul {i}: lanț {tip}"
         identice += 1
     assert identice > 300 and respinse_ambele > 100, (identice, respinse_ambele, mai_strict, tipuri)
+    assert mai_strict <= MAI_STRICT_MAX, (mai_strict, tipuri)
 
 
 @pytest.mark.parametrize("v", incarca()["citire"],
@@ -266,3 +271,120 @@ def test_scoaterea_unei_dependente_cere_aprobare(m):
     assert cere([{"actiune": "modifica", "nod": "b", "depinde_de": ["c"]}])      # a scos, c adăugat
     assert not cere([{"actiune": "reia", "nod": "b", "depinde_de": ["a", "c"]}])  # doar adăugare
     assert not cere([{"actiune": "reia", "nod": "b", "depinde_de": ["a"]}])
+
+
+# ---- atomicitatea lui `aplica_meta`, `null` în liste, escaladare, date personale în brief-uri ----------------------
+import yaml  # noqa: E402
+
+NA = {"id": "a", "tip": "mecanic", "brief": "Scrie a.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
+NB = {"id": "b", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie b.", "iesiri": ["b.txt"],
+      "verificare": "test -f b.txt"}
+
+
+def _stare_consecventa(R):
+    assert set(R.noduri) == {i for i in R.stare["noduri"] if i != "_sistem"}, "noduri și stare.noduri nu mai coincid"
+
+
+def test_reia_apoi_sterge_in_aceeasi_intervenție_nu_blocheaza_rularea(m):
+    """`[reia b, sterge b]`: `b` ajungea în `resetate` și dispărea din `tot`, iar `tot["b"]` ridica `KeyError` DUPĂ
+    `self.noduri = tot`: noduri fără `b`, dar `stare.noduri` cu `b` în așteptare, deci `run` nu mai ieșea."""
+    m.fals.meta = [{"decizie": "adapteaza", "motiv": "x", "actiuni": [
+        {"actiune": "reia", "nod": "b"}, {"actiune": "sterge", "nod": "b"}]}]
+    m.scrie([NA, NB], aprobare=False, meta="mereu")
+    assert m.run() == 0
+    st = m.stare()
+    assert "b" not in st["noduri"] and st["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_adauga_apoi_sterge_nu_lasa_stare_orfana(m):
+    m.scrie([NA, NB], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for f in ("scrie_plan_efectiv", "forma", "anunta_fara_verificare", "salveaza", "log"):
+        setattr(R, f, lambda *a, **k: None)
+    R.aplica_meta([{"actiune": "adauga", "noduri": [{"id": "c", "brief": "c", "depinde_de": ["a"]}]},
+                   {"actiune": "sterge", "nod": "c"}], None)
+    _stare_consecventa(R)
+
+
+def test_aplica_meta_e_atomic_la_orice_eroare(m):
+    """O eroare oriunde în acțiuni lasă graful, starea și acțiunile neschimbate."""
+    m.scrie([NA, NB], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for f in ("scrie_plan_efectiv", "forma", "anunta_fara_verificare", "salveaza", "log"):
+        setattr(R, f, lambda *a, **k: None)
+    inainte = json.dumps([R.noduri, R.stare["noduri"], R.stare["noduri_extra"]], sort_keys=True, default=str)
+    nou = {"id": "c", "brief": "c"}
+    cu_eroare = [{"actiune": "adauga", "noduri": [nou]}, {"actiune": "modifica", "nod": "zzz"}]
+    with pytest.raises(ValueError):
+        R.aplica_meta(cu_eroare, None)
+    assert json.dumps([R.noduri, R.stare["noduri"], R.stare["noduri_extra"]], sort_keys=True, default=str) == inainte
+    assert nou == {"id": "c", "brief": "c"}        # nici nodul din acțiune nu e mutat (`depinde_de` implicit)
+
+
+@pytest.mark.parametrize("camp", ["agenti", "iesiri", "protejat", "depinde_de", "intrari", "resurse"])
+def test_null_unde_se_asteapta_lista_e_refuzat_cu_valueerror(m, camp):
+    m.scrie([NA, NB], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for f in ("scrie_plan_efectiv", "forma", "anunta_fara_verificare", "salveaza", "log"):
+        setattr(R, f, lambda *a, **k: None)
+    inainte = json.dumps(R.noduri, sort_keys=True)
+    for act in ({"actiune": "reia", "nod": "b", camp: None},
+                {"actiune": "adauga", "noduri": [{"id": "c", "brief": "c", camp: None}]}):
+        with pytest.raises(ValueError, match="null"):
+            R.aplica_meta([act], None)
+    assert json.dumps(R.noduri, sort_keys=True) == inainte
+
+
+def test_escaladare_fals_pozitiv(m):
+    """Un nod cu `escaladare: false` nu cere aprobare pentru un `reia` cu alt câmp liber (de ex. `brief` nou);
+    cere doar când acțiunea repornește escaladarea (`escaladare` prezent și nu `false`)."""
+    R = _rulare_cu_plan(m, [dict(NA, escaladare=False)])
+    cere = R.actiuni_peste_plan
+    assert cere([{"actiune": "reia", "nod": "a"}]) == []
+    assert cere([{"actiune": "reia", "nod": "a", "brief": "alt brief"}]) == []
+    assert cere([{"actiune": "reia", "nod": "a", "escaladare": False}]) == []
+    assert cere([{"actiune": "reia", "nod": "a", "escaladare": True}])
+    assert cere([{"actiune": "reia", "nod": "a", "escaladare": None}])
+
+
+def _rulare_simpla(m, **rulare):
+    m.scrie([NA, NB], aprobare=False, **rulare)
+    R = graf.Rulare(m.gfile)
+    for f in ("scrie_plan_efectiv", "forma", "anunta_fara_verificare", "salveaza", "log"):
+        setattr(R, f, lambda *a, **k: None)
+    return R
+
+
+DP = "Scrie raportul și trimite-l lui ion.popescu@gmail.com."
+
+
+@pytest.mark.parametrize("actiune", [
+    {"actiune": "adauga", "noduri": [{"id": "c", "brief": DP}]},
+    {"actiune": "imparte", "nod": "b", "noduri": [{"id": "c", "brief": DP}]},
+    {"actiune": "reia", "nod": "b", "brief": DP},
+    {"actiune": "modifica", "nod": "b", "brief": DP}])
+def test_brief_cu_date_personale_adus_de_meta_e_refuzat(m, actiune):
+    R = _rulare_simpla(m)
+    inainte = json.dumps([R.noduri, R.stare["noduri"]], sort_keys=True)
+    with pytest.raises(ValueError, match="date personale"):
+        R.aplica_meta([actiune], None)
+    assert json.dumps([R.noduri, R.stare["noduri"]], sort_keys=True) == inainte
+
+
+def test_brief_cu_date_personale_e_permis_cu_permite_date_personale(m):
+    R = _rulare_simpla(m, permite_date_personale=True)
+    R.aplica_meta([{"actiune": "reia", "nod": "b", "brief": DP}], None)
+    assert R.noduri["b"]["brief"] == DP
+
+
+def test_fragmentul_plannerului_cu_date_personale_e_respins_cu_mesaj(m):
+    m.scrie([dict(NA, id="plan", tip="planner", iesiri=["_graf/graf_nou/plan.yaml"], verificare="true")], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for f in ("scrie_plan_efectiv", "forma", "anunta_fara_verificare", "salveaza", "log"):
+        setattr(R, f, lambda *a, **k: None)
+    frag = R.gd / "graf_nou" / "plan.yaml"
+    frag.parent.mkdir(exist_ok=True)
+    frag.write_text(yaml.safe_dump([{"id": "c", "brief": DP, "tip": "mecanic"}]), encoding="utf-8")
+    mesaj = R.adauga_graf_nou("plan")
+    assert mesaj and "date personale" in mesaj and "brief-ul nodului `c`" in mesaj
+    assert "c" not in R.noduri and "c" not in R.stare["noduri"]
