@@ -204,3 +204,54 @@ def test_retro_si_meta_citesc_jurnalul_cu_separatori_unicode(m):
     m.R.log("a", "nota", text="rând\u2028altul")
     m.R.retro()  # cu splitlines(), json.loads pica pe jumătatea de rând
     assert "## Ocupare" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+# ---------- revizia PR #43, runda 2 ----------
+def test_nodul_cazut_cu_eroare_se_inchide_in_lantul_critic():
+    R = graf.Rulare.__new__(graf.Rulare)
+    R.noduri = {"a": {}, "b": {}}
+    E = [{"t": "2026-11-27T10:00:00", "ev": "pornire", "nod": "_graf"},
+         {"t": "2026-11-27T10:00:00", "ev": "start", "nod": "a"},
+         {"t": "2026-11-27T10:01:00", "ev": "eroare", "nod": "a"},
+         {"t": "2026-11-27T10:00:00", "ev": "start", "nod": "b"},
+         {"t": "2026-11-27T10:20:00", "ev": "tura", "nod": "b", "agent": "x", "sec": 1200},
+         {"t": "2026-11-27T10:20:00", "ev": "aprobat", "nod": "b"},
+         {"t": "2026-11-27T13:59:00", "ev": "asteapta_aprobare", "nod": "_graf"},  # fără `eroare`: `a` ar ține 239 min
+         {"t": "2026-11-27T14:00:00", "ev": "pornire", "nod": "_graf"}]
+    text = "\n".join(R.retro_ocupare(E))
+    assert "Lanțul critic: b = 20.0 min" in text, text
+
+
+def test_jurnalul_fara_niciun_prev_nu_e_declarat_intreg(m):
+    m.scrie([A])
+    assert m.run() == 0
+    linii = [json.dumps({k: v for k, v in json.loads(l).items() if k != "prev"}, ensure_ascii=False)
+             for l in graf.randuri_jurnal(jurnal(m))]
+    rescrie(m, linii)
+    (m.gd / "stare.json").unlink()
+    ok, mesaj = graf.verifica_lant(jurnal(m))
+    assert not ok and "fără lanț" in mesaj, mesaj
+    assert m.cli("lant", m.gfile) == 1
+
+
+def test_lant_cu_stare_stricata_iese_cu_1_si_mesaj(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    for stricat in ("{nu e json", '{"jurnal": "x"}', "[1, 2]"):
+        (m.gd / "stare.json").write_text(stricat, encoding="utf-8")
+        assert m.cli("lant", m.gfile) == 1, stricat
+        assert "stare.json" in capsys.readouterr().out
+
+
+def test_evenimentele_fara_t_sau_ev_si_ora_care_merge_inapoi_nu_strica_ocuparea(m):
+    m.scrie([A])
+    assert m.run() == 0
+    with open(jurnal(m), "a", encoding="utf-8") as f:
+        f.write('{"nod": "a"}\n')
+    assert all("t" in e and "ev" in e for e in graf.evenimente_jurnal(jurnal(m)))
+    R = graf.Rulare.__new__(graf.Rulare)
+    R.noduri = {"a": {}}
+    E = [{"t": "2026-11-27T10:00:00", "ev": "start", "nod": "a"},  # ora de iarnă: verdictul „înaintea” startului
+         {"t": "2026-11-27T09:30:00", "ev": "tura", "nod": "a", "agent": "x", "sec": 60},
+         {"t": "2026-11-27T09:30:00", "ev": "aprobat", "nod": "a"}]
+    assert "Lanțul critic: a = 0.0 min" in "\n".join(R.retro_ocupare(E))

@@ -898,7 +898,7 @@ def evenimente_jurnal(f):
             e = json.loads(l)
         except ValueError:
             continue
-        if isinstance(e, dict):
+        if isinstance(e, dict) and "t" in e and "ev" in e:
             ev.append(e)
     return ev
 
@@ -935,6 +935,8 @@ def verifica_lant(f, ancora=None):
         else:
             legate += 1
         prev = hash_rand(l)
+    if not legate:  # un jurnal cu `prev` șters din toate rândurile arată la fel ca unul de dinainte de v0.2.32
+        return False, f"fără lanț: niciunul din cele {len(linii)} rânduri nu are `prev`; jurnalul nu se poate verifica"
     if ancora:
         n, h = int(ancora.get("linii", 0)), ancora.get("h")
         if n > len(linii):
@@ -3310,12 +3312,12 @@ class Rulare:
             t, i = dt.datetime.fromisoformat(e["t"]).timestamp(), str(e.get("nod", ""))
             if e["ev"] == "pornire":
                 for j, t0 in deschis.items():
-                    durate[j] = durate.get(j, 0.0) + (ultima - t0) / 60
+                    durate[j] = durate.get(j, 0.0) + max(0.0, ultima - t0) / 60
                 deschis.clear()
             elif e["ev"] == "start":
                 deschis.setdefault(i.split("~")[0], t)
-            elif e["ev"] in ("aprobat", "esuat") and i in deschis:
-                durate[i] = durate.get(i, 0.0) + (t - deschis.pop(i)) / 60
+            elif e["ev"] in ("aprobat", "esuat", "eroare") and i in deschis:  # `eroare`: ca în `concurenta`
+                durate[i] = durate.get(i, 0.0) + max(0.0, t - deschis.pop(i)) / 60  # ora de iarnă: ceasul dă înapoi
             ultima = t
         cm, cl = lant_critic(self.noduri, durate)
         f = o["fereastra"]
@@ -3713,7 +3715,13 @@ def main(a):
         f, sf = gd / "log" / "evenimente.jsonl", gd / "stare.json"
         if not f.exists():
             sys.exit(f"lant: lipsește {f}")
-        ok, mesaj = verifica_lant(f, json.loads(sf.read_text(encoding="utf-8")).get("jurnal") if sf.exists() else None)
+        try:
+            ancora = json.loads(sf.read_text(encoding="utf-8")).get("jurnal") if sf.exists() else None
+            if ancora is not None and not isinstance(ancora, dict):
+                raise ValueError(f"`jurnal` e {type(ancora).__name__}, nu obiect")
+            ok, mesaj = verifica_lant(f, ancora)
+        except (ValueError, AttributeError) as e:
+            ok, mesaj = False, f"stare.json nu se poate citi ca ancoră ({e})"
         print(mesaj)
         sys.exit(0 if ok else 1)
     if cmd == "nota" and len(a) in (3, 4):
