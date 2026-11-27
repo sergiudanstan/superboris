@@ -28,6 +28,17 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
 
 ### Changed
 - `Rulare.nod` only gains hooks for the three guards; no new keys in `stare.json` or `stare_agenti.json`.
+- Cost: the vacuous-verification check runs a node's verification once more, before the builder; a slow verification
+  or one with side effects (a build, written files) pays it once per node. A repeated error from two different agents
+  also stops the loop: the same failure on a stronger model is the clearest sign the cause is the spec or the
+  environment, and Meta gets the node.
+
+### Fixed (independent review of PR #48)
+- The error fingerprint normalises only digits that vary without meaning (clock times, durations, `file:line`,
+  `line N`, hex addresses): „3 failed, 7 passed” and „1 failed, 9 passed” were the same fingerprint, so a builder making
+  progress was stopped. An empty root no longer spreads `<DIR>` between every character.
+- The vacuous-verification check runs before the protected-files snapshot: a verification that writes a protected file
+  was blamed on the builder at its first attempt.
 
 ## [0.2.34] - 2026-11-27
 

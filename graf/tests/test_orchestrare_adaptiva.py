@@ -231,3 +231,29 @@ def test_gol_glob_neutru(m):
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"
     assert m.ev("verificare_trece_pe_gol") == []
     assert (m.dir / "contor.log").read_text(encoding="utf-8").splitlines() == ["rulare"]  # nicio rulare în plus
+
+
+# ---------- revizia PR #48 ----------
+def test_repetata_progresul_pe_contoare_nu_opreste_bucla(m):
+    amp = getattr(graf, "amprenta_eroare")
+    # cifrele care contează (câte teste pică, valorile așteptate) rămân; timpii, liniile și adresele nu
+    assert amp("FAILED t.py::test_a - 3 failed, 7 passed in 0.53s") != amp("FAILED t.py::test_a - 1 failed, 9 passed in 0.61s")
+    assert amp("assert: expected 5 got 6") != amp("assert: expected 7 got 9")
+    assert amp("eroare la 12:03:44, obiect 0x7f3a1c") == amp("eroare la 12:05:10, obiect 0x7f9b02")
+    assert amp("eroare în m.py", "") == amp("eroare în m.py")   # o rădăcină goală nu strică amprenta
+    texte = [f"Eroare {MARCAJ}: 3 failed, 7 passed", f"Eroare {MARCAJ}: 1 failed, 9 passed", "TRECE"]
+    m.fals.builderi["a"] = builder(texte)
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert m.ev("eroare_repetata", nod="a") == []                # builderul progresează: bucla merge mai departe
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_gol_verificarea_pe_gol_nu_e_atribuita_builderului(m):
+    (m.dir / "p.txt").write_text("protejat\n", encoding="utf-8")
+    m.scrie([{"id": "a", "tip": "mecanic", "brief": "Scrie out.txt.", "iesiri": ["out.txt"], "protejat": ["p.txt"],
+              "verificare": "echo verificat >> p.txt", "critic": 0, "max_iter": 2}])
+    assert m.run() == 0
+    st = m.stare()["noduri"]["a"]
+    assert st["status"] == "aprobat" and st["iter"] == 1        # nu „protejat” la iterația 1
+    assert m.ev("verificare_trece_pe_gol", nod="a")

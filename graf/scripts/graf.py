@@ -637,12 +637,21 @@ NOTA_PE_GOL = "Atenție: verificarea a trecut și înainte ca builderul să scri
 def amprenta_eroare(out, *radacini):
     """Amprenta ieșirii unei verificări picate, pentru garda de eroare repetată (alt lucru decât `amprenta(nod)`).
     Două ieșiri care diferă doar prin căi, timpi, numere de linie, spații sau majuscule au aceeași amprentă: fiecare
-    rădăcină devine `<DIR>`, în ordinea dată (copia nodului înaintea folderului rulării care o conține), orice șir de
-    cifre devine `0`, spațiile se comprimă, totul trece la litere mici. SHA-256, primele 12 caractere hex."""
+    rădăcină devine `<DIR>`, în ordinea dată (copia nodului înaintea folderului rulării care o conține); se
+    normalizează doar cifrele care variază fără să însemne ceva (ore, timpi și durate, numere de linie, adrese hex),
+    iar celelalte rămân: „3 failed” față de „1 failed” e progres, nu aceeași eroare (revizia PR #48). Spațiile se
+    comprimă, totul trece la litere mici. SHA-256, primele 12 caractere hex."""
     t = str(out)
     for r in radacini:
-        t = t.replace(str(r), "<DIR>")
-    t = re.sub(r"\s+", " ", re.sub(r"\d+", "0", t)).lower()
+        if str(r) not in ("", "."):  # o rădăcină goală ar pune `<DIR>` între toate caracterele
+            t = t.replace(str(r), "<DIR>")
+    t = re.sub(r"0x[0-9a-f]+", "0x0", t, flags=re.I)                             # adrese
+    t = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", "0:0", t)                         # ore
+    t = re.sub(r"\d+\.\d+", "0.0", t)                                             # timpi, durate
+    t = re.sub(r"\b\d+(?=\s*(?:ms|s|sec)\b)", "0", t)                              # durate întregi
+    t = re.sub(r"(?<=:)\d+", "0", t)                                               # fișier:linie
+    t = re.sub(r"\b(line|linia|lineno|rândul)\s+\d+", r"\1 0", t, flags=re.I)        # linia 17
+    t = re.sub(r"\s+", " ", t).lower()
     return hashlib.sha256(t.encode()).hexdigest()[:12]
 
 
@@ -2869,8 +2878,9 @@ class Rulare:
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
         copie = self.pregateste_copie(nid) if self.de_izolat(nid) or self.dir_lucru(nid) != self.dir else None
-        protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
+        # înaintea instantaneului: ce scrie verificarea pe gol într-un fișier protejat nu e pus pe seama builderului
         pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
+        protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
             s["nr"] = s.get("nr", 0) + 1   # numărul încercării: nu se resetează, deci numele fișierelor nu se repetă
