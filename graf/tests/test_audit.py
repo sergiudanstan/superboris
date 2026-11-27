@@ -2,6 +2,7 @@
 Fiecare test prinde un caz rău plauzibil: un fișier schimbat după aprobare, o decizie de rutare fără motiv, o
 dependență cu licență necunoscută, un e-mail personal într-o ieșire, o semnătură care nu mai acoperă livrabilul."""
 import hashlib
+import importlib
 import json
 
 A = {"id": "a", "tip": "mecanic", "brief": "scrie a.txt", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
@@ -180,3 +181,53 @@ def test_un_rand_al_jurnalului_modificat_dupa_rulare_face_auditul_incomplet(m, c
     capsys.readouterr()
     assert m.cli("audit", m.gfile) == 1
     assert "jurnalul evenimentelor" in capsys.readouterr().out
+
+
+# ---------- revizia PR #45 ----------
+def test_reluarea_unei_rulari_dinainte_de_audit_nu_iese_cu_2(m):
+    """Nodurile aprobate de o versiune fără audit (fără `poarta`, `critic_0`, hash-uri) nu fac auditul incomplet."""
+    m.scrie([A, dict(A, id="b", iesiri=["b.txt"], verificare="test -f b.txt", depinde_de=["a"], intrari=["a.txt"])])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    ev = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()]
+    for e in ev:                                                          # ca un jurnal scris de v0.2.32
+        e.pop("rutare", None)
+        if e["ev"] == "pornire":
+            e.pop("audit", None)
+        if e["ev"] == "aprobat":
+            e.pop("iesiri", None)
+    ev = [e for e in ev if e["ev"] not in ("poarta", "critic_0")]
+    import graf
+    randuri, prev = [], graf.ZERO                                          # lanțul refăcut, ca într-un jurnal real
+    for e in ev:
+        e["prev"] = prev
+        randuri.append(json.dumps(e, ensure_ascii=False))
+        prev = graf.hash_rand(randuri[-1])
+    f.write_text("".join(r + "\n" for r in randuri), encoding="utf-8")
+    st = m.stare()
+    st.pop("jurnal", None)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    a = importlib.import_module("audit").construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert a["complet"], a["probleme"]                                    # înainte: „lanț incomplet”, exit 2
+    assert any("dinainte de audit" in x for x in a.get("avertismente", []))
+
+
+def test_semnatura_e_refuzata_cat_timp_rularea_e_activa(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    st = m.stare()
+    st.pop("final", None)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    assert m.cli("semneaza", m.gfile, "Dan") != 0                        # înainte: scria în jurnal din alt proces
+    assert not (m.gd / "semnaturi.json").exists()
+
+
+def test_semnatura_nu_scrie_in_jurnal_si_apare_in_audit(m):
+    m.scrie([A])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    inainte = f.read_bytes()
+    assert m.cli("semneaza", m.gfile, "Dan (proprietar)") == 0
+    assert f.read_bytes() == inainte                     # lanțul de hash-uri rămâne al rulării
+    assert m.cli("audit", m.gfile) == 0
+    assert [x for x in audit_json(m)["cronologie"] if x["ev"] == "semnatura" and x["cine"] == "Dan (proprietar)"]
