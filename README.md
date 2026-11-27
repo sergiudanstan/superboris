@@ -10,13 +10,15 @@ superboris transformă o sarcină scrisă pe un rând într-o rulare de agenți 
 
 ## Pe scurt
 
-În Claude Code, într-un workspace herdr, scrii:
+În Claude Code, într-un workspace [herdr](#instalare) (un multiplexor de terminal pentru agenți de cod: fiecare agent lucrează într-un tab al lui, iar herdr știe dacă lucrează, așteaptă sau s-a blocat), scrii:
 
 ```
 superboris fă un dashboard pentru celula delta, cu teste
 ```
 
-Claude din sesiunea curentă devine dispecerul. O echipă de trei analiști scrie analiza, Claude scrie planul (un graf de noduri), doi critici îl judecă, iar după aprobarea ta runner-ul `graf/scripts/graf.py` deschide singur taburi herdr cu agenți și execută graful. Rezultatul stă în `~/Downloads/<nume>/`, iar tot ce s-a întâmplat (analiza, planul, briefurile, răspunsurile, jurnalul, retro-ul) în `_graf/`.
+Claude din sesiunea curentă devine dispecerul. O echipă de trei analiști scrie analiza, Claude scrie planul (un graf de noduri), doi critici îl judecă, iar după aprobarea ta runner-ul `graf/scripts/graf.py` deschide singur taburi herdr cu agenți și execută graful.
+
+Câțiva termeni folosiți mai jos: **builderul** e agentul care face lucrarea unui nod; **criticul** e un alt model care o judecă (APROBAT sau MODIFICARI); **Meta-Agentul** e un agent Opus care supraveghează rularea și poate rescrie graful (adaugă, reasignează, reprogramează sau șterge noduri); o **lentilă** e una dintre cele trei perspective ale analizei (cerințe, tehnic, risc); **retro-ul** e raportul de la sfârșitul rulării. Numele câmpurilor și ale stărilor sunt fără diacritice (`iesiri`, `asteapta`). Rezultatul stă în `~/Downloads/<nume>/`, iar tot ce s-a întâmplat (analiza, planul, briefurile, răspunsurile, jurnalul, retro-ul) în `_graf/`.
 
 Repo-ul are trei skill-uri:
 
@@ -64,31 +66,12 @@ flowchart TB
 1. **Analiza.** Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza` (implicit: cerințele pe Sonnet, partea tehnică pe Opus, riscurile pe codex). Sinteza, cu critic, scrie `_graf/analiza/ANALIZA.md`. Ea pornește și cu două lentile din trei (`cvorum`); lentila lipsă trebuie numită la „## Limitări”, altfel verificarea o respinge. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` decid explicit.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml`: noduri cu fișierele lor (`iesiri`), dependențe (`depinde_de`) și, pe fiecare nod, o `verificare`. Fiecare verificare e rulată înainte să intre în plan: pe lucrarea corectă iese 0, pe una greșită dar plauzibilă iese nenul. Poarta de paralelism (`graf.py valideaza`) refuză un plan în care două noduri care pot rula deodată scriu același fișier.
 3. **Revizia planului.** Doi critici judecă planul în paralel: fiecare cerință ajunge la un nod și la o verificare, fiecare nod își merită locul, paralelismul e real. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (`superboris auto` nu se oprește).
-4. **Execuția.** Nodurile fără dependențe între ele rulează în taburi separate (implicit cel mult 6), iar un nod pornește imediat ce dependențele lui sunt aprobate; nu există o barieră pe nivel. Pe fiecare nod rulează bucla: builderul lucrează, verificarea rulează, criticii judecă (mai mulți, în paralel, cu perspective diferite). Lucrarea respinsă trece la următorul model, mai puternic, din lanțul tipului, până la `max_iter`. Meta-Agentul poate adăuga, rescrie, reasigna sau șterge noduri pe parcurs.
+4. **Execuția.** Nodurile fără dependențe între ele rulează în taburi separate (implicit cel mult 6), iar un nod pornește imediat ce dependențele lui sunt aprobate; nu există o barieră pe nivel. Cu `meta: mereu` (implicit), după fiecare nod aprobat care are noduri în aval, acestea așteaptă întâi verdictul Meta-Agentului; `meta: la_probleme` îl cheamă doar la eșecuri și scurtează așteptarea. Pe fiecare nod rulează bucla: builderul lucrează, verificarea rulează, criticii judecă (mai mulți, în paralel, cu perspective diferite). Lucrarea respinsă trece la următorul model, mai puternic, din lanțul tipului, până la `max_iter`. Meta-Agentul poate adăuga, rescrie, reasigna sau șterge noduri pe parcurs.
 5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata fiecărui nod, escaladările, predările, costul Meta-Agentului și ocuparea agenților, iar rularea se încheie cu nota ta (`graf.py nota`).
 
-### Starea unui nod
-
-Starea nu o decide un model. Un LLM poate propune (Meta-Agentul poate reprograma un nod), dar orice schimbare trece prin tabelul `TRANZITII` din runner, iar o tranziție din afara lui nu se aplică și rămâne în jurnal ca `tranzitie_nepermisa`. Un nod ajunge `aprobat` doar după ce a rulat.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> asteapta
-    asteapta --> ruleaza: dependențe aprobate
-    asteapta --> blocat: dependență eșuată
-    ruleaza --> aprobat: verificare 0, critic APROBAT
-    ruleaza --> coordonare: pasul Meta
-    ruleaza --> esuat: excepție
-    coordonare --> aprobat: rămâne aprobat
-    coordonare --> esuat: fără reprogramare
-    aprobat --> [*]
-    esuat --> [*]
-```
-
-Din orice stare se poate reveni în `asteapta`: o reluare cu `resume`, o reprogramare a Meta-Agentului sau o dependență refăcută. Altfel sunt permise doar drumurile din schemă, plus `asteapta` → `esuat` pentru o excepție apărută după o reprogramare. Un nod trece prin `coordonare` când Meta-Agentul trebuie să decidă: după o aprobare care are noduri în aval sau după ce nodul și-a epuizat încercările (inclusiv prin garda de eroare repetată). Cu `cvorum`, „dependențe aprobate” înseamnă cel puțin k aprobate, iar restul încheiate.
-
 ## Instalare
+
+> **Înainte de prima rulare:** implicit, agenții lucrează fără sandbox și fără confirmări, pe abonamentele tale. Citește [De știut înainte de folosire](#de-știut-înainte-de-folosire).
 
 Cerințe: Claude Code, herdr, [uv](https://docs.astral.sh/uv/) (sau Python 3.10+ cu PyYAML) și, opțional, agenții externi pe care vrei să-i folosești, instalați și autentificați pe abonamentele tale (cei care lipsesc sunt săriți).
 
@@ -97,9 +80,11 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 ~/code/superboris/install.sh
 ```
 
-`install.sh` leagă `graf`, `superboris` și `invatare` în `~/.claude/skills`, adaugă hook-urile în `~/.claude/settings.json` (după o copie de siguranță) și, dacă herdr e instalat, scrie skill-ul lui oficial cu `herdr --skill`. Se poate rula de oricâte ori: nu șterge și nu suprascrie nimic. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723 al scriptului, deci o actualizare de `python3` fără PyYAML nu le oprește.
+`install.sh` leagă `graf`, `superboris` și `invatare` în `~/.claude/skills`, adaugă în `~/.claude/settings.json` hook-ul cuvântului magic și cele trei hook-uri ale învățării (după o copie `settings.json.bak-superboris-<dată>`) și, dacă herdr e instalat, scrie skill-ul lui oficial cu `herdr --skill`. Se poate rula de oricâte ori: nu șterge nimic, nu suprascrie o legătură existentă și aduce la zi doar comanda hook-urilor scrise de el. La final tipărește regulile de adăugat în `permissions.allow` (`Bash(herdr *)` și comanda runner-ului), ca runner-ul să nu ceară confirmare la fiecare pas.
 
-Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare pică intenționat: nodul trebuie respins, iar nodurile care depind de el trebuie blocate.
+Hook-urile învățării sunt globale, pentru toate sesiunile Claude Code, nu doar pentru cele din herdr; hook-ul `Stop` poate cere, la sfârșitul unei ture, un scurt „retro de învățare” (se oprește cu `INVATARE_OPRIT=1` sau cu fișierul `~/.claude/invatare/oprit`). Modulul care colorează cuvântul `superboris` e pluginul Claude Code din `superboris/` (`.claude-plugin/plugin.json`, `hooks/`): `install.sh` nu îl instalează, se adaugă din Claude Code cu `/plugin`; fără el metoda merge la fel. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723 al scriptului, deci o actualizare de `python3` fără PyYAML nu le oprește.
+
+Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare pică intenționat și cu `meta: niciodata` și `max_iter: 2` (altfel Meta-Agentul poate reprograma nodul, iar încercările consumă cotă): nodul trebuie să eșueze, nodurile care depind de el să fie `blocat`, iar rularea să iasă cu 2.
 
 ## Folosire
 
@@ -107,10 +92,13 @@ Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un
 
 | Scrii | Se întâmplă |
 |---|---|
-| `superboris <sarcina>` | analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
-| `superboris auto <sarcina>` | la fel, fără nicio oprire |
-| `… cu analiză` / `… fără analiză` | forțează sau sare analiza |
-| `/graf resume <folder>` | reia o rulare oprită (aprobare, întrerupere, reset de cotă) |
+| `superboris <sarcina>` sau `/superboris <sarcina>` | analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
+| `superboris auto <sarcina>` (sau `… fără aprobare`, `--auto`) | la fel, fără nicio oprire |
+| `… cu analiză` / `… fără analiză` (`--analiza` / `--fara-analiza`) | forțează sau sare analiza |
+| `/graf <sarcina>` | metoda, fără cuvântul magic |
+| `/graf resume ~/Downloads/<nume>/_graf/graf.yaml` | reia o rulare oprită (aprobare, întrerupere, reset de cotă) |
+
+Runner-ul pornește doar într-un panou herdr (`HERDR_ENV=1`) și într-un workspace (al sesiunii, sau `rulare.workspace`); altfel refuză, cu mesaj.
 
 Cuvântul activează metoda doar scris ca atare. Între ghilimele, backtick-uri sau paranteze, într-o cale ori cu sufix (`superboris-ul`) e doar o mențiune, iar mesajele altor sesiuni sau ale subagenților nu-l declanșează.
 
@@ -118,8 +106,10 @@ Cuvântul activează metoda doar scris ca atare. Între ghilimele, backtick-uri 
 
 - **Taburi.** Fiecare agent lucrează în tabul lui din workspace-ul herdr curent, etichetat `<agent> · <nod>`; taburile de echipă (`echipa`) rămân deschise și primesc rând pe rând sarcini, iar tabul unui agent fără cotă se închide. Poți intra oricând într-un tab să vezi ce face agentul.
 - **Notificări.** herdr anunță, cu sunet, oprirea pentru aprobare (planul e în `_graf/graf_propus.md`) și sfârșitul rulării.
-- **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; runner-ul scrie ce face în `~/Downloads/<nume>/runner.out`, iar fiecare eveniment în `_graf/log/evenimente.jsonl`.
-- **Oprire și reluare.** Claude pornește runner-ul în fundal, fără să răspundă la Ctrl+C (altfel întreruperea unei ture l-ar opri). Se oprește cu `kill -TERM` pe procesul `graf.py run|resume`, apoi se reia cu `resume`: nodurile aprobate rămân aprobate, cele în lucru o iau de la capăt. `resume` înseamnă „aprob” doar după o oprire pentru aprobare.
+- **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; fiecare eveniment ajunge în `_graf/log/evenimente.jsonl`. Claude pornește runner-ul cu ieșirea în `~/Downloads/<nume>/runner.out`; pornit de mână, runner-ul scrie în terminal.
+- **Aprobarea planului.** La oprirea pentru aprobare (exit 3) planul e în `_graf/graf_propus.md` (lățimea, avertismentele, diagrama) și în `plan_efectiv.yaml`. Aprobi cu `resume`; ca să schimbi ceva, editezi `_graf/graf.yaml` (editarea ta câștigă peste rescrierile Meta-Agentului) și abia apoi dai `resume`.
+- **Când un nod eșuează.** După `max_iter` încercări, nodul ajunge la Meta-Agent (dacă `meta` nu e `niciodata`), care îl poate reprograma; altfel devine `esuat`, nodurile care depind de el devin `blocat`, rularea iese cu 2, iar tabul ultimului agent rămâne deschis pentru inspecție. `resume` repune nodurile eșuate și blocate în `asteapta` și lasă neatinse pe cele aprobate.
+- **Oprire și reluare.** Claude pornește runner-ul în fundal, fără să răspundă la Ctrl+C (altfel întreruperea unei ture l-ar opri). Se oprește cu `kill -TERM` pe procesul `graf.py run|resume`; taburile agenților rămân deschise, iar `resume` refolosește taburile de echipă. La reluare, nodurile aprobate rămân aprobate, cele în lucru o iau de la capăt. `resume` înseamnă „aprob” doar după o oprire pentru aprobare.
 
 ## Planul: noduri și opțiuni
 
@@ -163,7 +153,7 @@ noduri:
 | `resurse` | resurse comune (un GPU, o licență, un port) care serializează nodurile care le împart | — |
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește, după ce toate s-au încheiat | toate |
 
-Tipurile de nod aleg lanțul de agenți: `mecanic` pentru sarcini simple și deterministe (fișiere, conversii, comenzi), `cod` pentru programare, `continut` pentru texte, documente și prezentări, `judecata` pentru evaluări și decizii, iar `planner` pentru un nod care propune noduri noi în timpul rulării (un fragment de graf, validat de runner înainte să intre în plan).
+Tipurile de nod (celelalte valori, `critic`, `meta`, `analiza`, sunt interne) aleg lanțul de agenți: `mecanic` pentru sarcini simple și deterministe (fișiere, conversii, comenzi), `cod` pentru programare, `continut` pentru texte, documente și prezentări, `judecata` pentru evaluări și decizii, iar `planner` pentru un nod care propune noduri noi în timpul rulării (un fragment de graf, validat de runner înainte să intre în plan).
 
 ### Opțiunile rulării (`rulare:`)
 
@@ -183,7 +173,8 @@ Tipurile de nod aleg lanțul de agenți: `mecanic` pentru sarcini simple și det
 | `sandbox` | `true` / `strict`: agenții pornesc izolați (vezi [De știut](#de-știut-înainte-de-folosire)) | `false` |
 | `izolare` | `auto`: nodurile paralele lucrează în copii separate (experimental) | `niciuna` |
 | `verificare_pe_gol` | rulează verificarea o dată înaintea builderului, ca să prindă porțile care trec și fără lucrare | `false` |
-| `permite_api` | `false` exclude și excepțiile plătite permise explicit | excepțiile din `agenti.yaml` rămân |
+| `permite_api` | `false` exclude și excepțiile plătite permise explicit; `true` permite și agenții pe chei API din mediu | excepțiile din `agenti.yaml` rămân |
+| `workspace` | workspace-ul herdr în care se deschid taburile | al sesiunii (`HERDR_WORKSPACE_ID`) |
 | `max_reguli_meta` | câte reguli scrie Meta-Agentul direct, fără decizia ta | 0 |
 
 ## Agenți și rutare
@@ -196,7 +187,8 @@ Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de s
 | `cod` | Sonnet → Opus → codex → agy-argon → agy-hydrogen → … |
 | `continut` | Sonnet → Opus → agy-sonnet → codex → agy-opus |
 | `critic` | Sonnet → Opus → codex → agy-hydrogen → qwen → … |
-| `planner`, `judecata` | Opus → Sonnet → codex-astra / agy-opus |
+| `planner` | Opus → Sonnet → codex-astra → agy-opus |
+| `judecata` | Opus → Sonnet → agy-opus → codex-astra |
 | `analiza` | Sonnet → Opus → codex → agy-hydrogen → vibe → … |
 | `meta` | Opus (xhigh) → codex-astra → agy-hydrogen → vibe |
 
@@ -217,20 +209,44 @@ Ce garantează runner-ul, fără să creadă pe cuvânt niciun agent:
 | Fără secrete în ieșiri | scanarea de secrete respinge iterația care le scrie |
 | Paralelism fără coliziuni | `valideaza` refuză două noduri concurente care scriu același fișier; scrierile în afara `iesiri` ajung la critici |
 | Starea e decisă de cod | tabelul `TRANZITII`; `tranzitie_nepermisa` în jurnal pentru orice altceva |
-| Bucla nu se învârte în gol | două verificări picate la rând cu aceeași ieșire (căi, adrese, marcaje de timp și durate normalizate; liniile, contoarele și valorile comparate nu) opresc nodul (`eroare_repetata`) și îl trimit la Meta |
-| Poarta chiar prinde ceva | opțional (`verificare_pe_gol`), o verificare care trece înainte ca builderul să scrie ceva e semnalată criticilor |
+| Bucla se oprește la aceeași eroare | două verificări picate la rând cu aceeași ieșire (căi, adrese, marcaje de timp și durate normalizate; liniile, contoarele și valorile comparate nu) opresc nodul (`eroare_repetata`) și îl trimit la Meta |
+| Verificarea nu trece degeaba | opțional (`verificare_pe_gol`), o verificare care trece înainte ca builderul să scrie ceva e semnalată criticilor |
 | Rezultatul răspunde sarcinii | criticul de sistem judecă tot, la final |
 | Jurnalul nu a fost atins | fiecare rând din `log/evenimente.jsonl` poartă hash-ul rândului anterior; `graf.py lant` iese cu 1 la un rând modificat, șters, inserat sau la o coadă tăiată față de `stare.json` |
 
 Limita jurnalului: cine rescrie tot și recalculează și ancora din `stare.json` trece; garanția deplină cere ca ultimul hash (tipărit de `graf.py lant`) să plece de pe mașină, de exemplu într-un PR.
+
+### Starea unui nod
+
+Starea nu o decide un model. Un LLM poate propune (Meta-Agentul poate reprograma un nod), dar orice schimbare trece prin tabelul `TRANZITII` din runner, iar o tranziție din afara lui nu se aplică și rămâne în jurnal ca `tranzitie_nepermisa`. Un nod ajunge `aprobat` doar după ce a rulat.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> asteapta
+    asteapta --> ruleaza: dependențe aprobate
+    asteapta --> blocat: dependență eșuată
+    ruleaza --> aprobat: verificare 0, critic APROBAT
+    ruleaza --> coordonare: pasul Meta
+    ruleaza --> esuat: excepție
+    coordonare --> aprobat: rămâne aprobat
+    coordonare --> esuat: fără reprogramare
+    aprobat --> [*]
+    esuat --> [*]
+    blocat --> [*]
+```
+
+Din orice stare se poate reveni în `asteapta`: o reluare cu `resume`, o reprogramare a Meta-Agentului sau o dependență refăcută. Altfel sunt permise doar drumurile din schemă, plus `asteapta` → `esuat` pentru o excepție apărută după o reprogramare. Un nod trece prin `coordonare` când Meta-Agentul trebuie să decidă: după o aprobare care are noduri în aval sau după ce nodul și-a epuizat încercările (inclusiv prin garda de eroare repetată). Cu `cvorum`, „dependențe aprobate” înseamnă cel puțin k aprobate, iar restul încheiate.
 
 ### Retro și ocupare
 
 `_graf/retro.md` are, pe lângă tabelul nodurilor, o secțiune **Ocupare**: minutele de lucru ale fiecărui agent și procentul lor din fereastra de lucru (pe porniri, fără opririle pentru aprobare), lanțul critic al grafului (cel mai lung drum prin `depinde_de`) și un verdict:
 
 - rularea a ținut cât lanțul critic și agenții au lucrat în nodurile lui: așteptarea vine din dependențe, deci mai mult paralelism cere alt plan, nu alt dispecer;
-- rularea a ținut cât lanțul critic, dar agenții au lucrat puțin în el: timpul s-a pierdut în verificări, critici sau runner;
-- rularea a ținut de câteva ori mai mult decât lanțul critic: timpul s-a pierdut în afara dependențelor (agenți lenți, predări, critici).
+- rularea a ținut cât lanțul critic, dar agenții au lucrat mai puțin de jumătate din el: timpul s-a pierdut în verificări, critici sau runner;
+- rularea a ținut cu cel puțin un sfert mai mult decât lanțul critic: timpul s-a pierdut în afara dependențelor (agenți lenți, predări, critici).
+
+„Ținut cât lanțul critic” înseamnă că lanțul critic e cel puțin 80% din fereastra de lucru.
 
 Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agenții epuizați sau coborâți în lanț și nota ta.
 
@@ -239,7 +255,7 @@ Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agen�
 - **Reguli propuse, nu impuse.** Greșelile repetate dintr-o rulare devin reguli propuse de Meta-Agent în `_graf/reguli_propuse.md`. Intră în `graf/templates/reguli_<rol>.md` (citite de fiecare brief al rolului) doar după decizia ta: `graf.py reguli_propuse <graf.yaml> --accepta N --respinge M`. Când un fișier de reguli crește peste 10 reguli sau ~1500 de tokeni, `graf.py reguli` îl marchează, iar `/curata-reguli` le contopește fără să piardă cerințe (cu o verificare independentă, cerință cu cerință).
 - **Nota ta.** `graf.py nota <graf.yaml> <1-5> "<o frază>"`, păstrată pe versiune în `graf/note_rulari.jsonl`.
 - **Banca de evaluare.** `graf.py bench run` rulează trei sarcini de referință (`calc_py`, `patrulater_html`, `nota_md`) cu agenți reali și o poartă de acceptare independentă; `graf.py bench compara` semnalează o regresie față de versiunea anterioară (exit 1). `/livrare` o consultă înainte de etichetă.
-- **Învățarea sesiunilor (`invatare/`).** Hook-urile `Stop`, `SessionStart` și `UserPromptSubmit` semnalează corecturile utilizatorului și greșelile proprii; Claude scrie lecția în locul potrivit (`~/CLAUDE.md`, memorie, `reguli_<rol>.md` sau skill-ul `invatare`), iar o lecție care se încalcă din nou urcă pe scara text → pas de procedură → hook sau test, cu acordul tău pentru treptele 2 și 3. Hook-urile nu apelează modele. Întrerupător: fișierul `~/.claude/invatare/oprit` sau `INVATARE_OPRIT=1`; agenții pornați de `graf.py` rulează oricum cu `INVATARE_OPRIT=1`. Procedura: [invatare/SKILL.md](invatare/SKILL.md).
+- **Învățarea sesiunilor (`invatare/`).** Hook-urile `Stop`, `SessionStart` și `UserPromptSubmit` semnalează corecturile utilizatorului și greșelile proprii; Claude scrie lecția în locul potrivit (`~/CLAUDE.md`, memorie, `reguli_<rol>.md` sau skill-ul `invatare`), iar o lecție care se încalcă din nou urcă pe scara text → pas de procedură → hook sau test, cu acordul tău pentru treptele 2 și 3. Hook-urile nu apelează modele. Întrerupător: fișierul `~/.claude/invatare/oprit` sau `INVATARE_OPRIT=1`; agenții porniți de `graf.py` rulează oricum cu `INVATARE_OPRIT=1`. Procedura: [invatare/SKILL.md](invatare/SKILL.md).
 
 ## Ce rămâne pe disc
 
@@ -247,13 +263,17 @@ Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agen�
 ~/Downloads/<nume>/              rezultatul
 └── _graf/
     ├── graf.yaml                planul
+    ├── graf_propus.md           planul supus aprobării (la exit 3)
     ├── plan_efectiv.yaml        planul după rescrierile Meta-Agentului
     ├── analiza/                 rapoartele lentilelor, ANALIZA.md, decizii.md
     ├── briefs/                  briefurile trimise agenților (<nod>.<nr>.md)
     ├── raspunsuri/              verdictele criticilor
+    ├── gata/, intrebari/, meta/ semnalele agenților, întrebările dintre ei, deciziile Meta-Agentului
     ├── log/evenimente.jsonl     jurnalul, lanț de hash-uri
+    ├── log/dialog.md            întrebările și răspunsurile dintre agenți
     ├── reguli_propuse.md        regulile propuse de Meta-Agent
     ├── stare.json               starea nodurilor și ancora jurnalului
+    ├── nota.json                nota ta (graf.py nota)
     └── retro.md                 retro-ul rulării
 ```
 
@@ -267,7 +287,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `pyth
 | `auto "<sarcina>" [dir]` | un planner construiește graful, apoi rulează (`--fara-aprobare`, `--sandbox[=strict]`) |
 | `analiza <graf.yaml>` | doar echipa de analiști, din `rulare.sarcina` |
 | `status <graf.yaml>` / `arata <graf.yaml>` | starea curentă / diagrama și tabelul nodurilor |
-| `valideaza <fragment.yaml>` | poarta de plan: câmpuri, dependențe, paralelism |
+| `valideaza <graf.yaml>` | poarta de plan pe graful întreg: câmpuri, dependențe, paralelism (la un fragment de planner din `_graf/graf_nou/`, nodurile noi față de graf) |
 | `verifica <graf.yaml> <nod>` | rulează verificarea unui nod exact ca runner-ul (și pentru agenții din PowerShell) |
 | `verifica_analiza <fișier> [--lentila …]` | forma unui raport de analiză |
 | `lant <graf.yaml>` | verifică lanțul de hash-uri al jurnalului |
@@ -290,7 +310,7 @@ Aceiași pași, în Git Bash (vine cu Git for Windows; e și shell-ul Bash al lu
 
 ## Politică
 
-Abonamente, fără plăți noi. Agenții care plătesc pe token și cei care ar folosi o cheie API din mediu sunt excluși. **O excepție e activă în configurația din acest repo:** opencode rulează pe credite DeepSeek plătite (`permis_explicit` în `graf/agenti.yaml`); din 26.11.2026 nu mai stă în niciun lanț și lucrează doar pe nodurile care îl cer cu `agenti: [opencode]`. Ca să n-o ai, scrie `permite_api: false` în `rulare` sau șterge `permis_explicit` din `agenti.yaml`.
+Abonamente, fără plăți noi. Agenții care plătesc pe token și cei care ar folosi o cheie API din mediu sunt excluși. **Atenție:** dacă `ANTHROPIC_API_KEY` e setată în shell, toți agenții Claude sunt excluși, deci lanțurile pierd primele trepte și echipa implicită dispare (la fel `OPENAI_API_KEY` pentru codex, `GEMINI_API_KEY` pentru agentul `gemini`, nu și pentru `agy`, ș.a.m.d.); codex e exclus și când nu e autentificat cu ChatGPT. `permite_api: true` ridică excluderea, cu plată pe token. **O excepție e activă în configurația din acest repo:** opencode rulează pe credite DeepSeek plătite (`permis_explicit` în `graf/agenti.yaml`); din 26.11.2026 nu mai stă în niciun lanț și lucrează doar pe nodurile care îl cer cu `agenti: [opencode]`. Ca să n-o ai, scrie `permite_api: false` în `rulare` sau șterge `permis_explicit` din `agenti.yaml`.
 
 Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`). Contextul trimis analiștilor ajunge la modele din afara mașinii: fără secrete și fără date personale.
 
@@ -300,6 +320,7 @@ Reguli de securitate NIS2 și GDPR în toate briefurile (`graf/templates/reguli_
 - **Nodurile paralele scriu în același director.** De aceea fiecare fișier are un singur nod proprietar, testele fiecărui modul stau în `protejat`, iar `resurse` serializează nodurile care împart un GPU, o licență sau un port. Copiile separate pe nod (`izolare: auto`) sunt experimentale: tabul agentului pornește în folderul rulării, iar gărzile se uită doar în copie.
 - **Verificarea deterministă e opțională pe nod.** Un nod fără `verificare` ajunge la aprobare doar pe verdictul unui critic. Cu `verificare_pe_gol: true`, verificarea fiecărui nod nou rulează o dată în plus, înaintea builderului.
 - **Garda de eroare repetată scurtează escaladarea.** Două verificări picate la rând cu aceeași ieșire trimit nodul la Meta fără să mai încerce treptele de sus ale lanțului; un nod cu `escaladare: false` nu e oprit de ea.
+- **Cota Claude se consumă repede.** Cu lanțurile „Claude întâi”, fiecare tab, fiecare critic și fiecare intervenție a Meta-Agentului (Opus cu efort maxim, implicit după fiecare nod aprobat) vin din abonamentul tău Claude. La rulări lungi, `meta: la_probleme` rărește intervențiile, iar retro-ul arată costul Meta-Agentului.
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu. Rezultatul unei rulări se citește de un om înainte de a fi folosit.
 
 ## Dezvoltare
@@ -313,7 +334,7 @@ uv run --no-project --with pytest --with pyyaml python -B -m pytest
 
 Fără uv: un venv cu `.github/requirements-ci.lock` (`pip install --require-hashes`) și `PATH` care începe cu venv-ul, fiindcă verificările runner-ului apelează `python3`. Orice schimbare în `graf.py` sau în hook vine cu testul ei, care pică înainte de schimbare.
 
-**Livrare.** Schimbările se fac într-un worktree, pe ramură, cu PR: `~/.claude/skills/graf` și celelalte sunt legături spre copia `main`, deci ce ajunge în `main` e instalat pe loc. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `uv run --script livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie a exact ultimului commit); `uv run --script livrare.py --zip <folder>` face merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code: `/livrare` și `/curata-reguli`. [CLAUDE.md](CLAUDE.md) ține comenzile și capcanele repo-ului.
+**Livrare.** Schimbările se fac într-un worktree, pe ramură, cu PR: `~/.claude/skills/graf` și celelalte sunt legături spre copia `main`, deci ce ajunge în `main` e instalat pe loc. Înainte de merge, un agent care primește doar diff-ul revizuiește schimbarea, iar raportul lui ajunge pe PR. `uv run --script livrare.py --proba` face verificările (lucru urcat, repo privat, fără fișiere peste 100 MB, fără secrete în diff, teste, versiune crescută, revizie a exact ultimului commit); `uv run --script livrare.py --zip <folder>` face merge, aduce copia instalată la zi, pune eticheta și scrie arhiva. În Claude Code, deschis în acest repo: `/livrare` și `/curata-reguli` (comenzile stau în `.claude/commands/` și nu se instalează global). [CLAUDE.md](CLAUDE.md) ține comenzile și capcanele repo-ului.
 
 **CI și versiuni.** `.github/workflows/ci.yml` rulează testele (Python 3.13; 3.14 fără a bloca), verifică că `plugin.json` și `CHANGELOG.md` au aceeași versiune și face un audit de securitate (`pip-audit` pe lock-ul cu hash-uri, `zizmor` pe workflow-uri); `release.yml` publică release-ul la o etichetă `v*`. Versionarea e SemVer. Actions pe repo-uri private nu pornesc cât timp facturarea contului e blocată, de aceea `CI` și `Release` sunt dezactivate (26.11.2026) și verificările se rulează local; după deblocare: `gh workflow enable CI && gh workflow enable Release`.
 
