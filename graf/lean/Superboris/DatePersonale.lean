@@ -714,6 +714,116 @@ theorem cnpValid_iff (s : String) : cnpValid s = true ↔ CnpSpec s := by
   · rintro ⟨h2, h1, h3, h6, h7, h5, h4⟩
     exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
+/-! ### CNP cu separatori
+
+`graf.py` caută și CNP-uri scrise cu separatori, în grupările uzuale `S AALLZZ JJNNNC` și `S AA LL ZZ JJ NNN C`, cu
+același separator peste tot (` `, `-`, `- `, ` -`, ` - `): `DP_CNP_GRUPAT`. Modelul: scoate separatorii și validează
+CNP-ul de 13 cifre rămas; forma trebuie să fie exact o grupare cu un separator din listă. -/
+
+/-- separatorii din `DP_CNP_GRUPAT` -/
+def esteSep (c : Char) : Bool := c == ' ' || c == '-'
+
+def scoateSep (l : List Char) : List Char := l.filter fun c => !esteSep c
+
+/-- `d` împărțit în grupe de mărimile `g`, cu `sep` între grupe -/
+def grupeaza : List Nat → List Char → List Char → List Char
+  | [], _, _ => []
+  | [n], _, d => d.take n
+  | n :: m :: r, sep, d => d.take n ++ sep ++ grupeaza (m :: r) sep (d.drop n)
+
+def grupari : List (List Nat) := [[1, 6, 6], [1, 2, 2, 2, 2, 3, 1]]
+def separatori : List (List Char) := [[' '], ['-'], ['-', ' '], [' ', '-'], [' ', '-', ' ']]
+
+/-- `DP_CNP_GRUPAT` pe un șir întreg, cu validarea lui `cnp_valid` pe cifrele adunate -/
+def cnpGrupatValid (s : String) : Bool :=
+  (grupari.any fun g => separatori.any fun sep => grupeaza g sep (scoateSep s.toList) == s.toList)
+    && cnpValid (String.ofList (scoateSep s.toList))
+
+/-- verdictul modelului pentru un șir întreg: CNP simplu sau grupat -/
+def cnpDetect (s : String) : Bool := cnpValid s || cnpGrupatValid s
+
+theorem scoateSep_grupeaza : ∀ (g : List Nat) (sep d : List Char), (∀ c ∈ sep, esteSep c = true) →
+    (∀ c ∈ d, esteSep c = false) → scoateSep (grupeaza g sep d) = d.take g.sum
+  | [], sep, d, _, _ => by simp [grupeaza, scoateSep]
+  | [n], sep, d, _, hd => by
+    simp only [grupeaza, scoateSep, List.sum_cons, List.sum_nil, Nat.add_zero]
+    apply List.filter_eq_self.mpr
+    intro c hc
+    have := hd c (List.mem_of_mem_take hc)
+    simp [this]
+  | n :: m :: r, sep, d, hs, hd => by
+    have ih := scoateSep_grupeaza (m :: r) sep (d.drop n) hs (fun c hc => hd c (List.mem_of_mem_drop hc))
+    have h1 : (d.take n).filter (fun c => !esteSep c) = d.take n := by
+      apply List.filter_eq_self.mpr
+      intro c hc
+      have := hd c (List.mem_of_mem_take hc)
+      simp [this]
+    have h2 : sep.filter (fun c => !esteSep c) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro c hc
+      have := hs c hc
+      simp [this]
+    unfold scoateSep at ih ⊢
+    simp only [grupeaza, List.filter_append, h1, h2, List.append_nil, ih]
+    rw [List.sum_cons, ← List.take_add]
+    simp
+
+theorem esteSep_cifra (c : Char) (h : c.isDigit = true) : esteSep c = false := by
+  have hb := (isDigit_iff c).mp h
+  unfold esteSep
+  have h1 : (c == ' ') = false := by
+    cases e : (c == ' ') with
+    | false => rfl
+    | true =>
+      have := beq_iff_eq.mp e
+      subst this
+      exact absurd hb (by decide)
+  have h2 : (c == '-') = false := by
+    cases e : (c == '-') with
+    | false => rfl
+    | true =>
+      have := beq_iff_eq.mp e
+      subst this
+      exact absurd hb (by decide)
+  simp [h1, h2]
+
+theorem separatori_sunt_sep : ∀ sep ∈ separatori, ∀ c ∈ sep, esteSep c = true := by decide
+
+theorem grupari_13 : ∀ g ∈ grupari, g.sum = 13 := by decide
+
+/-- Validitatea formei grupate e validitatea CNP-ului fără separatori: oricare CNP valid, scris în orice grupare
+cu orice separator din listă, e acceptat ca CNP grupat. -/
+theorem cnpGrupatValid_grupeaza (s : String) (hv : cnpValid s = true) (g : List Nat) (hg : g ∈ grupari)
+    (sep : List Char) (hsep : sep ∈ separatori) :
+    cnpGrupatValid (String.ofList (grupeaza g sep s.toList)) = true := by
+  have hs := (cnpValid_iff s).mp hv
+  have hdig : ∀ c ∈ s.toList, esteSep c = false := fun c hc => esteSep_cifra c (hs.2.1 c hc)
+  have hlen : s.toList.length = 13 := by rw [String.length_toList]; exact hs.1
+  have hscoate : scoateSep (grupeaza g sep s.toList) = s.toList := by
+    rw [scoateSep_grupeaza g sep s.toList (separatori_sunt_sep sep hsep) hdig, grupari_13 g hg]
+    exact List.take_of_length_le (by omega)
+  unfold cnpGrupatValid
+  simp only [String.toList_ofList, hscoate, String.ofList_toList, Bool.and_eq_true]
+  refine ⟨List.any_eq_true.mpr ⟨g, hg, List.any_eq_true.mpr ⟨sep, hsep, ?_⟩⟩, hv⟩
+  simp
+
+/-- Invers: un CNP grupat valid are, fără separatori, un CNP valid. -/
+theorem cnpGrupatValid_fara_sep (s : String) (h : cnpGrupatValid s = true) :
+    cnpValid (String.ofList (scoateSep s.toList)) = true := by
+  unfold cnpGrupatValid at h
+  exact (Bool.and_eq_true_iff.mp h).2
+
+/-- Un CNP grupat valid are cifrele unui CNP valid și forma unei grupări: deci `cnpDetect` nu inventează CNP-uri. -/
+theorem cnpGrupat_are_13_cifre (s : String) (h : cnpGrupatValid s = true) :
+    (scoateSep s.toList).length = 13 ∧ ∀ c ∈ scoateSep s.toList, c.isDigit = true := by
+  have hv := (cnpValid_iff _).mp (cnpGrupatValid_fara_sep s h)
+  refine ⟨?_, ?_⟩
+  · have := hv.1
+    rw [String.length_ofList] at this
+    exact this
+  · intro c hc
+    exact hv.2.1 c (by simpa using hc)
+
 /-! ### Cifra de control: ce scapă la o substituție de o cifră în primele 12 -/
 
 theorem cifraControl_lt (r : Nat) (h : r ≤ 10) : cifraControl r < 10 := by

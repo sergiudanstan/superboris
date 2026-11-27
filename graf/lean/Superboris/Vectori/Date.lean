@@ -122,6 +122,42 @@ def cnpCazuri : List Caz := Id.run do
           if cifraControl (restControl b') == b.getD 12 0 then
             col := col + 1
             r := r.push ⟨"subst_coliziune", cifreStr b'⟩
+  -- 10. CNP cu separatori: fiecare grupare uzuală cu fiecare separator, pe 8 CNP-uri valide
+  for i in List.range 8 do
+    let s := 1 + rnd 41 i 9
+    let yy := rnd 42 i 100
+    let mm := 1 + rnd 43 i 12
+    let dd := 1 + rnd 44 i (ziMax s yy mm)
+    let d := (cifreStr (mkCnp s yy mm dd (judetN (rnd 45 i 50)) (rnd 46 i 1000))).toList
+    for g in grupari do
+      for sep in separatori do
+        r := r.push ⟨"grupat", String.ofList (grupeaza g sep d)⟩
+  -- 10b. forme grupate care NU trebuie prinse: control greșit, lună 13, ziua 32, județ 99, separatori diferiți,
+  -- grupări neuzuale, separatori neprevăzuți
+  let ok := (cifreStr (mkCnp 1 80 1 1 22 114)).toList
+  let sepSp := [' ']
+  let g1 := [1, 6, 6]
+  let ctl := (ok.getD 12 '0').toNat - 48
+  r := r.push ⟨"grupat_control", String.ofList (grupeaza g1 sepSp (ok.take 12 ++ [Char.ofNat (48 + (ctl + 1) % 10)]))⟩
+  r := r.push ⟨"grupat_control", String.ofList (grupeaza g1 ['-'] (ok.take 12 ++ [Char.ofNat (48 + (ctl + 5) % 10)]))⟩
+  for (nume, l) in [("grupat_luna", mkCnp 1 80 13 1 22 114), ("grupat_zi", mkCnp 1 80 1 32 22 114),
+      ("grupat_judet", mkCnp 1 80 1 1 99 114), ("grupat_zi", mkCnp 1 85 2 29 22 114)] do
+    for sep in [[' '], ['-']] do
+      r := r.push ⟨nume, String.ofList (grupeaza g1 sep (cifreStr l).toList)⟩
+  let a := ok.take 1
+  let b6 := (ok.drop 1).take 6
+  let c6 := ok.drop 7
+  r := r.push ⟨"grupat_separatori_diferiti", String.ofList (a ++ [' '] ++ b6 ++ ['-'] ++ c6)⟩
+  r := r.push ⟨"grupat_separatori_diferiti", String.ofList (a ++ ['-'] ++ b6 ++ [' '] ++ c6)⟩
+  r := r.push ⟨"grupat_separatori_diferiti", String.ofList (a ++ ['-', ' '] ++ b6 ++ [' ', '-'] ++ c6)⟩
+  r := r.push ⟨"grupat_dublu_spatiu", String.ofList (a ++ [' ', ' '] ++ b6 ++ [' ', ' '] ++ c6)⟩
+  r := r.push ⟨"grupat_neuzual", String.ofList (grupeaza [2, 5, 6] sepSp ok)⟩
+  r := r.push ⟨"grupat_neuzual", String.ofList (grupeaza [3, 3, 7] ['-'] ok)⟩
+  r := r.push ⟨"grupat_neuzual", String.ofList (grupeaza [1, 6, 3, 3] sepSp ok)⟩
+  r := r.push ⟨"grupat_neuzual", String.ofList (grupeaza [1, 2, 2, 2, 6] sepSp ok)⟩
+  r := r.push ⟨"grupat_sep_neprevazut", String.ofList (grupeaza g1 ['_'] ok)⟩
+  r := r.push ⟨"grupat_sep_neprevazut", String.ofList (grupeaza g1 ['.'] ok)⟩
+  r := r.push ⟨"grupat_sep_neprevazut", String.ofList (grupeaza g1 ['/'] ok)⟩
   return r.toList
 
 /-- Țara, lungimea BBAN-ului, doar cifre? -/
@@ -265,7 +301,7 @@ def main : IO Unit := do
       IO.Process.exit 1
   let etichete := ((cnp ++ iban).map (·.tag)).foldl (fun a t => if a.contains t then a else a.push t) (#[] : Array String)
   let idx (t : String) : Nat := (etichete.findIdx? (· == t)).getD 0
-  let cnpJ := cnp.map fun c => s!"[{idx c.tag},\"{c.input}\",{b3 (some (cnpValid c.input))}]"
+  let cnpJ := cnp.map fun c => s!"[{idx c.tag},\"{c.input}\",{b3 (some (cnpDetect c.input))}]"
   let ibanJ := iban.map fun c =>
     let valid : Option Bool := if alnumAscii c.input then some (ibanValid c.input) else none
     let detect : Option Bool := if ibanForma c.input.toList then some (ibanDetect c.input) else none

@@ -279,3 +279,61 @@ def test_tabelul_de_lungimi_are_89_de_tari_si_valorile_cunoscute():
     assert len(t) == 89 and all(15 <= n <= 33 for n in t.values())
     assert (t["RO"], t["DE"], t["FR"], t["GB"], t["IT"], t["NL"], t["CH"], t["MT"], t["NO"], t["RU"]) == \
         (24, 22, 27, 22, 27, 18, 21, 31, 15, 33)
+
+
+# ---------- revizia 2 independentă: ocoliri ale detectorului ----------
+@pytest.mark.parametrize("tel", [
+    "0722.12.34.56", "0722-12-34-56",             # grupe de câte două cifre: nu sunt dată
+    "0722/123456", "(0722) 123 456", "+40 (0)722123456", "+40(0)722 123 456",
+    "0722 123 456", "0722 123 456", "0722 123 456",   # NBSP, NNBSP, thin space
+    "0722‑123‑456", "0722–123–456",                              # cratime Unicode
+    "０７２２１２３４５６",                  # cifre pe lățime completă
+    "0722123456-0733123456",                      # două numere lipite
+    "0722123456/7"])                              # interior/variantă: numărul de 10 cifre rămâne
+def test_telefon_ocolit_prins(tel):
+    assert tipuri(f"sună la {tel}.") == ["telefon"], tel
+
+
+@pytest.mark.parametrize("text", [
+    "0722123456-2026", "0722123456/2026", "0722123456.5", "0722123456-12-2026", "factura 0722123456/12.2026",
+    "03.12.2026 10:00 și 04.12.12 11", "mâine 08.12.2026 09"])
+def test_numar_lipit_de_an_sau_data_nu_e_telefon(text):
+    assert "telefon" not in tipuri(text), text
+
+
+def test_textul_dat_agentilor_nu_e_modificat_de_normalizare():
+    text = "tel 0722 123 456"
+    graf.date_personale(text)
+    assert text == "tel 0722 123 456"
+
+
+@pytest.mark.parametrize("forma", [
+    "{0} {1} {2}", "{0}-{1}-{2}", "{0}- {1}- {2}", "{0} - {1} - {2}",
+    "{3} {4} {5} {6} {7} {8} {9}", "{3}-{4}-{5}-{6}-{7}-{8}-{9}"])
+def test_cnp_cu_separatori_prins(forma):
+    c = cnp("180010122114")
+    parti = [c[0], c[1:7], c[7:], c[0], c[1:3], c[3:5], c[5:7], c[7:9], c[9:12], c[12]]
+    # {3}..{9}: S AA LL ZZ JJ NNN C
+    text = forma.format(*parti)
+    assert tipuri(f"nr {text} în fișă") == ["CNP"], text
+
+
+@pytest.mark.parametrize("text", [
+    "1 800101 221145", "1-800101-221145",                    # control greșit
+    "1 801301 221144", "1-800132-221144", "1 800101 991144",   # luna 13, ziua 32, județ 99
+    "1 800101-221144", "1-800101 221144",                      # separatori diferiți
+    "1  800101  221144", "18 00101 221144", "1 8001 01 221144",  # grupări neobișnuite
+    "1_800101_221144", "1.800101.221144"])
+def test_cnp_cu_separatori_nevalid_sau_neobisnuit_nu_e_prins(text):
+    assert "CNP" not in tipuri(f"nr {text}"), text
+
+
+@pytest.mark.parametrize("email", ["ion@exämple.ro", "ion@münchen.de", "ion@exämple.рф", "ion@例え.jp", "ion@mail.exämple.ro",
+                                   "ion.popescu@universität.at"])
+def test_email_cu_domeniu_idn_prins(email):
+    assert tipuri(f"scrie la {email} azi") == ["email"], email
+
+
+@pytest.mark.parametrize("text", ["x@é.2", "foo@2.0.beta", "user@host:cale", "git@exämple.ro", "pachet@1.2.3"])
+def test_email_idn_nu_aduce_fals_pozitive(text):
+    assert "email" not in tipuri(text), text
