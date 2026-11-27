@@ -6,6 +6,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.31] - 2026-11-27
+
+Automatic verification agents, asked by the user on 2026-11-27 ("formal verification, automated testing, decision
+audit and legal accountability, in the superboris architecture"): by 2028 the bottleneck moves from generation to
+verification. Each layer has a deterministic part in the runner, which cannot be argued with, and an agent part
+from outside the builder. New code lives in `graf/scripts/verificare.py` and `graf/scripts/audit.py`; `graf.py`
+only gets small hooks (after the gate, at the end of the run, in the retro).
+
+### Added
+- **Formal verification (`formal`).** On by default for `cod` nodes with Python or JS outputs (`formal: false`
+  turns it off, `rulare.formal: false` turns off the default). After the gate, a formal verifier (the `critic`
+  chain, another agent than the builder) writes invariants, pre- and postconditions in
+  `_graf/formal/<node>/proprietati.md` and encodes them as `test_prop_*.py` (hypothesis or z3 when installed,
+  otherwise a seeded stdlib generator). The runner runs them plus the static analysis it finds (mypy or pyright,
+  else `py_compile`; `node --check` for JS); a failing property rejects the work with the counterexample in the
+  feedback. Properties are frozen at approval (`.inghetat/`): a relaxed one is restored and rejected.
+  `graf.py formal <graf.yaml> <node>` runs the same check.
+- **Mutation testing (`mutanti`).** On by default for `teste_*` nodes and `cod` nodes with tests. Operator-level
+  mutants (`+`/`-`, `<`/`<=`, `==`/`!=`, `and`/`or`, `True`/`False`, a removed `return`, a constant +1; `ast` for
+  Python, a small tokenizer for JS) of the node's code outputs and its ancestors' are run against the node's
+  verification in parallel, in temporary copies. Below `mutanti: {prag: 0.8, max: 40}` the node is rejected with
+  the surviving mutants (file:line, mutation). `graf.py mutanti <graf.yaml> <node>`.
+- **Decision audit.** At the end of a run `_graf/audit.json` and `audit.md` list, in order, every routing decision
+  with its reason (`start` events now carry `rutare`: chain position, Claude takeover, skipped agents and why),
+  every verification (command, exit code, duration, sha256 of the outputs at that moment: new `poarta` event),
+  every critic verdict with its file, Meta-Agent plan diffs (`meta_plan`), human approvals (`aprobare_umana` on
+  `resume` after exit 3) and the rule files applied. `graf.py audit <graf.yaml>` checks completeness: every approved
+  node needs a start, a passed gate, an approving critic or a declared `critic: 0` (`critic_0` event), an approval
+  with output hashes, and files equal to what was approved. **A run only exits 0 with a complete audit.** An auditor
+  agent (the `judecata` chain, another agent than the builders; `rulare.auditor: false` turns it off) reads
+  `audit.md` and reports anomalies in `raspunsuri/_audit.md`; they appear in the retro and do not block.
+- **Accountability document.** `_graf/responsabilitate.md` and `.json`, generated at the end: for each deliverable
+  its sha256, who produced it (agent, model, provider, payment type), the requirements it covers (`cerinte:` on the
+  node or `R1`-style ids in its brief) and the evidence, the licenses of declared dependencies (local pip / npm
+  metadata; unknown is flagged), the secret scanner result, GDPR signals (e-mail, phone, valid CNP; heuristic and
+  local) and an AI-generated-content statement in the spirit of AI Act art. 50. The system critic is pointed at it.
+  `graf.py semneaza <graf.yaml> "<name or role>"` records the human acceptance (who, when, accepted hashes);
+  `graf.py responsabilitate <graf.yaml>` exits 0 only with a complete audit and a signature that still covers the
+  files. Delivering a run result requires it (`.claude/commands/livrare.md`, `graf/SKILL.md`).
+
+### Changed
+- `Rulare.verifica` takes an optional `cwd` and `timeout` (used by the mutants).
+- The test harness (`conftest.py`) turns the agent parts off by default, like `critic_final`; the new tests turn
+  them on.
+
 ## [0.2.30] - 2026-11-27
 
 Optimization and verification of the runner, the hook and the planner rules, from the `optimizare` branch (PR #35,
