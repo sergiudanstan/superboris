@@ -232,3 +232,50 @@ def test_iban_cu_control_la_marginile_02_98_e_valid(cd):
     ib = iban_cu_control(cd)
     assert graf.iban_valid(ib)
     assert tipuri(f"cont {ib}") == ["IBAN"]
+
+
+# IBAN-uri de exemplu din registrul SWIFT (publice, nu sunt ale unei persoane); MT are litere în BBAN
+IBAN_REALE = ["RO49AAAA1B31007593840000", "DE89370400440532013000", "FR1420041010050500013M02606",
+              "GB29NWBK60161331926819", "IT60X0542811101000000123456", "NL91ABNA0417164300",
+              "CH9300762011623852957", "MT84MALT011000012345MTLCAST001S"]
+
+
+@pytest.mark.parametrize("ib", IBAN_REALE)
+def test_iban_real_din_registru_e_prins_si_cu_litere_mici_si_grupat(ib):
+    for forma in (ib, ib.lower(), ib[:2].lower() + ib[2:]):
+        assert graf.iban_valid(forma), forma
+        assert tipuri(f"cont {forma}") == ["IBAN"], forma
+        grupat = " ".join(forma[i:i + 4] for i in range(0, len(forma), 4))
+        assert tipuri(f"cont {grupat}") == ["IBAN"], grupat
+
+
+def test_identificator_hex_in_litere_mici_nu_e_iban():
+    """`aa057164c7712f97b` (din tests/test_hook.py) are mod 97 egal cu 1, dar `AA` nu e cod de țară IBAN."""
+    assert int("".join(str(int(x, 36)) for x in "aa057164c7712f97b"[4:] + "aa057164c7712f97b"[:4])) % 97 == 1
+    assert tipuri("commit aa057164c7712f97b") == []
+    assert not graf.iban_valid("aa057164c7712f97b")
+
+
+def test_cod_de_tara_necunoscut_nu_e_iban():
+    ib = "ZZ" + IBAN[2:]  # lungime bună pentru RO, restul mod 97 recalculat mai jos
+    ib = iban_cu_control("98", banca="TEST").replace("RO", "ZZ")
+    cd = 98 - int((ib[4:] + "ZZ00").translate({ord(c): str(ord(c) - 55) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"})) % 97
+    ib = f"ZZ{cd:02d}{ib[4:]}"
+    assert int("".join(str(int(x, 36)) for x in ib[4:] + ib[:4])) % 97 == 1
+    assert not graf.iban_valid(ib) and tipuri(f"cont {ib}") == []
+
+
+@pytest.mark.parametrize("cont", [15, 17, 14, 18])
+def test_iban_ro_cu_lungime_gresita_nu_e_iban(cont):
+    """RO are 24 de caractere; 23, 25 etc. cu mod 97 corect sunt refuzate (tabelul țară -> lungime se aplică tuturor)."""
+    ib = iban("TEST", "1" * cont)
+    assert len(ib) == 8 + cont and int("".join(str(int(x, 36)) for x in ib[4:] + ib[:4])) % 97 == 1
+    assert not graf.iban_valid(ib) and tipuri(f"cont {ib}") == []
+    assert tipuri(f"cont {ib.lower()}") == []
+
+
+def test_tabelul_de_lungimi_are_89_de_tari_si_valorile_cunoscute():
+    t = graf.DP_IBAN_LUNGIMI
+    assert len(t) == 89 and all(15 <= n <= 33 for n in t.values())
+    assert (t["RO"], t["DE"], t["FR"], t["GB"], t["IT"], t["NL"], t["CH"], t["MT"], t["NO"], t["RU"]) == \
+        (24, 22, 27, 22, 27, 18, 21, 31, 15, 33)

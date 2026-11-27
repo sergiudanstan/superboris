@@ -5,8 +5,9 @@ import Superboris.DatePersonale
   MODELULUI Lean (`cnpValid`, `ibanValid`, `ibanDetect` din `Superboris.DatePersonale`) pentru fiecare caz.
   Ieșirea e comisă în `graf/lean/vectori/date.json` și o citește `graf/tests/test_lean_date.py`.
 
-  Formatul JSON (versiune 2, compact: tablouri în loc de obiecte, o linie pe caz, fără cazuri cu același șir):
-    {"versiune": 2,
+  Formatul JSON (versiune 3, compact: tablouri în loc de obiecte, o linie pe caz, fără cazuri cu același șir):
+    {"versiune": 3,
+     "registru": {"AD": 24, ...},                           // registrul IBAN din model, identic cu `graf.DP_IBAN_LUNGIMI`
      "etichete": ["valid", "control", ...],                 // tabela de etichete; cazurile o indexează
      "cnp":  [[eticheta, "șir", valid], ...],               // valid: 1 sau 0
      "iban": [[eticheta, "șir", valid, detect], ...]}       // valid, detect: 1, 0 sau -1 (necunoscut)
@@ -128,7 +129,7 @@ def tari : List (String × Nat × Bool) :=
   [("RO", 20, false), ("DE", 18, true), ("GB", 18, false), ("FR", 23, false), ("IT", 23, false), ("ES", 20, true),
    ("NL", 14, false), ("BE", 12, true), ("AT", 16, true), ("PL", 24, true), ("CH", 17, false), ("SE", 20, true),
    ("NO", 11, true), ("MT", 27, false), ("BG", 18, false), ("HU", 24, true), ("GR", 23, false), ("PT", 21, true),
-   ("CZ", 20, true), ("LU", 16, false), ("MD", 20, false), ("RS", 18, true), ("TR", 22, false), ("ZZ", 30, false)]
+   ("CZ", 20, true), ("LU", 16, false), ("MD", 20, false), ("RS", 18, true), ("TR", 22, false), ("RU", 29, false)]
 
 def alfabet : String := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -203,7 +204,7 @@ def ibanCazuri : List Caz := Id.run do
             let c' := (c.set p x2).set (p + 1) x
             r := r.push ⟨if x.isDigit && x2.isDigit then "transp_cifre" else "transp_mixt", String.ofList c'⟩
   -- cifre de control la marginile ISO 13616 (02-98): același BBAN cu restul 1 și 00/01/02/97/98/99
-  for t in [("ZZ", 20), ("DE", 18), ("RO", 20)] do
+  for t in [("GB", 18), ("DE", 18), ("RO", 20)] do
     let (cc, len) := t
     for k in [0, 1, 2, 97, 98, 99] do
       let mut gasite := 0
@@ -214,10 +215,28 @@ def ibanCazuri : List Caz := Id.run do
           gasite := gasite + 1
           r := r.push ⟨"control_iso", String.ofList c⟩
           r := r.push ⟨"control_iso", String.ofList (grupat c)⟩
-  -- lungimi la margine (compacte, cu cifre de control corecte)
-  for len in [8, 9, 10, 11, 12, 13, 28, 29, 30, 31, 32] do
-    for k in List.range 2 do
-      r := r.push ⟨"lungime", String.ofList (mkIban "ZZ" (bban (61 + k) len (k + 1) false))⟩
+  -- registrul întreg: câte un IBAN valid pe țară, apoi aceeași țară cu BBAN-ul cu un caracter mai scurt/lung
+  -- (mod-97 corect, dar lungimea nu e a țării)
+  for (cc, n) in registru do
+    let b := bban (91 + n) (n - 4) 3 false
+    r := r.push ⟨"registru", String.ofList (mkIban cc b)⟩
+    r := r.push ⟨"lungime_gresita", String.ofList (mkIban cc (b.take (n - 5)))⟩
+    r := r.push ⟨"lungime_gresita", String.ofList (mkIban cc (b ++ ['7']))⟩
+  -- lungimi greșite pe țări cunoscute (RO, DE, NO cea mai scurtă, RU cea mai lungă, MT), și cu litere mici
+  for (cc, n) in [("RO", 24), ("DE", 22), ("NO", 15), ("RU", 33), ("MT", 31)] do
+    for d in [1, 2, 4, 5] do
+      let c := mkIban cc (bban (95 + d) (n - 4 + d - 3) 1 true)
+      r := r.push ⟨"lungime_gresita", String.ofList c⟩
+      r := r.push ⟨"lungime_gresita", String.ofList (minuscule c)⟩
+  -- țări necunoscute, cu mod-97 și lungimea unei țări reale
+  for cc in ["ZZ", "XX", "AA", "QQ", "US", "CN", "JP", "AB"] do
+    for n in [20, 24] do
+      r := r.push ⟨"tara_necunoscuta", String.ofList (mkIban cc (bban (97 + n) (n - 4) 2 true))⟩
+  -- identificatori hexadecimali în litere mici, cu mod-97 corect și cifre de control 02-98
+  for (cc, i) in ["aa", "ab", "ac", "af", "ca", "cb", "cc", "da", "db", "fa", "fb", "fc"].zipIdx do
+    for n in [15, 17, 24] do
+      let b := (List.range (n - 4)).map fun j => "0123456789abcdef".toList.getD (rnd (99 + i) (n * 40 + j) 16) '0'
+      r := r.push ⟨"hex_mod97_valid", String.ofList (minuscule (mkIban cc b))⟩
   -- șiruri alfanumerice aleatoare, nevalide aproape sigur
   for i in List.range 80 do
     let len := 12 + rnd 71 i 24
@@ -251,7 +270,8 @@ def main : IO Unit := do
     let valid : Option Bool := if alnumAscii c.input then some (ibanValid c.input) else none
     let detect : Option Bool := if ibanForma c.input.toList then some (ibanDetect c.input) else none
     s!"[{idx c.tag},\"{c.input}\",{b3 valid},{b3 detect}]"
-  IO.println "{\"versiune\":2,"
+  IO.println "{\"versiune\":3,"
+  IO.println ("\"registru\":{" ++ ",".intercalate (registru.map fun p => s!"\"{p.1}\":{p.2}") ++ "},")
   IO.println ("\"etichete\":[" ++ ",".intercalate (etichete.toList.map fun t => s!"\"{t}\"") ++ "],")
   IO.println ("\"cnp\":[\n" ++ ",\n".intercalate cnpJ ++ "\n],")
   IO.println ("\"iban\":[\n" ++ ",\n".intercalate ibanJ ++ "\n]}")

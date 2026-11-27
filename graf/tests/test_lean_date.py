@@ -5,8 +5,9 @@ fiecare cu verdictul funcțiilor Lean `cnpValid`, `ibanValid` și `ibanDetect` (
 Testul rulează offline, fără Lean, și cere același verdict din `graf.cnp_valid`, `graf.iban_valid` și `graf.date_personale`.
 Singura legătură dintre model și cod e acest test: teoremele Lean vorbesc despre model, nu despre Python.
 
-Formatul JSON (versiune 2, compact):
-  {"versiune": 2,
+Formatul JSON (versiune 3, compact):
+  {"versiune": 3,
+   "registru": {"AD": 24, ...},                  # registrul IBAN (țară -> lungime) din model
    "etichete": ["valid", ...],                      # tabela de etichete, indexată de caz
    "cnp":  [[eticheta, "șir", valid], ...],         # valid: 1 sau 0
    "iban": [[eticheta, "șir", valid, detect], ...]} # valid, detect: 1, 0 sau -1 (necunoscut)
@@ -32,7 +33,7 @@ def are(text, tip):
 
 
 def test_format_si_acoperire():
-    assert DATE["versiune"] == 2
+    assert DATE["versiune"] == 3
     assert len(CNP) + len(IBAN) >= 2000
     assert len({s for _, s, _ in CNP}) == len(CNP) and len({s for _, s, *_ in IBAN}) == len(IBAN)  # fără echivalente
     # fără cazuri degenerate: verdicte de ambele feluri și etichetele așteptate
@@ -48,11 +49,28 @@ def test_format_si_acoperire():
     assert {s[0] for t, s, _ in CNP if t == "feb29"} == set("123456789")
     e_iban = {t for t, *_ in IBAN}
     assert {"valid_compact", "valid_grupat", "minuscule", "minuscule_grupat", "mixt_tara", "mixt_alternat", "subst_cifra",
-            "transp_cifre", "subst_frontiera", "transp_frontiera", "coada_cuvant", "control_iso", "lungime"} <= e_iban
+            "transp_cifre", "subst_frontiera", "transp_frontiera", "coada_cuvant", "control_iso", "lungime_gresita", "registru", "tara_necunoscuta", "hex_mod97_valid"} <= e_iban
     # litere mici: valide și detectate; cifre de control 00/01/99: refuzate de ISO, 02/97/98 acceptate
     assert all(v in (1, -1) and d == 1 for t, _, v, d in IBAN if t in ("minuscule", "minuscule_grupat", "mixt_tara"))
     iso = {s[2:4]: v for t, s, v, _ in IBAN if t == "control_iso" and " " not in s}
     assert {k for k, v in iso.items() if v == 1} == {"02", "97", "98"} and {k for k, v in iso.items() if v == 0} == {"00", "01", "99"}
+
+
+def test_registrul_iban_din_python_e_cel_din_lean():
+    """Tabelul țară -> lungime din `graf.py` (DP_IBAN_LUNGIMI) trebuie să fie identic cu `registru` din Lean."""
+    assert graf.DP_IBAN_LUNGIMI == DATE["registru"]
+    assert len(DATE["registru"]) == 89
+
+
+def test_tari_si_lungimi_din_registru_in_vectori():
+    reg = DATE["registru"]
+    for t, s, v, d in IBAN:
+        if t == "registru":
+            assert v == 1 and d == 1 and reg[s[:2]] == len(s), s
+        if t in ("lungime_gresita", "tara_necunoscuta", "hex_mod97_valid"):
+            assert v == 0 and d in (0, -1) and not are(s, "IBAN"), (t, s)
+    assert sum(t == "registru" for t, *_ in IBAN) == 89
+    assert sum(t == "lungime_gresita" for t, *_ in IBAN) >= 200
 
 
 def test_cnp_ca_modelul_lean():

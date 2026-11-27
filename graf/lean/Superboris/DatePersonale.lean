@@ -113,11 +113,50 @@ def cifreIban (c : List Char) : List Nat := (rot c).flatMap cifreCar
 /-- Cifrele de control (pozițiile 3-4): `int(c[2:4])`. -/
 def cdIban (c : List Char) : Nat := 10 * ((c.getD 2 ' ').toNat - 48) + ((c.getD 3 ' ').toNat - 48)
 
-/-- `iban_valid` (graf.py, după `c = c.upper()`): `15 <= len(c) <= 34`, `c[2:4]` cifre cu `2 <= int(c[2:4]) <= 98`
+/-- Registrul IBAN (ISO 13616-2): cod de țară ↦ lungimea totală a IBAN-ului. Identic cu `DP_IBAN_LUNGIMI` din `graf.py`
+(testul diferențial verifică egalitatea). Sursa: „IBAN Registry”, SWIFT, Release 99, decembrie 2024
+(https://www.swift.com/resource/iban-registry-pdf); PDF-ul nu a putut fi descărcat (403 pentru clienți automați), tabelul
+vine din Wikipedia „International Bank Account Number”, secțiunea „IBAN formats by country”, care citează acel release,
+și e verificat contra `schwifty` 2026.11.4 (88 de coduri comune, aceleași lungimi). 89 de țări. -/
+def registru : List (String × Nat) :=
+  [("AD", 24), ("AE", 23), ("AL", 28), ("AT", 20), ("AZ", 28), ("BA", 20), ("BE", 16), ("BG", 22), ("BH", 22),
+    ("BI", 27), ("BR", 29), ("BY", 28), ("CH", 21), ("CR", 22), ("CY", 28), ("CZ", 24), ("DE", 22), ("DJ", 27),
+    ("DK", 18), ("DO", 28), ("EE", 20), ("EG", 29), ("ES", 24), ("FI", 18), ("FK", 18), ("FO", 18), ("FR", 27),
+    ("GB", 22), ("GE", 22), ("GI", 23), ("GL", 18), ("GR", 27), ("GT", 28), ("HN", 28), ("HR", 21), ("HU", 28),
+    ("IE", 22), ("IL", 23), ("IQ", 23), ("IS", 26), ("IT", 27), ("JO", 30), ("KW", 30), ("KZ", 20), ("LB", 28),
+    ("LC", 32), ("LI", 21), ("LT", 20), ("LU", 20), ("LV", 21), ("LY", 25), ("MC", 27), ("MD", 24), ("ME", 22),
+    ("MK", 19), ("MN", 20), ("MR", 27), ("MT", 31), ("MU", 30), ("NI", 28), ("NL", 18), ("NO", 15), ("OM", 23),
+    ("PK", 24), ("PL", 28), ("PS", 29), ("PT", 25), ("QA", 29), ("RO", 24), ("RS", 22), ("RU", 33), ("SA", 24),
+    ("SC", 31), ("SD", 18), ("SE", 24), ("SI", 19), ("SK", 24), ("SM", 27), ("SO", 23), ("ST", 25), ("SV", 28),
+    ("TL", 23), ("TN", 24), ("TR", 26), ("UA", 29), ("VA", 22), ("VG", 24), ("XK", 20), ("YE", 30)]
+
+/-- `DP_IBAN_LUNGIMI.get(cod)` -/
+def lungimeReg (cod : List Char) : Option Nat := (registru.find? fun p => p.1.toList == cod).map (·.2)
+
+/-- `c[:2].upper()` -/
+def codTara (c : List Char) : List Char := (c.take 2).map Char.toUpper
+
+theorem registru_89 : registru.length = 89 := by decide
+theorem registru_coduri_unice : (registru.map Prod.fst).Nodup := by decide
+theorem registru_lungimi_in_15_34 : ∀ p ∈ registru, 15 ≤ p.2 ∧ p.2 ≤ 34 := by decide
+theorem registru_RO : lungimeReg ['R', 'O'] = some 24 := by decide
+theorem registru_ZZ : lungimeReg ['Z', 'Z'] = none := by decide
+
+theorem lungimeReg_15_34 (cod : List Char) (n : Nat) (h : lungimeReg cod = some n) : 15 ≤ n ∧ n ≤ 34 := by
+  unfold lungimeReg at h
+  cases hf : registru.find? (fun p => p.1.toList == cod) with
+  | none => simp [hf] at h
+  | some p =>
+    have hm := List.mem_of_find?_eq_some hf
+    simp only [hf, Option.map_some, Option.some.injEq] at h
+    subst h
+    exact registru_lungimi_in_15_34 p hm
+
+/-- `iban_valid` (graf.py, după `c = c.upper()`): `DP_IBAN_LUNGIMI.get(c[:2]) == len(c)` (țară din registru, cu lungimea ei; implică 15 <= len <= 33), `c[2:4]` cifre cu `2 <= int(c[2:4]) <= 98`
 (ISO 13616) și `int(n) % 97 == 1`. Python ar ridica ValueError pe caractere nealfanumerice; aici sunt respinse (nu se
 ajunge la ele: `DP_IBAN` nu le potrivește). `valCar` primește litere mici ca mari, ca `int(x, 36)`. -/
 def ibanValidL (c : List Char) : Bool :=
-  decide (15 ≤ c.length) && decide (c.length ≤ 34) && c.all alnum
+  (lungimeReg (codTara c) == some c.length) && c.all alnum
     && (c.getD 2 ' ').isDigit && (c.getD 3 ' ').isDigit && decide (2 ≤ cdIban c ∧ cdIban c ≤ 98)
     && num (cifreIban c) % 97 == 1
 
@@ -127,17 +166,20 @@ def ibanValid (s : String) : Bool := ibanValidL s.toList
 def ControlIban (c : List Char) : Prop :=
   (c.getD 2 ' ').isDigit = true ∧ (c.getD 3 ' ').isDigit = true ∧ 2 ≤ cdIban c ∧ cdIban c ≤ 98
 
-/-- Specificația: lungime, caractere, cifre de control, restul. -/
+/-- Țara e în registru și lungimea e cea a țării. -/
+def LungimeTara (c : List Char) : Prop := lungimeReg (codTara c) = some c.length
+
+/-- Specificația: țară și lungime din registru, caractere, cifre de control, restul. -/
 def IbanSpec (c : List Char) : Prop :=
-  15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c ∧ num (cifreIban c) % 97 = 1
+  LungimeTara c ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c ∧ num (cifreIban c) % 97 = 1
 
 theorem ibanValid_iff (c : List Char) : ibanValidL c = true ↔ IbanSpec c := by
-  simp [ibanValidL, IbanSpec, ControlIban, List.all_eq_true, and_assoc]
+  simp [ibanValidL, IbanSpec, LungimeTara, ControlIban, List.all_eq_true, and_assoc]
 
 /-- Variantă incrementală a aceleiași validări: dacă Python (sau oricine) calculează restul cifră cu cifră,
 verdictul e același. -/
 theorem ibanValid_incremental (c : List Char) :
-    ibanValidL c = true ↔ 15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c
+    ibanValidL c = true ↔ LungimeTara c ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c
       ∧ modInc (cifreIban c) = 1 := by
   rw [ibanValid_iff, IbanSpec, modInc_eq]
 
@@ -335,8 +377,8 @@ theorem iban_substitutie (P Q : List Char) (x y : Char) (hx : x.isDigit = true) 
   refine Bool.eq_false_iff.mpr (fun hc => ?_)
   have h1 := (ibanValid_iff _).mp h
   have h2 := (ibanValid_iff _).mp hc
-  have a1 := h1.2.2.2.2
-  have a2 := h2.2.2.2.2
+  have a1 := h1.2.2.2
+  have a2 := h2.2.2.2
   rw [cifreIban_eq, hr] at a1 a2
   exact valMod_subst A B x y hx hy hne (a1.trans a2.symm)
 
@@ -347,12 +389,12 @@ theorem iban_transpozitie (P Q : List Char) (x y : Char) (hx : x.isDigit = true)
   refine Bool.eq_false_iff.mpr (fun hc => ?_)
   have h1 := (ibanValid_iff _).mp h
   have h2 := (ibanValid_iff _).mp hc
-  have a1 := h1.2.2.2.2
-  have a2 := h2.2.2.2.2
+  have a1 := h1.2.2.2
+  have a2 := h2.2.2.2
   rw [cifreIban_eq] at a1 a2
   by_cases hP : P.length = 3
   · rw [rot_transp_gr P Q hP] at a1 a2
-    have hlen := h1.2.1
+    have hlen := (lungimeReg_15_34 _ _ h1.1).2
     simp only [List.length_append, List.length_cons] at hlen
     have hb := length_flatMap_cifreCar (Q ++ P)
     simp only [List.length_append] at hb
@@ -521,11 +563,18 @@ theorem getD_map_toUpper (l : List Char) (i : Nat) :
     | zero => simp
     | succ n => rw [List.map_cons, List.getD_cons_succ, List.getD_cons_succ]; exact ih n
 
+theorem codTara_toUpper (l : List Char) : codTara (l.map Char.toUpper) = codTara l := by
+  unfold codTara
+  rw [← List.map_take, List.map_map]
+  congr 1
+  have : (Char.toUpper ∘ Char.toUpper) = Char.toUpper := funext toUpper_idem
+  rw [this]
+
 /-- Trecerea la majuscule nu schimbă validitatea IBAN-ului. -/
 theorem ibanValidL_toUpper (l : List Char) : ibanValidL (l.map Char.toUpper) = ibanValidL l := by
   unfold ibanValidL cdIban
   simp only [List.length_map, List.all_map, Function.comp_def, alnum_toUpper, cifreIban_toUpper, getD_map_toUpper,
-    isDigit_toUpper]
+    isDigit_toUpper, codTara_toUpper]
   generalize l.getD 2 ' ' = a
   generalize l.getD 3 ' ' = b
   by_cases ha : a.isDigit = true

@@ -585,13 +585,32 @@ DP_TEL = re.compile(r"(?<![\w+.-])(?:(?:\+|00)40[ .-]?|0)[2378](?:[ .-]?\d){8}(?
 DP_DATA = re.compile(r"(?<!\d)\d{1,2}([./-])\d{1,2}\1\d{2,4}(?!\d)")
 # județe în CNP: 01-46 (județe, București = 40, sectoarele 1-6 = 41-46), 47-48 (sectoarele 7-8, vechi), 51 Călărași, 52 Giurgiu
 DP_JUDETE = {*range(1, 49), 51, 52}
+# Registrul IBAN (ISO 13616-2): cod de țară -> lungimea totală a IBAN-ului. Sursa oficială e „IBAN Registry”, SWIFT
+# (registrar ISO 13616), Release 99, decembrie 2024: https://www.swift.com/resource/iban-registry-pdf. PDF-ul nu a putut fi
+# descărcat (swift.com răspunde 403 clienților automați); tabelul e luat din „IBAN formats by country” din Wikipedia
+# (https://en.wikipedia.org/wiki/International_Bank_Account_Number, consultat 2026-11-27), care citează acel Release 99,
+# și verificat contra `schwifty` 2026.11.4: toate cele 88 de coduri comune au aceeași lungime (restul din schwifty sunt
+# teritorii și țări neînregistrate). 89 de țări. La un registru mai nou se actualizează tabelul de aici și cel din
+# graf/lean/Superboris/DatePersonale.lean (`registru`); testul diferențial cere ca ele să fie identice.
+DP_IBAN_LUNGIMI = {
+    "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27, "BR": 29,
+    "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20, "EG": 29,
+    "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28,
+    "HN": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20,
+    "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19,
+    "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18, "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29,
+    "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33, "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24,
+    "SM": 27, "SO": 23, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20,
+    "YE": 30
+}
 
 
 def iban_valid(c):
-    """Mod-97 (ISO 13616) pe IBAN-ul fără spații, litere mari sau mici; cifrele de control (poz. 3-4) sunt 02-98."""
-    if not 15 <= len(c) <= 34:
-        return False
+    """Mod-97 (ISO 13616) pe IBAN-ul fără spații, litere mari sau mici: cod de țară din registru cu lungimea lui
+    (`DP_IBAN_LUNGIMI`), cifre de control (poz. 3-4) între 02 și 98, restul 1."""
     c = c.upper()
+    if DP_IBAN_LUNGIMI.get(c[:2]) != len(c):
+        return False
     if not (c[2:4].isascii() and c[2:4].isdigit() and 2 <= int(c[2:4]) <= 98):
         return False
     n = "".join(str(int(x, 36)) for x in c[4:] + c[:4])
