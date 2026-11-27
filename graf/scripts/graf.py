@@ -21,7 +21,7 @@
   graf.py bench run [--sarcina X] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
-  graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în stare și în note_rulari.jsonl)
+  graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -735,7 +735,7 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     lat_lucru = [sum(1 for i in de_lucru if nivel[i] == k) for k in range(1, len(latime) + 1)]
     if len(de_lucru) >= 3 and lat_lucru and max(lat_lucru) == 1 and libere:
         W.append(f"graf lanț: {len(de_lucru)} noduri, lățimea 1 pe fiecare nivel: ce nu depinde de fapt de altceva poate "
-                 "rula în paralel (fiecare nod paralel lucrează în copia lui); împarte nodurile sau scrie de ce lanțul e "
+                 "rula în paralel (cu iesiri disjuncte; cu `izolare: auto`, fiecare în copia lui); împarte nodurile sau scrie de ce lanțul e "
                  "necesar (decizii.md sau un comentariu în fragment)")
     for t in nd:
         dependenti = [j for j in nd if t in campuri[j]["dep"]]
@@ -2803,12 +2803,12 @@ class Rulare:
         return schimbat
 
     def regula_meta(self, rol, regula, nid):
-        regula = " ".join(str(regula).split())  # un singur rând: altfel restul ar deveni „format necunoscut”
         """Regula învățată de Meta-Agent: scrisă în reguli_<rol>.md ca până acum, dar nedublată. Dacă există deja una cu
         J >= INRUDITE (0,15; lecțiile `superboris:<rol>` din registrul invatare sau același fișier), regula nu se mai
         scrie: `incalcare` pe lecția din registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul
         registrului ocupat peste 2 s → ca până acum. Potrivirea, scrierea și înregistrarea stau împreună sub
         _LACAT_REGULI (alt lacăt decât self.lock, ca rulările să nu aștepte registrul)."""
+        regula = " ".join(str(regula).split())  # un singur rând: altfel restul ar deveni „format necunoscut”
         with _LACAT_REGULI:
             fisier = SKILL / "templates" / f"reguli_{rol}.md"
             I = _invatare()
@@ -2839,22 +2839,30 @@ class Rulare:
                 I = None
             with self.lock:
                 scrise = self.stare.setdefault("reguli_meta", [])
-                if len(scrise) >= self.max_reguli_meta:
-                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se
-                    # numără pe toată rularea, și după `resume` (contorul stă în stare.json).
-                    fp = self.gd / "reguli_propuse.md"
-                    with lacat_fisier(fp.with_name(fp.name + ".lock")):  # și comanda `reguli_propuse` scrie aici
+                propune = len(scrise) >= self.max_reguli_meta
+                if not propune:
+                    scrise.append({"rol": rol, "regula": regula[:300]})
+                    with open(fisier, "a", encoding="utf-8") as f:
+                        f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+            if propune:
+                # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se numără pe
+                # toată rularea, și după `resume` (contorul stă în stare.json). Lacătul pe fișier (și comanda
+                # `reguli_propuse` scrie aici) se ia în afara lui self.lock: un lacăt rămas nu oprește celelalte fire.
+                fp = self.gd / "reguli_propuse.md"
+                try:
+                    with lacat_fisier(fp.with_name(fp.name + ".lock")):
                         if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
                             self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
                             return
                         with open(fp, "a", encoding="utf-8") as f:
                             f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                except TimeoutError:
+                    self.log(nid or "_meta", "propunere_neinscrisa", rol=rol, regula=regula[:200],
+                             motiv="lacătul reguli_propuse.md ocupat")
+                with self.lock:
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
-                    self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
-                    return
-                scrise.append({"rol": rol, "regula": regula[:300]})
-                with open(fisier, "a", encoding="utf-8") as f:
-                    f.write(f"- {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
+                return
             self.log(nid or "_meta", "regula_meta_scrisa", rol=rol, regula=regula[:200])
             if I is not None:
                 try:
@@ -3234,7 +3242,7 @@ def lacat_fisier(f, asteapta=10.0):
     """Lacăt între procese pe fișierul `f` (creat exclusiv; șters la ieșire). Un lacăt rămas de la un proces mort mai
     vechi de 60 s se ignoră. Fără lacăt în `asteapta` secunde: TimeoutError."""
     f = Path(f)
-    start = time.monotonic() if hasattr(time, "monotonic") else 0
+    start = time.time()
     while True:
         try:
             fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -3247,7 +3255,7 @@ def lacat_fisier(f, asteapta=10.0):
                     continue
             except OSError:
                 continue
-            if hasattr(time, "monotonic") and time.monotonic() - start > asteapta:
+            if time.time() - start > asteapta:
                 raise TimeoutError(f"lacătul {f} e ocupat")
             time.sleep(0.05)
     try:
