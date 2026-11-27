@@ -336,3 +336,11 @@ Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele
 - iterațiile nodului de teste (3 și 4);
 - reporniri neplanificate ale runner-ului (4 la fanuc);
 - minutele analizei față de minutele câștigate.
+
+**v0.2.25 (27.11.2026): skill-ul herdr încărcat odată cu superboris.** La cererea utilizatorului, după rularea de test `patrulater_html`: hook-ul cuvântului magic și `superboris/SKILL.md` cer și skill-ul oficial `herdr`, ca orchestrarea să urmeze regulile lui. Intră și două reguli ale plannerului învățate pe 25.11 (`oferte_ai_chimica`), rămase până acum doar în copia instalată.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Hook-ul și `superboris/SKILL.md` cer skill-ul `herdr` | comenzile herdr din rulare trebuie să respecte skill-ul oficial (ID-uri din JSON, `--no-focus`, închiderea doar a taburilor proprii) | `tests/test_hook.py`; ieșirea hook-ului citită pe un prompt real |
+| Regulile „Documente” și „Aprobare și decizii” în `reguli_planner.md` | învățate în rularea `oferte_ai_chimica`, nu ajunseseră în repo | diff față de copia instalată |
+

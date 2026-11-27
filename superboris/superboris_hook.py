@@ -64,7 +64,8 @@ def context(o):
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "
             f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}. "
             "Dacă mesajul cere o sarcină de executat, invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu "
-            "pas, cu aceste opțiuni; verifică întâi că expresia din care a fost citită o opțiune chiar asta voia să "
+            "pas, cu aceste opțiuni; încarcă și skill-ul `herdr` (Skill tool), pe care îl folosești la orice comandă "
+            "herdr din rulare; verifică întâi că expresia din care a fost citită o opțiune chiar asta voia să "
             "spună. Dacă mesajul doar discută sau configurează metoda, nu porni nimic și răspunde normal.")
 
 
