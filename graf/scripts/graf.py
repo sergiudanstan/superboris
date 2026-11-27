@@ -64,6 +64,13 @@ WINDOWS = os.name == "nt"
 if WINDOWS:
     import ctypes.wintypes
     import msvcrt
+
+    class _ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W, pentru lista de procese (vezi shell_cu_copii)
+        _fields_ = [("dwSize", ctypes.wintypes.DWORD), ("cntUsage", ctypes.wintypes.DWORD),
+                    ("th32ProcessID", ctypes.wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", ctypes.wintypes.DWORD), ("cntThreads", ctypes.wintypes.DWORD),
+                    ("th32ParentProcessID", ctypes.wintypes.DWORD), ("pcPriClassBase", ctypes.wintypes.LONG),
+                    ("dwFlags", ctypes.wintypes.DWORD), ("szExeFile", ctypes.wintypes.WCHAR * 260)]
 else:
     import fcntl
 
@@ -71,6 +78,7 @@ SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parent.parent
 POLL = 5
 TIMEOUT_VERIFICARE = 900  # secunde pentru comanda `verificare` a unui nod
+ASTEPTARE_DUPA_OPRIRE = 20  # secunde cât mai e așteptată, pe Windows, ieșirea unei verificări oprite la timeout
 LENT_FACTOR = 3  # un agent e „mult mai lent” când îi ia de atâtea ori mai mult decât celui mai rapid coleg
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
@@ -140,10 +148,19 @@ def cale(p):
     return Path(p).as_posix()
 
 
+def cale_cmd(p):
+    """Calea dintr-o comandă sau dintr-un mesaj dat unui agent: ca `cale`, iar dacă are spații, între ghilimele duble,
+    singura formă care merge în PowerShell, cmd și bash. Fără ele, `echo GATA > C:/Users/Nume Prenume/…` scria un
+    fișier „Nume” în loc de fișierul gata, în toate cele patru shelluri (probat, 24.11.2026). O cale fără spații
+    rămâne scrisă ca până acum."""
+    c = cale(p)
+    return f'"{c}"' if re.search(r"\s", c) else c
+
+
 def python_curent():
     """Interpretorul care rulează runner-ul, pentru comenzile pe care le generează: `python3` din PATH poate fi
-    alt Python, fără PyYAML."""
-    return shlex.quote(cale(sys.executable))
+    alt Python, fără PyYAML. Citat ca restul căilor din comenzi (`cale_cmd`): ghilimelele duble merg și în cmd.exe."""
+    return cale_cmd(sys.executable)
 
 
 def cale_exe(exe):
@@ -314,6 +331,8 @@ def win32():
         k.AssignProcessToJobObject.argtypes = (w.HANDLE, w.HANDLE)
         k.TerminateJobObject.argtypes = (w.HANDLE, w.UINT)
         k.CloseHandle.argtypes = (w.HANDLE,)
+        k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = w.HANDLE, (w.DWORD, w.DWORD)
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (w.HANDLE, ctypes.POINTER(_ProcessEntry))
         nt = ctypes.WinDLL("ntdll")
         nt.NtResumeProcess.argtypes = (w.HANDLE,)
         _WIN32 = k, nt
@@ -334,6 +353,31 @@ def proces_viu_windows(pid):
         return bool(k.GetExitCodeProcess(h, ctypes.byref(cod))) and cod.value == 259  # STILL_ACTIVE
     finally:
         k.CloseHandle(h)
+
+
+def shell_cu_copii(pid):
+    """Are procesul `pid` (shell-ul unui panou) vreun proces-copil, în afară de conhost? True sau False pe Windows;
+    None când nu se poate ști ori nu e cazul (alt sistem, fără pid, lista de procese nu se poate citi).
+    herdr dă pe Windows shell-ul panoului ca proces din față și pentru un TUI viu pe care nu-l cunoaște: văzut pe
+    viu la vibe (24.11.2026: process-info → powershell.exe, cu vibe.exe copil al shell-ului). Acolo doar copiii
+    shell-ului spun dacă agentul mai e în panou."""
+    if not WINDOWS or not pid:
+        return None
+    k, _ = win32()
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+        return None
+    try:
+        e = _ProcessEntry()
+        e.dwSize = ctypes.sizeof(_ProcessEntry)
+        mai_e = k.Process32FirstW(snap, ctypes.byref(e))
+        while mai_e:
+            if e.th32ParentProcessID == int(pid) and e.szExeFile.lower() != "conhost.exe":
+                return True
+            mai_e = k.Process32NextW(snap, ctypes.byref(e))
+        return False
+    finally:
+        k.CloseHandle(snap)
 
 
 def porneste_in_job(argv, **kw):
@@ -505,7 +549,7 @@ def graf_analiza(gfile):
         arhiva.mkdir()
         for f in vechi:
             f.rename(arhiva / f.name)
-    rel = os.path.relpath(ad, d)
+    rel = cale(os.path.relpath(ad, d))  # pe Windows relpath dă `_grafnaliza`: în brief ajung doar `/`
 
     def nod(i, fisier, fel, agenti, **kw):
         f = ad / fisier
@@ -1485,10 +1529,15 @@ class Rulare:
         if self.kind(agent) == "shell":
             return False
         try:
-            fg = herdr("pane", "process-info", "--pane", pane)["process_info"]["foreground_processes"]
+            info = herdr("pane", "process-info", "--pane", pane)["process_info"]
+            fg = info["foreground_processes"]
         except Exception:
             return False  # nu se poate ști: rămâne comportamentul de până acum
-        return bool(fg) and all(nume_proces(p.get("argv0")) in SHELLURI for p in fg)
+        if not (fg and all(nume_proces(p.get("argv0")) in SHELLURI for p in fg)):
+            return False
+        # pe Windows herdr dă shell-ul și pentru un TUI viu pe care nu-l cunoaște (vibe): agentul a ieșit doar dacă
+        # shell-ul nu mai are niciun proces-copil; când nu se poate ști, rămâne ce a spus herdr
+        return shell_cu_copii(info.get("shell_pid") or fg[0].get("pid")) is not True
 
     def trimite(self, pane, agent, text):
         if self.agent_iesit(pane, agent):
@@ -1930,8 +1979,8 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza "
-                                                f"{shlex.quote(cale(self.gd / 'graf_nou' / (nid + '.yaml')))}")
+                                      VALIDEAZA=f"{python_curent()} {cale_cmd(SCRIPT)} valideaza "
+                                                f"{cale_cmd(self.gd / 'graf_nou' / (nid + '.yaml'))}")
             if n.get("tip") == "planner" else ""))
         return f
 
@@ -2182,8 +2231,16 @@ class Rulare:
         # (un copil rămas în viață ține deschis pipe-ul de ieșire, iar runner-ul ar aștepta după el)
         job = None
         if WINDOWS:  # verificările sunt comenzi POSIX (test -f, |, &&): rulează în Git Bash, ca la Claude Code
-            p, job = porneste_in_job([bash_windows(), "-c", cmd], cwd=cwd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True, errors="replace", encoding="utf-8")
+            # Comanda merge prin mediu, nu pe linia de comandă: pe aceea Python o scrie după regulile Microsoft, iar
+            # runtime-ul MSYS o recitește după ale lui (`\\` ajungea `\`, iar o comandă pe mai multe linii, fără
+            # spațiu pe prima, se oprea la primul rând): verificarea dădea alt rezultat decât în terminal.
+            # PYTHONUTF8: ieșirea e un pipe, pe care Python l-ar scrie în pagina de cod a sistemului
+            # (`print('reușită')` dădea UnicodeEncodeError); ce a ales utilizatorul rămâne.
+            mediu = {**os.environ, "GRAF_VERIFICARE": cmd}
+            mediu.setdefault("PYTHONUTF8", "1")
+            p, job = porneste_in_job([bash_windows(), "-c", 'eval "$GRAF_VERIFICARE"'], env=mediu, cwd=cwd,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                                     encoding="utf-8")
         else:
             p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, errors="replace", start_new_session=True, encoding="utf-8")
@@ -2192,12 +2249,18 @@ class Rulare:
         except subprocess.TimeoutExpired:
             if WINDOWS:
                 opreste_job(p, job)
+                try:
+                    p.communicate(timeout=ASTEPTARE_DUPA_OPRIRE)
+                except subprocess.TimeoutExpired:
+                    # fără Job Object rămâne taskkill /T, care nu vede copiii MSYS (sleep, tail): unul rămas în viață
+                    # ține pipe-ul deschis. Nu mai e așteptat: runner-ul ar sta după el cât trăiește.
+                    p.poll()
             else:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-            p.communicate()
+                p.communicate()
             return False, (f"Comanda: `{cmd}` a depășit {TIMEOUT_VERIFICARE} s și a fost oprită. "
                            "Fă verificarea mai scurtă sau împarte lucrul.")
         finally:
