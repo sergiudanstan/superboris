@@ -107,6 +107,8 @@ class _Quota:
 
 QUOTA = _Quota()
 ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta", "analiza")
+# tipurile care prin natura lor nu au comandă de verificare: scutite de `verificare_obligatorie`
+TIPURI_FARA_VERIFICARE = ("planner", "analiza", "judecata", "critic", "meta")
 PENDING = ("asteapta", "ruleaza", "coordonare")
 # tranzițiile de stare permise ale unui nod; în `asteapta` se poate intra din orice stare (reluare, reprogramare Meta).
 # Orice altceva e refuzat de `trece` și notat în jurnal: un LLM propune, codul decide. Un nod ajunge `aprobat` doar
@@ -1066,6 +1068,11 @@ class Rulare:
         # jurnal) | strict (ceilalți nu mai pornesc deloc)
         self.sandbox = r.get("sandbox", False)
         self.sandbox_anuntat, self.strict_anuntat = set(), False
+        # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
+        self.verificare_obligatorie = r.get("verificare_obligatorie", False)
+        if not isinstance(self.verificare_obligatorie, bool):
+            raise ValueError(f"rulare.verificare_obligatorie: {self.verificare_obligatorie!r} (se acceptă true sau false)")
+        self.fara_verificare_anuntate = set()
         if not (isinstance(self.sandbox, bool) or self.sandbox == "strict"):
             raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
         if self.sandbox and self.dir not in self.gd.resolve().parents:
@@ -2118,7 +2125,7 @@ class Rulare:
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text(encoding="utf-8")) if f.exists() else "")
 
     CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare", "intrari", "resurse", "cvorum")
+                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "fara_verificare")
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
@@ -2376,6 +2383,13 @@ class Rulare:
                 raise ValueError(f"nodul {i}: tip necunoscut {n.get('tip')}")
             if not n.get("brief"):
                 raise ValueError(f"nodul {i}: lipsește brief")
+            if getattr(self, "verificare_obligatorie", False) and n.get("tip", "mecanic") not in TIPURI_FARA_VERIFICARE:
+                motiv = n.get("fara_verificare")
+                if motiv is not None and not (isinstance(motiv, str) and motiv.strip()):
+                    raise ValueError(f"nodul {i}: `fara_verificare` trebuie să fie un motiv nevid (text)")
+                if not n.get("verificare") and motiv is None:
+                    raise ValueError(f"nodul {i}: rulare.verificare_obligatorie cere `verificare` sau "
+                                     f"`fara_verificare: \"<motiv>\"`")
             k = n.get("cvorum")
             if k is not None and not (type(k) is int and 1 <= k <= len(lista(n.get("depinde_de")))):
                 raise ValueError(f"nodul {i}: cvorum {k!r} trebuie să fie un întreg între 1 și numărul dependențelor "
@@ -3151,6 +3165,7 @@ class Rulare:
             if schimbat:
                 self.scrie_plan_efectiv()
                 self.forma("meta")
+                self.anunta_fara_verificare()
         for rol, regula in sabloane:  # după lacăt: potrivirea și registrul nu țin rulările în loc
             if regula:
                 self.regula_meta(rol, regula, nid)
@@ -3332,8 +3347,16 @@ class Rulare:
         self.notifica("Graful așteaptă aprobarea (graf_propus.md).", "request")
         return 3
 
+    def anunta_fara_verificare(self):
+        """Nodurile cu `fara_verificare` intră în jurnal (o dată pe nod și motiv), de unde le ia retro.md."""
+        for i, n in self.noduri.items():
+            if n.get("fara_verificare") and (i, n["fara_verificare"]) not in self.fara_verificare_anuntate:
+                self.fara_verificare_anuntate.add((i, n["fara_verificare"]))
+                self.log(i, "fara_verificare", motiv=n["fara_verificare"])
+
     def run_o_data(self):
         self.verifica_graf(self.noduri)
+        self.anunta_fara_verificare()
         self.anunta_sandbox()
         if not self.echipa:
             self.formeaza_echipa()
@@ -3506,6 +3529,12 @@ class Rulare:
                           | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
+        fv = {}
+        for e in ev:
+            if e["ev"] == "fara_verificare":
+                fv[e["nod"]] = e["motiv"]
+        if fv:
+            L += ["\n## Fără verificare (`fara_verificare`)"] + [f"- `{i}`: {m}" for i, m in fv.items()]
         pastrate = [(i, s["copie"]) for i, s in self.stare["noduri"].items() if s.get("copie")]
         if pastrate:
             L += ["\n## Copii izolate păstrate (noduri eșuate; `run` sau `resume` le șterg)"]
@@ -3862,6 +3891,7 @@ def main(a):
                 din_yaml = noduri_din_lista(g.get("noduri"))
                 R = Rulare.__new__(Rulare)
                 R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+                R.verificare_obligatorie = rul.get("verificare_obligatorie", False) is True
                 R.verifica_graf(din_yaml)
                 if not din_yaml:
                     print("OK: 0 noduri (nodurile vin de la planner)")
@@ -3872,7 +3902,8 @@ def main(a):
             else:
                 R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
                 noi = R.fragment(f, f.stem)
-                fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")]
+                fara = [n["id"] for n in noi if not n.get("verificare") and not n.get("critic")
+                        and not n.get("fara_verificare")]
                 if fara:
                     sys.exit(f"noduri fără verificare și fără critic: {fara}")
                 tot = {**R.noduri, **{n["id"]: n for n in noi}}
