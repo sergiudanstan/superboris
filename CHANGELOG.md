@@ -57,7 +57,7 @@ Four guards from an external review of the method (security, privacy, human cont
   verification artefacts never blamed on the builder, IBAN single-digit and adjacent-transposition detection, exact
   CNP check-digit blind spots, CNP false-positive density ≈ 0.18 %). Generators write test vectors to
   `graf/lean/vectori/` (≤ 250 KB each); `graf/tests/test_lean_{date,meta,graf}.py` require `graf.py` to give the
-  model's verdict on every case, offline; `graf/tests/test_lean.py` rejects holes and, with `SUPERBORIS_LEAN=1`,
+  model's verdict on every case, offline; `graf/tests/test_lean_garzi.py` rejects holes and, with `SUPERBORIS_LEAN=1`,
   rebuilds the project and compares the committed vectors.
 
 ### Fixed (found by the Lean models and the second independent review of PR #50)

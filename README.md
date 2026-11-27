@@ -126,7 +126,7 @@ Teoremele sunt despre model. Legătura cu codul Python e un test diferențial: g
 ```bash
 cd graf/lean && lake build                     # demonstrațiile
 lake exe vectori_meta > vectori/meta.json      # după o schimbare în model (la fel vectori_graf, vectori_date)
-SUPERBORIS_LEAN=1 uv run --no-project --with pytest --with pyyaml python -B -m pytest graf/tests/test_lean.py
+SUPERBORIS_LEAN=1 uv run --no-project --with pytest --with pyyaml python -B -m pytest graf/tests/test_lean_garzi.py
 ```
 
 ## CI și versiuni
