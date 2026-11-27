@@ -14,8 +14,9 @@
   Simplificări (nu schimbă verdictul gărzii; detalii în raportul livrării):
     * ID-urile, agenții, căile și textele sunt `Nat` (coduri); `0` e șirul gol / lipsa unde Python le tratează la fel;
     * nodurile plannerului încă neaprobate (`fragmente_de_autorizat`) nu apar: invariantul le exclude;
-    * `aplica` nu modelează erorile care depind de starea de rulare (`status`, `siguranta_perechi`,
-      `verifica_graf`): le acceptă pe toate, deci teoremele sunt mai tari decât codul (cod ⊆ model);
+    * `aplica` modelează erorile de formă (nod inexistent, `null` în liste, `tip` necunoscut, ciclu, dependențe
+      inexistente, `cvorum`, brief cu date personale) și atomicitatea (`none` = nimic nu se schimbă); nu modelează
+      `status` și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
     * ordinea agenților dintr-un `agenti`/lanț nu contează pentru gardă (se compară ca mulțimi).
 
   Teoreme (demonstrate complet; singurele axiome sunt cele standard ale nucleului Lean):
@@ -24,6 +25,8 @@
     * `refuz_neschimbat`, `aprobare_esuata_neschimbata`;
     * `oprita_nu_cere`, `fara_plan_nu_cere`, `auto_garda_oprita`, `aprobare_meta_explicita`, `aprobare_meta_nebooleana`;
     * `reia_fara_campuri`, `modifica_fara_campuri`, `adauga_cere`, `continua_sablon_sterge_libere`;
+    * `brief_refuzat_reia`, `brief_refuzat_nod_nou`, `null_in_lista_refuzat`: brief cu date personale și `null` în liste refuză;
+    * `campuri_libere_nu_cer`; `reia_escaladare_true_cere` (escaladarea se cere doar când acțiunea o repornește);
     * `dependente_adaugate_libere`; autoritatea include și „dependențele din C ⊇ cele din P” (`nodIncl`);
     * contraexemple și limite la sfârșit (`example`, `reia_escaladare_false_cere`).
   Legătura model <-> cod: doar `graf/tests/test_lean_meta.py` (vectori din `lake exe vectori_meta`).
@@ -223,9 +226,10 @@ def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv 
   ++ (match c.doar with
       | some v => if v = false ∧ p.doar = true then [Motiv.doarScos x] else []
       | none => [])
-  -- py: if a.get("escaladare", True) is not False and p.get("escaladare", True) is False
-  ++ (let ae : Option Bool := match c.escaladare with | none => some true | some v => v
-      if ae ≠ some false ∧ p.escaladare = some false then [Motiv.escaladareRepornita x] else [])
+  -- py: if "escaladare" in a and a["escaladare"] is not False and p.get("escaladare", True) is False
+  ++ (match c.escaladare with
+      | some v => if v ≠ some false ∧ p.escaladare = some false then [Motiv.escaladareRepornita x] else []
+      | none => [])
   -- py: if "depinde_de" in a and set(lista(p.get("depinde_de"))) - set(lista(a["depinde_de"]))
   ++ (match c.depinde_de with
       | some v => if ∃ d ∈ p.depinde_de, d ∉ v then [Motiv.depScoase x] else []
@@ -283,24 +287,38 @@ def existaNod (tot : List Nod) (x : Nat) : Bool := tot.any (fun n => n.id == x)
 /-- Acumulatorul buclei: `tot` și `rutare` (cele mai noi întâi; py: dict, ultima atribuire câștigă). -/
 abbrev Acc := List Nod × List (Nat × List Nat)
 
-/-- Adăugarea nodurilor noi. py: `if n.get("id") in tot or not n.get("id"): raise`; `n.setdefault("depinde_de", [])`;
-`tot[n["id"]] = n`. -/
-def adaugaNoduri : List Nod → List Nod → Option (List Nod)
+/-- Configurația cu care rulează `aplica_meta`: lanțurile din `agenti.yaml` și detectorul de date personale
+(`rf b` = brief-ul cu codul `b` conține date personale; `fun _ => false` când `permite_date_personale` e adevărat). -/
+structure Cfg where
+  lanes : Nat → List Nat
+  rf : Nat → Bool
+
+/-- Adăugarea nodurilor noi. py: `if n.get("id") in tot or not n.get("id"): raise`; brief cu date personale ->
+`ValueError` (`verifica_campuri_meta`); `n.setdefault("depinde_de", [])`; `tot[n["id"]] = n`. -/
+def adaugaNoduri (rf : Nat → Bool) : List Nod → List Nod → Option (List Nod)
   | tot, [] => some tot
-  | tot, n :: r => if n.id = 0 ∨ existaNod tot n.id then none else adaugaNoduri (tot ++ [n]) r
+  | tot, n :: r => if n.id = 0 ∨ existaNod tot n.id ∨ rf n.brief = true then none else adaugaNoduri rf (tot ++ [n]) r
+
+/-- py `verifica_campuri_meta`: `null` unde se așteaptă listă (`agenti`, `iesiri`, `protejat`) sau `tip: null`
+(`tip necunoscut`) și brief cu date personale refuză acțiunea. -/
+def campuriOk (rf : Nat → Bool) (c : Campuri) : Bool :=
+  c.tip != some none && c.agenti != some none && c.iesiri != some none && c.protejat != some none
+  && (match c.brief with | some b => !rf b | none => true)
 
 /-- Un pas al buclei `for a in actiuni`; `none` = `ValueError` (nimic nu se aplică). -/
-def pas : Acc → Actiune → Option Acc
+def pas (rf : Nat → Bool) : Acc → Actiune → Option Acc
   -- py: if act in ("reia","modifica"): if x not in tot: raise; ...; tot[x].update(campuri)
-  | (tot, r), .reia x c => if existaNod tot x then some (modif tot x (aplicaCampuri c), r) else none
-  | (tot, r), .modifica x c => if existaNod tot x then some (modif tot x (aplicaCampuri c), r) else none
+  | (tot, r), .reia x c =>
+      if campuriOk rf c && existaNod tot x then some (modif tot x (aplicaCampuri c), r) else none
+  | (tot, r), .modifica x c =>
+      if campuriOk rf c && existaNod tot x then some (modif tot x (aplicaCampuri c), r) else none
   -- py: elif act in ("adauga","imparte"): ...
-  | (tot, r), .adauga ns => (adaugaNoduri tot ns).map (fun t => (t, r))
+  | (tot, r), .adauga ns => (adaugaNoduri rf tot ns).map (fun t => (t, r))
   | (tot, r), .imparte x ns c =>
-      match adaugaNoduri tot ns with
+      match adaugaNoduri rf tot ns with
       | none => none
       | some t =>
-        if existaNod t x then
+        if campuriOk rf c && existaNod t x then
           -- py: tot[x]["depinde_de"] = list(dict.fromkeys(vechi + [n["id"] for n in lista])); tot[x].update(campuri)
           some (modif t x (fun n => aplicaCampuri c { n with depinde_de := dedup (n.depinde_de ++ ns.map (·.id)) }), r)
         else none
@@ -314,18 +332,33 @@ def pas : Acc → Actiune → Option Acc
   | s, .continua => some s
   | _, .necunoscuta => none
 
-def aplicaAcc : Acc → List Actiune → Option Acc
+def aplicaAcc (rf : Nat → Bool) : Acc → List Actiune → Option Acc
   | s, [] => some s
-  | s, a :: r => (pas s a).bind (fun s' => aplicaAcc s' r)
+  | s, a :: r => (pas rf s a).bind (fun s' => aplicaAcc rf s' r)
 
-/-- `aplica_meta`: `none` = excepție (graful rămâne neschimbat). `cfg` = lanțurile din `agenti.yaml`.
+/-- Nodurile accesibile prin `depinde_de` din `fr`, în cel mult `k` pași. -/
+def ajunge (tot : List Nod) : Nat → List Nat → List Nat
+  | 0, fr => fr
+  | k + 1, fr => ajunge tot k (fr ++ fr.flatMap (fun d => ((tot.find? (fun n => n.id == d)).map (·.depinde_de)).getD []))
+
+/-- py `verifica_graf(tot)`: dependențe către noduri existente, `tip` cunoscut, `cvorum` între 1 și numărul
+dependențelor, fără cicluri. -/
+def verificaGraf (tot : List Nod) : Bool :=
+  tot.all (fun n => n.depinde_de.all (existaNod tot) && decide (n.tip.getD 0 < 8)
+      && (match n.cvorum with | some k => decide (1 ≤ k ∧ k ≤ n.depinde_de.length) | none => true))
+  && !(tot.any (fun n => (ajunge tot tot.length n.depinde_de).contains n.id))
+
+/-- `aplica_meta`: `none` = excepție (graful rămâne neschimbat: totul se calculează pe copii și se atribuie la
+sfârșit). `cfg.lanes` = lanțurile din `agenti.yaml`.
 py: `glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip)`: un `ordine` gol readuce cfg. -/
-def aplica (cfg : Nat → List Nat) (S : Stare) (A : List Actiune) : Option Stare :=
-  (aplicaAcc (S.noduri, []) A).map fun (tot, r) =>
-    { noduri := tot
-      lant := fun t => match r.find? (fun e => e.1 == t) with
-        | some (_, o) => if o.isEmpty then cfg t else o
-        | none => S.lant t }
+def aplica (cfg : Cfg) (S : Stare) (A : List Actiune) : Option Stare :=
+  (aplicaAcc cfg.rf (S.noduri, []) A).bind fun (tot, r) =>
+    if verificaGraf tot then
+      some { noduri := tot
+             lant := fun t => match r.find? (fun e => e.1 == t) with
+               | some (_, o) => if o.isEmpty then cfg.lanes t else o
+               | none => S.lant t }
+    else none
 
 /-! ## Autoritatea -/
 
@@ -422,7 +455,7 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
       pun cx.escaladare c.escaladare = some false := by
     intro hp
     cases h : cx.escaladare with
-    | none => simp [h, hp] at m10
+    | none => simpa [pun] using hesc hp
     | some v => simpa [pun, h, hp] using m10
   have e_dep : ∀ d ∈ p.depinde_de, d ∈ cx.depinde_de.getD c.depinde_de := by
     cases h : cx.depinde_de with
@@ -530,8 +563,8 @@ theorem inv_campuri {P : PlanAutorizat} {tot : List Nod} {x : Nat} {cx : Campuri
   refine ⟨by simp [aplicaCampuri, h2], ?_⟩
   exact incl_campuri h1 (agenti_in_plan hp) hm
 
-theorem pas_inv {P : PlanAutorizat} {lant0 : Nat → List Nat} {s s' : Acc} {a : Actiune}
-    (hI : InvAcc P lant0 s) (hm : motiveActiune P lant0 a = []) (hp : pas s a = some s') :
+theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Nat} {s s' : Acc} {a : Actiune}
+    (hI : InvAcc P lant0 s) (hm : motiveActiune P lant0 a = []) (hp : pas rf s a = some s') :
     InvAcc P lant0 s' := by
   obtain ⟨tot, r⟩ := s
   obtain ⟨hI1, hI2⟩ := hI
@@ -609,41 +642,54 @@ theorem pas_inv {P : PlanAutorizat} {lant0 : Nat → List Nat} {s s' : Acc} {a :
   | necunoscuta => simp [pas] at hp
 
 
-theorem aplicaAcc_inv {P : PlanAutorizat} {lant0 : Nat → List Nat} :
+theorem aplicaAcc_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Nat} :
     ∀ (A : List Actiune) (s s' : Acc), InvAcc P lant0 s → (∀ a ∈ A, motiveActiune P lant0 a = []) →
-      aplicaAcc s A = some s' → InvAcc P lant0 s' := by
+      aplicaAcc rf s A = some s' → InvAcc P lant0 s' := by
   intro A
   induction A with
   | nil => intro s s' hI _ h; simp [aplicaAcc] at h; subst h; exact hI
   | cons a r ih =>
     intro s s' hI hm h
     simp only [aplicaAcc] at h
-    cases hp : pas s a with
+    cases hp : pas rf s a with
     | none => simp [hp] at h
     | some s1 =>
       simp only [hp, Option.bind_some] at h
       exact ih s1 s' (pas_inv hI (hm a (List.mem_cons_self ..)) hp)
         (fun b hb => hm b (List.mem_cons_of_mem _ hb)) h
 
+/-- Forma unui rezultat al `aplica`: vine dintr-o bucla reușită (`aplicaAcc`) și din lanțurile calculate din `r`. -/
+theorem aplica_some {cfg : Cfg} {S C' : Stare} {A : List Actiune} (ha : aplica cfg S A = some C') :
+    ∃ tot r, aplicaAcc cfg.rf (S.noduri, []) A = some (tot, r) ∧
+      C' = { noduri := tot
+             lant := fun t => match r.find? (fun e => e.1 == t) with
+               | some (_, o) => if o.isEmpty then cfg.lanes t else o
+               | none => S.lant t } := by
+  unfold aplica at ha
+  cases hacc : aplicaAcc cfg.rf (S.noduri, []) A with
+  | none => simp [hacc] at ha
+  | some s' =>
+    obtain ⟨tot, r⟩ := s'
+    simp only [hacc, Option.bind_some] at ha
+    split at ha
+    · exact ⟨tot, r, rfl, (Option.some.inj ha).symm⟩
+    · cases ha
+
 /-! ## Teorema centrală: neescaladarea -/
 
 /-- **Neescaladare (un pas).** Dacă planul curent `C` nu are mai multă autoritate decât planul autorizat `P`
 (`C ⊑ P`), configurația `cfg` a lanțurilor e inclusă în cea autorizată și garda nu cere nimic
 (`motive P C.lant A = []`), atunci orice rezultat al `aplica` nu are mai multă autoritate decât `P`. -/
-theorem neescaladare (cfg : Nat → List Nat) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
-    (hcfg : ∀ t, ∀ g ∈ cfg t, g ∈ P.lanes t)
+theorem neescaladare (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
+    (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t)
     (hC : C ⊑ P) (hm : motive P C.lant A = []) (ha : aplica cfg C A = some C') : C' ⊑ P := by
-  unfold aplica at ha
-  cases hacc : aplicaAcc (C.noduri, []) A with
-  | none => simp [hacc] at ha
-  | some s' =>
-    obtain ⟨tot, r⟩ := s'
-    simp only [hacc, Option.map_some, Option.some.injEq] at ha
+  obtain ⟨tot, r, hacc, hC'⟩ := aplica_some ha
+  subst hC'
+  · -- aplicaAcc reușit
     have hI : InvAcc P C.lant (C.noduri, []) := ⟨hC.1, by simp⟩
     have hm' : ∀ a ∈ A, motiveActiune P C.lant a = [] := fun a ha' =>
       List.flatMap_eq_nil_iff.mp hm a ha'
     obtain ⟨h1, h2⟩ := aplicaAcc_inv A _ _ hI hm' hacc
-    subst ha
     refine ⟨h1, ?_⟩
     intro t g hg
     simp only at hg
@@ -668,15 +714,15 @@ theorem neescaladare (cfg : Nat → List Nat) (P : PlanAutorizat) (C C' : Stare)
 /-- O intervenție a Meta-Agentului în modul cu aprobare: dacă garda nu cere nimic, acțiunile se aplică (iar o eroare
 `ValueError` lasă graful neschimbat); altfel rularea așteaptă omul și planul nu se mișcă
 (py: `meta` -> `meta_in_asteptare`). -/
-def intervine (cfg : Nat → List Nat) (P : PlanAutorizat) (C : Stare) (A : List Actiune) : Stare :=
+def intervine (cfg : Cfg) (P : PlanAutorizat) (C : Stare) (A : List Actiune) : Stare :=
   if motive P C.lant A = [] then (match aplica cfg C A with | some C' => C' | none => C) else C
 
 /-- Intervențiile se succed (planul autorizat `P` rămâne cel de la începutul secvenței). -/
-def secventa (cfg : Nat → List Nat) (P : PlanAutorizat) : Stare → List (List Actiune) → Stare
+def secventa (cfg : Cfg) (P : PlanAutorizat) : Stare → List (List Actiune) → Stare
   | C, [] => C
   | C, A :: r => secventa cfg P (intervine cfg P C A) r
 
-theorem intervine_pastreaza (cfg : Nat → List Nat) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg t, g ∈ P.lanes t)
+theorem intervine_pastreaza (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t)
     (C : Stare) (A : List Actiune) (hC : C ⊑ P) : intervine cfg P C A ⊑ P := by
   unfold intervine
   split
@@ -688,7 +734,7 @@ theorem intervine_pastreaza (cfg : Nat → List Nat) (P : PlanAutorizat) (hcfg :
 
 /-- **Neescaladare pe o secvență arbitrară de intervenții** (inducție pe listă): invariantul `C ⊑ P` se
 păstrează după orice număr de intervenții, oricare ar fi acțiunile. -/
-theorem neescaladare_secventa (cfg : Nat → List Nat) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg t, g ∈ P.lanes t) :
+theorem neescaladare_secventa (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t) :
     ∀ (Bs : List (List Actiune)) (C : Stare), C ⊑ P → secventa cfg P C Bs ⊑ P := by
   intro Bs
   induction Bs with
@@ -722,7 +768,7 @@ inductive Decizie where
 
 /-- `rezolva_meta_asteptata`: aprobat -> `aplica_meta` apoi `plan_autorizat.update(...)`; eroare la aplicare sau
 respins -> nimic nu se schimbă (respingerea doar trimite feedback Meta-Agentului). -/
-def rezolva (cfg : Nat → List Nat) (P : PlanAutorizat) (C : Stare) (A : List Actiune) :
+def rezolva (cfg : Cfg) (P : PlanAutorizat) (C : Stare) (A : List Actiune) :
     Decizie → PlanAutorizat × Stare
   | .respins => (P, C)
   | .aprobat => match aplica cfg C A with
@@ -730,17 +776,17 @@ def rezolva (cfg : Nat → List Nat) (P : PlanAutorizat) (C : Stare) (A : List A
       | none => (P, C)
 
 /-- **Un refuz lasă planul (autorizat și curent) neschimbat.** -/
-theorem refuz_neschimbat (cfg : Nat → List Nat) (P : PlanAutorizat) (C : Stare) (A : List Actiune) :
+theorem refuz_neschimbat (cfg : Cfg) (P : PlanAutorizat) (C : Stare) (A : List Actiune) :
     rezolva cfg P C A .respins = (P, C) := rfl
 
 /-- O aprobare care nu se mai poate aplica (`ValueError`) lasă totul neschimbat. -/
-theorem aprobare_esuata_neschimbata (cfg : Nat → List Nat) (P : PlanAutorizat) (C : Stare) (A : List Actiune)
+theorem aprobare_esuata_neschimbata (cfg : Cfg) (P : PlanAutorizat) (C : Stare) (A : List Actiune)
     (h : aplica cfg C A = none) : rezolva cfg P C A .aprobat = (P, C) := by
   simp [rezolva, h]
 
 /-- Fiecare nod din rezultat e din `C` sau a fost atins de acțiuni (urmărit pe bucla `pas`). -/
-theorem pas_atins {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
-    (hJ : ∀ c ∈ s.1, c ∈ C0 ∨ c.id ∈ T) (hT : ∀ y ∈ atinseAct a, y ∈ T) (hp : pas s a = some s') :
+theorem pas_atins {rf : Nat → Bool} {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
+    (hJ : ∀ c ∈ s.1, c ∈ C0 ∨ c.id ∈ T) (hT : ∀ y ∈ atinseAct a, y ∈ T) (hp : pas rf s a = some s') :
     ∀ c ∈ s'.1, c ∈ C0 ∨ c.id ∈ T := by
   obtain ⟨tot, r⟩ := s
   have hmodif : ∀ (l : List Nod), (∀ c ∈ l, c ∈ C0 ∨ c.id ∈ T) → ∀ (x : Nat) (f : Nod → Nod),
@@ -759,7 +805,7 @@ theorem pas_atins {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
       subst hnc
       exact hJ n hn
   have hadd : ∀ (ns : List Nod) (t : List Nod), (∀ n ∈ ns, n.id ∈ T) → (∀ c ∈ t, c ∈ C0 ∨ c.id ∈ T) →
-      ∀ t', adaugaNoduri t ns = some t' → ∀ c ∈ t', c ∈ C0 ∨ c.id ∈ T := by
+      ∀ t', adaugaNoduri rf t ns = some t' → ∀ c ∈ t', c ∈ C0 ∨ c.id ∈ T := by
     intro ns
     induction ns with
     | nil => intro t _ ht t' h; simp [adaugaNoduri] at h; subst h; exact ht
@@ -784,7 +830,7 @@ theorem pas_atins {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
     · cases hp
   | adauga ns =>
     simp only [pas] at hp
-    cases h : adaugaNoduri tot ns with
+    cases h : adaugaNoduri rf tot ns with
     | none => simp [h] at hp
     | some t =>
       simp only [h, Option.map_some, Option.some.injEq] at hp
@@ -792,7 +838,7 @@ theorem pas_atins {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
       exact hadd ns tot (fun n hn => hT n.id (by simp [atinseAct]; exact ⟨n, hn, rfl⟩)) hJ t h
   | imparte x ns cx =>
     simp only [pas] at hp
-    cases h : adaugaNoduri tot ns with
+    cases h : adaugaNoduri rf tot ns with
     | none => simp [h] at hp
     | some t =>
       simp only [h] at hp
@@ -817,16 +863,16 @@ theorem pas_atins {C0 : List Nod} {T : List Nat} {s s' : Acc} {a : Actiune}
   | necunoscuta => simp [pas] at hp
 
 
-theorem aplicaAcc_atins {C0 : List Nod} {T : List Nat} :
+theorem aplicaAcc_atins {rf : Nat → Bool} {C0 : List Nod} {T : List Nat} :
     ∀ (A : List Actiune) (s s' : Acc), (∀ c ∈ s.1, c ∈ C0 ∨ c.id ∈ T) → (∀ b ∈ A, ∀ y ∈ atinseAct b, y ∈ T) →
-      aplicaAcc s A = some s' → ∀ c ∈ s'.1, c ∈ C0 ∨ c.id ∈ T := by
+      aplicaAcc rf s A = some s' → ∀ c ∈ s'.1, c ∈ C0 ∨ c.id ∈ T := by
   intro A
   induction A with
   | nil => intro s s' hJ _ h; simp [aplicaAcc] at h; subst h; exact hJ
   | cons a r ih =>
     intro s s' hJ hT h
     simp only [aplicaAcc] at h
-    cases hp : pas s a with
+    cases hp : pas rf s a with
     | none => simp [hp] at h
     | some s1 =>
       simp only [hp, Option.bind_some] at h
@@ -844,22 +890,16 @@ theorem nodIncl_refl {ap : List Nat} {c : Nod} (hag : ∀ g ∈ c.agenti.getD []
 /-- **După aprobarea umană invariantul `C ⊑ P'` e restabilit.** `P'` = planul autorizat actualizat cu nodurile
 atinse (și cu agenții autorizați, care doar cresc). Singura ipoteză în plus: id-urile nodurilor din `C'` sunt unice
 (în Python sunt chei de dicționar). Fără `agentiExtra` ar fi trebuit și „aprobarea nu scoate agenți din plan”. -/
-theorem aprobare_restabileste (cfg : Nat → List Nat) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
+theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
     (hC : C ⊑ P) (ha : aplica cfg C A = some C')
     (hu : ∀ c ∈ C'.noduri, ∀ d ∈ C'.noduri, c.id = d.id → c = d) :
     C' ⊑ actualizeazaPlan P A C' := by
   have hJ : ∀ c ∈ C'.noduri, c ∈ C.noduri ∨ c.id ∈ atinse A := by
-    unfold aplica at ha
-    cases hacc : aplicaAcc (C.noduri, []) A with
-    | none => simp [hacc] at ha
-    | some s' =>
-      obtain ⟨tot, r⟩ := s'
-      simp only [hacc, Option.map_some, Option.some.injEq] at ha
-      subst ha
-      have := aplicaAcc_atins (C0 := C.noduri) (T := atinse A) A (C.noduri, []) (tot, r)
-        (fun c hc => Or.inl hc) (fun b hb y hy => by
-          unfold atinse; rw [List.mem_flatMap]; exact ⟨b, hb, hy⟩) hacc
-      exact this
+    obtain ⟨tot, r, hacc, hC'⟩ := aplica_some ha
+    subst hC'
+    exact aplicaAcc_atins (C0 := C.noduri) (T := atinse A) A (C.noduri, []) (tot, r)
+      (fun c hc => Or.inl hc) (fun b hb y hy => by
+        unfold atinse; rw [List.mem_flatMap]; exact ⟨b, hb, hy⟩) hacc
   have hmono : ∀ g, g ∈ agentiAut P → g ∈ agentiAut (actualizeazaPlan P A C') := by
     intro g hg
     unfold agentiAut
@@ -972,17 +1012,39 @@ theorem aprobare_meta_nebooleana (aprobare : Bool) : citesteAprobareMeta (some .
 /-- Cu aprobarea grafului pornită și `aprobare_meta` necitit, garda e pornită. -/
 theorem aprobare_implica_garda : citesteAprobareMeta none true = some true := rfl
 
-/-- **`reia` fără câmpuri noi nu cere aprobare**, dacă nodul nu are `escaladare: false` (`reia` repornește
-escaladarea, deci acolo cere; vezi `reia_escaladare_false_cere`). -/
-theorem reia_fara_campuri (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat)
-    (h : (nodulDin P.noduri x).escaladare ≠ some false) : motiveActiune P lant (.reia x {}) = [] := by
-  simp only [motiveActiune, motivCampuri]
-  simp [h]
+/-- **`reia` fără câmpuri noi nu cere aprobare**, oricare ar fi nodul (nici măcar la `escaladare: false`: aprobarea se
+cere doar când acțiunea conține `escaladare` și o repornește). -/
+theorem reia_fara_campuri (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat) :
+    motiveActiune P lant (.reia x {}) = [] := by
+  simp [motiveActiune, motivCampuri]
 
 /-- `modifica` fără câmpuri: la fel ca `reia`. -/
-theorem modifica_fara_campuri (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat)
-    (h : (nodulDin P.noduri x).escaladare ≠ some false) : motiveActiune P lant (.modifica x {}) = [] :=
-  reia_fara_campuri P lant x h
+theorem modifica_fara_campuri (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat) :
+    motiveActiune P lant (.modifica x {}) = [] := by
+  simp [motiveActiune, motivCampuri]
+
+/-- Câmpurile libere (`brief`, `max_iter`, `intrari`, `resurse`) nu cer aprobare nici pe un nod cu
+`escaladare: false`. -/
+theorem campuri_libere_nu_cer (P : PlanAutorizat) (lant : Nat → List Nat) (x b : Nat) (m : Option Nat)
+    (i r : List Nat) :
+    motiveActiune P lant (.reia x { brief := some b, max_iter := some m, intrari := some i, resurse := some r }) = [] := by
+  simp [motiveActiune, motivCampuri]
+
+/-- **Brief cu date personale refuzat.** Un `reia`/`modifica` care aduce un brief cu date personale (`cfg.rf b`)
+nu se aplică (`ValueError`: graful rămâne neschimbat); la fel un nod nou cu un astfel de brief. Cu
+`permite_date_personale` `cfg.rf` e `fun _ => false`. -/
+theorem brief_refuzat_reia (cfg : Cfg) (S : Stare) (x b : Nat) (c : Campuri) (hb : c.brief = some b)
+    (hr : cfg.rf b = true) : aplica cfg S [.reia x c] = none := by
+  simp [aplica, aplicaAcc, pas, campuriOk, hb, hr]
+
+theorem brief_refuzat_nod_nou (cfg : Cfg) (S : Stare) (n : Nod) (ns : List Nod) (hr : cfg.rf n.brief = true) :
+    aplica cfg S [.adauga (n :: ns)] = none := by
+  simp [aplica, aplicaAcc, pas, adaugaNoduri, hr]
+
+/-- `null` unde se așteaptă listă (`agenti`, `iesiri`, `protejat`) refuză acțiunea. -/
+theorem null_in_lista_refuzat (cfg : Cfg) (S : Stare) (x : Nat) (c : Campuri) (h : c.agenti = some none) :
+    aplica cfg S [.reia x c] = none := by
+  simp [aplica, aplicaAcc, pas, campuriOk, h]
 
 /-- `continua`, `sablon` și `sterge` nu cer niciodată aprobare (nu extind autoritatea unui nod). -/
 theorem continua_sablon_sterge_libere (P : PlanAutorizat) (lant : Nat → List Nat) (r x : Nat) :
@@ -997,11 +1059,11 @@ theorem adauga_cere (P : PlanAutorizat) (lant : Nat → List Nat) (n : Nod) (ns 
 /-- **Dependențe.** O acțiune care păstrează toate dependențele din plan nu cere nimic pentru `depinde_de`;
 adăugarea de dependențe e liberă. -/
 theorem dependente_adaugate_libere (ap : List Nat) (x : Nat) (p : Nod) (v : List Nat)
-    (h : ∀ d ∈ p.depinde_de, d ∈ v) (hesc : p.escaladare ≠ some false) :
+    (h : ∀ d ∈ p.depinde_de, d ∈ v) :
     motivCampuri ap x p { depinde_de := some v } = [] := by
   simp only [motivCampuri]
   have : ¬ ∃ d ∈ p.depinde_de, d ∉ v := fun ⟨d, hd, hn⟩ => hn (h d hd)
-  simp [this, hesc]
+  simp [this]
 
 /-! ## Limite și observații (decise; nu se repară)
 
@@ -1009,8 +1071,8 @@ theorem dependente_adaugate_libere (ap : List Nat) (x : Nat) (p : Nod) (v : List
     (implicit 0, regulile așteaptă omul în `reguli_propuse.md`).
   * Garda pe agenți e globală, ca în README: `modifica` poate da unui nod `doar` orice agent din plan (primul
     `example` de mai jos). Garda pe lanțuri compară mulțimi: ordinea nu e autoritate.
-  * `reia`/`modifica`/`imparte` fără câmpuri pe un nod cu `escaladare: false` cer aprobare: repornesc escaladarea
-    (`reia_escaladare_false_cere`).
+  * `escaladare`: aprobarea se cere doar când acțiunea conține `escaladare` și o repornește
+    (`reia_escaladare_true_cere`); un `reia` fără acel câmp nu cere nimic (`reia_fara_campuri`).
   * Înainte să existe `plan_autorizat` (`plan is None`) garda nu cere nimic; azi planul e setat înainte de orice
     apel Meta (`fara_plan_nu_cere`).
 -/
@@ -1032,10 +1094,15 @@ example :
     let P' := actualizeazaPlan planXY reiaXaJ { noduri := [{ nodX with agenti := some [2] }, nodYg], lant := fun _ => [] }
     1 ∉ agentiPlan P'.noduri ∧ 1 ∈ agentiAut P' := by decide
 
-/-- `reia` pe un nod cu `escaladare: false`, fără câmpuri, CERE aprobare (reia repornește escaladarea). -/
-theorem reia_escaladare_false_cere :
-    motiveActiune (pl [{ id := 1, escaladare := some false }]) (fun _ => []) (.reia 1 {}) = [Motiv.escaladareRepornita 1] := by
+/-- `reia` pe un nod cu `escaladare: false` repornește escaladarea doar dacă acțiunea conține `escaladare` și nu
+o lasă `false`: cu `escaladare: true` cere aprobare, fără câmpul (sau cu `false`) nu. -/
+theorem reia_escaladare_true_cere :
+    motiveActiune (pl [{ id := 1, escaladare := some false }]) (fun _ => [])
+      (.reia 1 { escaladare := some (some true) }) = [Motiv.escaladareRepornita 1] := by
   decide
+
+example : motiveActiune (pl [{ id := 1, escaladare := some false }]) (fun _ => [])
+    (.reia 1 { escaladare := some (some false), brief := some 3 }) = [] := by decide
 
 /-- `sterge` urmat de `adauga` cu același id nu ocolește garda: `adauga` cere mereu. -/
 example : motive (pl [nodX]) (fun _ => []) [.sterge 1, .adauga [{ id := 1, agenti := some [9] }]] = [Motiv.nodNou 1] := by decide
@@ -1053,5 +1120,15 @@ example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3 }] {}] = [Moti
 example : motive (pl [{ id := 2, depinde_de := [1] }]) (fun _ => []) [.reia 2 { depinde_de := some [] }]
     = [Motiv.depScoase 2] := by decide
 example : motive (pl [{ id := 2, depinde_de := [1] }]) (fun _ => []) [.reia 2 { depinde_de := some [1, 3] }] = [] := by decide
+
+/-- `reia` și `sterge` pe același nod în aceeași intervenție: nodul dispare, rezultatul e unul singur (în Python
+`aplica_meta` e atomic: nimic nu rămâne pe jumătate aplicat). -/
+example : ((aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 2 {}, .sterge 2]).map (·.noduri.map (·.id))) = some [1] := by
+  decide
+
+/-- Un ciclu sau o dependență spre un nod inexistent refuză întreaga intervenție. -/
+example : (aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 1 { depinde_de := some [2] },
+    .reia 2 { depinde_de := some [1] }]).isNone = true := by decide
+example : (aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 1 { depinde_de := some [7] }]).isNone = true := by decide
 
 end Superboris.GardaMeta
