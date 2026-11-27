@@ -139,11 +139,18 @@ def _intrare(e):
 
 def construieste(R):
     ev = evenimente(R)
+    # granița versiunii cu audit: prima pornire marcată `audit`; ce e înainte (o rulare reluată după actualizare)
+    # e „vechi”: avertisment, nu problemă
+    granita = next((k for k, e in enumerate(ev) if e["ev"] == "pornire" and e.get("audit")), len(ev))
+    avertismente = []
     alese = [e for e in ev if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
     cron = [_intrare(e) for e in alese]
+    semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
+                "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in semnaturi(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
-                for e, x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e]
+                for e, x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
+                and ev.index(e) > granita]
     jurnal = R.gd / "log" / "evenimente.jsonl"
     if jurnal.exists():  # lanțul de hash-uri al jurnalului (v0.2.32): un rând modificat, șters sau tăiat se vede
         lant_ok, lant_mesaj = _g(R).verifica_lant(jurnal, R.stare.get("jurnal"))
@@ -177,6 +184,9 @@ def construieste(R):
             for rel, h in (ev[k].get("iesiri") or {}).items():
                 if rel not in ultim or ultim[rel][0] < k:
                     ultim[rel] = (k, h, nid)
+        if lipsa and idx and k < granita:
+            avertismente.append(f"`{nid}`: aprobat dinainte de audit (lipsește {', '.join(lipsa)})")
+            lipsa = []
         if lipsa:
             probleme.append(f"`{nid}`: lanț incomplet, lipsește {', '.join(lipsa)}")
         d["lipsa"] = lipsa
@@ -189,9 +199,10 @@ def construieste(R):
             probleme.append(f"{rel}: schimbat după aprobare (aprobat la nodul `{nid}`)")
     g = _g(R)
     reguli = [{"fisier": f.name, "sha256": sha256(f)} for f in sorted((g.SKILL / "templates").glob("reguli_*.md"))]
-    return {"rulare": R.nume, "generat": g.acum(), "complet": not probleme, "probleme": probleme, "noduri": noduri,
+    return {"rulare": R.nume, "generat": g.acum(), "complet": not probleme, "probleme": probleme,
+            "avertismente": avertismente, "noduri": noduri,
             "aprobate": {rel: {"sha256": h, "nod": nid} for rel, (_, h, nid) in sorted(ultim.items())},
-            "cronologie": cron, "reguli": reguli, "reguli_meta": R.stare.get("reguli_meta", [])}
+            "cronologie": sorted(cron + semnate, key=lambda x: x["t"]), "reguli": reguli, "reguli_meta": R.stare.get("reguli_meta", [])}
 
 
 def _detalii(x):
@@ -511,12 +522,14 @@ def cli(cmd, a, g):
         cine = a[1].strip()
         if not cine:
             return "semneaza: lipsește numele sau rolul celui care acceptă"
+        if not R.stare.get("final"):  # alt proces ar scrie în același jurnal: lanțul de hash-uri s-ar rupe
+            return "semneaza: rularea nu s-a încheiat (lipsește `final` în stare.json); semnează după final"
         x = scrie_audit(R)
         r = construieste_responsabilitate(R, x)
         sem = semnaturi(R) + [{"cine": cine, "cand": g.acum(), "audit_complet": x["complet"],
                                "hashuri": {l["fisier"]: l["sha256"] for l in r["livrabile"]}}]
         (R.gd / "semnaturi.json").write_text(json.dumps(sem, indent=1, ensure_ascii=False), encoding="utf-8")
-        R.log("_graf", "semnatura", cine=cine, fisiere=len(sem[-1]["hashuri"]))
+        # semnătura stă în semnaturi.json, nu în jurnal: alt proces nu are voie să scrie în lanțul rulării
         scrie_responsabilitate(R, x)
         print(f"semnat de {cine}: {len(sem[-1]['hashuri'])} fișiere; {g.cale(R.gd / 'responsabilitate.md')}")
         if not x["complet"]:

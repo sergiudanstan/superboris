@@ -60,7 +60,8 @@ def _lista_iesiri(R, n):
 
 
 def _iesiri(R, n, cu_stramosi):
-    noduri = [n] + ([R.noduri[i] for i in sorted(R.stramosi(n["id"])) if i in R.noduri] if cu_stramosi else [])
+    # doar dependențele directe (revizia PR #45): testele unui nod nu au de ce să acopere codul strămoșilor indirecți
+    noduri = [n] + ([R.noduri[i] for i in _g(R).lista(n.get("depinde_de")) if i in R.noduri] if cu_stramosi else [])
     return [x for m in noduri for x in _lista_iesiri(R, m)]
 
 
@@ -259,6 +260,9 @@ def _locuri(arbore):
     for x in ast.walk(arbore):  # `if __name__ == "__main__"` nu e logică de testat
         if isinstance(x, ast.Compare) and isinstance(x.left, ast.Name) and x.left.id == "__name__":
             sarite.add(id(x))
+    for x in ast.walk(arbore):  # `exist_ok=True`, `flush=True`, `indent=1`: mutanți echivalenți, imposibil de omorât
+        if isinstance(x, ast.keyword) and isinstance(x.value, ast.Constant):
+            sarite.add(id(x.value))
     L = []
     for x in ast.walk(arbore):
         if isinstance(x, (ast.BinOp, ast.AugAssign)) and type(x.op) in (ast.Add, ast.Sub):
@@ -269,6 +273,8 @@ def _locuri(arbore):
                     L.append((x, "ops", i, f"`{_SIMBOL[type(o)]}` → `{_SIMBOL[_SCHIMB[type(o)]]}`"))
         elif isinstance(x, ast.BoolOp):
             L.append((x, "op", None, f"`{_SIMBOL[type(x.op)]}` → `{_SIMBOL[_SCHIMB[type(x.op)]]}`"))
+        elif isinstance(x, ast.Constant) and id(x) in sarite:
+            continue
         elif isinstance(x, ast.Constant) and isinstance(x.value, bool):
             L.append((x, "value", None, f"`{x.value}` → `{not x.value}`"))
         elif isinstance(x, ast.Constant) and type(x.value) is int:
@@ -344,6 +350,19 @@ def genereaza(w, fisiere, maxim):
     return tot
 
 
+def fara_mutanti(R, n):
+    """De ce mutanții nu se pot rula în copii temporare (atunci se sar, cu motiv în jurnal), sau None."""
+    v = str(n.get("verificare") or "")
+    for forma in {_g(R).cale(R.dir), str(R.dir)}:
+        if forma.lower() in v.lower():
+            return "verificarea folosește calea absolută a folderului rulării: mutanții ar testa codul original"
+    w = Path(R.dir_lucru(n["id"]))
+    for f in ("node_modules", ".venv", "venv"):
+        if (w / f).exists():
+            return f"folderul are {f}: copiile mutanților ar fi prea mari sau fără dependențe"
+    return None
+
+
 def mutanti(R, n, cfg=None, durata=None):
     """Rulează verificarea nodului pe fiecare mutant, în copii temporare ale folderului de lucru. Întoarce
     {scor, omorati, total, prag, supravietuitori: [{fisier, linie, mutatie}], fisiere}."""
@@ -400,6 +419,11 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
             return False, "## Verificarea formală a picat (proprietăți scrise de verificatorul formal)\n" + text
         texte.append("Verificarea formală: trecută.\n" + text)
     cfg = config_mutanti(R, n)
+    motiv = cfg and fara_mutanti(R, n)
+    if motiv:
+        R.log(nid, "mutanti_sariti", motiv=motiv)
+        texte.append(f"Mutanți: săriți ({motiv}).")
+        cfg = None
     if cfg:
         r = mutanti(R, n, cfg, durata)
         sub = r["total"] and r["scor"] < cfg["prag"]

@@ -54,6 +54,19 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
 - The test harness (`conftest.py`) turns the agent parts off by default, like `critic_final`; the new tests turn
   them on.
 
+### Fixed (independent review of PR #45)
+- Mutants go only into the node's own code and its direct dependencies (`depinde_de`), not indirect ancestors: a
+  correct test node was rejected for code it has no reason to cover. Constants in keyword arguments
+  (`exist_ok=True`, `flush=True`) are not mutated (equivalent mutants nobody can kill).
+- Mutants are skipped, with the reason logged (`mutanti_sariti`), when the verification uses the run folder's absolute
+  path (every mutant would test the original code) or the folder has `node_modules`, `.venv` or `venv`.
+- A run started before this version and resumed after it no longer exits with 2: approvals before the first
+  `pornire` marked `audit: 1` are warnings (`avertismente`), not problems.
+- A Meta `reia`/`modifica` that changes a node's brief or outputs removes its frozen formal properties, after the
+  whole action list is validated (a rejected list leaves them alone).
+- `graf.py semneaza` refuses while the run has no `final`, and no longer writes to `log/evenimente.jsonl` (another
+  process would fork the hash chain); signatures come into the audit chronology from `semnaturi.json`.
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is

@@ -3108,7 +3108,7 @@ class Rulare:
         with self.lock:
             tot = {i: dict(n) for i, n in self.noduri.items()}
             st = self.stare["noduri"]
-            resetate, noi, sabloane, rutare = set(), [], [], {}
+            resetate, noi, sabloane, rutare, dezghetate = set(), [], [], {}, set()
             for a in actiuni:
                 act, x = a.get("actiune"), a.get("nod")
                 campuri = {c: a[c] for c in CAMPURI if c in a}
@@ -3121,6 +3121,8 @@ class Rulare:
                         raise ValueError(f"{act}: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot[x].update(campuri)
                     resetate.add(x)
+                    if {"brief", "iesiri"} & set(campuri):  # cerințe noi: proprietățile formale vechi nu mai țin
+                        dezghetate.add(x)
                 elif act in ("adauga", "imparte"):
                     lista = a.get("noduri") or []
                     for n in lista:
@@ -3177,6 +3179,9 @@ class Rulare:
                 st[n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
             for i in resetate:
                 self.trece(i, "asteapta", iter=0)
+            for i in dezghetate:  # după validarea întregului graf: o acțiune respinsă nu atinge proprietățile
+                shutil.rmtree(self.gd / "formal" / i, ignore_errors=True)
+                self.log(i, "formal_dezghetat", motiv="Meta a schimbat brieful sau ieșirile nodului")
             if resetate or noi:
                 self.deblocheaza()
             if rutare:
@@ -3317,7 +3322,9 @@ class Rulare:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
-        self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
+        # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`); `audit: 1` marchează versiunea
+        # care scrie evenimentele auditului: ce e dinaintea ei nu se judecă după ele (revizia PR #45)
+        self.log("_graf", "pornire", audit=1)
         self.verifica_integrari()
         self.scrie_plan_efectiv()
         while True:
