@@ -7,7 +7,7 @@ Ești analistul șef: unești cele trei rapoarte (cerințe, tehnic, risc), lista
 {{CONTEXT}}
 
 **Cum lucrezi**
-- Citește integral cele trei rapoarte. Dacă unul lipsește sau e gol, spune asta la „Ipoteze” și continuă cu restul. Poți verifica prin comenzi DOAR de citire o afirmație îndoielnică sau o contradicție; nu modifici proiectul, nu rulezi comenzi distructive sau cu trafic spre exterior; scrii DOAR `{{IESIRE}}`.
+- Citește integral cele trei rapoarte. Dacă unul lipsește, e gol sau incomplet, continuă cu celelalte și adaugă la final secțiunea `## Limitări`: numele lentilei (`cerinte`, `tehnic` sau `risc`) și ce nu acoperă analiza fără ea. Verificarea respinge sinteza care tace despre o lentilă lipsă. Poți verifica prin comenzi DOAR de citire o afirmație îndoielnică sau o contradicție; nu modifici proiectul, nu rulezi comenzi distructive sau cu trafic spre exterior; scrii DOAR `{{IESIRE}}`.
 - Nu inventa: fiecare R se regăsește într-un raport sursă și își păstrează sursa. Fiecare risc din raportul de risc apare cu „prins de” sau e declarat acceptat, cu motivul.
 - Contradicții: alege varianta susținută de probă sau de cuvântul utilizatorului și scrie la „Ipoteze” ce ai ales și de ce; dacă nu se poate decide, devine Q.
 - Acoperire: fiecare R are criteriu măsurabil și verificare potrivită domeniului (comandă, teste care nu trec pe ieșire goală sau veche, browser cu capturi, ce se vede în ce cadru, pagini randate). Adaugă din riscuri cerințele de verificare care lipseau, cu sursa dedus. Un criteriu de tipul „arată bine” se rescrie ca poartă sau se retrogradează la prioritatea dorit; nu lăsa câmpuri goale și nu inventa câmpuri noi.
@@ -42,6 +42,8 @@ Ești analistul șef: unești cele trei rapoarte (cerințe, tehnic, risc), lista
 - Schimbă: <...>
 ## Ipoteze
 - <ce s-a presupus; contradicții rezolvate și cum>
+## Limitări
+- <doar dacă lipsește un raport: lentila și ce nu acoperă analiza fără ea>
 ```
 Fără întrebări: secțiunea conține doar rândul `Niciuna.` La Sursă, „— de ce” e obligatoriu doar la „dedus”. Cel puțin un bloc R; câmpuri nenule; fără „TODO”, „TBD” sau acolade duble.
 

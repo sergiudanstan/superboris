@@ -48,7 +48,8 @@ def test_mostrele_gresite_pica_cu_mesajul_potrivit(fel, text, asteptat):
 
 
 def test_cli_verifica_analiza(m, tmp_path, capsys):
-    bun, rau = tmp_path / "ANALIZA.md", tmp_path / "risc.md"
+    bun, rau = tmp_path / "ANALIZA.md", tmp_path / "rau" / "risc.md"  # un risc.md stricat lângă sinteză ar cere „Limitări”
+    rau.parent.mkdir()
     bun.write_text(SINTEZA, encoding="utf-8")
     rau.write_text(RISC.replace("### S1", "### Z1").replace("### S2", "### Z2"), encoding="utf-8")
     assert m.cli("verifica_analiza", bun) == 0
@@ -127,11 +128,13 @@ def test_lentila_isi_repara_singura_formatul(m):
     assert "lipsește secțiunea" in (m.gd / "analiza" / "briefs" / "an_risc.2.md").read_text(encoding="utf-8")
 
 
-def test_lentila_esuata_da_exit_2_si_nu_blocheaza_rularea(m):
-    m.fals.builderi["an_risc"] = lambda ctx: (ctx.gd / "risc.md").write_text("# fără secțiuni\n", encoding="utf-8")
-    assert _analiza(m) == 2
-    assert _stare_analiza(m)["noduri"]["an_risc"]["status"] == "esuat"
-    assert not (m.gd / "analiza" / "ANALIZA.md").exists()
+def test_lentila_esuata_si_sinteza_fara_limitari_da_exit_2_si_nu_blocheaza_rularea(m):
+    def risc(ctx):  # fără `return`: valoarea întoarsă e semnalul „gata” (înainte, nodul cădea pe TypeError)
+        (ctx.gd / "risc.md").write_text("# fără secțiuni\n", encoding="utf-8")
+    m.fals.builderi["an_risc"] = risc
+    assert _analiza(m) == 2                                     # sinteza (cvorum 2/3) nu numește lentila lipsă
+    st = _stare_analiza(m)["noduri"]
+    assert st["an_risc"]["status"] == "esuat" and st["analiza"]["status"] == "esuat"
     m.scrie([A], sarcina=SARCINA)                               # analiza e consultativă: rularea merge și fără ea
     assert m.cli("run", m.gfile) == 0
     assert "Analiza inițială" not in m.brief("a.1.md")
