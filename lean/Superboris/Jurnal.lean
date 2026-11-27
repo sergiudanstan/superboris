@@ -3,8 +3,11 @@
 
 Modelul lui `Rulare.log` și al lui `verifica_lant` din graf/scripts/graf.py, pentru un jurnal scris de la zero (fără
 rânduri vechi fără `prev` și fără rânduri rupte, pe care codul le tratează separat). Un rând are un conținut și câmpul
-`prev`; `H` e hash-ul unui rând întreg (în cod, SHA-256 pe textul JSON). Singura ipoteză despre `H` e că nu are
-coliziuni (`Injectiv`); `zero` e `prev` al primului rând.
+`prev`; `H` e hash-ul unui rând întreg (în cod, SHA-256 pe textul JSON); `zero` e `prev` al primului rând.
+
+Despre `H` nu se presupune că e injectivă (niciun hash real nu e: are mai multe intrări decât valori). Fiecare
+teoremă cere doar ce îi trebuie: rândul pus în locul altuia nu are același hash ca rândul înlocuit (`H r' ≠ H l[i]`),
+adică exact absența unei coliziuni găsite anume, pe care SHA-256 o face practic imposibilă.
 -/
 
 namespace Superboris.Jurnal
@@ -17,8 +20,6 @@ structure Rand (α β : Type) where
 set_option linter.unusedSectionVars false
 
 variable {α β : Type} [DecidableEq β]
-
-def Injectiv {γ δ : Type} (f : γ → δ) : Prop := ∀ a b, f a = f b → a = b
 
 /-- Bucla din `verifica_lant`: fiecare `prev` trebuie să fie hash-ul rândului de dinainte. -/
 def lantDela (H : Rand α β → β) : β → List (Rand α β) → Bool
@@ -48,9 +49,9 @@ theorem log_pastreaza_lantul (H : Rand α β → β) (zero : β) (l : List (Rand
   simp only [lantValid] at h
   simp [lantValid, adauga, lantDela_append, h]
 
-theorem lantDela_set (H : Rand α β → β) (hinj : Injectiv H) :
+theorem lantDela_set (H : Rand α β → β) :
     ∀ (l : List (Rand α β)) (p : β) (i : Nat) (r' : Rand α β) (hi : i + 1 < l.length),
-      lantDela H p l = true → r' ≠ l[i] → lantDela H p (l.set i r') = false := by
+      lantDela H p l = true → H r' ≠ H l[i] → lantDela H p (l.set i r') = false := by
   intro l
   induction l with
   | nil => intro p i r' hi; simp at hi
@@ -67,18 +68,18 @@ theorem lantDela_set (H : Rand α β → β) (hinj : Injectiv H) :
         right; left
         simp only [lantDela, Bool.and_eq_true, beq_iff_eq] at hrest
         intro hb
-        exact hne (hinj _ _ (hrest.1 ▸ hb).symm)
+        exact hne (by simpa using (hrest.1 ▸ hb).symm)
     | succ j =>
       simp only [List.set_cons_succ, lantDela, Bool.and_eq_false_iff]
       right
       exact ih (H a) j r' (by simp at hi; omega) hrest (by simpa using hne)
 
 /-- **Orice rând modificat, în afară de ultimul, e prins:** dacă jurnalul trecea verificarea și un rând care nu e
-ultimul e înlocuit cu altceva, verificarea pică. -/
-theorem modificare_prinsa (H : Rand α β → β) (hinj : Injectiv H) (zero : β) (l : List (Rand α β))
-    (i : Nat) (r' : Rand α β) (hi : i + 1 < l.length) (hv : lantValid H zero l = true) (hne : r' ≠ l[i]) :
+ultimul e înlocuit cu unul care nu are același hash, verificarea pică. -/
+theorem modificare_prinsa (H : Rand α β → β) (zero : β) (l : List (Rand α β))
+    (i : Nat) (r' : Rand α β) (hi : i + 1 < l.length) (hv : lantValid H zero l = true) (hcol : H r' ≠ H l[i]) :
     lantValid H zero (l.set i r') = false :=
-  lantDela_set H hinj l zero i r' hi hv hne
+  lantDela_set H l zero i r' hi hv hcol
 
 theorem lantDela_set_ultim (H : Rand α β → β) :
     ∀ (l : List (Rand α β)) (p : β) (r' : Rand α β) (hl : 0 < l.length),
@@ -103,10 +104,6 @@ theorem ultimul_rand_nu_e_prins_fara_ancora (H : Rand α β → β) (zero : β) 
     (hl : 0 < l.length) (hp : r'.prev = l[l.length - 1].prev) :
     lantValid H zero (l.set (l.length - 1) r') = lantValid H zero l :=
   lantDela_set_ultim H l zero r' hl hp
-
-/-- Verificarea cu ancoră (`graf.py lant` cu `stare.json`): lanțul e întreg și capătul e cel ancorat. -/
-def lantAncorat (H : Rand α β → β) (zero : β) (h : β) (l : List (Rand α β)) : Bool :=
-  lantValid H zero l && capat H zero l == h
 
 theorem capat_set_ultim (H : Rand α β → β) :
     ∀ (l : List (Rand α β)) (p : β) (r' : Rand α β) (_hl : 0 < l.length),
@@ -138,20 +135,37 @@ theorem capat_ultim (H : Rand α β → β) :
       rw [ih (H a) (by simp)]
       simp
 
-/-- **Cu ancoră, orice rând modificat e prins**, inclusiv ultimul. -/
-theorem cu_ancora_orice_modificare_prinsa (H : Rand α β → β) (hinj : Injectiv H) (zero : β) (l : List (Rand α β))
-    (i : Nat) (r' : Rand α β) (hi : i < l.length) (hv : lantAncorat H zero (capat H zero l) l = true)
-    (hne : r' ≠ l[i]) : lantAncorat H zero (capat H zero l) (l.set i r') = false := by
-  simp only [lantAncorat, Bool.and_eq_true, beq_iff_eq] at hv
+/-- Verificarea cu ancoră (`graf.py lant` cu `stare.json`): lanțul e întreg, jurnalul are cel puțin `n` rânduri, iar
+rândul `n` are hash-ul `h` (`zero` pentru `n = 0`). În cod, ancora se scrie la fiecare `salveaza`, deci poate rămâne
+în urma ultimelor rânduri. -/
+def lantAncorat (H : Rand α β → β) (zero : β) (n : Nat) (h : β) (l : List (Rand α β)) : Bool :=
+  lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h
+
+/-- **Cu ancora, orice rând până la cel ancorat e prins**, inclusiv rândul ancorat însuși (care poate fi ultimul). -/
+theorem cu_ancora_modificare_prinsa (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat)
+    (hn : n ≤ l.length) (hv : lantValid H zero l = true) (i : Nat) (hi : i < n) (r' : Rand α β)
+    (hcol : H r' ≠ H (l[i]'(by omega))) :
+    lantAncorat H zero n (capat H zero (l.take n)) (l.set i r') = false := by
   by_cases hlast : i + 1 < l.length
-  · simp [lantAncorat, modificare_prinsa H hinj zero l i r' hlast hv.1 hne]
-  · have hi' : i = l.length - 1 := by omega
-    subst hi'
+  · simp [lantAncorat, modificare_prinsa H zero l i r' hlast hv hcol]
+  · have hn' : n = l.length := by omega
+    have hi' : i = l.length - 1 := by omega
+    subst hn' hi'
+    have h0 : 0 < l.length := by omega
     simp only [lantAncorat, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
     right
-    have h0 : 0 < l.length := by omega
-    rw [capat_set_ultim H l zero r' h0, capat_ultim H l zero h0]
-    intro h
-    exact hne (hinj _ _ h)
+    rw [List.take_of_length_le (by simp), List.take_of_length_le (by simp),
+      capat_set_ultim H l zero r' h0, capat_ultim H l zero h0]
+    exact hcol
+
+/-- **Limita ancorei:** un rând scris după ultima salvare (după rândul `n`) nu e acoperit de ea. Ultimul rând al unui
+jurnal mai lung decât ancora poate fi rescris, cu același `prev`, fără ca verificarea cu ancoră să pice. -/
+theorem dupa_ancora_nu_e_prins (H : Rand α β → β) (zero : β) (l : List (Rand α β)) (n : Nat) (h : β)
+    (hn : n < l.length) (r' : Rand α β) (hp : r'.prev = (l[l.length - 1]'(by omega)).prev) :
+    lantAncorat H zero n h (l.set (l.length - 1) r') = lantAncorat H zero n h l := by
+  have h0 : 0 < l.length := by omega
+  have htake : (l.set (l.length - 1) r').take n = l.take n := List.take_set_of_le (by omega)
+  simp only [lantAncorat, lantValid, List.length_set, htake]
+  rw [lantDela_set_ultim H l zero r' h0 hp]
 
 end Superboris.Jurnal

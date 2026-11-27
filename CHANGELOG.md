@@ -11,17 +11,20 @@ All notable changes to this project are documented here. The format follows
 Asked by the user: verify the runner's deterministic logic with Lean.
 
 ### Added
-- `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. A node never reaches
-  `aprobat` without passing through `ruleaza` on any path `trece` accepts; with `cvorum`, a node never starts while a
-  dependency is still pending, starts when all are approved, and is blocked only when the quorum can no longer be
-  reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes `verifica_lant`, any modified line but
-  the last breaks the chain, the last one is caught only with the anchor (a proven limit). Only the `propext` and
-  `Quot.sound` axioms; no `sorry`.
-- The model is tied to the code three ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
-  into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a differential test compares the Lean
-  model with `Rulare.trece` and `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; adding the
-  unsafe transition `asteapta → aprobat` to the table must break the transitions proof. The tests that need Lean are
-  skipped where `lake` is missing.
+- `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. On any path `trece`
+  accepts, a node reaches `aprobat` only after passing through `ruleaza` since its last `asteapta`; with `cvorum`, a
+  node never starts while a dependency is still pending, starts when all are approved, and is blocked only when the
+  quorum can no longer be reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes
+  `verifica_lant`, any modified line but the last breaks the chain, and the anchor `(n, h)` catches every line up to
+  the n-th. Proven limits: the last line without the anchor, and lines written after the last save. The hash is not
+  assumed injective (no real hash is); each theorem needs only that the new line does not collide with the replaced
+  one. The 15 key theorems use at most the `propext` and `Quot.sound` axioms.
+- The model is tied to the code four ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
+  into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a source check requires the dispatcher and
+  `deblocheaza` to call `decizie_dependente`; a differential test compares the Lean model with `Rulare.trece` and
+  `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; perturbing each model (an unsafe
+  transition, a quorum that does not wait, a chain check that ignores `prev`) must break exactly that module's proof.
+  The Lean checks run only where Lean is installed (skipped in CI); the table sync and the source check always run.
 
 ### Changed
 - The dispatcher's decision for a waiting node is now one pure function, `decizie_dependente(deps, k)`, used both by the
