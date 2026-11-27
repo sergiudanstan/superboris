@@ -1044,6 +1044,22 @@ def verifica_lant(f, ancora=None):
                      "legat de următorul" if rupte else "") + f"; ultimul hash {prev}")
 
 
+def decizie_dependente(deps, k=None):
+    """Ce face dispecerul cu un nod care așteaptă, după stările dependențelor lui: "porneste", "asteapta" sau
+    "blocheaza" (fără efecte; aceeași decizie o folosește `deblocheaza`, iar proprietățile ei sunt demonstrate în
+    lean/Superboris/Cvorum.lean). Fără `cvorum`: pornește când toate sunt aprobate și se blochează la prima eșuată
+    sau blocată. Cu `cvorum: k`: așteaptă cât una mai e în lucru, apoi pornește cu cel puțin k aprobate, altfel se
+    blochează."""
+    aprobate = sum(d == "aprobat" for d in deps)
+    if k is None:
+        if aprobate == len(deps):
+            return "porneste"
+        return "blocheaza" if any(d in ("esuat", "blocat") for d in deps) else "asteapta"
+    if any(d in PENDING for d in deps):
+        return "asteapta"
+    return "porneste" if aprobate >= k else "blocheaza"
+
+
 def reunite(intervale):
     """Minutele acoperite de intervalele (start, sfârșit) în secunde, cu suprapunerile numărate o dată."""
     tot, cap = 0.0, None
@@ -3368,11 +3384,10 @@ class Rulare:
             schimbat = False
             for i, n in self.noduri.items():
                 deps = [st[d]["status"] for d in n.get("depinde_de", [])]
-                k = n.get("cvorum")  # cu cvorum: blocat rămâne doar cine are toate dependențele încheiate și sub k aprobate
-                liber = (any(d in PENDING for d in deps) or sum(d == "aprobat" for d in deps) >= k) if k is not None \
-                    else not any(d in ("esuat", "blocat") for d in deps)
-                if st[i]["status"] == "blocat" and liber:
-                    self.trece(i, "asteapta")
+                # aceeași decizie ca dispecerul: un nod deblocat nu e reblocat imediat (lean/Superboris/Cvorum.lean)
+                liber = decizie_dependente(deps, n.get("cvorum")) != "blocheaza"
+                # avansează doar pe o tranziție acceptată: un refuz al lui `trece` nu ține bucla pe loc
+                if st[i]["status"] == "blocat" and liber and self.trece(i, "asteapta"):
                     schimbat = True
 
     # ---------- critic final de sistem ----------
@@ -3497,19 +3512,16 @@ class Rulare:
                         continue
                     deps = [st[d]["status"] for d in n.get("depinde_de", [])]
                     k = n.get("cvorum")
-                    if k is not None:  # pornește cu cel puțin k dependențe aprobate, după ce toate s-au încheiat
-                        if any(d in PENDING for d in deps):
-                            continue
-                        porneste = sum(d == "aprobat" for d in deps) >= k
-                        if porneste and len(deps) > sum(d == "aprobat" for d in deps):
-                            self.log(nid, "cvorum", cerut=k, lipsa=[d for d in n["depinde_de"] if st[d]["status"] != "aprobat"])
-                    else:
-                        porneste = all(d == "aprobat" for d in deps)
-                        if not porneste and not any(d in ("esuat", "blocat") for d in deps):
-                            continue
-                    if not porneste:
+                    decizie = decizie_dependente(deps, k)
+                    if decizie == "asteapta":
+                        continue
+                    if decizie == "blocheaza":
                         self.trece(nid, "blocat")
-                    elif self.trece(nid, "ruleaza"):
+                        continue
+                    lipsa = [d for d in n.get("depinde_de", []) if st[d]["status"] != "aprobat"]
+                    if k is not None and lipsa:
+                        self.log(nid, "cvorum", cerut=k, lipsa=lipsa)
+                    if self.trece(nid, "ruleaza"):
                         fire[nid] = threading.Thread(target=self.nod_sigur, args=(nid,), daemon=True)
                         fire[nid].start()
                 activ = any(t.is_alive() for t in fire.values())
