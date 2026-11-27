@@ -73,21 +73,20 @@ Starea nu o decide un model. Un LLM poate propune (Meta-Agentul poate reprograma
 
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> asteapta
-    asteapta --> ruleaza: dependențele aprobate (sau cvorumul atins)
-    asteapta --> blocat: o dependență a eșuat
-    asteapta --> esuat: excepție după o reprogramare
-    ruleaza --> aprobat: verificare 0 și critici APROBAT
-    ruleaza --> coordonare: pasul Meta (aprobat cu noduri în aval, sau respins de tot)
-    ruleaza --> esuat: excepție în runner
-    coordonare --> aprobat: Meta lasă nodul aprobat
-    coordonare --> esuat: max_iter epuizat sau eroare repetată, fără reprogramare
+    asteapta --> ruleaza: dependențe aprobate
+    asteapta --> blocat: dependență eșuată
+    ruleaza --> aprobat: verificare 0, critic APROBAT
+    ruleaza --> coordonare: pasul Meta
+    ruleaza --> esuat: excepție
+    coordonare --> aprobat: rămâne aprobat
+    coordonare --> esuat: fără reprogramare
     aprobat --> [*]
-    esuat --> asteapta: resume sau reprogramare Meta
-    blocat --> asteapta: dependența a fost refăcută
+    esuat --> [*]
 ```
 
-Orice stare poate reveni în `asteapta` (o reluare sau o reprogramare); doar înainte sunt drumurile de mai sus.
+Din orice stare se poate reveni în `asteapta`: o reluare cu `resume`, o reprogramare a Meta-Agentului sau o dependență refăcută. Altfel sunt permise doar drumurile din schemă, plus `asteapta` → `esuat` pentru o excepție apărută după o reprogramare. Un nod trece prin `coordonare` când Meta-Agentul trebuie să decidă: după o aprobare care are noduri în aval sau după ce nodul și-a epuizat încercările (inclusiv prin garda de eroare repetată). Cu `cvorum`, „dependențe aprobate” înseamnă cel puțin k aprobate, iar restul încheiate.
 
 ## Instalare
 
