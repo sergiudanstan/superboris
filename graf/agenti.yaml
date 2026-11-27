@@ -51,7 +51,7 @@ sandbox:
 # Cine preia imediat când agentul n-a mers (nu pornește, tace, rămâne fără tokeni, se blochează), înaintea
 # lanțului de mai jos. Hotărât de utilizator pe 26.11.2026, după proba pe viu în care grok a tăcut: „să ia
 # claude cu opus sau sonnet”. Sonnet întâi, Opus la judecată și planner. Preia și la nodurile cu `doar: true`.
-# Criticul rămâne din altă familie decât builderul: dacă builderul e Claude, preia lanțul. Escaladarea după o
+# Criticul e alt agent decât builderul; din altă familie doar cu `politica.critic_alt_model: false`. Escaladarea după o
 # lucrare respinsă și înlocuirea criticului lent (`rapid`) nu trec pe aici.
 preluare:
   implicit: [claude-sonnet, claude]

@@ -2721,8 +2721,9 @@ class Rulare:
 
     # ---------- revizia planului scris de Claude ----------
     def revizuieste_planul(self):
-        """Planul inițial (scris de Claude) e judecat de doi critici din alte familii decât Anthropic
-        (corectitudine + sistem), în același timp; Meta-Agentul aplică observațiile corecte, înainte de execuție."""
+        """Planul inițial (scris de Claude) e judecat de doi critici, doi agenți diferiți (corectitudine + sistem), în
+        același timp: cu `politica.critic_alt_model` poate fi și Claude, altfel din alte familii decât Anthropic.
+        Meta-Agentul aplică observațiile corecte, înainte de execuție."""
         sarcina = self.stare.get("sarcina", "(vezi nodurile)")
         plan = self.plan_yaml()
         fplan = self.gd / "plan_initial.yaml"
