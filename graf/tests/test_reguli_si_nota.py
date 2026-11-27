@@ -194,4 +194,29 @@ def test_lacatul_ocupat_nu_tine_firele_runnerului_si_nu_arunca(m, monkeypatch):
     monkeypatch.setattr(graf, "lacat_fisier", ocupat)
     R.regula_meta("builder", R1, "a")                                 # înainte: TimeoutError necapturat
     assert vazut == {"sub_self_lock": False}
-    assert m.ev("propunere_neinscrisa") and m.ev("regula_amanata")
+    assert m.ev("propunere_neinscrisa") and not m.ev("regula_amanata")   # neînscrisă: nu e „propusă” în fișier
+
+
+# ---------- revizia 6 a PR #38 (amânate în această ramură) ----------
+def test_lacatul_pe_windows_trece_peste_permissionerror(m, monkeypatch, tmp_path):
+    """Pe Windows, `os.open(O_CREAT|O_EXCL)` pe un lacăt în curs de ștergere dă PermissionError, nu FileExistsError."""
+    real, apeluri = graf.os.open, []
+
+    def deschide(f, *a, **k):
+        apeluri.append(f)
+        if len(apeluri) == 1:
+            raise PermissionError(13, "Access is denied")
+        return real(f, *a, **k)
+    monkeypatch.setattr(graf.os, "open", deschide)
+    with graf.lacat_fisier(tmp_path / "x.lock"):                     # înainte: PermissionError urca
+        pass
+    assert len(apeluri) == 2
+
+
+def test_regula_neinscrisa_nu_e_numarata_ca_propusa(m, monkeypatch):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    monkeypatch.setattr(graf, "lacat_fisier", lambda f, **kw: (_ for _ in ()).throw(TimeoutError("ocupat")))
+    R.regula_meta("builder", R1, "a")
+    assert not R.stare.get("reguli_amanate")                          # înainte: numărată, deși nu e în fișier
+    assert R.stare.get("reguli_neinscrise")

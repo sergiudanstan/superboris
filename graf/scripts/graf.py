@@ -158,9 +158,9 @@ def cale_cmd(p):
 
 
 def python_curent():
-    """Interpretorul care rulează runner-ul, pentru comenzile pe care le generează: `python3` din PATH poate fi
-    alt Python, fără PyYAML. Citat ca restul căilor din comenzi (`cale_cmd`): ghilimelele duble merg și în cmd.exe."""
-    return cale_cmd(sys.executable)
+    """Interpretorul care rulează runner-ul, pentru comenzile pe care le rulează el în Git Bash: `python3` din PATH
+    poate fi alt Python, fără PyYAML. Pentru comenzile tastate de un agent (PowerShell, cmd): `cale_cmd(sys.executable)`."""
+    return shlex.quote(cale(sys.executable))
 
 
 def cale_exe(exe):
@@ -1981,7 +1981,7 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{python_curent()} {cale_cmd(SCRIPT)} valideaza "
+                                      VALIDEAZA=f"{cale_cmd(sys.executable)} {cale_cmd(SCRIPT)} valideaza "
                                                 f"{cale_cmd(self.gd / 'graf_nou' / (nid + '.yaml'))}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -2962,6 +2962,9 @@ class Rulare:
                 except TimeoutError:
                     self.log(nid or "_meta", "propunere_neinscrisa", rol=rol, regula=regula[:200],
                              motiv="lacătul reguli_propuse.md ocupat")
+                    with self.lock:  # nu e în reguli_propuse.md, deci nici numărată ca propusă acolo
+                        self.stare.setdefault("reguli_neinscrise", []).append({"rol": rol, "regula": regula[:300]})
+                    return
                 with self.lock:
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
                 self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
@@ -3192,13 +3195,16 @@ class Rulare:
             L += ["\n## Copii izolate păstrate (noduri eșuate; `run` sau `resume` le șterg)"]
             L += [f"- `{i}`: {cale(Path(c))}" for i, c in pastrate]
         scrise, amanate = self.stare.get("reguli_meta", []), self.stare.get("reguli_amanate", [])
-        if scrise or amanate:
+        neinscrise = self.stare.get("reguli_neinscrise", [])
+        if scrise or amanate or neinscrise:
             L += ["\n## Reguli scrise de Meta-Agent (sursă: rularea, nu o corectură a utilizatorului)"]
             L += [f"- scrisă în reguli_{x['rol']}.md: {x['regula'][:160]}" for x in scrise]
             if amanate:
                 L += [f"- {len(amanate)} propuse (doza de reguli scrise direct: {self.max_reguli_meta} pe rulare), în "
                       f"`{cale(self.gd / 'reguli_propuse.md')}`: se acceptă sau se resping una câte una cu "
                       f"`graf.py reguli_propuse {cale(self.gfile)} --accepta N --respinge M`"]
+            L += [f"- neînscrisă (lacătul reguli_propuse.md ocupat), doar aici: [{x['rol']}] {x['regula'][:160]}"
+                  for x in neinscrise]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
@@ -3351,7 +3357,7 @@ def lacat_fisier(f, asteapta=10.0):
             fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # pe Windows, un lacăt în curs de ștergere dă PermissionError
             try:
                 if dt.datetime.now().timestamp() - f.stat().st_mtime > 60:
                     f.unlink(missing_ok=True)
@@ -3412,8 +3418,8 @@ def _reguli_propuse(gd, f, accepta, respinge):
 
 
 def nota_rulare(gfile, nota, fraza=""):
-    """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în stare.json, în note_rulari.jsonl (lângă
-    stare_agenti.json, cu versiunea superboris) și, ca fapt, în registrul invatare când acesta există."""
+    """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în `_graf/nota.json` (nu în stare.json, pe care
+    runner-ul îl rescrie din memorie) și în note_rulari.jsonl, lângă stare_agenti.json, cu versiunea superboris."""
     if not re.fullmatch(r"[1-5]", str(nota).strip()):
         print("nota e un întreg de la 1 la 5", file=sys.stderr)
         return 2
