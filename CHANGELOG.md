@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-11-27
+
+Optimization and verification of the runner, the hook and the planner rules, from the `optimizare` branch (PR #35,
+shipped first as 0.2.25 on that branch), together with the Windows fixes from `windows-audit`; both joined into
+one branch after 0.2.29, at the user's request (fewer branches).
+
+### Fixed
+- The secret scanner and the handover note (`log/<nod>.preluare.N.md`) walk the run folder with `os.walk` and prune
+  `.git`, `node_modules`, Python caches and `_graf` instead of `rglob("*")` over everything; declared outputs outside
+  the folder (`../…`) or inside `_graf` are still listed in the handover note.
+- A secret together with a modified protected file now logs both events (`secret_in_cod` and
+  `fisiere_protejate_modificate`) and tells the builder about both; before, the protected files were dropped.
+- The retro skips blank lines in `log/evenimente.jsonl` instead of failing on them.
+- `stare_agenti.json` is merged under a file lock (`graf/stare_agenti.json.lock`): each run re-reads the file and
+  applies only its own changes, so counters from simultaneous runs add up instead of overwriting each other.
+- The `superboris` hook removes system blocks in linear time: `citeste()` on 5,000 unclosed tags went from 1.27 s
+  to 0.015 s, on 20,000 from 19.7 s to 0.064 s (Python 3.15, same results as before).
+
+### Changed
+- The planner's learned rules are merged from 14 into 4 (`graf/templates/reguli_planner.md`), without dropping a
+  requirement.
+- The builder brief names the agents a question should go to (`CATRE:` codex, agy, qwen or vibe), not codex, grok and
+  opencode; any agent key in `agenti.yaml` is still accepted.
+- The default team (`rulare.echipa` left out) is codex, agy, qwen and vibe: no more idle grok and opencode tabs.
+- grok and opencode are out of the routing chains (`graf/agenti.yaml`): they were slow (a critique took 14 min at
+  grok against about a minute at codex, Gemini and vibe). They stay defined and can still be named with `agenti:`.
+
 ## [0.2.29] - 2026-11-27
 
 Asked by the user after comparing superboris with the conditions of an orchestrator that learns. 0.2.27 and 0.2.28

@@ -28,10 +28,113 @@ FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) an
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 
 
+# deschiderile posibile, găsite într-o singură trecere; fără \b: candidații cu granită se aleg per nume,
+# ca backtracking-ul backreferinței \1 din expresia veche (numele familiei command-… poate reveni la forma
+# mai scurtă tăiată la cratimă)
+_DESCHIDERE = re.compile(rf"<({BLOCURI})", re.I)
+_FAMILIE_LOCAL = re.compile(r"local-command-", re.I)
+_FAMILIE_COMANDA = re.compile(r"command-", re.I)
+_INCHIDERE_CACHE = {}
+
+
+def _inchidere(nume):
+    """Expresia `</(nume)\b[^>]*>` (re.I) pentru un nume de tag, compilată o dată per nume."""
+    r = _INCHIDERE_CACHE.get(nume)
+    if r is None:
+        r = _INCHIDERE_CACHE[nume] = re.compile(rf"</({re.escape(nume)})\b[^>]*>", re.I)
+    return r
+
+
+_BACKREF_CACHE = {}
+
+
+def _ca_backreferinta(nume, text):
+    """True dacă `text` s-ar potrivi cu `\1`, backreferința grupului care a prins `nume` (re.I).
+
+    Plierea backreferinței nu e cea a literalilor din re.I („ſ” se potrivește literal cu „S”,
+    dar `\1` nu-l acceptă), deci verificarea se face tot cu re, nu cu lower()/casefold().
+    """
+    cheie = (nume, text)
+    r = _BACKREF_CACHE.get(cheie)
+    if r is None:
+        r = _BACKREF_CACHE[cheie] = re.compile(rf"({re.escape(nume)})\1", re.I)
+    return r.fullmatch(nume + text) is not None
+
+
+def _granita(a, b):
+    """Același \b ca în re: granită de cuvânt între a și b (b=None la capătul textului)."""
+    return (a.isalnum() or a == "_") != (b is not None and (b.isalnum() or b == "_"))
+
+
+def _scoate_blocuri(p):
+    """Echivalentul liniar al lui re.sub(rf"<({BLOCURI})\\b[^>]*>.*?</\\1\\b[^>]*>", " ", p, re.S | re.I).
+
+    Închiderea unui nume se caută o singură dată per nume, memoizată, de la poziția curentă înainte:
+    vechiul re.sub relua căutarea `.*?` de la fiecare deschidere rămasă neînchisă și parcurgea textul
+    pătratic. Majusculele rămân pe seama lui re.I (textul nu se pliază cu lower()/casefold()); `[^>]*`
+    trece peste linii noi și peste alte taguri, până la prima `>`.
+    """
+    blocuri, memo, scurte, scanat = [], {}, {}, 0
+    for m in _DESCHIDERE.finditer(p):
+        if m.start() < scanat:
+            continue  # deschidere înghițită de un bloc deja scos
+        nume, q = m[1], m.end()  # q = imediat după nume
+        # candidații, în ordinea de backtracking a lui \1: numele întreg (dacă \b se potrivește după el),
+        # apoi, la familii, formele mai scurte tăiate la cratimă, de la lung la scurt
+        candidati = []
+        if _granita(nume[-1], p[q] if q < len(p) else None):
+            candidati.append(nume)
+        f = _FAMILIE_LOCAL.match(nume) or _FAMILIE_COMANDA.match(nume)
+        if f:
+            scurt = scurte.get(nume)
+            if scurt is None:
+                scurt = scurte[nume] = [nume[:i] for i in range(len(nume) - 1, f.end(), -1)
+                                        if _granita(nume[i - 1], nume[i])]
+            candidati += scurt
+        if not candidati:
+            continue  # \b nu se potrivește nici pe numele întreg, nici pe cele scurtate
+        eticheta = p.find(">", q)  # [^>]*>: până la prima > după nume
+        if eticheta < 0:
+            continue
+        dupa = eticheta + 1
+        for n in candidati:
+            stare = memo.get(n)
+            if stare is None:
+                stare = memo[n] = [None, None, False]  # [start, end, epuizat]
+            if stare[0] is None or stare[0] < dupa:
+                if stare[2]:  # s-a căutat până la capăt: numele n-are închidere
+                    continue
+                inch, poz = None, dupa
+                while True:
+                    m2 = _inchidere(n).search(p, poz)
+                    if m2 is None:
+                        break
+                    if m2[1] == n or _ca_backreferinta(n, m2[1]):
+                        inch = m2
+                        break
+                    poz = m2.start() + 1  # același literal, altă pliere (ſ/S): caută mai departe
+                if inch is None:
+                    stare[2] = True
+                    continue
+                stare[0], stare[1] = inch.start(), inch.end()
+            blocuri.append((m.start(), stare[1]))
+            scanat = stare[1]
+            break
+    if not blocuri:
+        return p
+    bucati, ultim = [], 0
+    for s, e in blocuri:
+        bucati.append(p[ultim:s])
+        bucati.append(" ")  # blocul scos, ca în re.sub-ul vechi
+        ultim = e
+    bucati.append(p[ultim:])
+    return "".join(bucati)
+
+
 def curata(p):
     """Textul scris de utilizator: fără blocurile generate de sistem; codul e înlocuit cu spații."""
     # eticheta de închidere poate purta și ea atribute: textul lipit vine ca <pasted_content id="x">…</pasted_content id="x">
-    p = re.sub(rf"<({BLOCURI})\b[^>]*>.*?</\1\b[^>]*>", " ", p, flags=re.S | re.I)
+    p = _scoate_blocuri(p)
     # bloc rămas neînchis: tot ce urmează
     p = re.sub(r"<(task-notification|agent-message)\b.*", " ", p, flags=re.S | re.I)
     p = re.sub(COD, lambda m: " " * len(m[0]), p)

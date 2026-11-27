@@ -236,13 +236,13 @@ def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
     assert (ad / "arhiva-1" / "ANALIZA.md").exists() and (ad / "arhiva-1" / "decizii.md").exists()
 
 
-def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_grok_e_rezerva():
-    """Configurația reală (24.11.2026): grok a stat peste 5 minute pe lentila lui și a fost mutat de mână;
-    vibe e gratuit. Cerințele, coloana planului, merg la codex; vibe primește lentila de risc."""
+def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_agy_sonnet_e_rezerva():
+    """Configurația reală (24.11.2026): vibe e gratuit; cerințele, coloana planului, merg la codex; vibe primește
+    lentila de risc. Prima rezervă era grok, scos din lanțuri pe 26.11.2026 (lent), de atunci agy-sonnet."""
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
     assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "codex", "tehnic": "agy-hydrogen", "risc": "vibe"}
-    assert lant[3] == "grok"                                   # prima rezervă a oricărei lentile
+    assert lant[3] == "agy-sonnet"                             # prima rezervă a oricărei lentile
     familie = lambda a: cfg["agenti"][a].get("familie") or cfg["agenti"][a]["kind"]
     assert len({familie(a) for a in lant[:3]}) == 3

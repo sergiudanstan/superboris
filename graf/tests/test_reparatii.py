@@ -265,23 +265,30 @@ def _cfg():
     return yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
 
 
-def test_o_criticii_puternici_inaintea_lui_opencode():
-    lant = _cfg()["rutare"]["critic"]
-    assert lant.index("opencode") > max(lant.index(x) for x in ("grok", "agy-sonnet", "agy-argon"))
+def test_o_lanturile_au_doar_familiile_alese_de_utilizator():
+    """Hotărât de utilizator pe 26.11.2026: grok și opencode, prea lenți, ies din toate lanțurile; rămân doar
+    claude, codex, agy, vibe și qwen (hermes era deja exclus de politica de cost). Definițiile rămân în agenti.yaml,
+    pentru noduri care îi cer explicit cu `agenti: [...]`."""
+    cfg = _cfg()
+    for tip, lant in cfg["rutare"].items():
+        kinds = {cfg["agenti"][a]["kind"] for a in lant}
+        assert kinds <= {"claude", "codex", "agy", "vibe", "qwen"}, (tip, kinds)
+    assert {"grok", "opencode", "hermes"} <= set(cfg["agenti"])
 
 
-def test_o_gemini_si_vibe_sunt_inaintea_lui_grok_la_critici():
-    """Hotărât de utilizator pe 24.11.2026, după măsurători: o critică durează în medie 1 min 01 s la Gemini,
-    sub un minut la vibe și 14 min 02 s la grok."""
+def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
+    """Hotărât de utilizator pe 24.11.2026, după măsurători: o critică durează în medie 1 min 14 s la codex,
+    1 min 01 s la Gemini și sub un minut la vibe."""
     lant = _cfg()["rutare"]["critic"]
-    assert lant[:4] == ["codex", "agy-hydrogen", "vibe", "grok"]
+    assert lant[:3] == ["codex", "agy-hydrogen", "vibe"]
+    assert lant[3] == "qwen"   # cerut de utilizator pe 26.11.2026: qwen lucrează și ca critic, din altă familie
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
-    """Hotărât de utilizator pe 24.11.2026: Opus 5.5 din Claude-ul lui primul, apoi codex astra, grok, agy, vibe,
-    opencode. E singurul lanț în care Claude-ul utilizatorului nu stă la urmă."""
+    """Hotărât de utilizator pe 24.11.2026: Opus 5.5 din Claude-ul lui primul, apoi codex astra, agy, vibe (grok și
+    opencode scoși pe 26.11.2026). E singurul lanț în care Claude-ul utilizatorului nu stă la urmă."""
     cfg = _cfg()
-    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "codex-astra", "grok", "agy-hydrogen", "vibe", "opencode"]
+    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "codex-astra", "agy-hydrogen", "vibe"]
     opus = cfg["agenti"]["claude-opus-xhigh"]
     assert opus["kind"] == "claude" and "opus" in opus["args"]         # Opus din abonamentul Claude, nu prin agy
     assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
@@ -712,3 +719,12 @@ def test_permite_api_fals_scris_explicit_exclude_si_exceptia(m, permite, astepta
     m.scrie([mecanic("a")], **({} if permite is None else {"permite_api": permite}))
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == asteptat
+
+
+def test_o_echipa_implicita_are_doar_familiile_alese(m):
+    """Fără `rulare.echipa`, runner-ul deschide doar taburile agenților rămași în lanțuri (26.11.2026: fără grok și
+    opencode). Altfel ar sta deschise taburi care nu mai primesc nicio sarcină (revizia independentă a PR #35)."""
+    rulare = {"nume": "t", "dir": str(m.dir), "critic_final": False, "meta": "niciodata"}
+    nod = {"id": "a", "tip": "mecanic", "brief": "x", "iesiri": ["a.txt"], "verificare": "true"}
+    m.gfile.write_text(yaml.safe_dump({"rulare": rulare, "noduri": [nod]}, allow_unicode=True), encoding="utf-8")
+    assert graf.Rulare(m.gfile).echipa_cfg == ["codex", "agy", "qwen", "vibe"]
