@@ -194,4 +194,100 @@ def test_lacatul_ocupat_nu_tine_firele_runnerului_si_nu_arunca(m, monkeypatch):
     monkeypatch.setattr(graf, "lacat_fisier", ocupat)
     R.regula_meta("builder", R1, "a")                                 # înainte: TimeoutError necapturat
     assert vazut == {"sub_self_lock": False}
-    assert m.ev("propunere_neinscrisa") and m.ev("regula_amanata")
+    assert m.ev("propunere_neinscrisa") and not m.ev("regula_amanata")   # neînscrisă: nu e „propusă” în fișier
+
+
+# ---------- revizia 6 a PR #38 (amânate în această ramură) ----------
+def test_lacatul_pe_windows_trece_peste_permissionerror(m, monkeypatch, tmp_path):
+    """Pe Windows, `os.open(O_CREAT|O_EXCL)` pe un lacăt în curs de ștergere dă PermissionError, nu FileExistsError."""
+    real, apeluri = graf.os.open, []
+
+    def deschide(f, *a, **k):
+        apeluri.append(f)
+        if len(apeluri) == 1:
+            raise PermissionError(13, "Access is denied")
+        return real(f, *a, **k)
+    monkeypatch.setattr(graf.os, "open", deschide)
+    with graf.lacat_fisier(tmp_path / "x.lock"):                     # înainte: PermissionError urca
+        pass
+    assert len(apeluri) == 2
+
+
+def test_regula_neinscrisa_nu_e_numarata_ca_propusa(m, monkeypatch):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    monkeypatch.setattr(graf, "lacat_fisier", lambda f, **kw: (_ for _ in ()).throw(TimeoutError("ocupat")))
+    R.regula_meta("builder", R1, "a")
+    assert not R.stare.get("reguli_amanate")                          # înainte: numărată, deși nu e în fișier
+    assert R.stare.get("reguli_neinscrise")
+
+
+def test_lacatul_care_nu_se_poate_crea_deloc_se_opreste_la_timeout(m, monkeypatch, tmp_path):
+    """Revizia PR #42: cu PermissionError permanent și fișierul inexistent, `stat` dădea FileNotFoundError, iar
+    `continue` sărea peste timeout și somn: buclă infinită la 100% CPU."""
+    apeluri = []
+
+    def mereu(f, *a, **k):
+        apeluri.append(f)
+        if len(apeluri) > 5000:
+            raise AssertionError("buclă fără sfârșit")
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(graf.os, "open", mereu)
+    with pytest.raises(TimeoutError):
+        with graf.lacat_fisier(tmp_path / "x.lock", asteapta=0.5):
+            pass
+    assert len(apeluri) < 100                                       # dormea între încercări, nu se învârtea
+
+
+def test_comanda_de_validare_cu_spatii_se_poate_rula_in_powershell(m, monkeypatch):
+    monkeypatch.setattr(graf, "WINDOWS", True)
+    monkeypatch.setattr(graf.sys, "executable", "C:/Users/Nume Prenume/py/python.exe")
+    assert graf.comanda_exe(graf.sys.executable).startswith('& "C:/Users/Nume Prenume/py/python.exe"')
+    monkeypatch.setattr(graf, "WINDOWS", False)                      # în bash, `&` ar fi rulat în fundal
+    assert graf.comanda_exe(graf.sys.executable) == '"C:/Users/Nume Prenume/py/python.exe"'
+
+
+def test_doua_rulari_pastreaza_termenul_de_epuizare_cel_mai_lung():
+    """Revizia PR #42: la `epuizat` câștiga ultima rulare care scria; un termen mai scurt îl ștergea pe cel mai lung."""
+    sa = {}
+    graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-29T11:34:00", "reset la 29"))
+    graf.Rulare.aplica_delta(sa, ("epuizat", "codex", "2026-11-27T13:00:00", "implicit 5 h"))
+    assert sa["codex"]["epuizat_pana"] == "2026-11-29T11:34:00" and sa["codex"]["mesaj"] == "reset la 29"
+
+
+# ---------- Claude întâi (27.11.2026: „prefer să fie toate pe claude dacă restul doar stau degeaba”) ----------
+SONNET = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "anthropic"}
+
+
+def test_criticul_e_alt_model_claude_cand_politica_o_permite(m):
+    m.agenti(agenti={"sonnet": SONNET, "opus": SONNET}, rutare={"cod": ["sonnet"], "critic": ["sonnet", "opus", "mediu"]},
+             politica={"critic_alt_model": True})
+    m.scrie([dict(A, tip="cod", critic=1)])
+    assert m.run() == 0
+    assert m.ev("critic_aprobat", critic="opus")                     # nu builderul, dar tot Claude
+    assert m.ev("critic_aceeasi_familie", critic="opus", builder="sonnet")
+
+
+def test_fara_politica_criticul_ramane_din_alta_familie(m):
+    m.agenti(agenti={"sonnet": SONNET, "opus": SONNET}, rutare={"cod": ["sonnet"], "critic": ["sonnet", "opus", "mediu"]},
+             politica={"critic_alt_model": False})
+    m.scrie([dict(A, tip="cod", critic=1)])
+    assert m.run() == 0
+    assert m.ev("critic_aprobat", critic="mediu") and not m.ev("critic_aceeasi_familie")
+
+
+def test_configuratia_reala_pune_claude_primul_si_echipa_doar_claude():
+    import yaml
+    cfg = yaml.safe_load((Path(graf.__file__).parent.parent / "agenti.yaml").read_text(encoding="utf-8"))
+    for tip in ("mecanic", "cod", "continut", "critic", "planner", "judecata", "analiza", "rapid"):
+        assert cfg["rutare"][tip][0].startswith("claude"), tip
+    assert cfg["politica"]["critic_alt_model"] is True
+
+
+def test_echipa_implicita_e_doar_claude(m):
+    import yaml
+    m.scrie([A])
+    g = yaml.safe_load(m.gfile.read_text(encoding="utf-8"))
+    g["rulare"].pop("echipa")                                          # ca într-un graf scris fără `echipa`
+    m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
+    assert graf.Rulare(m.gfile, reia=False).echipa_cfg == ["claude-sonnet", "claude"]

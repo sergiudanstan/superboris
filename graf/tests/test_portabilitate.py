@@ -284,7 +284,8 @@ def test_comenzile_generate_tin_caile_cu_spatii_intre_ghilimele(m, tmp_path):
     (gd / "graf.yaml").write_text(yaml.safe_dump({"rulare": {"nume": "t", "echipa": []}, "noduri": [
         {"id": "plan", "tip": "planner", "brief": "Construiește graful."}]}), encoding="utf-8")
     text = graf.citeste_text(graf.Rulare(gd / "graf.yaml").scrie_brief("plan", 1, 1, ""))
-    assert f"valideaza '{graf.cale(gd)}/graf_nou/plan.yaml'" in text
+    # ghilimele duble: comanda o rulează agentul, iar apostrofurile nu sunt ghilimele în cmd.exe (probat în patru shelluri)
+    assert f'valideaza "{graf.cale(gd)}/graf_nou/plan.yaml"' in text
 
 
 def test_comenzile_generate_de_runner_folosesc_interpretorul_lui_nu_python3_din_path():
@@ -294,3 +295,137 @@ def test_comenzile_generate_de_runner_folosesc_interpretorul_lui_nu_python3_din_
     cmd = f"{graf.python_curent()} x"
     assert shlex.split(cmd)[0] == graf.cale(sys.executable)
     assert not cmd.startswith("python3 ")
+
+
+# ---------- din auditul de după prima rulare pe viu (24.11.2026): fiecare caz a fost reprodus pe mașină ----------
+COMENZI_FRAGILE = [
+    r"printf '%s\n' 'a\\b'",                               # două backslash-uri: ajungeau unul singur
+    r"grep -c 'x\\.py' x.txt; grep -c 'x\.py' x.txt",      # expresia își schimba înțelesul
+    r"sed 's/\\/X/g' x.txt | head -1",                     # „unterminated s command”
+    "python3 -c 'print(\"a\\\\nb\")'",
+    "true\nfalse\n",                                       # mai multe linii, prima fără spațiu: rămânea doar `true`
+    "printf '%s' 'ț' | od -An -tx1",
+    'echo "a\\"b"; exit 7',
+]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="pe macOS și Linux comanda ajunge la shell fără linia de comandă Windows")
+@pytest.mark.parametrize("cmd", COMENZI_FRAGILE)
+def test_verificarea_ajunge_neschimbata_in_git_bash(m, cmd):
+    """Linia de comandă Windows e scrisă de Python după regulile Microsoft și recitită de runtime-ul MSYS după ale
+    lui: o verificare dădea alt rezultat sub runner decât în terminal. Referința: același text, rulat dintr-un fișier."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "x.txt").write_bytes(b"a\\b\nx.py\nxzpy\n")
+    script = m.gd / "referinta.sh"
+    script.write_bytes(cmd.encode("utf-8"))
+    ref = subprocess.run([graf.bash_windows(), str(script)], cwd=m.dir, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
+    ok, out = R.verifica({"verificare": cmd})
+    assert (ok, f"(exit {ref.returncode})" in out) == (ref.returncode == 0, True)
+    assert out.split("\n```\n", 1)[1].rsplit("\n```", 1)[0].strip() == (ref.stdout + ref.stderr).strip()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="pe macOS și Linux un pipe e deja UTF-8")
+def test_verificarea_unui_script_care_scrie_diacritice_trece(m, monkeypatch):
+    """Ieșirea verificării e un pipe; Python îl scria pe Windows în pagina de cod a sistemului: `print('reușită')`
+    dădea UnicodeEncodeError, deci un livrabil corect era respins doar pe Windows."""
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    (m.dir / "ro.py").write_text("print('Verificare reușită ✓')\n", encoding="utf-8")
+    ok, out = R.verifica({"verificare": "python3 ro.py"})
+    assert ok and "Verificare reușită ✓" in out
+    vazut, real = {}, graf.porneste_in_job
+
+    def spion(argv, **kw):
+        vazut.update(kw["env"])
+        return real(argv, **kw)
+    monkeypatch.setattr(graf, "porneste_in_job", spion)
+    monkeypatch.setenv("PYTHONUTF8", "0")                  # ce a ales utilizatorul rămâne
+    R.verifica({"verificare": "true"})
+    assert vazut["PYTHONUTF8"] == "0"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Job Object și taskkill există doar pe Windows")
+def test_fara_job_object_verificarea_oprita_nu_tine_runnerul_agatat(m, monkeypatch):
+    """Fără Job Object rămâne taskkill /T, care nu vede copiii MSYS: `sleep` ținea pipe-ul, iar runner-ul îl aștepta
+    cât trăia el. Copilul de aici se stinge singur după 25 s; runner-ul trebuie să se întoarcă mult înainte."""
+    import time
+    real = graf.porneste_in_job
+
+    def fara_job(argv, **kw):
+        p, job = real(argv, **kw)
+        if job:
+            graf.win32()[0].CloseHandle(job)               # procesul rămâne în job, dar runner-ul nu-l mai poate opri prin el
+        return p, None
+    monkeypatch.setattr(graf, "porneste_in_job", fara_job)
+    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 1)
+    monkeypatch.setattr(graf, "ASTEPTARE_DUPA_OPRIRE", 3, raising=False)
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    t = time.monotonic()
+    ok, out = R.verifica({"verificare": "sleep 25 & echo pornit; wait"})
+    assert not ok and "depășit" in out
+    assert time.monotonic() - t < 15, "runner-ul a așteptat după un copil pe care nu l-a putut opri"
+
+
+def test_un_tui_viu_pe_care_herdr_il_da_drept_shell_isi_primeste_sarcina(m, monkeypatch):
+    """Pe Windows herdr dă shell-ul panoului ca proces din față pentru un TUI pe care nu-l cunoaște: văzut pe viu la
+    vibe (process-info → powershell.exe, cu vibe.exe copil al shell-ului). Agentul a ieșit doar dacă shell-ul nu mai
+    are niciun proces-copil."""
+    m.agenti(agenti={"vibe": TUI}, rutare={"mecanic": ["vibe", "slab"]})
+    m.fals.shell, m.fals.cu_pid, m.fals.ca_shell = POWERSHELL, True, {"vibe"}
+    iesite = lambda: {m.fals.pid_shell(p) for p in m.fals.iesiti}
+    monkeypatch.setattr(graf, "shell_cu_copii", lambda pid: pid not in iesite(), raising=False)
+    m.scrie([dict(A, id="a"), dict(A, id="b", iesiri=["b.txt"], verificare="test -f b.txt", depinde_de=["a"])])
+    # nodul b: agentul chiar iese din panou după ce primește sarcina → shell fără copii → predare, nimic în shell
+    m.fals.dupa_prompt = lambda ctx: ctx.nod == "b" and ctx.agent == "vibe" and (
+        m.fals.tacuti.add("vibe"), m.fals.iesiti.add(next(p for p, v in m.fals.panouri.items() if v is ctx.pane)))
+    assert m.run() == 0
+    st = m.stare()["noduri"]
+    assert st["a"]["agent_final"] == "vibe"                # viu, deși herdr spune „powershell”: a primit sarcina
+    assert [(e["nod"], e["de_la"], e["motiv"]) for e in m.ev("predare")] == [("b", "vibe", "inchis")]
+    assert st["b"]["agent_final"] == "slab" and m.fals.in_shell == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="lista de procese se citește cu API-ul Windows")
+def test_copiii_unui_proces_se_vad_pe_windows():
+    # ping, nu python: într-un mediu virtual python.exe e un lansator care își pornește interpretorul ca proces-copil
+    copil = subprocess.Popen(["ping", "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    try:
+        assert graf.shell_cu_copii(os.getpid()) is True    # procesul de test are cel puțin copilul de mai sus
+        assert graf.shell_cu_copii(copil.pid) is False     # copilul nu are niciunul
+        assert graf.shell_cu_copii(None) is None           # fără pid nu se poate ști
+    finally:
+        copil.kill()
+        copil.wait()
+
+
+@pytest.mark.xfail(strict=True, reason="încă nereparat: ghilimelele din `echo GATA >` și din mesaje (vezi ~/.scratch/superboris-windows/003-…)")
+def test_o_rulare_intr_un_folder_cu_spatii_se_incheie(m, tmp_path):
+    """C:\\Users\\Nume Prenume\\Downloads\\…: `echo GATA > <cale>` fără ghilimele scria un fișier „Nume” în loc de
+    fișierul gata, în PowerShell, cmd și bash (probat), iar runner-ul vedea agentul ca tăcut."""
+    from conftest import Mediu
+    m2 = Mediu(tmp_path / "Nume Prenume", m.fals, m.skill)
+    m2.scrie([dict(A, tip="cod")])
+    assert m2.run() == 0
+    gata = graf.cale(m2.gd / "gata" / "a.1.p1")
+    assert f'`echo GATA > "{gata}"`' in m2.brief("a.1.md") and f'`echo INTREABA > "{gata}"`' in m2.brief("a.1.md")
+    assert f'echo GATA > "{graf.cale(m2.gd / "gata" / "a~critic0.1.p1")}"' in m2.brief("a.critic0.1.md")
+
+
+def test_caile_fara_spatii_raman_scrise_ca_pana_acum(m):
+    if " " in str(m.dir):
+        pytest.skip("folderul temporar al testelor are el însuși spații")
+    m.scrie([A])
+    assert m.run() == 0
+    assert f"`echo GATA > {graf.cale(m.gd / 'gata' / 'a.1.p1')}`" in m.brief("a.1.md")
+    assert graf.cale_cmd(m.dir) == graf.cale(m.dir) and graf.cale_cmd("C:/Users/Nume Prenume/x") == '"C:/Users/Nume Prenume/x"'
+
+
+def test_iesirile_analizei_au_doar_slash(m):
+    """os.path.relpath dă pe Windows `_graf\\analiza`: lipit de `/cerinte.md`, ajungea în brief cu separatori amestecați."""
+    m.scrie([], sarcina="Scrie un calculator mic.")
+    noduri = yaml.safe_load(graf.citeste_text(graf.graf_analiza(m.gfile)))["noduri"]
+    assert [n["iesiri"] for n in noduri] == [[f"_graf/analiza/{f}"] for f in ("cerinte.md", "tehnic.md", "risc.md", "ANALIZA.md")]

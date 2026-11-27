@@ -1,5 +1,6 @@
 # stare de rulare, scrisă de runner
 graf/stare_agenti.json
+graf/stare_agenti.json.lock
 graf/echipe.json
 graf/note_rulari.jsonl
 graf/modele_descoperite.json

@@ -42,7 +42,6 @@ import contextlib
 import datetime as dt
 import errno
 import filecmp
-import fnmatch
 import hashlib
 import json
 import locale
@@ -65,6 +64,13 @@ WINDOWS = os.name == "nt"
 if WINDOWS:
     import ctypes.wintypes
     import msvcrt
+
+    class _ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W, pentru lista de procese (vezi shell_cu_copii)
+        _fields_ = [("dwSize", ctypes.wintypes.DWORD), ("cntUsage", ctypes.wintypes.DWORD),
+                    ("th32ProcessID", ctypes.wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", ctypes.wintypes.DWORD), ("cntThreads", ctypes.wintypes.DWORD),
+                    ("th32ParentProcessID", ctypes.wintypes.DWORD), ("pcPriClassBase", ctypes.wintypes.LONG),
+                    ("dwFlags", ctypes.wintypes.DWORD), ("szExeFile", ctypes.wintypes.WCHAR * 260)]
 else:
     import fcntl
 
@@ -72,6 +78,7 @@ SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parent.parent
 POLL = 5
 TIMEOUT_VERIFICARE = 900  # secunde pentru comanda `verificare` a unui nod
+ASTEPTARE_DUPA_OPRIRE = 20  # secunde cât mai e așteptată, pe Windows, ieșirea unei verificări oprite la timeout
 LENT_FACTOR = 3  # un agent e „mult mai lent” când îi ia de atâtea ori mai mult decât celui mai rapid coleg
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
@@ -141,9 +148,26 @@ def cale(p):
     return Path(p).as_posix()
 
 
+def cale_cmd(p):
+    """Calea dintr-o comandă sau dintr-un mesaj dat unui agent: ca `cale`, iar dacă are spații, între ghilimele duble,
+    singura formă care merge în PowerShell, cmd și bash. Fără ele, `echo GATA > C:/Users/Nume Prenume/…` scria un
+    fișier „Nume” în loc de fișierul gata, în toate cele patru shelluri (probat, 24.11.2026). O cale fără spații
+    rămâne scrisă ca până acum. Încă nefolosită pentru {{GATA}} și {{INTREBARE}} din șabloane: o rulare într-un
+    folder cu spații tot nu se încheie (`test_o_rulare_intr_un_folder_cu_spatii_se_incheie`, xfail)."""
+    c = cale(p)
+    return f'"{c}"' if re.search(r"\s", c) else c
+
+
+def comanda_exe(exe):
+    """Executabilul pus primul într-o comandă tastată de un agent. Cu spații: între ghilimele duble și, pe Windows
+    (panouri PowerShell), cu `& ` înainte: altfel un șir între ghilimele pus primul e o expresie, nu o comandă."""
+    c = cale_cmd(exe)
+    return f"& {c}" if WINDOWS and c.startswith('"') else c
+
+
 def python_curent():
-    """Interpretorul care rulează runner-ul, pentru comenzile pe care le generează: `python3` din PATH poate fi
-    alt Python, fără PyYAML."""
+    """Interpretorul care rulează runner-ul, pentru comenzile pe care le rulează el în Git Bash: `python3` din PATH
+    poate fi alt Python, fără PyYAML. Pentru comenzile tastate de un agent (PowerShell, cmd): `cale_cmd(sys.executable)`."""
     return shlex.quote(cale(sys.executable))
 
 
@@ -315,6 +339,8 @@ def win32():
         k.AssignProcessToJobObject.argtypes = (w.HANDLE, w.HANDLE)
         k.TerminateJobObject.argtypes = (w.HANDLE, w.UINT)
         k.CloseHandle.argtypes = (w.HANDLE,)
+        k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = w.HANDLE, (w.DWORD, w.DWORD)
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (w.HANDLE, ctypes.POINTER(_ProcessEntry))
         nt = ctypes.WinDLL("ntdll")
         nt.NtResumeProcess.argtypes = (w.HANDLE,)
         _WIN32 = k, nt
@@ -335,6 +361,31 @@ def proces_viu_windows(pid):
         return bool(k.GetExitCodeProcess(h, ctypes.byref(cod))) and cod.value == 259  # STILL_ACTIVE
     finally:
         k.CloseHandle(h)
+
+
+def shell_cu_copii(pid):
+    """Are procesul `pid` (shell-ul unui panou) vreun proces-copil, în afară de conhost? True sau False pe Windows;
+    None când nu se poate ști ori nu e cazul (alt sistem, fără pid, lista de procese nu se poate citi).
+    herdr dă pe Windows shell-ul panoului ca proces din față și pentru un TUI viu pe care nu-l cunoaște: văzut pe
+    viu la vibe (24.11.2026: process-info → powershell.exe, cu vibe.exe copil al shell-ului). Acolo doar copiii
+    shell-ului spun dacă agentul mai e în panou."""
+    if not WINDOWS or not pid:
+        return None
+    k, _ = win32()
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+        return None
+    try:
+        e = _ProcessEntry()
+        e.dwSize = ctypes.sizeof(_ProcessEntry)
+        mai_e = k.Process32FirstW(snap, ctypes.byref(e))
+        while mai_e:
+            if e.th32ParentProcessID == int(pid) and e.szExeFile.lower() != "conhost.exe":
+                return True
+            mai_e = k.Process32NextW(snap, ctypes.byref(e))
+        return False
+    finally:
+        k.CloseHandle(snap)
 
 
 def porneste_in_job(argv, **kw):
@@ -506,7 +557,7 @@ def graf_analiza(gfile):
         arhiva.mkdir()
         for f in vechi:
             f.rename(arhiva / f.name)
-    rel = os.path.relpath(ad, d)
+    rel = cale(os.path.relpath(ad, d))  # pe Windows relpath dă `_grafnaliza`: în brief ajung doar `/`
 
     def nod(i, fisier, fel, agenti, **kw):
         f = ad / fisier
@@ -837,7 +888,8 @@ class Rulare:
         self.nume = r.get("nume", self.gd.parent.name)
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
-        self.echipa_cfg = r.get("echipa", ["codex", "grok", "agy", "opencode", "qwen", "vibe"])
+        # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
+        self.echipa_cfg = r.get("echipa", ["claude-sonnet", "claude"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
@@ -927,6 +979,7 @@ class Rulare:
             self.stare["sarcina"] = r["sarcina"]  # sarcina din yaml câștigă: poate fi precizată între porniri
         self.saf = SKILL / "stare_agenti.json"
         self.sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
+        self.delte = []   # schimbările lui self.sa încă nesalvate: salveaza() le reaplică peste starea de pe disc
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api"))
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
@@ -935,12 +988,44 @@ class Rulare:
 
     # ---------- stare și jurnal ----------
     def salveaza(self):
-        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală."""
+        """Scriere atomică (fișier temporar + redenumire): un runner oprit în timpul scrierii nu lasă starea goală.
+        stare_agenti.json e comun tuturor rulărilor: sub zăvorul de fișier se recitește de pe disc și i se aplică doar
+        schimbările acestei rulări, ca să nu se piardă ale celorlalte."""
         with self.lock:
-            for f, d in ((self.sf, self.stare), (self.saf, self.sa)):
-                tmp = f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-                inlocuieste(tmp, f)
+            tmp = {f: f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp") for f in (self.sf, self.saf)}
+            tmp[self.sf].write_text(json.dumps(self.stare, indent=1, ensure_ascii=False), encoding="utf-8")
+            inlocuieste(tmp[self.sf], self.sf)
+            with open(SKILL / "stare_agenti.json.lock", "a+", encoding="utf-8") as lf, zavor(lf):
+                sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
+                for d in self.delte:
+                    self.aplica_delta(sa, d)
+                tmp[self.saf].write_text(json.dumps(sa, indent=1, ensure_ascii=False), encoding="utf-8")
+                inlocuieste(tmp[self.saf], self.saf)
+                self.delte, self.sa = [], sa
+
+    @staticmethod
+    def aplica_delta(sa, d):
+        """O schimbare a stării agenților, pe subcâmp: în memorie pe loc, apoi la salvare peste starea de pe disc."""
+        fel, a = d[0], d[1]
+        if fel == "rutare":
+            sa.setdefault("_rutare_meta", {}).update(a)
+            return
+        v = sa.setdefault(a, {})
+        if fel == "stat":
+            s = v.setdefault("stat", {}).setdefault(d[2], {})
+            s[d[3]] = s.get(d[3], 0) + 1
+        elif fel == "durata":
+            l = v.setdefault("durate", {}).setdefault(d[2], [])
+            l.append(d[3])
+            del l[:-8]
+        elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
+            v["epuizat_pana"], v["mesaj"] = d[2], d[3]
+
+    def noteaza(self, *d):
+        """Aplică schimbarea pe self.sa și o ține minte pentru salveaza()."""
+        with self.lock:
+            self.aplica_delta(self.sa, d)
+            self.delte.append(d)
 
     def semn(self, nume):
         """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
@@ -952,17 +1037,12 @@ class Rulare:
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
 
     def stat(self, agent, tip, cheie):
-        with self.lock:
-            s = self.sa.setdefault(agent, {}).setdefault("stat", {}).setdefault(tip, {})
-            s[cheie] = s.get(cheie, 0) + 1
+        self.noteaza("stat", agent, tip, cheie)
 
     # ---------- Agents: descoperire automată a modelelor ----------
     def tine_minte_durata(self, agent, tip, secunde):
         """Câte secunde de lucru i-a luat agentului o sarcină de felul `tip` (ultimele 8 se păstrează)."""
-        with self.lock:
-            d = self.sa.setdefault(agent, {}).setdefault("durate", {}).setdefault(tip, [])
-            d.append(max(1, round(secunde)))
-            del d[:-8]
+        self.noteaza("durata", agent, tip, max(1, round(secunde)))
 
     def durata(self, agent, tip):
         """Durata obișnuită (mediana) a agentului pe felul acesta de sarcină, sau None fără cel puțin trei măsurători."""
@@ -1164,8 +1244,7 @@ class Rulare:
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
             for a in grup:
-                self.sa.setdefault(a, {})["epuizat_pana"] = pana.isoformat(timespec="seconds")
-                self.sa[a]["mesaj"] = (m[-1].strip() if m else "")[:200]
+                self.noteaza("epuizat", a, pana.isoformat(timespec="seconds"), (m[-1].strip() if m else "")[:200])
 
     def kind(self, agent):
         return self.cfg["agenti"][agent]["kind"]
@@ -1461,10 +1540,15 @@ class Rulare:
         if self.kind(agent) == "shell":
             return False
         try:
-            fg = herdr("pane", "process-info", "--pane", pane)["process_info"]["foreground_processes"]
+            info = herdr("pane", "process-info", "--pane", pane)["process_info"]
+            fg = info["foreground_processes"]
         except Exception:
             return False  # nu se poate ști: rămâne comportamentul de până acum
-        return bool(fg) and all(nume_proces(p.get("argv0")) in SHELLURI for p in fg)
+        if not (fg and all(nume_proces(p.get("argv0")) in SHELLURI for p in fg)):
+            return False
+        # pe Windows herdr dă shell-ul și pentru un TUI viu pe care nu-l cunoaște (vibe): agentul a ieșit doar dacă
+        # shell-ul nu mai are niciun proces-copil; când nu se poate ști, rămâne ce a spus herdr
+        return shell_cu_copii(info.get("shell_pid") or fg[0].get("pid")) is not True
 
     def trimite(self, pane, agent, text):
         if self.agent_iesit(pane, agent):
@@ -1541,7 +1625,7 @@ class Rulare:
         t0 = ultima = time.time()
         impins, activ, prev = False, False, None
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
-        ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere briefful. Altfel continuă."
+        ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
             time.sleep(POLL)
             if gata.exists():
@@ -1598,15 +1682,27 @@ class Rulare:
                 or r.suffix in (".pyc", ".pyo")
                 or (not doar_cache and len(r.parts) == 1 and (r.suffix == ".log" or r.name in ("analiza.out", "runner.out"))))
 
+    def fisiere_din_dir(self, baza=None):
+        """Fișierele din folderul rulării (sau din `baza`, copia unui nod izolat), fără să coboare în .git,
+        node_modules, cache-uri Python și _graf."""
+        for radacina, foldere, fisiere in os.walk(baza or self.dir):
+            foldere[:] = [d for d in foldere if d not in {".git", "node_modules", "__pycache__", ".pytest_cache"}
+                          and Path(radacina, d) != self.gd]
+            for nume in fisiere:
+                yield Path(radacina) / nume
+
     def scrie_preluare(self, nid, agent, txt, motiv):
         start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
         # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
         # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
         d = self.dir_lucru(nid)
-        iesiri = {d / i for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
-        mod = [cale(p.relative_to(d)) for p in d.rglob("*")
-               if p.is_file() and p.stat().st_mtime >= start and (p in iesiri or (
-                   (d != self.dir or self.gd not in p.parents) and not self.cache_sau_log(p, baza=d)))]
+        iesiri = {os.path.normpath(d / i): None for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
+        mod = [cale(p.relative_to(d)) for p in self.fisiere_din_dir(d)
+               if os.path.normpath(p) not in iesiri and p.is_file() and p.stat().st_mtime >= start
+               and not self.cache_sau_log(p, baza=d)]
+        # ieșirile declarate se verifică direct: pot sta în afara dir (`../…`) sau în _graf, tăiat din traversare
+        mod += [cale(os.path.relpath(p, d)) for p in iesiri
+                if os.path.isfile(p) and os.stat(p).st_mtime >= start]
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
@@ -1894,8 +1990,8 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza "
-                                                f"{shlex.quote(cale(self.gd / 'graf_nou' / (nid + '.yaml')))}")
+                                      VALIDEAZA=f"{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)} valideaza "
+                                                f"{cale_cmd(self.gd / 'graf_nou' / (nid + '.yaml'))}")
             if n.get("tip") == "planner" else ""))
         return f
 
@@ -1933,6 +2029,11 @@ class Rulare:
             "lor: dacă o cerere anterioară era greșită, spune asta explicit și explică de ce. Altfel lucrarea "
             "oscilează între doi critici.")
 
+    def familii_critic(self, familii):
+        """Familiile excluse pentru un critic. Cu `politica.critic_alt_model` (agenti.yaml, implicit din 27.11.2026)
+        niciuna: criticul e doar alt agent (alt model) decât builderul, de regulă Opus după Sonnet."""
+        return set() if (self.cfg.get("politica") or {}).get("critic_alt_model") else set(familii)
+
     def critici(self, nid, n, builder, it, out, istoric=(), nr=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
@@ -1949,7 +2050,7 @@ class Rulare:
         k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
         if tip == "planner":
             k_crit = max(k_crit, 2)
-        familii, folositi = {self.familie(builder)}, {builder}
+        familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
         grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
         rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
         cai = []
@@ -1963,6 +2064,8 @@ class Rulare:
             self.elibereaza(cs[2])
             r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
             ok = aprobat(r)
+            if self.familie(cs[0]) == self.familie(builder):  # `politica.critic_alt_model`: independență mai slabă
+                self.log(nid, "critic_aceeasi_familie", critic=cs[0], builder=builder, familie=self.familie(builder))
             self.log(nid, "critic_aprobat" if ok else "critic_modificari", critic=cs[0], perspectiva=persp, iter=it)
             rez[k] = (cs[0], persp, ok, r)
 
@@ -2146,8 +2249,16 @@ class Rulare:
         # (un copil rămas în viață ține deschis pipe-ul de ieșire, iar runner-ul ar aștepta după el)
         job = None
         if WINDOWS:  # verificările sunt comenzi POSIX (test -f, |, &&): rulează în Git Bash, ca la Claude Code
-            p, job = porneste_in_job([bash_windows(), "-c", cmd], cwd=cwd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True, errors="replace", encoding="utf-8")
+            # Comanda merge prin mediu, nu pe linia de comandă: pe aceea Python o scrie după regulile Microsoft, iar
+            # runtime-ul MSYS o recitește după ale lui (`\\` ajungea `\`, iar o comandă pe mai multe linii, fără
+            # spațiu pe prima, se oprea la primul rând): verificarea dădea alt rezultat decât în terminal.
+            # PYTHONUTF8: ieșirea e un pipe, pe care Python l-ar scrie în pagina de cod a sistemului
+            # (`print('reușită')` dădea UnicodeEncodeError); ce a ales utilizatorul rămâne.
+            mediu = {**os.environ, "GRAF_VERIFICARE": cmd}
+            mediu.setdefault("PYTHONUTF8", "1")
+            p, job = porneste_in_job([bash_windows(), "-c", 'eval "$GRAF_VERIFICARE"'], env=mediu, cwd=cwd,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                                     encoding="utf-8")
         else:
             p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, errors="replace", start_new_session=True, encoding="utf-8")
@@ -2156,12 +2267,18 @@ class Rulare:
         except subprocess.TimeoutExpired:
             if WINDOWS:
                 opreste_job(p, job)
+                try:
+                    p.communicate(timeout=ASTEPTARE_DUPA_OPRIRE)
+                except subprocess.TimeoutExpired:
+                    # fără Job Object rămâne taskkill /T, care nu vede copiii MSYS (sleep, tail): unul rămas în viață
+                    # ține pipe-ul deschis. Nu mai e așteptat: runner-ul ar sta după el cât trăiește.
+                    p.poll()
             else:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-            p.communicate()
+                p.communicate()
             return False, (f"Comanda: `{cmd}` a depășit {TIMEOUT_VERIFICARE} s și a fost oprită. "
                            "Fă verificarea mai scurtă sau împarte lucrul.")
         finally:
@@ -2178,8 +2295,8 @@ class Rulare:
         """Fișierele modificate în nod (în afara _graf; în copia lui, dacă e izolat) nu au voie să conțină secrete (NIS2)."""
         start = dt.datetime.fromisoformat(start_iso).timestamp()
         gasite, d = [], self.dir_lucru(nid) if nid else self.dir
-        for p in d.rglob("*"):
-            if (p.is_file() and (d != self.dir or self.gd not in p.parents) and not self.cache_sau_log(p, True, d)
+        for p in self.fisiere_din_dir(d):
+            if (p.is_file() and self.gd not in p.parents and not self.cache_sau_log(p, True, d)
                     and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
                     octeti = p.read_bytes()
@@ -2493,12 +2610,14 @@ class Rulare:
             secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
-            if secrete and not atinse:
-                atinse = []
-                self.log(nid, "secret_in_cod", agent=ses[0], fisiere=secrete)
             if secrete:
+                self.log(nid, "secret_in_cod", agent=ses[0], fisiere=secrete)
                 ok, out = False, (f"Securitate: în {', '.join(secrete)} apare ceva ce arată a cheie, parolă sau token. "
                                   "Scoate secretul din fișier și citește-l din variabile de mediu (regulile NIS2).")
+                if atinse:
+                    out += (f" Ai modificat și fișiere protejate (teste de acceptare / contracte): {', '.join(atinse)}. "
+                            "Au fost restaurate. Repară codul, nu testele.")
+                    self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
             elif atinse:
                 ok, out = False, ("Ai modificat fișiere protejate (teste de acceptare / contracte): "
                                   f"{', '.join(atinse)}. Au fost restaurate. Repară codul, nu testele.")
@@ -2615,7 +2734,8 @@ class Rulare:
             try:
                 # planul e al lui Claude, dar când un critic extern cade preia tot Claude (cerut de utilizator,
                 # 27.11.2026): independența e mai slabă, iar jurnalul o spune (`familie_comuna`)
-                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii={"anthropic"}, grup=grup, produs=[rc],
+                cs = self.executa(nid, {}, "critic", bc, gc, fara_familii=self.familii_critic({"anthropic"}),
+                                  grup=grup, produs=[rc],
                                   preluare_aceeasi_familie=True)
                 if not cs:
                     return
@@ -2793,7 +2913,7 @@ class Rulare:
             if resetate or noi:
                 self.deblocheaza()
             if rutare:
-                self.sa.setdefault("_rutare_meta", {}).update(rutare)
+                self.noteaza("rutare", dict(rutare))
             if schimbat:
                 self.scrie_plan_efectiv()
                 self.forma("meta")
@@ -2859,6 +2979,9 @@ class Rulare:
                 except TimeoutError:
                     self.log(nid or "_meta", "propunere_neinscrisa", rol=rol, regula=regula[:200],
                              motiv="lacătul reguli_propuse.md ocupat")
+                    with self.lock:  # nu e în reguli_propuse.md, deci nici numărată ca propusă acolo
+                        self.stare.setdefault("reguli_neinscrise", []).append({"rol": rol, "regula": regula[:300]})
+                    return
                 with self.lock:
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
                 self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
@@ -2901,7 +3024,8 @@ class Rulare:
             SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
             ANALIZA=self.ref_analiza("sistem"), PE_WINDOWS=self.pe_windows()))
         builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
-        cs = self.executa("_sistem", n, "judecata", bc, gc, fara_familii={self.familie(a) for a in builderi})
+        cs = self.executa("_sistem", n, "judecata", bc, gc,
+                          fara_familii=self.familii_critic({self.familie(a) for a in builderi}))
         if not cs:
             return None
         self.elibereaza(cs[2])
@@ -3026,7 +3150,7 @@ class Rulare:
         return 0 if toate else 2
 
     def retro(self):
-        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
+        ev = [json.loads(l) for l in (self.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
 
         def minute(a, b):
             return (dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60
@@ -3089,13 +3213,16 @@ class Rulare:
             L += ["\n## Copii izolate păstrate (noduri eșuate; `run` sau `resume` le șterg)"]
             L += [f"- `{i}`: {cale(Path(c))}" for i, c in pastrate]
         scrise, amanate = self.stare.get("reguli_meta", []), self.stare.get("reguli_amanate", [])
-        if scrise or amanate:
+        neinscrise = self.stare.get("reguli_neinscrise", [])
+        if scrise or amanate or neinscrise:
             L += ["\n## Reguli scrise de Meta-Agent (sursă: rularea, nu o corectură a utilizatorului)"]
             L += [f"- scrisă în reguli_{x['rol']}.md: {x['regula'][:160]}" for x in scrise]
             if amanate:
                 L += [f"- {len(amanate)} propuse (doza de reguli scrise direct: {self.max_reguli_meta} pe rulare), în "
                       f"`{cale(self.gd / 'reguli_propuse.md')}`: se acceptă sau se resping una câte una cu "
                       f"`graf.py reguli_propuse {cale(self.gfile)} --accepta N --respinge M`"]
+            L += [f"- neînscrisă (lacătul reguli_propuse.md ocupat), doar aici: [{x['rol']}] {x['regula'][:160]}"
+                  for x in neinscrise]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
@@ -3248,13 +3375,13 @@ def lacat_fisier(f, asteapta=10.0):
             fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # pe Windows, un lacăt în curs de ștergere dă PermissionError
             try:
                 if dt.datetime.now().timestamp() - f.stat().st_mtime > 60:
                     f.unlink(missing_ok=True)
                     continue
             except OSError:
-                continue
+                pass  # lacătul nu se poate citi (inexistent, ținut de antivirus): timeout și somn, ca mai jos
             if time.time() - start > asteapta:
                 raise TimeoutError(f"lacătul {f} e ocupat")
             time.sleep(0.05)
@@ -3309,8 +3436,8 @@ def _reguli_propuse(gd, f, accepta, respinge):
 
 
 def nota_rulare(gfile, nota, fraza=""):
-    """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în stare.json, în note_rulari.jsonl (lângă
-    stare_agenti.json, cu versiunea superboris) și, ca fapt, în registrul invatare când acesta există."""
+    """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în `_graf/nota.json` (nu în stare.json, pe care
+    runner-ul îl rescrie din memorie) și în note_rulari.jsonl, lângă stare_agenti.json, cu versiunea superboris."""
     if not re.fullmatch(r"[1-5]", str(nota).strip()):
         print("nota e un întreg de la 1 la 5", file=sys.stderr)
         return 2

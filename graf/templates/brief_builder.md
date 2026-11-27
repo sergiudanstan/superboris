@@ -23,7 +23,7 @@ Runner-ul rulează automat: `{{VERIFICARE}}`. Rulează și tu verificarea înain
 {{REGULI}}
 
 ## Dacă îți lipsește o informație
-Scrie întrebarea în `{{INTREBARE}}`. Prima linie e `CATRE: <rol sau agent>`, unde rolul e cod, critic sau continut, iar agentul e codex, grok sau opencode. Apoi rulează `echo INTREABA > {{GATA}}` și oprește-te: răspunsul vine ca mesaj nou.
+Scrie întrebarea în `{{INTREBARE}}`. Prima linie e `CATRE: <rol sau agent>`, unde rolul e cod, critic sau continut, iar agentul e codex, agy, qwen sau vibe. Apoi rulează `echo INTREABA > {{GATA}}` și oprește-te: răspunsul vine ca mesaj nou.
 
 ## La final (obligatoriu)
 Rulează `echo GATA > {{GATA}}`, apoi scrie linia `GATA {{ID}}`.

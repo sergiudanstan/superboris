@@ -116,6 +116,8 @@ class HerdrFals:
         self.nu_ruleaza = set()  # agenți la care `agent prompt` dă agent_not_running (văzut pe viu la grok, 27.11.2026)
         self.in_shell = []       # (panou, text): ce a ajuns într-un shell rămas fără agent
         self.shell = "zsh"       # argv0 al shell-ului rămas (pe Windows herdr dă calea întreagă, cu .exe)
+        self.ca_shell = set()    # agenți vii pe care herdr îi raportează ca shell (pe Windows: un TUI necunoscut lui, ca vibe)
+        self.cu_pid = False      # process-info spune și pid-ul shell-ului din panou, ca herdr-ul adevărat
         self.codare = "utf-8"    # codarea în care agenții scriu gata și răspunsurile („utf-16”: `>` din Windows PowerShell)
         self.ecran_miscator = set()  # agenți al căror ecran se schimbă la fiecare citire până primesc o sarcină (pornire)
         self.termina_la_oprire = set()  # agenți care își termină răspunsul chiar când primesc tasta de oprire
@@ -186,8 +188,12 @@ class HerdrFals:
             return p["text"]
         if c == ("pane", "process-info"):
             pane = self._opt(a, "--pane")
-            return {"process_info": {"foreground_processes": [{"argv0": self.shell if pane in self.iesiti
-                                                               else self.panouri[pane]["agent"]}]}}
+            agent = self.panouri[pane]["agent"]
+            info = {"foreground_processes": [{"argv0": self.shell if pane in self.iesiti or agent in self.ca_shell
+                                              else agent}]}
+            if self.cu_pid:
+                info["shell_pid"] = self.pid_shell(pane)
+            return {"process_info": info}
         if c in (("pane", "run"), ("agent", "prompt"), ("pane", "send-text")) and a[2] in self.iesiti:
             self.in_shell.append((a[2], a[3]))
             return ""
@@ -238,9 +244,15 @@ class HerdrFals:
             raise RuntimeError('herdr: {"error":{"code":"timeout","message":"timed out waiting for agent state"}}')
         return {}  # agent wait / send-keys
 
+    @staticmethod
+    def pid_shell(pane):
+        """Pid-ul (inventat, stabil) al shell-ului din panou: „wT:p3” → 1003."""
+        return 1000 + int(pane.rsplit("p", 1)[1])
+
     # ----- agentul scriptat -----
     def _prompt(self, p, text):
-        m = re.search(r"(?:sarcina din|execută integral) (\S+?\.md)", text)
+        # o cale cu spații vine între ghilimele duble (vezi graf.cale_cmd)
+        m = re.search(r'(?:sarcina din|execută integral) (?:"([^"]+?\.md)"|(\S+?\.md))', text)
         if not m:
             self.comenzi.append((p["agent"], text))  # comandă de reset
             return
@@ -249,12 +261,13 @@ class HerdrFals:
             return
         p["primit"] = True
         p.pop("stare", None)     # o sarcină nouă: agentul lucrează din nou
-        bp = Path(m[1])
+        bp = Path(m[1] or m[2])
         brief = bp.read_text(encoding="utf-8")
         fel, nod, nr = fel_brief(bp.name)
         agent = p["agent"]
         self.prompturi.append((agent, fel, nod, bp.name))
-        gata = Path(re.search(r"echo GATA > (\S+?)`", brief)[1])
+        g = re.search(r'echo GATA > (?:"([^"]+)"|(\S+?))`', brief)
+        gata = Path(g[1] or g[2])
         dir_ = Path(re.search(r"Director(?: de lucru)?: `([^`]+)`", brief)[1])
         ctx = SimpleNamespace(agent=agent, fel=fel, nod=nod, nr=nr, brief=brief, brief_path=bp, gata=gata, dir=dir_,
                               gd=bp.parent.parent, pane=p)
@@ -271,7 +284,8 @@ class HerdrFals:
             if fel == "builder":
                 semn = self.builderi.get(nod, self.construieste)(ctx) or "GATA"
             else:
-                rasp = Path(re.search(r"`([^`\s]*/(?:raspunsuri|meta)/[^`\s]+)`", brief)[1])
+                # prima cale absolută dintre backtick-uri care trece prin raspunsuri/ sau meta/ (poate avea spații)
+                rasp = Path(re.search(r"`((?:[A-Za-z]:)?/[^`\n]*/(?:raspunsuri|meta)/[^`\n]+)`", brief)[1])
                 rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
             gata.write_text(semn + "\n", encoding=self.codare)
             p["text"] += f"\n{semn} {nod}\n"
