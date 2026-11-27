@@ -18,14 +18,15 @@ direct codul Python: demonstrațiile sunt despre un model, iar legătura modelul
 
 | Teoremă | Fișier | Spune |
 |---|---|---|
+| `aprobat_doar_dupa_ruleaza` | `Tranzitii.lean` | varianta slabă: `ruleaza` apare cândva înainte de `aprobat` |
 | `aprobat_doar_dupa_ruleaza_de_la_reluare` | `Tranzitii.lean` | pe orice drum de stări acceptat de `trece`, între ultima intrare în `asteapta` și `aprobat` se află `ruleaza` (o reluare cere o nouă rulare) |
 | `inainte_de_aprobat`, `inainte_de_coordonare` | `Tranzitii.lean` | `aprobat` se atinge doar din `ruleaza` sau `coordonare`, iar `coordonare` doar din `ruleaza` |
 | `refuzate`, `reluare_mereu_permisa` | `Tranzitii.lean` | tranzițiile nesigure sunt refuzate; din orice stare se poate reveni în `asteapta` |
-| `cvorum_nu_porneste_inainte` | `Cvorum.lean` | cu `cvorum`, un nod nu pornește cât o dependență e încă în lucru |
+| `cvorum_nu_porneste_inainte` | `Cvorum.lean` | cu `cvorum`, un nod nu pornește cât o dependență e încă în lucru (la momentul deciziei) |
 | `cvorum_porneste_cu_toate_aprobate` | `Cvorum.lean` | cu un `cvorum` valid, toate dependențele aprobate pornesc nodul |
-| `cvorum_blocheaza_doar_fara_sansa` | `Cvorum.lean` | blocarea vine doar când toate dependențele s-au încheiat și sub k sunt aprobate |
+| `cvorum_blocheaza_doar_fara_sansa` | `Cvorum.lean` | blocarea vine doar când toate dependențele s-au încheiat și sub k sunt aprobate (o reluare poate debloca nodul) |
 | `fara_cvorum_porneste_doar_cu_toate`, `fara_cvorum_porneste_cu_toate` | `Cvorum.lean` | fără `cvorum`, pornirea cere exact toate dependențele aprobate |
-| `deblocare_consecventa` | `Cvorum.lean` | `deblocheaza` și dispecerul folosesc aceeași decizie: un nod eliberat nu e blocat la loc |
+| `deblocare_consecventa` | `Cvorum.lean` | consecvență prin construcție (`liber` e definit din `decizie`); garanția că `deblocheaza` și dispecerul chiar folosesc aceeași funcție o dă testul pe sursă |
 | `log_pastreaza_lantul` | `Jurnal.lean` | un jurnal scris doar prin `log` trece verificarea (fără alarme false) |
 | `modificare_prinsa` | `Jurnal.lean` | orice rând modificat, în afară de ultimul, rupe lanțul (dacă rândul nou nu are același hash ca cel vechi) |
 | `ultimul_rand_nu_e_prins_fara_ancora` | `Jurnal.lean` | limita: ultimul rând poate fi rescris, cu același `prev`, fără ca lanțul să se rupă |
@@ -48,6 +49,14 @@ trebuie: rândul pus în locul altuia nu are același hash ca rândul înlocuit,
   din `stare.json`; un fișier editat de mână nu e acoperit.
 - Jurnalul gol: modelul îl socotește valid, iar `verifica_lant` îl raportează ca „fără lanț” (exit 1); teoremele
   despre jurnal privesc jurnale nevide. Pentru jurnal nu există test diferențial: verificarea e transcrisă de mână.
+- Teoremele despre cvorum privesc decizia dintr-un moment, nu un invariant pe toată rularea: o dependență
+  reprogramată după pornirea nodului nu e acoperită.
+- Jurnalul: un singur scriitor, care continuă lanțul din capătul citit la prima scriere; doi runneri pe același
+  `_graf/` l-ar bifurca, iar fără `fsync` un crash al sistemului poate lăsa ancora înaintea jurnalului (alarmă falsă).
+- **Ancora nu supraviețuiește unei reluări după o tăiere:** dacă, cu runner-ul oprit, cineva taie coada jurnalului,
+  `verifica_lant` o vede, dar la `resume` `log` continuă lanțul din fișier și `salveaza` rescrie ancora; după aceea
+  `graf.py lant` raportează lanț întreg. Teorema despre ancoră presupune o ancoră care nu e rescrisă după atac. E o
+  limită a runner-ului (v0.2.32), de reparat separat.
 - Concurența dintre fire, herdr, agenții reali și sistemul de fișiere.
 - Rândurile vechi fără `prev` și rândurile rupte de o oprire bruscă din jurnal (tratate în cod și în teste pytest).
 - Ștergerea și inserarea de rânduri în jurnal: cer ipoteze în plus despre hash (fără punct fix), nemodelate aici.

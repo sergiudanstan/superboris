@@ -35,10 +35,6 @@ def decizie (deps : List Stare) : Option Nat → Decizie
 /-- `deblocheaza` eliberează un nod blocat exact când dispecerul nu l-ar bloca la loc: aceeași funcție decide. -/
 def liber (deps : List Stare) (k : Option Nat) : Bool := decizie deps k != .blocheaza
 
-theorem nrAprobate_le (deps : List Stare) : nrAprobate deps ≤ deps.length := by
-  unfold nrAprobate
-  exact List.length_filter_le _ _
-
 theorem nrAprobate_toate {deps : List Stare} (h : ∀ d ∈ deps, d = .aprobat) : nrAprobate deps = deps.length := by
   unfold nrAprobate
   rw [List.filter_eq_self.mpr]
@@ -71,8 +67,9 @@ theorem cvorum_porneste_cu_toate_aprobate (deps : List Stare) (k : Nat) (hk : k 
     cases hpd
   simp [decizie, hp, hn, hk]
 
-/-- **Blocarea cu cvorum e definitivă cât nu se reprogramează nimic:** un nod e blocat doar când toate dependențele
-s-au încheiat și mai puțin de k sunt aprobate, deci numărul de aprobate nu mai poate crește singur. -/
+/-- **Cu cvorum, un nod e blocat doar fără șansă, la momentul deciziei:** toate dependențele s-au încheiat și mai
+puțin de k sunt aprobate, deci numărul de aprobate nu mai crește de la sine. O reluare sau o reprogramare Meta poate
+readuce o dependență în `asteapta`, iar atunci `deblocheaza` eliberează nodul. -/
 theorem cvorum_blocheaza_doar_fara_sansa (deps : List Stare) (k : Nat) (h : decizie deps (some k) = .blocheaza) :
     (∀ d ∈ deps, pending d = false) ∧ nrAprobate deps < k := by
   simp only [decizie] at h
@@ -100,8 +97,8 @@ theorem fara_cvorum_porneste_cu_toate (deps : List Stare) (h : ∀ d ∈ deps, d
     decizie deps none = .porneste := by
   simp [decizie, nrAprobate_toate h]
 
-/-- **`deblocheaza` nu se bate cu dispecerul:** un nod eliberat nu e blocat la loc de aceleași dependențe, iar un nod
-pe care dispecerul l-ar bloca nu e eliberat. -/
+/-- Consecvență prin construcție, nu o teoremă cu conținut: `liber` e definit din `decizie`. Garanția reală, că
+`deblocheaza` și dispecerul chiar folosesc aceeași funcție, o păzește testul pe sursă din tests/test_lean.py. -/
 theorem deblocare_consecventa (deps : List Stare) (k : Option Nat) :
     liber deps k = true ↔ decizie deps k ≠ .blocheaza := by
   simp [liber]

@@ -54,10 +54,21 @@ def test_generatorul_vede_o_schimbare_in_cod(tmp_path, monkeypatch):
 
 
 def apeluri_decizie(sursa):
-    """Metodele din `Rulare` care apelează `decizie_dependente`."""
+    """Metodele din `Rulare` care folosesc rezultatul lui `decizie_dependente`: îl atribuie (`decizie = …`) sau îl
+    compară direct (`… != "blocheaza"`). Un apel al cărui rezultat e ignorat nu contează."""
     clasa = next(n for n in ast.parse(sursa).body if isinstance(n, ast.ClassDef) and n.name == "Rulare")
-    return {m.name for m in clasa.body if isinstance(m, ast.FunctionDef)
-            and any(isinstance(c, ast.Call) and getattr(c.func, "id", None) == "decizie_dependente" for c in ast.walk(m))}
+
+    def e_apel(x):
+        return isinstance(x, ast.Call) and getattr(x.func, "id", None) == "decizie_dependente"
+
+    def foloseste(m):
+        for x in ast.walk(m):
+            if isinstance(x, ast.Assign) and e_apel(x.value):
+                return True
+            if isinstance(x, ast.Compare) and (e_apel(x.left) or any(e_apel(c) for c in x.comparators)):
+                return True
+        return False
+    return {m.name for m in clasa.body if isinstance(m, ast.FunctionDef) and foloseste(m)}
 
 
 def test_dispecerul_si_deblocarea_folosesc_functia_modelata():
@@ -70,6 +81,8 @@ def test_garda_vede_un_dispecer_care_ocoleste_functia():
     assert sursa.count(apel) == 1
     stricat = sursa.replace(apel, 'decizie = "porneste" if all(d == "aprobat" for d in deps) else "asteapta"')
     assert "run_o_data" not in apeluri_decizie(stricat)
+    ignorat = sursa.replace(apel, 'decizie_dependente(deps, k)\n                    decizie = "porneste"')
+    assert "run_o_data" not in apeluri_decizie(ignorat)  # apelul al cărui rezultat e ignorat nu ajunge
 
 
 # ---------- cu Lean ----------
@@ -136,11 +149,13 @@ PERTURBARI = [
      "    if false then .asteapta"),                                       # cvorumul fără așteptarea dependențelor
     ("Jurnal", "Jurnal.lean", "  | p, r :: rs => r.prev == p && lantDela H (H r) rs",
      "  | p, r :: rs => lantDela H (H r) rs"),                             # verificarea care uită de `prev`
+    ("Jurnal", "Jurnal.lean", "  lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h",
+     "  lantValid H zero l && decide (n ≤ l.length)"),                     # ancora care nu mai compară hash-ul
 ]
 
 
 @cere_lean
-@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=[p[0] for p in PERTURBARI])
+@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=["Tranzitii", "Cvorum", "Jurnal-prev", "Jurnal-ancora"])
 def test_perturbarea_modelului_strica_demonstratia(tmp_path, modul, fisier, vechi, nou):
     copie = tmp_path / "lean"
     shutil.copytree(LEAN, copie, ignore=shutil.ignore_patterns(".lake"))
