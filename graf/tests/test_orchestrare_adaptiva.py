@@ -257,3 +257,26 @@ def test_gol_verificarea_pe_gol_nu_e_atribuita_builderului(m):
     st = m.stare()["noduri"]["a"]
     assert st["status"] == "aprobat" and st["iter"] == 1        # nu „protejat” la iterația 1
     assert m.ev("verificare_trece_pe_gol", nod="a")
+
+
+# ---------- revizia PR #48, runda 2 ----------
+def test_repetata_amprenta_pastreaza_valorile_din_json_si_procente(m):
+    amp = getattr(graf, "amprenta_eroare")
+    assert amp('{"failed":3,"passed":7}') != amp('{"failed":1,"passed":9}')
+    assert amp("coverage 61.2% < 80") != amp("coverage 79.9% < 80")
+    assert amp("assert 0.5 == 0.9") != amp("assert 0.7 == 0.9")
+    assert amp("FAILED m.py:17 in 0.53s") == amp("FAILED m.py:203 in 1.07s")  # perturbare: linia și durata nu contează
+
+
+def test_repetata_verificarea_fara_iesire_nu_declanseaza_garda(m):
+    m.fals.builderi["a"] = builder(["x", "y", "TRECE"])
+    m.scrie([nd("a", max_iter=4, verificare="head -n 1 out.txt | grep -qx TRECE")])  # pică fără să tipărească nimic
+    m.run()
+    assert m.ev("eroare_repetata", nod="a") == [] and m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_repetata_fara_escaladare_garda_nu_se_aplica(m):
+    m.fals.builderi["a"] = builder([f"Eroare {MARCAJ}", f"Eroare {MARCAJ}", "TRECE"])
+    m.scrie([nd("a", max_iter=4, escaladare=False)])  # același agent își repară lucrarea, ca analiștii
+    m.run()
+    assert m.ev("eroare_repetata", nod="a") == [] and m.stare()["noduri"]["a"]["status"] == "aprobat"

@@ -39,6 +39,10 @@ Adaptive orchestration, from 30 MDPI papers on AI-agent workflows and adaptive o
   progress was stopped. An empty root no longer spreads `<DIR>` between every character.
 - The vacuous-verification check runs before the protected-files snapshot: a verification that writes a protected file
   was blamed on the builder at its first attempt.
+- Second review round: decimals and `:N` are normalised only as durations with a unit and as `file.ext:line`, so
+  `"failed":3` and `"failed":1` or `coverage 61.2%` and `79.9%` differ; the guard skips a verification that printed
+  nothing (two silent failures can have different causes) and nodes with `escaladare: false` (they fix their own
+  output on the same agent, like the analysts).
 
 ## [0.2.34] - 2026-11-27
 

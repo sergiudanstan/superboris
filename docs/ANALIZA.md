@@ -458,3 +458,5 @@ Respinse sau amânate:
 
 Revizia independentă a PR #48: amprenta normalizează doar cifrele fără sens (ore, durate, `fișier:linie`, `linia N`, adrese), iar verificarea pe gol rulează înaintea instantaneului fișierelor protejate (`test_repetata_progresul_pe_contoare_nu_opreste_bucla`, `test_gol_verificarea_pe_gol_nu_e_atribuita_builderului`, ambele pică fără reparație). Respinse: oprirea la aceeași eroare dată de doi agenți diferiți (cel mai clar semn că problema e în specificație sau mediu; Meta primește nodul), intrarea ultimei respingeri repetată în istoric (tokeni, nu corectitudine), nota „pe gol” pierdută după `resume`.
 
+Revizia independentă a PR #48, runda 2: zecimalele și `:N` se normalizează doar ca durate cu unitate și `fișier.ext:linie`; garda nu se aplică unei verificări fără ieșire și nodurilor cu `escaladare: false` (`test_repetata_amprenta_pastreaza_valorile_din_json_si_procente`, `test_repetata_verificarea_fara_iesire_nu_declanseaza_garda`, `test_repetata_fara_escaladare_garda_nu_se_aplica`, toate pică fără reparație). Respinsă: ora de start reluată după verificarea pe gol (verificarea obișnuită de după builder scrie aceleași fișiere).
+

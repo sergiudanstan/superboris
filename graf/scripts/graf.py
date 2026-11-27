@@ -647,9 +647,9 @@ def amprenta_eroare(out, *radacini):
             t = t.replace(str(r), "<DIR>")
     t = re.sub(r"0x[0-9a-f]+", "0x0", t, flags=re.I)                             # adrese
     t = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", "0:0", t)                         # ore
-    t = re.sub(r"\d+\.\d+", "0.0", t)                                             # timpi, durate
+    t = re.sub(r"\d+\.\d+(?=\s*(?:ms|s|sec)\b)", "0.0", t)                          # durate zecimale
     t = re.sub(r"\b\d+(?=\s*(?:ms|s|sec)\b)", "0", t)                              # durate întregi
-    t = re.sub(r"(?<=:)\d+", "0", t)                                               # fișier:linie
+    t = re.sub(r"(\.\w{1,5}):\d+(?::\d+)?", r"\1:0", t)                            # fișier.ext:linie[:coloană]
     t = re.sub(r"\b(line|linia|lineno|rândul)\s+\d+", r"\1 0", t, flags=re.I)        # linia 17
     t = re.sub(r"\s+", " ", t).lower()
     return hashlib.sha256(t.encode()).hexdigest()[:12]
@@ -2961,7 +2961,11 @@ class Rulare:
             if not ok:
                 istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + "\n".join(feedback.splitlines()[:15]))
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
-                amp = amprenta_eroare(out, self.dir_lucru(nid), self.dir) if fel == "verificare" else None
+                # o verificare fără ieșire (doar antetul comenzii) nu deosebește cauzele, iar un nod fără escaladare
+                # (analiștii) își repară lucrarea pe același agent: acolo garda nu se aplică (revizia PR #48)
+                corp = out.split("\n", 1)[1].strip("`\n ") if "\n" in out else ""
+                amp = amprenta_eroare(out, self.dir_lucru(nid), self.dir) \
+                    if fel == "verificare" and corp and n.get("escaladare", True) is not False else None
                 if amp and amp == amp_ant:
                     self.log(nid, "eroare_repetata", iter=it, agent=ses[0], agent_anterior=ag_ant, amprenta=amp,
                              motiv="aceeași amprentă de eroare la două verificări picate la rând")
