@@ -48,6 +48,10 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
 - Second review round: the judge's label is read from its header only, an empty answer counts as `fara_raspuns`,
   an exception in the judge leaves the loop as before, the judge gets only the two rejections (marked as data), and
   code spans are read as in Markdown (empty and double-backtick spans, absolute paths, multi-dot file names).
+- Third review round: a security objection (NIS2, secrets, tokens, injection) never gets a second opinion, since the
+  critic brief makes it `MODIFICARI` regardless; the judge's label is any line that starts with it (after the
+  checklist, bold allowed); `APROBAT` with `OBIECȚIA: ÎNTEMEIATĂ` keeps the objection; a judge from the builder's
+  family is logged as `critic_aceeasi_familie`; the extractor reads the first 20 000 characters.
 
 ## [0.2.35] - 2026-11-27
 

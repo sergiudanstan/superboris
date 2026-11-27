@@ -361,3 +361,62 @@ def test_obiectie_tabel_cu_descriere_inainte_de_da_nu_apropie_obiectii():
     x = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `src/alfa.py` nu tratează `None`\n")
     y = graf.ancore_obiectie("MODIFICARI\n" + lista + "- R9.1 NU — `docs/README.md` nu descrie `--rapid`\n")
     assert graf.asemanare_obiectii(x, y) < graf.PRAG_OBIECTIE
+
+
+# ---------- revizia PR #51, runda 3 ----------
+SECURITATE_1 = """MODIFICARI
+- Securitate (NIS2): `config/app.yaml` și `scripts/deploy.sh` conțin tokenul de acces în clar; citește-l din mediu.
+- `tests/test_deploy.py` trece, dar nu verifică lipsa secretului.
+"""
+SECURITATE_2 = """MODIFICARI
+- Tokenul e tot în `config/app.yaml` și în `scripts/deploy.sh` (NIS2): mută-l într-o variabilă de mediu.
+- `tests/test_deploy.py` nu prinde secretul.
+"""
+
+
+def test_obiectie_de_securitate_nu_primeste_a_doua_opinie(m):
+    assert graf.asemanare_obiectii(graf.ancore_obiectie(SECURITATE_1),
+                                   graf.ancore_obiectie(SECURITATE_2)) >= graf.PRAG_OBIECTIE
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [SECURITATE_1, SECURITATE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert m.ev("obiectie_repetata") == [] and opinii(m) == []
+
+
+def test_obiectie_eticheta_dupa_lista_de_verificare_si_cu_bold(m):
+    lista = "".join(f"R{i}.1 DA — `tests/test_{i}.py` trece\n" for i in range(1, 6))
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["MODIFICARI\n" + lista + "**OBIECȚIA:** NEÎNTEMEIATĂ\n- `src/calc.py` împarte la zero\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["alta_problema"]
+
+
+def test_obiectie_aprobat_cu_obiectia_intemeiata_nu_deschide_poarta(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["APROBAT\nOBIECȚIA: ÎNTEMEIATĂ\n- totuși, merge\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (o,) = m.ev("a_doua_opinie", nod="a")
+    assert o["verdict"] == "modificari" and "contradictoriu" in o["motiv"]
+    assert m.stare()["noduri"]["a"]["iter"] >= 3                  # nodul nu a trecut pe verdictul contradictoriu
+
+
+def test_obiectie_judecator_din_familia_builderului_lasa_urma(m):
+    # cu `critic_alt_model`, judecătorul poate fi din familia builderului (slab2 și slab sunt alfa): ca la critici,
+    # independența mai slabă rămâne în jurnal
+    m.agenti(rutare={"critic": ["jude", "slab2"]}, politica={"critic_alt_model": True})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4, agenti=["tare", "slab"])])
+    m.run()
+    (o,) = m.ev("a_doua_opinie", nod="a")
+    assert o["critic"] == "slab2"
+    assert any(e["critic"] == "slab2" for e in m.ev("critic_aceeasi_familie", nod="a"))
+
+
+def test_obiectie_textul_urias_e_plafonat():
+    x = "MODIFICARI\n" + "rând fără ancore\n" * 3000 + "- `src/departe.py` e greșit\n"
+    assert len(x) > 20000 and "src/departe.py" not in graf.ancore_obiectie(x)
