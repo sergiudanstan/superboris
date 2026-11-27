@@ -1,4 +1,4 @@
-"""v0.2.33: tranzițiile de stare ale nodurilor trec printr-un singur tabel verificat de cod (`TRANZITII`, `trece`), iar
+"""v0.2.34: tranzițiile de stare ale nodurilor trec printr-un singur tabel verificat de cod (`TRANZITII`, `trece`), iar
 un nod cu `cvorum: k` pornește când cel puțin k dependențe sunt aprobate și restul s-au încheiat (sinteza analizei
 pornește cu 2 din 3 lentile și numește lentila lipsă la „## Limitări”)."""
 import json
@@ -139,3 +139,39 @@ def test_cvorum_pe_un_graf_obisnuit(m):
     st = m.stare()["noduri"]
     assert (st["a"]["status"], st["x"]["status"], st["b"]["status"]) == ("esuat", "aprobat", "aprobat")
     assert m.ev("cvorum", nod="b")[0]["lipsa"] == ["a"]
+
+
+# ---------- revizia PR #46 ----------
+def test_resume_reface_sinteza_aprobata_pe_cvorum(m):
+    _lentila_stricata(m, "risc")
+    m.fals.builderi["analiza"] = _sinteza(SINTEZA + "\n## Limitări\n- Lentila risc a lipsit.\n")
+    assert _analiza(m) == 0
+    del m.fals.builderi["an_risc"]                              # agentul reparat: lentila trece la reluare
+    m.fals.builderi["analiza"] = _sinteza(SINTEZA)              # cu toate lentilele, fără limitări
+    assert m.cli("resume", m.gd / "analiza" / "graf.yaml") == 0
+    st = _stare_analiza(m)["noduri"]
+    assert st["an_risc"]["status"] == st["analiza"]["status"] == "aprobat"
+    assert "Limitări" not in (m.gd / "analiza" / "ANALIZA.md").read_text(encoding="utf-8")  # sinteza refăcută
+
+
+def test_analiza_respinsa_omisa_din_briefuri_se_vede_in_jurnal(m):
+    ad = m.gd / "analiza"
+    ad.mkdir(parents=True)
+    (ad / "ANALIZA.md").write_text(SINTEZA.replace("## Ipoteze", "## Altceva"), encoding="utf-8")
+    m.scrie([A], sarcina=SARCINA)
+    assert m.run() == 0
+    assert "Analiza inițială" not in m.brief("a.1.md")
+    om = m.ev("analiza_omisa")
+    assert len(om) == 1 and "ipoteze" in " ".join(om[0]["probleme"])  # o dată pe rulare, nu la fiecare brief
+
+
+def test_limitarile_numesc_lentila_ca_cuvant_intreg(tmp_path):
+    from mostre import MOSTRE
+    for nume, text in MOSTRE.items():
+        (tmp_path / nume).write_text(text, encoding="utf-8")
+    (tmp_path / "risc.md").unlink()
+    (tmp_path / "ANALIZA.md").write_text(SINTEZA + "\n## Limitări\n- Riscurile de implementare rămân de văzut.\n",
+                                         encoding="utf-8")
+    assert graf.probleme_limitari(tmp_path / "ANALIZA.md")         # „riscurile” nu numește lentila `risc`
+    (tmp_path / "ANALIZA.md").write_text(SINTEZA + "\n## Limitări\n- Lentila Risc a lipsit.\n", encoding="utf-8")
+    assert graf.probleme_limitari(tmp_path / "ANALIZA.md") == []

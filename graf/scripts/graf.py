@@ -556,8 +556,8 @@ def probleme_limitari(f):
             in_ea = fara_diacritice(re.sub(r"\*\*|__", "", l[3:])).strip(" *_`").startswith("limitari")
         elif in_ea:
             sectiune.append(fara_diacritice(l))
-    text = " ".join(sectiune)
-    nenumite = [l for l in lipsa if l not in text]
+    text = " ".join(sectiune).lower()
+    nenumite = [l for l in lipsa if not re.search(rf"\b{l}\b", text)]  # „riscurile” nu numește lentila `risc`
     return [(f"raportul lentilei {nenumite[0]} lipsește sau e invalid" if len(nenumite) == 1 else
              f"rapoartele lentilelor {', '.join(nenumite)} lipsesc sau sunt invalide")
             + ": secțiunea „## Limitări” trebuie să numească fiecare lentilă lipsă și ce nu acoperă analiza fără ea"] \
@@ -1037,6 +1037,7 @@ def lant_critic(noduri, durate):
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
     jurnal = None    # capătul lanțului din evenimente.jsonl ({linii, h}), citit de pe disc la primul `log`
+    analiza_ok = None  # (mtime ANALIZA.md, problemele ei): verificarea analizei se face o dată pe versiune de fișier
 
     def __init__(self, gfile, resume=False, descopera=True, reia=True):
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
@@ -1125,6 +1126,21 @@ class Rulare:
             # numărul pornirii intră în numele fișierelor „gata”: un agent rămas de la o pornire
             # anterioară nu poate încheia o sarcină a pornirii curente
             self.stare["porniri"] = self.stare.get("porniri", 0) + 1
+            # un nod aprobat pe cvorum, cu dependențe încă neaprobate, se reface după ele (sinteza unei analize
+            # reluate ar păstra altfel „Limitări” pentru o lentilă care a trecut între timp), cu descendenții lui aprobați
+            st = self.stare["noduri"]
+            refa = {i for i, n in self.noduri.items() if n.get("cvorum") is not None
+                    and st.get(i, {}).get("status") == "aprobat"
+                    and any(st.get(d, {}).get("status") != "aprobat" for d in lista(n.get("depinde_de")))}
+            while True:
+                noi = {i for i, n in self.noduri.items() if i not in refa and st.get(i, {}).get("status") == "aprobat"
+                       and refa & set(lista(n.get("depinde_de")))}
+                if not noi:
+                    break
+                refa |= noi
+            for i in sorted(refa):
+                self.log(i, "cvorum_refacut")
+                self.trece(i, "asteapta", iter=0)
             for i, s in self.stare["noduri"].items():
                 if s["status"] == "coordonare" and s.get("aprobat_in_asteptare"):
                     a = s.pop("aprobat_in_asteptare")  # aprobat, oprit în pasul Meta: rămâne aprobat
@@ -2054,9 +2070,18 @@ class Rulare:
         """Trimiterea la analiza inițială, pe rol; gol dacă rularea nu are analiză (`graf.py analiza` o scrie
         în _graf/analiza/, lângă graf)."""
         f, d = self.gd / "analiza" / "ANALIZA.md", self.gd / "analiza" / "decizii.md"
-        # o sinteză respinsă de verificare rămâne pe disc: briefurile nu trimit la ea
-        if not f.exists() or probleme_analiza(citeste_text(f), "sinteza") or probleme_limitari(f):
+        if not f.exists():
             return ""
+        # o sinteză respinsă de verificare rămâne pe disc: briefurile nu trimit la ea, iar jurnalul spune o dată de ce
+        with self.lock:
+            cheie = f.stat().st_mtime_ns
+            if self.analiza_ok is None or self.analiza_ok[0] != cheie:
+                probleme = probleme_analiza(citeste_text(f), "sinteza") + probleme_limitari(f)
+                self.analiza_ok = (cheie, probleme)
+                if probleme:
+                    self.log("_analiza", "analiza_omisa", fisier=str(f), probleme=probleme)
+            if self.analiza_ok[1]:
+                return ""
         unde = f"`{cale(f)}`" + (f", cu răspunsurile și ipotezele adoptate în `{cale(d)}`" if d.exists() else "")
         text = {
             "builder": f"Cerințele (R1, R2…), criteriile de acceptare, contractele dintre părți și riscurile sunt în {unde}. "
@@ -3745,7 +3770,8 @@ def main(a):
         cod = R.run()
         f = g.parent / "ANALIZA.md"
         lipsa = [i for i, s in R.stare["noduri"].items() if s["status"] != "aprobat"]
-        if cod == 2 and R.stare["noduri"].get("analiza", {}).get("status") == "aprobat":
+        if cod == 2 and lipsa and all(i.startswith("an_") for i in lipsa) \
+                and R.stare["noduri"].get("analiza", {}).get("status") == "aprobat":
             cod = 0  # sinteza a trecut cu cvorum: analiza se folosește, cu limitările scrise în ea
             print(f"analiza: lentile lipsă {', '.join(lipsa)}; vezi „Limitări” în ANALIZA.md", flush=True)
         print(f"analiza {'gata' if cod == 0 else 'incompletă'}: {f if f.exists() else g.parent}", flush=True)

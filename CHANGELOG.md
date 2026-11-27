@@ -28,6 +28,14 @@ deterministic and a partial failure no longer stops the analysis. 0.2.33 belongs
 - Tests: fake builders that returned `write_text`'s character count made the node fail with `TypeError` instead of
   the intended path; the Meta-reschedule test now starts from `ruleaza`, as the dispatcher does.
 
+### Fixed (independent review of PR #46)
+- On `resume`, a node approved on a quorum whose dependencies are still not approved goes back to `asteapta` (with its
+  approved descendants, `cvorum_refacut` in the log): a resumed analysis kept „Limitări” for a lens that had passed.
+- An `ANALIZA.md` left out of the briefs leaves one `analiza_omisa` event with its problems; the check runs once per
+  file version, not for every brief.
+- „Limitări” must name the lens as a whole word („riscurile” does not name `risc`); `graf.py analiza` turns exit 2
+  into 0 only when the missing nodes are lenses.
+
 ## [0.2.32] - 2026-11-27
 
 Asked by the user after a conversation about orchestration (idle agents, routing, auditability ahead of more autonomous
