@@ -10,6 +10,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli`
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
+- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 1 = regresie); `bench run` rulează agenți reali, deci cotă, doar la cerere
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 
 ## Capcane
