@@ -328,12 +328,14 @@ theorem final_vechi_reparat :
 
 /-- Un fișier din folderul rulării, cât contează pentru clasificare. Timpii sunt în milisecunde reale.
 `filtrat`: `.DS_Store`, cache sau log (`cache_sau_log`); `inIesiri`: `self.in_iesiri(rel, iesiri)`;
-`ignorat`: `ignora.get(rel)`. -/
+`ignorat`: `ignora.get(rel)`; `deBuilder`: `rel in ale_builderului`, adică fișierul a fost găsit ca scris de builder
+la scanarea de dinaintea verificării. -/
 structure Fis where
   mt : Nat
   filtrat : Bool
   inIesiri : Bool
   ignorat : Option Nat
+  deBuilder : Bool
   deriving DecidableEq, Repr
 
 inductive Clasa | fara | neatins | artefact | cunoscut | iesire | raportat
@@ -346,6 +348,8 @@ def clasifica (areIesiri : Bool) (start : Nat) (pana : Option Nat) (areIgnora : 
     Clasa × Option Nat :=
   if !areIesiri then (.fara, f.ignorat)                                    -- `if not lista(n.get("iesiri")): return []`
   else if f.filtrat || decide (f.mt < start) then (.neatins, f.ignorat)    -- `... and mt >= start`
+  else if f.deBuilder then (if f.inIesiri then (.iesire, f.ignorat) else (.raportat, f.ignorat))
+                                                                           -- `rel in ale_builderului`: rămâne al lui
   else if areIgnora && (match pana with | some p => decide (p ≤ f.mt) | none => false) then
     (.artefact, some f.mt)                                                  -- `ignora[rel] = mt; continue`
   else if areIgnora && f.ignorat == some f.mt then (.cunoscut, f.ignorat)  -- `ignora.get(rel) == mt`
@@ -365,8 +369,8 @@ theorem neatins_ddaca (T : Nat) (pana : Option Nat) (ign : Bool) (f : Fis) :
 /-- **Gaura ora-la-secundă** (codul de dinainte de reparație): fișier scris la 100,4 s, înainte ca nodul să
 pornească la 100,8 s, dar în aceeași secundă: cu `start` trunchiat e clasat ca scris de nod. -/
 theorem gaura_start_trunchiat :
-    (clasifica true (startVechi 100800) none true ⟨100400, false, false, none⟩).1 = .raportat ∧
-    (clasifica true 100800 none true ⟨100400, false, false, none⟩).1 = .neatins := by
+    (clasifica true (startVechi 100800) none true ⟨100400, false, false, none, false⟩).1 = .raportat ∧
+    (clasifica true 100800 none true ⟨100400, false, false, none, false⟩).1 = .neatins := by
   decide
 
 /-- **Fișier scris doar de builder** (`mt ∈ [start, pana)`), în afara `iesiri`, cu ora diferită de a
@@ -381,7 +385,7 @@ theorem scris_de_builder_e_raportat (start p : Nat) (ign : Bool) (f : Fis)
   simp [clasifica, h1, h2', h3', h4, h5']
 
 /-- Un fișier atins doar de comanda de verificare (`mt ≥ pana`) nu e raportat în acest apel. -/
-theorem artefact_nu_e_raportat (start p : Nat) (f : Fis) (h : p ≤ f.mt) :
+theorem artefact_nu_e_raportat (start p : Nat) (f : Fis) (hb : f.deBuilder = false) (h : p ≤ f.mt) :
     (clasifica true start (some p) true f).1 ≠ .raportat := by
   unfold clasifica
   repeat' split
@@ -406,12 +410,14 @@ theorem iteratii_cons (start : Nat) (f : Fis) (p : Nat) (ok : Bool) (rest : List
 
 /-- Fișierul e „în siguranță” față de atribuire: notat în `ignora` cu ora curentă, sau exclus din start
 (filtrat ori mai vechi decât `start`). -/
-def Sigur (start : Nat) (f : Fis) : Prop := f.ignorat = some f.mt ∨ f.filtrat = true ∨ f.mt < start
+def Sigur (start : Nat) (f : Fis) : Prop :=
+  f.deBuilder = false ∧ (f.ignorat = some f.mt ∨ f.filtrat = true ∨ f.mt < start)
 
 theorem sigur_nu_raportat (start p : Nat) (f : Fis) (h : Sigur start f) :
     (clasifica true start (some p) true f).1 ≠ .raportat := by
   unfold Sigur at h
   unfold clasifica
+  obtain ⟨hb, h⟩ := h
   rcases h with h | h | h <;>
   · repeat' split
     all_goals first | omega | (simp_all; done) | (simp_all; omega)
@@ -420,13 +426,16 @@ theorem sigur_ramane (start p : Nat) (f : Fis) (h : Sigur start f) :
     Sigur start { f with ignorat := (clasifica true start (some p) true f).2 } := by
   unfold Sigur at h ⊢
   unfold clasifica
+  obtain ⟨hb, h⟩ := h
+  refine ⟨by simpa using hb, ?_⟩
   rcases h with h | h | h <;>
   · repeat' split
     all_goals first | omega | (simp_all; done) | (simp_all; omega)
 
-theorem notat_dupa_verificare (start p : Nat) (f : Fis) (h : p ≤ f.mt) :
+theorem notat_dupa_verificare (start p : Nat) (f : Fis) (hb : f.deBuilder = false) (h : p ≤ f.mt) :
     Sigur start { f with ignorat := (clasifica true start (some p) true f).2 } := by
   unfold Sigur
+  refine ⟨by simpa using hb, ?_⟩
   unfold clasifica
   repeat' split
   all_goals first | omega | (simp_all; done) | (simp_all; omega)
@@ -450,36 +459,98 @@ theorem dupa_notare (start : Nat) (f : Fis) (h : Sigur start f) :
 verificare (`mt ≥ pana` la prima iterație, indiferent dacă verificarea a trecut) și nemodificat de atunci nu
 e raportat la nicio iterație, cât timp ora nu se schimbă. -/
 theorem artefact_nu_e_atribuit (start : Nat) (f : Fis) (p : Nat) (ok : Bool) (rest : List (Nat × Bool))
-    (hp : p ≤ f.mt) : ∀ c ∈ iteratii true start f ((p, ok) :: rest), c ≠ .raportat := by
+    (hb : f.deBuilder = false) (hp : p ≤ f.mt) : ∀ c ∈ iteratii true start f ((p, ok) :: rest), c ≠ .raportat := by
   intro c hc
   rw [iteratii_cons] at hc
   rcases List.mem_append.mp hc with hc | hc
   · by_cases hok : ok = true
-    · simp [hok] at hc; subst hc; exact artefact_nu_e_raportat start p f hp
+    · simp [hok] at hc; subst hc; exact artefact_nu_e_raportat start p f hb hp
     · simp [hok] at hc
-  · exact dupa_notare start _ (notat_dupa_verificare start p f hp) rest c hc
+  · exact dupa_notare start _ (notat_dupa_verificare start p f hb hp) rest c hc
 
 /-- **Gaura artefactului unei verificări picate** (codul de dinainte de reparație): verificarea de la
 iterația 1 pică și scrie un fișier la 150 (≥ pana 100); la iterația 2 trece, nu-l rescrie, iar fișierul e
 atribuit builderului. -/
 theorem gaura_artefact_verificare_picata :
-    iteratii false 0 ⟨150, false, false, none⟩ [(100, false), (200, true)] = [.raportat] := by decide
+    iteratii false 0 ⟨150, false, false, none, false⟩ [(100, false), (200, true)] = [.raportat] := by decide
 
 theorem artefact_verificare_picata_reparat :
-    iteratii true 0 ⟨150, false, false, none⟩ [(100, false), (200, true)] = [.cunoscut] := by decide
+    iteratii true 0 ⟨150, false, false, none, false⟩ [(100, false), (200, true)] = [.cunoscut] := by decide
 
 /-! ### Decizia din `nod()` -/
 
-/-- Un fișier raportat, cu ce spune git: `urmarit` (în `git ls-files`) și `curat` (nu apare în
-`git status --porcelain`). -/
+/-- Un fișier raportat, cu ce spune git despre starea de la **pornirea nodului**: `laStart` (apare în
+`git ls-tree <sha0>`) și `identic` (nu apare în `git diff --name-only <sha0>`). -/
 structure FisG where
-  urmarit : Bool
-  curat : Bool
+  laStart : Bool
+  identic : Bool
   deriving DecidableEq, Repr
 
 /-- `refacute = self.urmarite_git(nid, afara)[1]`: doar în folderul comun (`w != self.dir` → `(None, set())`),
 dacă e folder git; un fișier urmărit și identic cu HEAD nu mai e o scriere în afara `iesiri` (graf.py:2770). -/
-def refacut (gitOk copie : Bool) (g : FisG) : Bool := !copie && gitOk && g.urmarit && g.curat
+def refacut (gitOk copie : Bool) (g : FisG) : Bool := !copie && gitOk && g.laStart && g.identic
+
+/-! ### Git: starea de la start, nu HEAD-ul curent -/
+
+/-- Folderul git: `start` = arborele de la SHA-ul reținut la pornirea nodului (`none`: fără commituri sau fără
+git), `head` = arborele HEAD-ului curent. Un fișier e un număr, conținutul un număr. -/
+structure Git where
+  start : Option (Nat → Option Nat)
+  head : Nat → Option Nat
+
+/-- `git add -A && git commit`: doar HEAD-ul se mută, starea de la start rămâne. -/
+def Git.commit (g : Git) (lucru : Nat → Option Nat) : Git := { g with head := lucru }
+
+/-- „Readus”, după reparație: existent la start și identic cu acea stare. -/
+def refacutNou (g : Git) (lucru : Nat → Option Nat) (f : Nat) : Bool :=
+  match g.start with
+  | none => false
+  | some t => match t f with
+    | none => false
+    | some c => lucru f == some c
+
+/-- „Readus”, înainte de reparație: urmărit și identic cu HEAD-ul curent. -/
+def refacutVechi (g : Git) (lucru : Nat → Option Nat) (f : Nat) : Bool :=
+  match g.head f with
+  | none => false
+  | some c => lucru f == some c
+
+theorem start_dupa_commituri (g : Git) (cs : List (Nat → Option Nat)) : (cs.foldl Git.commit g).start = g.start := by
+  induction cs generalizing g with
+  | nil => rfl
+  | cons c rest ih => exact (ih _).trans rfl
+
+/-- **Un fișier creat de builder după start nu poate fi „readus”**, oricâte commituri ar face. -/
+theorem creat_dupa_start_nu_e_readus (g : Git) (t : Nat → Option Nat) (hs : g.start = some t)
+    (cs : List (Nat → Option Nat)) (lucru : Nat → Option Nat) (f : Nat) (hnou : t f = none) :
+    refacutNou (cs.foldl Git.commit g) lucru f = false := by
+  unfold refacutNou
+  rw [start_dupa_commituri, hs]
+  simp [hnou]
+
+/-- Fără SHA la start (nu e git, nu avea commituri), nimic nu e „readus”. -/
+theorem fara_sha_nimic_readus (g : Git) (hs : g.start = none) (cs : List (Nat → Option Nat))
+    (lucru : Nat → Option Nat) (f : Nat) : refacutNou (cs.foldl Git.commit g) lucru f = false := by
+  unfold refacutNou
+  rw [start_dupa_commituri, hs]
+
+/-- **Gaura fișierului comis** (codul de dinainte de reparație): `stray` (fișierul 7) nu exista la start;
+builderul îl scrie și îl comite; față de HEAD-ul curent e „urmărit și identic”, față de start nu. -/
+theorem gaura_fisier_comis :
+    let g : Git := ⟨some (fun _ => none), fun _ => none⟩
+    let lucru : Nat → Option Nat := fun f => if f = 7 then some 1 else none
+    let g' := g.commit lucru
+    refacutVechi g' lucru 7 = true ∧ refacutNou g' lucru 7 = false := by
+  decide
+
+/-- Legătura cu modelul decizional: biții `laStart` și `identic` ai lui `FisG` sunt exact cei din git. -/
+def deGit (t lucru : Nat → Option Nat) (f : Nat) : FisG := ⟨(t f).isSome, lucru f == t f⟩
+
+theorem refacutNou_eq (g : Git) (t : Nat → Option Nat) (hs : g.start = some t) (lucru : Nat → Option Nat) (f : Nat) :
+    refacutNou g lucru f = refacut true false (deGit t lucru f) := by
+  unfold refacutNou refacut deGit
+  rw [hs]
+  cases ht : t f <;> simp [ht]
 
 inductive Verdict | respins | raportat | ignorat
   deriving DecidableEq, Repr
@@ -558,6 +629,12 @@ theorem nu_ascunde_scrierea (strict copie nesigurB gitOk : Bool) (g : List FisG)
   rw [if_neg hne]
   split <;> simp
 
+/-- Un fișier raportat care nu exista la start (creat de builder) nu poate fi scos din raport, nici dacă e comis. -/
+theorem creat_de_builder_nu_se_ascunde (strict copie nesigurB gitOk : Bool) (g : List FisG) (x : FisG)
+    (hx : x ∈ g) (hl : x.laStart = false) : verdictNou strict copie nesigurB gitOk g ≠ .ignorat := by
+  apply nu_ascunde_scrierea strict copie nesigurB gitOk g x hx
+  simp [refacut, hl]
+
 /-- **Gaura plafonului de 20** (codul de dinainte de reparație): 20 de fișiere urmărite și identice cu HEAD
 (de exemplu după `git checkout`), urmate de un fișier străin nou: verdictul „ignorat”. -/
 theorem gaura_plafon_20 :
@@ -565,6 +642,40 @@ theorem gaura_plafon_20 :
     let strain : FisG := ⟨false, true⟩
     verdictVechi true false false true (curate ++ [strain]) = .ignorat ∧
     verdictNou true false false true (curate ++ [strain]) = .respins := by
+  decide
+
+/-- Scanarea de dinaintea verificării (`ale_builderului`): ce ar raporta `scrieri_in_afara` fără `pana`. -/
+def dinaintea (start : Nat) (f : Fis) : Bool :=
+  (clasifica true start none true { f with deBuilder := false }).1 == .raportat
+
+/-- Un fișier deja notat ca artefact nu intră la scanarea de dinaintea verificării. -/
+theorem dinaintea_nu_ia_notatul (start : Nat) (f : Fis) (h : f.ignorat = some f.mt) : dinaintea start f = false := by
+  unfold dinaintea clasifica
+  repeat' split
+  all_goals simp_all
+
+/-- **Fișierul builderului, rescris de verificare**: scris de builder la `f.mt ∈ [start, pana)`, în afara `iesiri`,
+apoi rescris de comanda de verificare la `mt1 ≥ f.mt` (deci, în general, `≥ pana`). Scanarea de dinaintea verificării
+îl prinde, iar după verificare tot e raportat. Doar fișierele pe care builderul nu le-a atins sunt artefacte
+(`artefact_nu_e_atribuit`, cu `deBuilder = false`). -/
+theorem rescris_ramane_al_builderului (start p mt1 : Nat) (f : Fis)
+    (h1 : f.filtrat = false) (h2 : start ≤ f.mt) (h3 : f.mt < p) (h4 : f.inIesiri = false)
+    (h5 : f.ignorat ≠ some f.mt) (h6 : f.mt ≤ mt1) :
+    dinaintea start f = true ∧
+      (clasifica true start (some p) true { f with mt := mt1, deBuilder := dinaintea start f }).1 = .raportat := by
+  have h5' : (f.ignorat == some f.mt) = false := by simpa using h5
+  have hd : dinaintea start f = true := by
+    have h2' : ¬ f.mt < start := by omega
+    simp [dinaintea, clasifica, h1, h2', h4, h5']
+  refine ⟨hd, ?_⟩
+  have h2'' : ¬ mt1 < start := by omega
+  simp [hd, clasifica, h1, h2'', h4]
+
+/-- **Gaura artefactului mincinos** (codul de dinainte de reparație, fără `deBuilder`): fișierul scris de builder la 150
+și rescris de verificare la 300 (≥ pana 200) e clasat artefact. -/
+theorem gaura_rescris_de_verificare :
+    (clasifica true 0 (some 200) true ⟨300, false, false, none, false⟩).1 = .artefact ∧
+    (clasifica true 0 (some 200) true ⟨300, false, false, none, true⟩).1 = .raportat := by
   decide
 
 /-- **Un fișier scris doar de builder e raportat, cu excepția celor urmărite și identice cu HEAD**
