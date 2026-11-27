@@ -6,6 +6,8 @@ import shutil
 
 import pytest
 
+import graf
+
 CALC_GRESIT = "def absolut(x):\n    return x\n"
 CALC_BUN = "def absolut(x):\n    return -x if x < 0 else x\n"
 PROP = """import random
@@ -172,3 +174,64 @@ def test_pragul_si_maximul_se_pot_alege_pe_nod(m, capsys):
     assert m.cli("mutanti", m.gfile, "teste_calc") == 0
     out = capsys.readouterr().out
     assert "din 2 mutanți" in out
+
+
+# ---------- revizia PR #45 ----------
+UTIL = "def dublu(x):\n    return x + x\n\n\ndef e_par(x):\n    return x % 2 == 0\n"
+NODURI_LANT = [
+    {"id": "util", "tip": "cod", "brief": "util.py", "iesiri": ["util.py"], "verificare": "python3 -B -c 'import util'"},
+    {"id": "calc", "tip": "cod", "brief": "calc.py", "iesiri": ["calc.py"], "depinde_de": ["util"],
+     "intrari": ["util.py"], "verificare": "python3 -B -c 'import calc'"},
+    {"id": "teste_calc", "tip": "cod", "brief": "teste pentru calc.py", "iesiri": ["test_calc.py"],
+     "depinde_de": ["calc"], "intrari": ["calc.py"], "verificare": "python3 -B test_calc.py"},
+]
+
+
+def test_mutantii_ating_doar_dependentele_directe_nu_si_stramosii_indirecti(m):
+    (m.dir / "util.py").write_text(UTIL, encoding="utf-8")
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_LANT)
+    R = graf.Rulare(m.gfile, reia=False)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["fisiere"] == ["calc.py"] and r["scor"] == 1.0              # înainte: și util.py, scor 0,29
+
+
+def test_verificarea_cu_calea_absoluta_a_rularii_sare_mutantii(m):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    noduri = [dict(NODURI_TESTE[0]), dict(NODURI_TESTE[1], verificare=f"cd '{graf.cale(m.dir)}' && python3 -B test_calc.py")]
+    m.scrie(noduri, mutanti=True)
+    assert m.run() == 0                                                  # înainte: toți supraviețuiau, nod eșuat
+    assert m.ev("mutanti_sariti", nod="teste_calc") and not m.ev("mutanti_sub_prag")
+
+
+def test_constantele_din_argumentele_cu_nume_nu_se_muta():
+    desc = [d for _, d, _ in vf().mutatii_python("def f(p):\n    p.mkdir(exist_ok=True)\n    print(1, flush=True)\n    return 1\n")]
+    assert not any("True" in d for d in desc)                            # înainte: mutanți echivalenți, imposibil de omorât
+    assert any("constanta 1" in d for d in desc)
+
+
+def test_modificarea_meta_a_nodului_dezgheata_proprietatile(m):
+    m.scrie([NOD_CALC])
+    R = graf.Rulare(m.gfile, reia=False)
+    d = vf().dir_formal(R, "calc")
+    d.mkdir(parents=True)
+    (d / "test_prop_x.py").write_text("assert True\n", encoding="utf-8")
+    vf().ingheata(R, "calc")
+    assert (d / ".inghetat").exists()
+    R.aplica_meta([{"actiune": "modifica", "nod": "calc", "brief": "Alt brief: absolut(x) cu altă semnătură."}], "calc")
+    assert not (d / ".inghetat").exists()                                # înainte: proprietățile vechi blocau nodul
+
+
+def test_o_actiune_meta_respinsa_nu_dezgheata_proprietatile(m):
+    m.scrie([NOD_CALC])
+    R = graf.Rulare(m.gfile, reia=False)
+    d = vf().dir_formal(R, "calc")
+    d.mkdir(parents=True)
+    (d / "test_prop_x.py").write_text("assert True\n", encoding="utf-8")
+    vf().ingheata(R, "calc")
+    with pytest.raises(ValueError):                      # a doua acțiune e invalidă: nimic nu se aplică
+        R.aplica_meta([{"actiune": "modifica", "nod": "calc", "brief": "alt brief"},
+                       {"actiune": "modifica", "nod": "nu_exista", "brief": "x"}], "calc")
+    assert (d / ".inghetat").exists()
