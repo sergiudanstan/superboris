@@ -31,11 +31,11 @@ Numele vine de la Boris Cherny, care conduce Claude Code: „My job is to write 
 flowchart TB
     S(["superboris + sarcina"])
     S --> A1["Analist: cerințe"] & A2["Analist: tehnic"] & A3["Analist: risc"]
-    A1 & A2 & A3 -->|"cvorum: 2 din 3"| SI["Sinteză: ANALIZA.md"]
+    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>pornește cu cel puțin 2 din 3"]
     SI --> PL["Claude scrie planul: graf.yaml"]
     PL --> C1["Critic plan 1"] & C2["Critic plan 2"]
-    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi?"}
-    AP -->|da| NA & NB
+    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?"}
+    AP --> NA & NB
 
     subgraph NA["nod A"]
         BA["builder"] --> VA["verificare"] --> KA["critici"]
