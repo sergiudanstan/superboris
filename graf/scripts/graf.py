@@ -7,7 +7,7 @@
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
 
   graf.py analiza <graf.yaml>    echipa de analiști: scrie _graf/analiza/ANALIZA.md din rulare.sarcina (exit 0 / 2)
-  graf.py auto   "<sarcina>" [dir] [--fara-aprobare] [--sandbox | --sandbox=strict]   un planner construiește graful, apoi rulează
+  graf.py auto   "<sarcina>" [dir] [--fara-aprobare] [--sandbox | --sandbox=strict] [--permite-date-personale]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
@@ -570,6 +570,51 @@ def probleme_limitari(f):
         if nenumite else []
 
 
+DP_CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
+DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+DP_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+DP_TEL = re.compile(r"(?<![\w+.-])(?:(?:\+|00)40[ .-]?|0)[2378](?:[ .-]?\d){8}(?!\d)")
+
+
+def iban_valid(c):
+    """Mod-97 (ISO 13616) pe IBAN-ul fără spații."""
+    if not 15 <= len(c) <= 34:
+        return False
+    n = "".join(str(int(x, 36)) for x in c[4:] + c[:4])
+    return int(n) % 97 == 1
+
+
+def date_personale(text):
+    """[(tip, valoare mascată)] pentru CNP cu cifră de control validă, IBAN cu mod-97, email și telefon românesc.
+    Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
+    gasite = []
+    for m in DP_CNP.finditer(text):
+        c = m[0]
+        r = sum(int(x) * int(p) for x, p in zip(c, "279146358279")) % 11
+        if int(c[12]) == (1 if r == 10 else r):
+            gasite.append(("CNP", c))
+    for m in DP_IBAN.finditer(text):
+        grupe = m[0].split(" ") if " " in m[0] else [m[0]]
+        while grupe and not iban_valid("".join(grupe)):
+            grupe.pop()  # coada poate fi un cuvânt de 4 litere lipit de IBAN
+        if grupe:
+            gasite.append(("IBAN", m[0]))
+    gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text)]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(text)]
+    return [(t, v[:2] + "…") for t, v in gasite]
+
+
+def refuz_date_personale(text, unde):
+    """Mesajul de refuz dacă `text` conține date personale; altfel None."""
+    gasite = date_personale(text)
+    if not gasite:
+        return None
+    lista_ = ", ".join(f"{t} ({v})" for t, v in gasite[:5]) + (f" și încă {len(gasite) - 5}" if len(gasite) > 5 else "")
+    return (f"{unde}: în sarcină sau în context apar date personale: {lista_}. Textul ajunge la modele din afara "
+            "mașinii (GDPR): scoate-le sau minimizează-le. Pentru un caz legitim (de exemplu un email public de "
+            "contact) scrie `permite_date_personale: true` în `rulare` (la `auto`: `--permite-date-personale`).")
+
+
 def graf_analiza(gfile):
     """Scrie `<_graf>/analiza/graf.yaml`: echipa de analiști pentru sarcina din `gfile` (rulare.sarcina și,
     opțional, rulare.context). Trei lentile în paralel, fiecare pornind pe alt agent din lanțul `analiza`
@@ -584,6 +629,8 @@ def graf_analiza(gfile):
     if Rulare.SECRET.search(sarcina + "\n" + context):
         sys.exit("analiza: în sarcină sau în context apare ceva ce arată a cheie, parolă sau token. Textul ajunge la "
                  "modele din afara mașinii: scoate secretul și pornește din nou.")
+    if not r.get("permite_date_personale") and (msg := refuz_date_personale(sarcina + "\n" + context, "analiza")):
+        sys.exit(msg)
     cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"].get("analiza") or []
     if not lant:
@@ -618,8 +665,8 @@ def graf_analiza(gfile):
                       depinde_de=[f"an_{l}" for l in LENTILE], cvorum=len(LENTILE) - 1))
     rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
               "revizie_plan": False, "critic_final": False, "meta": "niciodata",
-              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox")
-                 if c in r}}
+              **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox",
+                                         "permite_date_personale") if c in r}}
     g = ad / "graf.yaml"
     g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return g
@@ -1174,6 +1221,8 @@ class Rulare:
         self.delte = []   # schimbările lui self.sa încă nesalvate: salveaza() le reaplică peste starea de pe disc
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api"))
+        self.permite_dp = bool(r.get("permite_date_personale"))
+        self.context_rulare = str(r.get("context") or "")
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
             self.descopera()
@@ -3330,6 +3379,9 @@ class Rulare:
         if not self.ws:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
+        if not self.permite_dp and (msg := refuz_date_personale(
+                f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run")):
+            raise SystemExit(msg)
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
         self.verifica_integrari()
@@ -3636,13 +3688,16 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False):
+    if not permite_dp and (msg := refuz_date_personale(sarcina, "auto")):
+        sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
-                    "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {})},
+                    "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {}),
+                    **({"permite_date_personale": True} if permite_dp else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
@@ -3828,7 +3883,7 @@ def main(a):
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
-                      "strict" if "--sandbox=strict" in a else "--sandbox" in a))
+                      "strict" if "--sandbox=strict" in a else "--sandbox" in a, "--permite-date-personale" in a))
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
