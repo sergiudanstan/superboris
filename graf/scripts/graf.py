@@ -638,8 +638,10 @@ def amprenta_eroare(out, *radacini):
     """Amprenta ieșirii unei verificări picate, pentru garda de eroare repetată (alt lucru decât `amprenta(nod)`).
     Două ieșiri care diferă doar prin căi, timpi, numere de linie, spații sau majuscule au aceeași amprentă: fiecare
     rădăcină devine `<DIR>`, în ordinea dată (copia nodului înaintea folderului rulării care o conține); se
-    normalizează doar cifrele care variază fără să însemne ceva (ore, timpi și durate, numere de linie, adrese hex),
-    iar celelalte rămân: „3 failed” față de „1 failed” e progres, nu aceeași eroare (revizia PR #48). Spațiile se
+    normalizează doar cifrele care variază fără să însemne ceva (ore cu secunde, durate cu unitate, adrese hex),
+    iar celelalte rămân, inclusiv numerele de linie: „3 failed” față de „1 failed” sau „line 5” față de „line 9” e
+    progres, nu aceeași eroare. Un fals negativ e inofensiv (bucla merge ca înainte); un fals pozitiv taie
+    escaladarea (revizia PR #48, decizia utilizatorului). Spațiile se
     comprimă, totul trece la litere mici. SHA-256, primele 12 caractere hex."""
     t = str(out)
     for r in radacini:
@@ -649,9 +651,6 @@ def amprenta_eroare(out, *radacini):
     t = re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "0:0", t)                               # ore cu secunde (nu „3:25”)
     t = re.sub(r"\d+\.\d+(?=\s*(?:ms|s|sec)\b)", "0.0", t)                          # durate zecimale
     t = re.sub(r"\b\d+(?=\s*(?:ms|s|sec)\b)", "0", t)                              # durate întregi
-    t = re.sub(r"(\.(?:py|pyi|js|mjs|ts|tsx|jsx|m|c|h|cc|cpp|hpp|go|rs|java|kt|rb|sh|scad|yaml|yml|json|toml|md|txt|"
-               r"html|css|ipynb)):\d+(?::\d+)?", r"\1:0", t)                         # fișier.ext:linie (nu un port)
-    t = re.sub(r"\b(line|linia|lineno|rândul)\s+\d+", r"\1 0", t, flags=re.I)        # linia 17
     t = re.sub(r"\s+", " ", t).lower()
     return hashlib.sha256(t.encode()).hexdigest()[:12]
 
@@ -1082,6 +1081,7 @@ def lant_critic(noduri, durate):
 
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
+    pe_gol_activ = False  # `rulare.verificare_pe_gol`
     jurnal = None    # capătul lanțului din evenimente.jsonl ({linii, h}), citit de pe disc la primul `log`
     analiza_ok = None  # (mtime ANALIZA.md, problemele ei): verificarea analizei se face o dată pe versiune de fișier
 
@@ -1118,6 +1118,7 @@ class Rulare:
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
         # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
         self.izolare = r.get("izolare", "niciuna")
+        self.pe_gol_activ = r.get("verificare_pe_gol", False) is True
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
         self.aprobare = r.get("aprobare", False)
@@ -2862,7 +2863,8 @@ class Rulare:
         înainte de builder. Dacă trece, nu deosebește o lucrare bună de lipsa ei: evenimentul `verificare_trece_pe_gol`
         și True, iar `nod` le cere criticilor să judece ei ieșirile. Nu respinge nimic și nu scrie în stare."""
         iesiri = lista(n.get("iesiri"))
-        if self.stare["noduri"][nid].get("nr", 0) != 0 or not n.get("verificare") or not iesiri \
+        # opt-in (`rulare.verificare_pe_gol: true`): altfel fiecare nod nou ar plăti o verificare în plus (revizia PR #48)
+        if not self.pe_gol_activ or self.stare["noduri"][nid].get("nr", 0) != 0 or not n.get("verificare") or not iesiri \
                 or self.fisiere_iesiri(self.dir_lucru(nid), iesiri):
             return False
         ok, _ = self.verifica(n)
