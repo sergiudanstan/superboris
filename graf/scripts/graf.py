@@ -109,7 +109,9 @@ class _Quota:
 
 QUOTA = _Quota()
 ROLURI = ("mecanic", "cod", "continut", "critic", "planner", "judecata", "meta", "analiza")
-# tipurile care prin natura lor nu au comandă de verificare: scutite de `verificare_obligatorie`
+# tipurile care prin natura lor nu au comandă de verificare: scutite de `verificare_obligatorie`, dar doar atât timp
+# cât `iesiri` lor sunt în folderul `_graf` (planul, analiza, rapoartele); un fișier de lucru în `iesiri` cere
+# `verificare` sau `fara_verificare` ca la `cod` (revizia PR #50: `tip: judecata` ocolea regula)
 TIPURI_FARA_VERIFICARE = ("planner", "analiza", "judecata", "critic", "meta")
 PENDING = ("asteapta", "ruleaza", "coordonare")
 # tranzițiile de stare permise ale unui nod; în `asteapta` se poate intra din orice stare (reluare, reprogramare Meta).
@@ -2459,6 +2461,12 @@ class Rulare:
                 f"de mai sus și reîncepe doar ce e greșit în fond.")
 
     # ---------- Graphs: graf dinamic ----------
+    def iesiri_de_lucru(self, n):
+        """Ieșirile nodului care nu sunt în folderul `_graf` al rulării: fișiere de lucru, nu plan sau raport."""
+        gd = norm(str(self.gd), self.dir)
+        return [x for x in lista(n.get("iesiri"))
+                if not (norm(x, self.dir).rstrip("/") == gd or norm(x, self.dir).startswith(gd + "/"))]
+
     def verifica_graf(self, noduri):
         for i, n in noduri.items():
             if not re.fullmatch(r"[A-Za-z0-9_-]+", str(i)):  # id-ul intră în nume de fișiere și în `nod~critic0`
@@ -2473,7 +2481,8 @@ class Rulare:
                 raise ValueError(f"nodul {i}: tip necunoscut {n.get('tip')}")
             if not n.get("brief"):
                 raise ValueError(f"nodul {i}: lipsește brief")
-            if getattr(self, "verificare_obligatorie", False) and n.get("tip", "mecanic") not in TIPURI_FARA_VERIFICARE:
+            if getattr(self, "verificare_obligatorie", False) and (
+                    n.get("tip", "mecanic") not in TIPURI_FARA_VERIFICARE or self.iesiri_de_lucru(n)):
                 motiv = n.get("fara_verificare")
                 if motiv is not None and not (isinstance(motiv, str) and motiv.strip()):
                     raise ValueError(f"nodul {i}: `fara_verificare` trebuie să fie un motiv nevid (text)")
@@ -2657,10 +2666,12 @@ class Rulare:
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
                    ".ruff_cache"}
 
-    def scrieri_in_afara(self, n, start_iso):
+    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None):
         """Fișierele din folderul rulării modificate de la pornirea nodului, care nu apar în `iesiri` niciunui nod
         (cel mult 20). Nu respinge nimic: după ora modificării nu se știe care dintre două noduri paralele a scris
-        fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat."""
+        fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
+        verificării nodului; ce s-a modificat după ea e artefactul comenzii de verificare (raport, coverage, build), nu
+        al builderului, și se notează în `ignora` (cale → ora modificării): rămâne ignorat cât timp nu se schimbă."""
         if not lista(n.get("iesiri")):
             return []
         start = dt.datetime.fromisoformat(start_iso).timestamp()
@@ -2673,14 +2684,67 @@ class Rulare:
             for nume in sorted(fisiere):
                 p = Path(radacina) / nume
                 try:
-                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p, baza=w) and p.stat().st_mtime >= start
+                    mt = p.stat().st_mtime
+                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p, baza=w) and mt >= start
                 except OSError:
                     continue
                 if modificat:
                     rel = cale(p.relative_to(w))
+                    if ignora is not None and pana is not None and mt >= pana:
+                        ignora[rel] = mt
+                        continue
+                    if ignora is not None and ignora.get(rel) == mt:
+                        continue
                     if not self.in_iesiri(rel, iesiri):
                         gasite.append(rel)
         return sorted(gasite)[:20]
+
+    def reseteaza_izolarea(self, nid):
+        """Nodul pornește în folderul comun (prima rulare sau după un `reia`): marcajul `izolat` al unei încercări
+        vechi în copie nu mai e adevărat, iar `atribuire_nesigura` ar ignora nodul ca vecin."""
+        with self.lock:
+            self.stare["noduri"][nid].pop("izolat", None)
+
+    def urmarite_git(self, nid, fisiere):
+        """(fișierele urmărite de git, cele urmărite și identice cu HEAD) dintre `fisiere`, în folderul comun al
+        rulării; `(None, set())` dacă nu e folder git sau comanda eșuează. Un fișier readus cu `git checkout` are
+        ora modificării nouă, dar conținutul de dinainte: nu mai e o scriere în afara `iesiri`."""
+        w = self.dir_lucru(nid)
+        if w != self.dir or not (w / ".git").exists():
+            return None, set()
+        try:
+            ls = subprocess.run(["git", "ls-files", "-z", "--", *fisiere], cwd=w, capture_output=True, text=True,
+                                timeout=30)
+            st = subprocess.run(["git", "status", "--porcelain", "-z", "--", *fisiere], cwd=w, capture_output=True,
+                                text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None, set()
+        if ls.returncode or st.returncode:
+            return None, set()
+        urmarite = {x for x in ls.stdout.split("\0") if x}
+        murdare = {x[3:] for x in st.stdout.split("\0") if len(x) > 3}
+        return urmarite, urmarite - murdare
+
+    def indicatie_afara(self, nid, fisiere):
+        """Ce i se cere builderului cu fișierele scrise în afara `iesiri`. Un fișier nou se șterge sau se mută în
+        ieșirile declarate; unul care exista deja (modificat) se readuce la conținutul de dinainte, nu se șterge. Runner-ul
+        nu are un instantaneu al folderului, deci „nou” sau „existent” se știe doar dintr-un repo git (fișiere urmărite);
+        fără git, îndrumarea acoperă ambele cazuri."""
+        urmarite = self.urmarite_git(nid, fisiere)[0]
+        if urmarite is None:
+            return ("Dacă ai creat tu fișierul, șterge-l sau mută conținutul în ieșirile declarate. Dacă exista deja "
+                    "înainte de sarcină, NU-l șterge: readu-i conținutul de dinainte (din memorie, dintr-o copie) sau, "
+                    "dacă sarcina chiar îl schimbă, declară-l în `iesiri`.")
+        modificate = [x for x in fisiere if x in urmarite]
+        noi = [x for x in fisiere if x not in urmarite]
+        parti = []
+        if noi:
+            parti.append(f"Fișiere noi ({', '.join(noi)}): șterge-le sau mută conținutul în ieșirile declarate.")
+        if modificate:
+            parti.append(f"Fișiere existente, modificate ({', '.join(modificate)}): NU le șterge; readu-le la "
+                         f"conținutul de dinainte cu `git checkout -- {' '.join(modificate)}`, sau declară-le în `iesiri` "
+                         "dacă sarcina chiar le schimbă.")
+        return " ".join(parti)
 
     def atribuire_nesigura(self, nid):
         """Motivul pentru care o scriere în afara `iesiri` în folderul comun nu se poate pune pe seama lui `nid`, sau
@@ -2941,6 +3005,9 @@ class Rulare:
         feedback, ses, respinsi, istoric = "", None, set(), []
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
         copie = self.pregateste_copie(nid) if self.de_izolat(nid) or self.dir_lucru(nid) != self.dir else None
+        if not copie:
+            self.reseteaza_izolarea(nid)
+        din_verificare = {}  # fișiere scrise de comanda de verificare: nu sunt ale builderului
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
@@ -2976,6 +3043,7 @@ class Rulare:
                                   f"{', '.join(atinse)}. Au fost restaurate. Repară codul, nu testele.")
                 self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
             else:
+                inainte_de_verificare = dt.datetime.now().timestamp()
                 ok, out = self.verifica(n)
                 if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
                     ok_fragment, mesaj = self.verifica_fragment(nid)
@@ -2994,7 +3062,10 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = f"## Verificarea a picat la iterația {it}\n{out}\nRepară cauza, nu testul."
             else:
-                afara = self.scrieri_in_afara(n, s["start"])
+                afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare)
+                if afara:
+                    refacute = self.urmarite_git(nid, afara)[1]
+                    afara = [x for x in afara if x not in refacute]
                 respins_afara = None
                 if afara:
                     self.log(nid, "scriere_in_afara_iesirilor", fisiere=afara)
@@ -3014,8 +3085,8 @@ class Rulare:
                     self.log(nid, "scriere_in_afara_respinsa", iter=it, agent=ses[0], fisiere=respins_afara)
                     self.stat(ses[0], tip, "verificari_picate")
                     feedback = (f"## Scriere în afara `iesiri` la iterația {it}\nAi scris fișiere care nu apar în `iesiri`: "
-                                f"{', '.join(respins_afara)}. Șterge-le (sau mută conținutul în ieșirile declarate) și "
-                                "repară sarcina; nu e nevoie de critic până nu dispar.")
+                                f"{', '.join(respins_afara)}. {self.indicatie_afara(nid, respins_afara)} "
+                                "Repară sarcina; nu e nevoie de critic până nu dispar.")
                 else:
                     ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr)
                     if not ok:
@@ -4142,6 +4213,7 @@ def main(a):
                 R = Rulare.__new__(Rulare)
                 R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
                 R.verificare_obligatorie = rul.get("verificare_obligatorie", False) is True
+                R.dir, R.gd = dir_, f.parent   # pentru `iesiri_de_lucru`: ce e în `_graf` nu cere verificare
                 R.verifica_graf(din_yaml)
                 if not din_yaml:
                     print("OK: 0 noduri (nodurile vin de la planner)")
