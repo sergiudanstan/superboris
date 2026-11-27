@@ -723,3 +723,20 @@ def test_un_director_parinte_legatura_simbolica_nu_se_muta(m):
     R = graf.Rulare(m.gfile, reia=False)
     r = vf().mutanti(R, R.noduri["teste_calc"])
     assert r["fisiere"] == [] and r["total"] == 0
+
+
+# ---------- revizia finală a PR #45 ----------
+@pytest.mark.parametrize("corp", [
+    "class TestX:\n    def test_a(self):\n        assert False\n",
+    "async def test_a():\n    assert False\n",
+    "def test_a(tmp_path):\n    assert False\n",
+])
+def test_proprietatile_care_nu_s_ar_rula_sunt_respinse(tmp_path, corp):
+    import subprocess, sys as _sys, uuid
+    f = tmp_path / "test_prop_x.py"
+    f.write_text(corp, encoding="utf-8")
+    tok = uuid.uuid4().hex
+    r = subprocess.run([_sys.executable, "-I", "-c", vf().RULEAZA_PROP, str(f), str(tmp_path)],
+                       capture_output=True, text=True, env={**vf().mediu_curat(), "GRAF_MARCAJ": tok})
+    assert not (r.returncode == 0 and tok in r.stdout), r.stdout   # înainte: exit 0 cu marcaj, deci „trecută”
+

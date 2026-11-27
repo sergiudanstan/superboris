@@ -116,16 +116,22 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
 
 ### Fixed (round 5 of the independent review, six reviewers in parallel)
 - The human signature could be forged by any agent writing `_graf/semnaturi.json` with any name. It now carries an
-  HMAC-SHA256 over the signer, time, deliverable hashes, the log's last hash and the hash of `audit.json`, with a key
+  HMAC-SHA256 over the signer, the OS user, time, deliverable hashes, the log's last hash, the hash of `audit.json`
+  (informative) and whether the audit was complete, with a key
   kept outside the run folder (`~/.claude/superboris/semnatura.key`, 0600); `responsabilitate` accepts it only with
-  a valid HMAC, matching hashes, a log hash still in the chain and a complete audit at signing time. `cine` is
+  a valid HMAC, matching hashes, a log hash that is still a line of the current chain (the log may have grown) and
+  a complete audit at signing time; a later `audit.json` is not compared. Only signatures with a valid HMAC enter
+  the audit timeline. `cine` is
   validated, a corrupt `semnaturi.json` is an error, and a signature over zero deliverables is not valid. Limit: an
   unsandboxed agent with the user's rights can read the key; full assurance needs signing off the machine (GPG).
 - Formal properties could pass vacuously: a pytest-style file without `__main__` exited 0 without running anything,
   and builder code calling `os._exit(0)` ended the property before its assertions. A property now passes only with
   exit 0 and a per-run marker printed after every `test_*` function ran; an empty property is rejected. A verifier
   that wrote only `proprietati.md` no longer counts as having written properties.
-- Properties, static analysis and the tools they start run with an environment stripped of keys and tokens.
+- Properties, static analysis and the tools they start run with an environment stripped of variables whose names look
+  like keys and tokens (by name only); mutants run through the node's verification, with the full environment. The
+  per-run marker stops accidental vacuous passes, not a builder that deliberately reads it (same user, no sandbox).
+  Test classes, `async def test_*` and `test_*` functions with parameters are rejected (they would not run).
 - Personal data in the responsibility document is masked (file and line kept); text from the log or the CLI is
   neutralised for markdown; an audit with approved nodes but no audit boundary warns.
 - Symlinks in the frozen properties folder are restored or counted as changed; mutants touch only code files.
