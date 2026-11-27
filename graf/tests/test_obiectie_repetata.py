@@ -420,3 +420,29 @@ def test_obiectie_judecator_din_familia_builderului_lasa_urma(m):
 def test_obiectie_textul_urias_e_plafonat():
     x = "MODIFICARI\n" + "rând fără ancore\n" * 3000 + "- `src/departe.py` e greșit\n"
     assert len(x) > 20000 and "src/departe.py" not in graf.ancore_obiectie(x)
+
+
+# ---------- revizia PR #51, runda 4 ----------
+def test_obiectie_extractorul_ramane_liniar_pe_randuri_lungi():
+    import time as t
+    for rau in (" " * 5000 + "y", "| " + "R1 " * 3000 + "|", "`" * 2000 + "x" + "`" * 1999, "a/" * 5000):
+        t0 = t.perf_counter()
+        graf.ancore_obiectie("MODIFICARI\n" + rau + "\n- `src/a.py`, `src/b.py`, `src/c.py`\n")
+        assert t.perf_counter() - t0 < 0.5, repr(rau[:20])
+
+
+def test_obiectie_securitate_acopera_categoriile_din_brieful_criticului():
+    for x in ("scoate `shell=True` din `run.py`", "XSS în `views/page.html`", "path traversal în `upload.py`",
+              "verificarea certificatului TLS e dezactivată", "privilegii inutile pentru contul de serviciu",
+              "datele sunt trimise în afară fără acord", "pachetul `requests` e nefixat", "folosește `eval(input())`"):
+        assert graf.SECURITATE_OBIECTIE.search(x), x
+
+
+def test_obiectie_blocurile_cu_tilde_sunt_scoase_din_brief(m):
+    lunga = OBIECTIE_2 + "\n~~~bash\n" + "\n".join(f"linia {i}" for i in range(400)) + "\n~~~\n"
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, lunga]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    (b,) = opinii(m)
+    assert not any(l.strip().startswith("~~~") for l in m.brief(b).splitlines())

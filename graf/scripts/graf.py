@@ -686,12 +686,18 @@ def text_istoric_builder(istoric):
 PRAG_OBIECTIE = 0.40
 MIN_ANCORE = 3
 # o obiecție de securitate e `MODIFICARI` „indiferent de proporționalitate” (brief_critic.md, NIS2): nu se judecă din nou
-SECURITATE_OBIECTIE = re.compile(r"securitat|\bnis2\b|secret|token|parol|password|credential|injec|cheie api|api key",
-                                 re.I)
+# categoriile din regula 4 a briefului (secrete, injecții, pachete nefixate, date trimise în afară, privilegii,
+# controale dezactivate); un fals pozitiv („tokeni epuizați”) pierde doar economia, nu corectitudinea
+SECURITATE_OBIECTIE = re.compile(
+    r"securitat|\bnis2\b|secret|token|parol|password|credential|cheie api|api key|injec|shell\s*=\s*true|\beval\("
+    r"|\bxss\b|traversal|\btls\b|\bssl\b|certificat|privilegi|\bsudo\b|sandbox|nefixat|nepinned|unpinned|\bcve-"
+    r"|vulnerab|exfiltr|trimis\w* în afar|date personale|\bgdpr\b|dezactivat\w* (?:verificar|control|protec)", re.I)
 
 
-RAND_DA = re.compile(r"\s*(?:[-*|]|\d+\.)?\s*[*_`|]*\s*R\d+(?:\.\d+)*[*_`]*\s*[:—–|-]?\s*[*_`|]*\s*DA\b"
-                     r"|\s*\|.*\bR\d+(?:\.\d+)*\b.*\|\s*[*_`]*DA[*_`]*\s*\|", re.I)  # și tabel cu descriere
+# pe rândul deja curățat de spații la capete și tăiat la 300 de caractere: prefixul are o singură clasă de
+# caractere, fără `\s*` adiacente (revizia PR #51, runda 4: trei `\s*` la rând dădeau backtracking cubic)
+RAND_DA = re.compile(r"(?:[-*]\s|\d+\.\s)?[\s*_`|]{0,8}R\d+(?:\.\d+)*[\s*_`:—–|-]{0,8}DA\b"
+                     r"|\|[^|]{0,40}\bR\d+(?:\.\d+)*\b[^|]{0,8}\|(?:[^|]*\|)?[\s*_`]{0,4}DA[\s*_`]{0,4}\|", re.I)
 SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")  # ca în CommonMark: deschiderea și închiderea au aceeași lungime
 
 
@@ -705,7 +711,7 @@ def ancore_obiectie(text):
     doar în afara lor (`build/prev/p01.png` nu mai dă și `prev/p01.png`). Se citesc primele 20 000 de caractere."""
     corp = re.sub(r"^[\s#>*_`-]*(?:MODIFICARI|APROBAT)\b[`*_]*[^\w`\n]*", "", str(text).lstrip()[:20000], count=1,
                   flags=re.I)  # un critic care varsă un log întreg nu face extragerea pătratică
-    t = "\n".join(x for x in corp.splitlines() if not RAND_DA.match(x))
+    t = "\n".join(x for x in corp.splitlines() if not RAND_DA.match(x.strip()[:300]))
     a = {m[2].strip().lower() for m in SPAN.finditer(t) if 3 <= len(m[2].strip()) <= 160}
     afara = SPAN.sub(" ", t)
     a |= {x.lower().rstrip(".,;:)") for x in re.findall(
@@ -2479,7 +2485,8 @@ class Rulare:
                  motiv=f"același critic, a doua respingere la rând cu aceleași ancore (Jaccard {sim:.2f} ≥ "
                        f"{PRAG_OBIECTIE}), cu verificarea automată trecută")
         comune = ", ".join(f"`{x}`" for x in sorted(anc & ant[1])[:8])
-        fara_bloc = lambda x: "\n".join(l for l in curata(x).splitlines() if not l.strip().startswith("```"))[:3000]
+        fara_bloc = lambda x: "\n".join(l for l in curata(x).splitlines()
+                                        if not l.strip().startswith(("```", "~~~")))[:3000]
         nota = (f"\n\n## A doua opinie, cerută de runner\nCriticul `{agent}` ({persp}) a respins de două ori la rând "
                 f"lucrarea nodului, cu ancore comune ({comune}), deși verificarea automată a trecut de fiecare dată. "
                 "Înainte să fie schimbat încă un builder, tu judeci independent respingerea de acum. Compar-o întâi "

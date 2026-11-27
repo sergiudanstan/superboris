@@ -31,7 +31,7 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
 ### Changed
 - Cost: one critic call (2–7 min in the logs) when the guard fires, against a builder attempt (14–55 min) and, at
   the end of the chain, a Meta step. Replayed over the 25 logs, it fires on exactly the three repeated objections
-  (similarity 0.50–0.60) and on none of the 16 pairs where a critic raised something new (at most 0.31).
+  (similarity 0.50–0.60) and on none of the 16 other pairs in the logs (at most 0.31).
 - Tests: the fake herdr answers `<node>.opinie<k>.<nr>.md` briefs from `opinii` (default `APROBAT`, `None` writes
   no answer), and `critici["<node>.critic<k>"]` scripts a single critic seat.
 
@@ -52,6 +52,11 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
   critic brief makes it `MODIFICARI` regardless; the judge's label is any line that starts with it (after the
   checklist, bold allowed); `APROBAT` with `OBIECȚIA: ÎNTEMEIATĂ` keeps the objection; a judge from the builder's
   family is logged as `critic_aceeasi_familie`; the extractor reads the first 20 000 characters.
+- Fourth review round: the checklist filter had three adjacent `\s*` and backtracked cubically (1500 spaces took
+  4.4 s with the GIL held, enough to freeze the runner); lines are now stripped, cut at 300 characters and matched
+  by a prefix with bounded repeats (20 000 spaces: 3 ms). The security list covers the six categories of the critic
+  brief (`shell=True`, XSS, TLS, privileges, unpinned packages, data sent out, disabled checks), and `~~~` fences
+  are stripped too. A new problem on the same files can still reach the threshold; the judge sees both texts.
 
 ## [0.2.35] - 2026-11-27
 
