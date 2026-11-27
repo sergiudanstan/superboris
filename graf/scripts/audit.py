@@ -117,7 +117,7 @@ def evenimente(R):
 
 
 def _intrare(e):
-    fel = FEL[e["ev"]]
+    fel = FEL.get(e["ev"], "critic")
     x = {"t": e["t"], "nod": e["nod"], "fel": fel, "ev": e["ev"]}
     if e["nod"] == "_sistem" and e["ev"] in ("aprobat", "modificari"):
         return {**x, "fel": "critic", "critic": e.get("agent"), "verdict": "APROBAT" if e["ev"] == "aprobat" else
