@@ -140,3 +140,12 @@ def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
         assert bool(gasite) == bool(hook.citeste(mesaj)), mesaj
         for s, e in gasite:
             assert mesaj[s:e].lower() == "superboris"   # pozițiile sunt ale cuvântului din textul original
+
+
+def test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in_herdr():
+    """v0.2.25: odată cu `superboris` se încarcă și skill-ul oficial `herdr`, dar abia după verificarea expresiilor
+    din care s-au citit opțiunile și doar când sesiunea rulează într-un panou herdr (HERDR_ENV=1)."""
+    text = hook.context(hook.citeste("superboris fă un dashboard"))
+    verifica, superb, herdr = text.find("verifică întâi"), text.find("skill-ul `superboris`"), text.find("skill-ul `herdr`")
+    assert -1 < verifica < superb < herdr, text
+    assert "HERDR_ENV=1" in text[herdr - 60:herdr + 200], text
