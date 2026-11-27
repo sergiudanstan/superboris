@@ -35,6 +35,8 @@ FEL = {
     "poarta": "verificare", "verificare_picata": "verificare", "formal_trecut": "verificare",
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
+    "formal_scris": "verificare", "formal_fara_agent": "verificare", "formal_dezghetat": "verificare",
+    "mutanti_sariti": "verificare", "mutanti_fara_cod": "verificare", "audit_eroare": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
@@ -143,14 +145,14 @@ def construieste(R):
     # e „vechi”: avertisment, nu problemă
     granita = next((k for k, e in enumerate(ev) if e["ev"] == "pornire" and e.get("audit")), len(ev))
     avertismente = []
-    alese = [e for e in ev if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
-    cron = [_intrare(e) for e in alese]
+    alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
+    cron = [_intrare(e) for _, e in alese]
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in semnaturi(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
-                for e, x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
-                and ev.index(e) > granita]
+                for (k, e), x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
+                and k > granita]
     jurnal = R.gd / "log" / "evenimente.jsonl"
     if jurnal.exists():  # lanțul de hash-uri al jurnalului (v0.2.32): un rând modificat, șters sau tăiat se vede
         lant_ok, lant_mesaj = _g(R).verifica_lant(jurnal, R.stare.get("jurnal"))
@@ -177,13 +179,18 @@ def construieste(R):
         d["critic"] = ("critic: 0" if crit and crit[-1]["ev"] == "critic_0" else crit[-1].get("critic")) if crit else None
         if not crit:
             lipsa.append("critic aprobat sau `critic: 0` declarat")
+        elif idx and crit[-1]["ev"] == "critic_aprobat" and "iter" in ev[k] and crit[-1].get("iter") != ev[k]["iter"]:
+            lipsa.append("critic aprobat la iterația aprobată")
         if idx and "iesiri" not in ev[k]:
             lipsa.append("hash-ul ieșirilor la aprobare")
         if idx:
             d["aprobat"] = ev[k]["t"]
-            for rel, h in (ev[k].get("iesiri") or {}).items():
+            iesiri, vechi = ev[k].get("iesiri"), "iesiri" not in ev[k] and k < granita
+            if vechi:  # aprobat de o versiune fără hash-uri: se iau cele de acum, marcate „vechi”
+                iesiri = hash_iesiri(R, R.noduri.get(nid, {}))
+            for rel, h in (iesiri or {}).items():
                 if rel not in ultim or ultim[rel][0] < k:
-                    ultim[rel] = (k, h, nid)
+                    ultim[rel] = (k, h, nid, vechi)
         if lipsa and idx and k < granita:
             avertismente.append(f"`{nid}`: aprobat dinainte de audit (lipsește {', '.join(lipsa)})")
             lipsa = []
@@ -191,7 +198,7 @@ def construieste(R):
             probleme.append(f"`{nid}`: lanț incomplet, lipsește {', '.join(lipsa)}")
         d["lipsa"] = lipsa
         noduri[nid] = d
-    for rel, (_, h, nid) in sorted(ultim.items()):
+    for rel, (_, h, nid, _v) in sorted(ultim.items()):
         f = R.dir / rel
         if not f.is_file():
             probleme.append(f"{rel}: șters după aprobare (aprobat la nodul `{nid}`)")
@@ -201,7 +208,7 @@ def construieste(R):
     reguli = [{"fisier": f.name, "sha256": sha256(f)} for f in sorted((g.SKILL / "templates").glob("reguli_*.md"))]
     return {"rulare": R.nume, "generat": g.acum(), "complet": not probleme, "probleme": probleme,
             "avertismente": avertismente, "noduri": noduri,
-            "aprobate": {rel: {"sha256": h, "nod": nid} for rel, (_, h, nid) in sorted(ultim.items())},
+            "aprobate": {rel: {"sha256": h, "nod": nid, "vechi": v} for rel, (_, h, nid, v) in sorted(ultim.items())},
             "cronologie": sorted(cron + semnate, key=lambda x: x["t"]), "reguli": reguli, "reguli_meta": R.stare.get("reguli_meta", [])}
 
 
@@ -277,14 +284,23 @@ def ruleaza_auditorul(R):
         return None
     R.elibereaza(cs[2])
     text = g.citeste_text(rc) if rc.exists() else "ANOMALII\n- auditorul nu a scris răspunsul"
-    prima = next((l.strip().lstrip("#*> ").upper() for l in text.splitlines() if l.strip()), "")
+    prima = next((g.fara_diacritice(l.strip().lstrip("#*> ")).upper() for l in text.splitlines() if l.strip()), "")
     anomalii = not prima.startswith("FARA_ANOMALII")
     R.log("_audit", "auditor", agent=cs[0], anomalii=anomalii, fisier=g.cale(rc))
     return {"agent": cs[0], "anomalii": anomalii, "fisier": g.cale(rc), "text": text.strip()[:6000]}
 
 
 def final(R, toate):
-    """La finalul rulării: auditul, auditorul și responsabilitatea. `exit 0` cere un audit complet."""
+    """La finalul rulării: auditul, auditorul și responsabilitatea. `exit 0` cere un audit complet. O excepție nu
+    oprește rularea (urmează retro-ul): se notează `audit_eroare`, iar rularea iese cu 2."""
+    try:
+        return _final(R, toate)
+    except Exception as e:
+        R.log("_audit", "audit_eroare", err=repr(e)[:300])
+        return False
+
+
+def _final(R, toate):
     a = scrie_audit(R)
     if R.automat.get("auditor", True) and a["noduri"]:
         au = ruleaza_auditorul(R)
@@ -422,7 +438,8 @@ def construieste_responsabilitate(R, a=None):
             elif e["ev"] in ("formal_trecut", "mutanti_trecut"):
                 dovezi.append(e["ev"].replace("_", " ") + (f", scor {e.get('scor')}" if "scor" in e else ""))
         dovezi += [f"lista de verificare {g.cale(f)}" for f in sorted((R.gd / "liste").glob(f"{nid}.critic*.md"))]
-        livrabile.append({"fisier": rel, "sha256": sha256(f), "nod": nid, "cerinte": cerinte, "dovezi": dovezi,
+        livrabile.append({"fisier": rel, "sha256": sha256(f), "nod": nid, "vechi": bool(x.get("vechi")),
+                          "cerinte": cerinte, "dovezi": dovezi,
                           "produs_de": {"agent": agent, "model": c.get("model") or agent,
                                         "furnizor": R.familie(agent) if agent in R.cfg["agenti"] else None,
                                         "plata": c.get("plata", "abonament")}})
@@ -446,7 +463,7 @@ def text_responsabilitate(r):
          "| fișier | sha256 | produs de | model | furnizor | plată | cerințe |", "|---|---|---|---|---|---|---|"]
     for x in r["livrabile"]:
         p = x["produs_de"]
-        L.append(f"| {x['fisier']} | `{x['sha256'][:16]}` | {p['agent']} | {p['model']} | {p['furnizor']} | "
+        L.append(f"| {x['fisier']}{' (aprobat înainte de audit)' if x.get('vechi') else ''} | `{x['sha256'][:16]}` | {p['agent']} | {p['model']} | {p['furnizor']} | "
                  f"{p['plata']} | {', '.join(x['cerinte']) or '(nedeclarate)'} |")
     L += ["", "### Dovezi"]
     for x in r["livrabile"]:

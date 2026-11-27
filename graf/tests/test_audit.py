@@ -231,3 +231,109 @@ def test_semnatura_nu_scrie_in_jurnal_si_apare_in_audit(m):
     assert f.read_bytes() == inainte                     # lanțul de hash-uri rămâne al rulării
     assert m.cli("audit", m.gfile) == 0
     assert [x for x in audit_json(m)["cronologie"] if x["ev"] == "semnatura" and x["cine"] == "Dan (proprietar)"]
+
+
+# ---------- revizia a doua a PR #45 ----------
+def _jurnal_vechi(m):
+    """Jurnalul rulării, rescris ca de o versiune fără audit (fără `poarta`, `critic_0`, hash-uri), cu lanțul refăcut."""
+    import graf
+    f = m.gd / "log" / "evenimente.jsonl"
+    ev = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()]
+    for e in ev:
+        e.pop("rutare", None)
+        e.pop("iesiri", None)
+        if e["ev"] == "pornire":
+            e.pop("audit", None)
+    randuri, prev = [], graf.ZERO
+    for e in [e for e in ev if e["ev"] not in ("poarta", "critic_0")]:
+        e["prev"] = prev
+        randuri.append(json.dumps(e, ensure_ascii=False))
+        prev = graf.hash_rand(randuri[-1])
+    f.write_text("".join(r + "\n" for r in randuri), encoding="utf-8")
+    st = m.stare()
+    st.pop("jurnal", None)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+
+
+def test_livrabilele_unui_nod_aprobat_dinainte_de_audit_intra_in_responsabilitate_ca_vechi(m):
+    m.scrie([A])
+    assert m.run() == 0
+    _jurnal_vechi(m)
+    assert m.cli("responsabilitate", m.gfile) == 1
+    liv = {x["fisier"]: x for x in resp_json(m)["livrabile"]}
+    assert "a.txt" in liv and liv["a.txt"]["vechi"]                     # înainte: lipsea, semnătura nu-l acoperea
+    assert m.cli("semneaza", m.gfile, "Dan") == 0
+    s = json.loads((m.gd / "semnaturi.json").read_text(encoding="utf-8"))[-1]
+    assert s["hashuri"] == {"a.txt": sha(m.dir / "a.txt")}
+
+
+def test_semnatura_e_refuzata_in_timpul_unui_resume(m):
+    m.scrie([A])
+    assert m.run() == 0
+    coduri = []
+    m.fals.dupa_prompt = lambda ctx: ctx.nod == "b" and ctx.fel == "builder" and coduri.append(m.cli("semneaza", m.gfile, "Dan"))
+    m.scrie([A, {"id": "b", "tip": "mecanic", "brief": "scrie b.txt", "iesiri": ["b.txt"], "depinde_de": ["a"],
+                 "verificare": "test -f b.txt"}])
+    assert m.run("resume") == 0
+    assert coduri and coduri[0] != 0                                      # înainte: `final` vechi lăsa semnătura să treacă
+
+
+def test_auditul_unui_jurnal_mare_e_liniar(m):
+    import time
+    m.scrie([A])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    with open(f, "a", encoding="utf-8") as x:
+        for k in range(6000):
+            x.write(json.dumps({"t": "2026-11-27T10:00:00", "nod": f"n{k}", "ev": "start", "agent": "slab", "prev": "0"}) + "\n")
+    import graf
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    t0 = time.perf_counter()
+    importlib.import_module("audit").construieste(R)
+    assert time.perf_counter() - t0 < 2.0
+
+
+def test_o_exceptie_in_auditor_nu_opreste_rularea_fara_retro(m, monkeypatch):
+    def cade(R):
+        raise RuntimeError("auditorul a căzut")
+    monkeypatch.setattr(importlib.import_module("audit"), "ruleaza_auditorul", cade)
+    m.scrie([A], auditor=True)
+    assert m.run() == 2
+    assert (m.gd / "retro.md").exists() and m.ev("audit_eroare")
+
+
+def test_fara_anomalii_scris_cu_diacritice_nu_e_anomalie(m):
+    m.fals.audit = ["**FĂRĂ_ANOMALII**\n"]
+    m.scrie([A], auditor=True)
+    assert m.run() == 0
+    assert m.ev("auditor", anomalii=False)
+
+
+def test_deciziile_de_verificare_noi_apar_in_cronologie(m):
+    m.scrie([A])
+    assert m.run() == 0
+    m.R.log("a", "mutanti_sariti", motiv="test")
+    a = importlib.import_module("audit").construieste(m.R)
+    assert [x for x in a["cronologie"] if x["ev"] == "mutanti_sariti"]
+
+
+def test_criticul_aprobat_trebuie_sa_fie_al_iteratiei_aprobate(m):
+    import graf
+    m.scrie([{**A, "critic": 1}])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    ev = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()]
+    for e in ev:
+        if e["ev"] == "aprobat" and e["nod"] == "a":
+            e["iter"] = 2                                 # aprobarea pretinde altă iterație decât verdictul
+    randuri, prev = [], graf.ZERO
+    for e in ev:
+        e["prev"] = prev
+        randuri.append(json.dumps(e, ensure_ascii=False))
+        prev = graf.hash_rand(randuri[-1])
+    f.write_text("".join(r + "\n" for r in randuri), encoding="utf-8")
+    st = m.stare()
+    st.pop("jurnal", None)
+    (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    a = importlib.import_module("audit").construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert any("iterația aprobată" in p for p in a["probleme"])
