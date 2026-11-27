@@ -94,8 +94,10 @@ class HerdrFals:
         self.taburi = {}      # tab_id -> {"label", "pane", "deschis"}
         self.panouri = {}     # pane_id -> {"agent", "text", "tab", "pornit"}
         self.prompturi = []   # (agent, fel, nod, numele briefului)
-        self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
-        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT
+        self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT;
+                              # cheia "<nod>.critic<k>" dă răspunsurile unui singur loc de critic (critici paraleli)
+        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT;
+                              # None = agentul termină fără să scrie răspunsul
         self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
         self.meta = []        # deciziile Meta-Agentului (dict sau text YAML); apoi „continua”
@@ -288,7 +290,9 @@ class HerdrFals:
             else:
                 # prima cale absolută dintre backtick-uri care trece prin raspunsuri/ sau meta/ (poate avea spații)
                 rasp = Path(re.search(r"`((?:[A-Za-z]:)?/[^`\n]*/(?:raspunsuri|meta)/[^`\n]+)`", brief)[1])
-                rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
+                text = self._raspuns(fel, nod, ctx)
+                if text is not None:
+                    rasp.write_text(text, encoding=self.codare)
             gata.write_text(semn + "\n", encoding=self.codare)
             p["text"] += f"\n{semn} {nod}\n"
 
@@ -300,6 +304,10 @@ class HerdrFals:
     def _raspuns(self, fel, nod, ctx):
         if fel == "critic_plan" and ctx.nr in self.plan:
             return self.plan[ctx.nr]
+        loc = re.search(r"\.(critic\d+)\.", ctx.brief_path.name)
+        if fel == "critic" and loc and f"{nod}.{loc[1]}" in self.critici:
+            lista = self.critici[f"{nod}.{loc[1]}"]
+            return lista.pop(0) if lista else "APROBAT\n"
         if fel in ("critic", "critic_plan"):
             lista = self.critici.get(nod, [])
             return lista.pop(0) if lista else "APROBAT\n"

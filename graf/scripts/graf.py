@@ -681,21 +681,28 @@ def text_istoric_builder(istoric):
 # Pe rulările reale (25 de jurnale, 27.11.2026), `verificare_picata` apare de 4 ori, iar critic_modificari de 64 de
 # ori: bucla care consumă builderi e la critic. Robot_FiveBar, nodul `cad`: același critic a cerut de 3 ori la rând
 # același lucru, cu testele verzi, trei builderi au fost escaladați, apoi Meta a găsit lucrarea corectă pe fond.
-# Pragul vine din aceleași jurnale: perechile repetate au 0,59–0,62, cele cu obiecții diferite cel mult 0,31.
-PRAG_OBIECTIE = 0.45
+# Pragul vine din aceleași jurnale: perechile repetate au 0,50–0,60, cele cu obiecții diferite cel mult 0,31; pragul
+# stă la mijloc, pentru că un fals pozitiv costă un apel de critic, iar un fals negativ un builder.
+PRAG_OBIECTIE = 0.40
 MIN_ANCORE = 3
 
 
+RAND_DA = re.compile(r"\s*(?:[-*|]|\d+\.)?\s*[*_`|]*\s*R\d+(?:\.\d+)*[*_`]*\s*[:—–|-]?\s*[*_`|]*\s*DA\b", re.I)
+
+
 def ancore_obiectie(text):
-    """Ancorele unei respingeri de critic: ce e între backtick-uri și căile sau fișierele numite, în litere mici, după
-    prima linie (verdictul). Rândurile `R2.1 DA — …` din lista de verificare nu intră: aceeași listă, cu aceleași
-    dovezi, apare la fiecare iterație și ar face două obiecții diferite să pară una."""
-    rand = [x for x in str(text).splitlines()[1:]
-            if not re.match(r"\s*[-*]?\s*\**R\d+(?:\.\d+)*\**\s*[:—–-]?\s*\**DA\b", x)]
-    t = "\n".join(rand)
-    a = {x.strip().lower() for x in re.findall(r"`([^`\n]{3,160})`", t)}
+    """Ancorele unei respingeri de critic: spanurile dintre backtick-uri (3–160 de caractere) și căile sau fișierele
+    numite în restul textului, în litere mici, fără cuvântul verdictului (restul primului rând contează). Rândurile
+    `R2.1 DA — …` din lista de verificare (și ca tabel, cu id între backtick-uri sau numerotate) nu intră: aceeași
+    listă, cu aceleași dovezi, apare la fiecare iterație și ar face două obiecții diferite să pară una. Spanurile se
+    iau întâi toate, apoi se filtrează după lungime (un `D4` nu decalează perechile de backtick-uri de pe rând), iar
+    căile se caută doar în afara lor (`build/prev/p01.png` nu mai dă și `prev/p01.png`)."""
+    corp = re.sub(r"^[^\w`]*(?:MODIFICARI|APROBAT)\b[^\w`\n]*", "", str(text).lstrip(), count=1, flags=re.I)
+    t = "\n".join(x for x in corp.splitlines() if not RAND_DA.match(x))
+    a = {x.strip().lower() for x in re.findall(r"`([^`\n]+)`", t) if 3 <= len(x.strip()) <= 160}
+    afara = re.sub(r"`[^`\n]+`", " ", t)
     a |= {x.lower().rstrip(".,;:)") for x in re.findall(
-        r"(?<![\w`])(?:[\w.-]+/)+[\w.-]+|\b[\w-]+\.[a-z][a-z0-9]{0,4}\b(?=[\s,;:)`]|$)", t)}
+        r"(?<![\w/.`-])(?:[\w.-]+/)+[\w.-]+|(?<![\w/.-])[\w-]+\.[a-z][a-z0-9]{0,4}\b(?=[\s,;:).`]|$)", afara, re.I)}
     return {x for x in a if len(x) > 2 and not re.fullmatch(r"[\d.,:–-]+", x)}
 
 
@@ -2345,7 +2352,7 @@ class Rulare:
         niciuna: criticul e doar alt agent (alt model) decât builderul, de regulă Opus după Sonnet."""
         return set() if (self.cfg.get("politica") or {}).get("critic_alt_model") else set(familii)
 
-    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None):
+    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None, respinsi=()):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
         numele fișierelor. Întoarce (aprobat, feedback), cu secțiunile de feedback în ordinea criticilor.
@@ -2355,7 +2362,8 @@ class Rulare:
         Dacă un critic ridică o excepție, ceilalți își duc verdictul la capăt (nu rămân agenți în gol), apoi
         excepția primului critic căzut (în ordinea criticilor) e ridicată mai departe: `nod_sigur` vede un eșec,
         niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”.
-        `obiectii`: memoria gărzii de obiecție repetată, ținută de `nod` (vezi `obiectie_repetata`)."""
+        `obiectii`: memoria gărzii de obiecție repetată, ținută de `nod` (vezi `obiectie_repetata`); `respinsi`:
+        builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
@@ -2418,25 +2426,31 @@ class Rulare:
                 f.join()
             if erori:
                 raise erori[min(erori)]
+        if any(x is None for x in rez.values()):  # respinge oricum: nicio altă opinie cerută degeaba
+            return False, "## Niciun critic disponibil\nNodul trece la Claude."
         obs = []
         for k in sorted(rez):
-            if rez[k] is None:
-                return False, "## Niciun critic disponibil\nNodul trece la Claude."
             agent, persp, ok, r = rez[k]
             if obiectii is not None:
                 ok, r = self.obiectie_repetata(nid, n, builder, it, nr, k, rez[k], out, istoric, obiectii,
-                                               {x[0] for x in rez.values() if x})
+                                               {*respinsi, *(x[0] for x in rez.values())})
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
 
-    def obiectie_repetata(self, nid, n, builder, it, nr, k, rezultat, out, istoric, obiectii, critici_runda):
-        """Garda de obiecție repetată, pe locul `k` de critic. `obiectii[k]` = (agentul, ancorele, confirmată) ultimei
-        respingeri de pe acel loc, doar în memorie, golit de `nod` la orice alt deznodământ al iterației. Când același
-        agent respinge a doua oară la rând cu ancore asemănătoare (`asemanare_obiectii` ≥ PRAG_OBIECTIE), verificarea
-        automată trecând de fiecare dată (criticii rulează doar după ea), cauza e mai probabil criticul decât builderul:
-        un alt critic judecă obiecția, în loc să mai fie escaladat un builder. Dacă aprobă, locul `k` contează aprobat;
-        dacă respinge, obiecția e confirmată, ajunge la builder cu ambele texte și nu mai cere altă opinie.
+    def obiectie_repetata(self, nid, n, builder, it, nr, k, rezultat, out, istoric, obiectii, ocupati):
+        """Garda de obiecție repetată, pe locul `k` de critic. `obiectii[k]` = (agentul, ancorele, textul, încheiată)
+        ultimei respingeri de pe acel loc, doar în memorie, golit la orice alt deznodământ al iterației. Când același
+        agent respinge a doua oară la rând cu ancore asemănătoare (`asemanare_obiectii` ≥ PRAG_OBIECTIE), cu
+        verificarea automată trecută (`nod` dă garda doar nodurilor cu `verificare` reală), cauza e mai probabil
+        criticul decât builderul: un alt critic judecă obiecția, în loc să mai fie escaladat un builder. Judecătorul
+        (niciun builder respins al nodului, niciun critic al rundei: `ocupati`) vede ambele respingeri, pentru că
+        aceleași fișiere pot purta o problemă nouă, lucrează pe lista lui de verificare și spune pe al doilea rând
+        dacă obiecția e întemeiată:
+        - `APROBAT`: locul `k` contează aprobat; dacă același critic o repetă, se cere din nou altă opinie;
+        - `MODIFICARI` cu obiecția neîntemeiată: builderul primește doar ce a găsit judecătorul;
+        - `MODIFICARI` altfel: obiecția e confirmată, ajunge la builder cu ambele texte și nu mai cere altă opinie
+          („încheiată”), ca și când nu e alt critic disponibil sau judecătorul nu scrie răspunsul.
         Două critici diferite care spun același lucru nu declanșează garda: acolo obiecția e deja confirmată.
         Întoarce (aprobat, răspunsul de dat builderului) pentru locul `k`."""
         agent, persp, ok, r = rezultat
@@ -2445,50 +2459,62 @@ class Rulare:
             return ok, r
         anc, ant = ancore_obiectie(r), obiectii.get(k)
         sim = asemanare_obiectii(anc, ant[1]) if ant and ant[0] == agent else 0.0
-        if sim < PRAG_OBIECTIE or ant[2]:
-            obiectii[k] = (agent, anc, bool(ant and ant[2] and sim >= PRAG_OBIECTIE))
+        if sim < PRAG_OBIECTIE or ant[3]:
+            obiectii[k] = (agent, anc, r, bool(ant and ant[3] and sim >= PRAG_OBIECTIE))
             return ok, r
+        obiectii[k] = (agent, anc, r, True)  # până la verdict, aceeași obiecție nu mai cere altă opinie
         self.log(nid, "obiectie_repetata", iter=it, critic=agent, perspectiva=persp, similaritate=round(sim, 2),
                  motiv=f"același critic, a doua respingere la rând cu aceleași ancore (Jaccard {sim:.2f} ≥ "
                        f"{PRAG_OBIECTIE}), cu verificarea automată trecută")
         comune = ", ".join(f"`{x}`" for x in sorted(anc & ant[1])[:8])
+        fara_bloc = lambda x: "\n".join(l for l in curata(x).splitlines() if not l.strip().startswith("```"))[:3000]
         nota = (f"\n\n## A doua opinie, cerută de runner\nCriticul `{agent}` ({persp}) a respins de două ori la rând "
-                f"lucrarea nodului cu aceeași obiecție (ancore comune: {comune}), deși verificarea automată a trecut de "
-                "fiecare dată. Înainte să fie schimbat încă un builder, tu judeci independent dacă obiecția blochează "
-                "cu adevărat sarcina din brief.\n"
-                "- `APROBAT` dacă obiecția e în afara sarcinii, e de stil sau cere formalism peste ce cere sarcina, "
-                "ori dacă lucrarea a rezolvat-o deja; spune de ce, pe scurt, după prima linie.\n"
-                "- `MODIFICARI` dacă obiecția e întemeiată (o arăți cu o comandă rulată sau cu fișier:linie) sau dacă "
-                "găsești altceva care ar strica folosirea reală.\n\n"
-                f"Obiecția repetată:\n{curata(r)[:4000]}")
+                f"lucrarea nodului, cu ancore comune ({comune}), deși verificarea automată a trecut de fiecare dată. "
+                "Înainte să fie schimbat încă un builder, tu judeci independent respingerea de acum. Compar-o întâi "
+                "cu cea anterioară: dacă e o problemă nouă, pe aceleași fișiere, o judeci pe fondul ei, ca orice "
+                "critic; dacă e aceeași cerere, judecă dacă builderul a rezolvat-o sau dacă blochează cu adevărat "
+                "sarcina din brief.\n"
+                "- `MODIFICARI` dacă respingerea e întemeiată (o arăți cu o comandă rulată sau cu fișier:linie) sau "
+                "dacă găsești altceva care ar strica folosirea reală.\n"
+                "- `APROBAT` dacă cererea e în afara sarcinii, e de stil sau de formalism peste ce cere sarcina, ori "
+                "dacă lucrarea a rezolvat-o deja; spune de ce, pe scurt, după prima linie.\n"
+                "Pe al doilea rând al răspunsului scrie `OBIECȚIA: ÎNTEMEIATĂ` sau `OBIECȚIA: NEÎNTEMEIATĂ`, despre "
+                "respingerea de acum, oricare ar fi verdictul.\n\n"
+                f"### Respingerea anterioară\n{fara_bloc(ant[2])}\n\n### Respingerea de acum\n{fara_bloc(r)}")
         gc = self.semn(f"{nid}~opinie{k}.{nr}")
         rc = self.gd / "raspunsuri" / f"{nid}.opinie{k}.{nr}.md"
         bc = self.gd / "briefs" / f"{nid}.opinie{k}.{nr}.md"
         scrie_pentru_agenti(bc, self.sablon(
             "brief_critic.md", ID=nid, DIR=self.dir_lucru(nid), IZOLARE=self.text_izolare(nid, "critic"),
-            BUILDER=builder, LISTA=self.lista_verificare(f"{nid}.critic{k}"),
+            BUILDER=builder, LISTA=self.lista_verificare(f"{nid}.opinie{k}"),
             PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
             IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
             VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
             ISTORIC=self.text_istoric(istoric) + nota, ANALIZA=self.ref_analiza("critic"),
             REGULI=self.reguli("critic"), PE_WINDOWS=self.pe_windows(nid)))
         rc.unlink(missing_ok=True)
-        cs = self.executa(f"{nid}~opinie{k}", n, "critic", bc, gc, exclude={builder, *critici_runda},
+        cs = self.executa(f"{nid}~opinie{k}", n, "critic", bc, gc, exclude={builder, *ocupati},
                           fara_familii=self.familii_critic({self.familie(builder)}), produs=[rc])
         if not cs:
             self.log(nid, "a_doua_opinie", iter=it, critic=None, contra=agent, verdict="indisponibil",
                      motiv="niciun alt critic disponibil: obiecția rămâne, bucla merge ca înainte")
-            obiectii[k] = (agent, anc, False)
             return ok, r
         self.elibereaza(cs[2])
-        r2 = citeste_text(rc) if rc.exists() else "MODIFICARI\n- a doua opinie nu a scris răspunsul"
+        if not rc.exists():
+            self.log(nid, "a_doua_opinie", iter=it, critic=cs[0], contra=agent, verdict="fara_raspuns",
+                     motiv="a doua opinie nu a scris răspunsul: obiecția rămâne, bucla merge ca înainte")
+            return ok, r
+        r2 = citeste_text(rc)
         ok2 = aprobat(r2)
-        self.log(nid, "a_doua_opinie", iter=it, critic=cs[0], contra=agent, verdict="aprobat" if ok2 else "modificari",
-                 motiv="obiecția repetată nu blochează sarcina" if ok2 else "obiecția repetată e confirmată")
-        if ok2:
-            obiectii.pop(k, None)
-            return True, r
-        obiectii[k] = (agent, anc, True)  # confirmată: aceeași obiecție nu mai cere altă opinie
+        neintemeiata = bool(re.search(r"OBIEC[ȚŢT]IA\W*NE\s*[ÎI]NTEMEIAT", r2, re.I))
+        verdict = "aprobat" if ok2 else ("alta_problema" if neintemeiata else "modificari")
+        self.log(nid, "a_doua_opinie", iter=it, critic=cs[0], contra=agent, verdict=verdict, motiv={
+            "aprobat": "obiecția repetată nu blochează sarcina",
+            "alta_problema": "obiecția repetată nu blochează sarcina, dar a doua opinie a găsit altă problemă",
+            "modificari": "obiecția repetată e confirmată"}[verdict])
+        if ok2 or neintemeiata:
+            obiectii[k] = (agent, anc, r, False)  # anulată: dacă același critic o repetă, altă opinie din nou
+            return ok2, "" if ok2 else f"A doua opinie ({cs[0]}) a găsit obiecția neîntemeiată, dar cere:\n{r2}"
         return False, f"{r}\n\n### A doua opinie ({cs[0]}) confirmă\n{r2}"
 
     # ---------- Loops: escaladare de calitate ----------
@@ -3054,7 +3080,10 @@ class Rulare:
                                        f"{', '.join(afara)} — judecă dacă nodul a scris unde nu trebuia."))
                 if pe_gol:  # `verifica` rescrie `out` la fiecare iterație: nota se pune din nou
                     out += ("\n\n" if out else "") + NOTA_PE_GOL
-                ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr, obiectii)
+                # garda pornește de la „verificarea a trecut”: fără verificare sau cu una care trece și pe gol, criticul
+                # e singura poartă, iar obiecția lui repetată nu primește altă opinie (revizia PR #51)
+                ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr,
+                                       obiectii if n.get("verificare") and not pe_gol else None, respinsi)
                 if not ok:
                     fel = "critic"
                     self.stat(ses[0], tip, "respins_de_critic")
