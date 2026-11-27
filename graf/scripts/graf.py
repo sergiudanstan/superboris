@@ -20,6 +20,8 @@
   graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
   graf.py bench run [--sarcina X] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
+  graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
+  graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în stare și în note_rulari.jsonl)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -860,9 +862,10 @@ class Rulare:
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
-        # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice”: o doză mică pe rulare, restul
-        # așteaptă în _graf/reguli_propuse.md (degradarea recursivă la date sintetice, Knowledge-Based Systems 2026)
-        self.max_reguli_meta = r.get("max_reguli_meta", 2)
+        # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice” (degradarea recursivă la date
+        # sintetice, Knowledge-Based Systems 2026) și nu își schimbă singur regulile de bază (cerut de utilizator,
+        # 27.11.2026): implicit 0, deci toate așteaptă în _graf/reguli_propuse.md până la `graf.py reguli_propuse`
+        self.max_reguli_meta = r.get("max_reguli_meta", 0)
         self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
         self.meta_lock = threading.Lock()
         self.max_taburi = r.get("max_taburi", 6)
@@ -907,7 +910,10 @@ class Rulare:
             # anterioară nu poate încheia o sarcină a pornirii curente
             self.stare["porniri"] = self.stare.get("porniri", 0) + 1
             for s in self.stare["noduri"].values():
-                if s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
+                if s["status"] == "coordonare" and s.get("aprobat_in_asteptare"):
+                    a = s.pop("aprobat_in_asteptare")  # aprobat, oprit în pasul Meta: rămâne aprobat
+                    s.update(status="aprobat", final=a.get("final"), agent_final=a.get("agent"))
+                elif s["status"] in ("ruleaza", "blocat", "esuat", "coordonare"):
                     s.update(status="asteapta", iter=0)
             # copiile izolate ale unei porniri anterioare (noduri eșuate, proces oprit): nodurile lor se reiau de la zero
             shutil.rmtree(self.gd / "wt", ignore_errors=True)
@@ -2508,13 +2514,19 @@ class Rulare:
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             if self.mod_meta == "mereu" and jos:
                 s["status"] = "coordonare"  # nodurile din aval așteaptă verdictul Meta-Agentului
+                # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
+                # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
+                s["aprobat_in_asteptare"] = {"agent": ses[0], "final": acum()}
+                self.salveaza()
                 self.meta("nod_aprobat", nid, f"Nodul `{nid}` a fost aprobat (agent {ses[0]}, iterația {it}). "
                                               f"Urmează nodurile: {', '.join(jos)}.")
                 if s["status"] == "asteapta":
                     # Meta a reluat chiar acest nod: nu-l marca aprobat, altfel nodurile din aval
                     # pornesc pe o ieșire veche (bug observat 22.11, fanuc-ur-cell: film → integrare)
+                    s.pop("aprobat_in_asteptare", None)  # nici la un `resume` de după un eșec
                     self.salveaza()
                     return
+            s.pop("aprobat_in_asteptare", None)
             s.update(status="aprobat", final=acum(), agent_final=ses[0])
             self.salveaza()
             return
@@ -2785,8 +2797,13 @@ class Rulare:
             with self.lock:
                 scrise = self.stare.setdefault("reguli_meta", [])
                 if len(scrise) >= self.max_reguli_meta:
-                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul
-                    with open(self.gd / "reguli_propuse.md", "a", encoding="utf-8") as f:
+                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se
+                    # numără pe toată rularea, și după `resume` (contorul stă în stare.json).
+                    fp = self.gd / "reguli_propuse.md"
+                    if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
+                        self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
+                        return
+                    with open(fp, "a", encoding="utf-8") as f:
                         f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
                     self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
@@ -3024,8 +3041,9 @@ class Rulare:
             L += ["\n## Reguli scrise de Meta-Agent (sursă: rularea, nu o corectură a utilizatorului)"]
             L += [f"- scrisă în reguli_{x['rol']}.md: {x['regula'][:160]}" for x in scrise]
             if amanate:
-                L += [f"- {len(amanate)} amânate peste doza de {self.max_reguli_meta} pe rulare, în "
-                      f"`{cale(self.gd / 'reguli_propuse.md')}`: Claude le citește și le adaugă doar pe cele confirmate"]
+                L += [f"- {len(amanate)} propuse (doza de reguli scrise direct: {self.max_reguli_meta} pe rulare), în "
+                      f"`{cale(self.gd / 'reguli_propuse.md')}`: se acceptă sau se resping una câte una cu "
+                      f"`graf.py reguli_propuse {cale(self.gfile)} --accepta N --respinge M`"]
         L += ["\n## Predări (tokeni epuizați, blocaje, critici prea lenți)"] + ([
             f"- {p['t']} `{p['nod']}`: {p['de_la']} ({p['motiv']})" for p in self.stare["predari"]] or ["- niciuna"])
         L += ["\n## Escaladări de calitate"] + ([f"- {e['t']} `{e['nod']}`: de la {e['de_la']}" for e in ev
@@ -3041,6 +3059,10 @@ class Rulare:
             L += ["\n## Reguli învățate de consolidat"] + randuri + [
                 "\nContopește-le pe cele înrudite și scoate ce nu se mai reproduce (procedura: comanda `/curata-reguli` "
                 "din repo; fiecare cerință veche se regăsește în cele noi sau e scoasă cu motiv)."]
+        L += ["\n## Nota ta",
+              "Cât de bun a fost rezultatul, de la 1 la 5, și o frază despre ce a mers sau nu: "
+              f"`graf.py nota {cale(self.gfile)} <1-5> \"<fraza>\"`. Notele se păstrează pe versiune "
+              "(`note_rulari.jsonl`) și intră în evaluarea lui superboris."]
         (self.gd / "retro.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
     def text_propus(self):
@@ -3151,6 +3173,78 @@ def raport_reguli(folder=None):
     return L, de_facut
 
 
+PROPUSA = re.compile(r"^- \[(\w+)\] (.+?)(?: _\((meta[^)]*)\)_)?\s*$")
+
+
+def versiune_superboris():
+    """Versiunea din manifestul modului superboris al acestui repo (pentru note și evaluare)."""
+    try:
+        f = Path(__file__).resolve().parent.parent.parent / "superboris" / ".claude-plugin" / "plugin.json"
+        return json.loads(f.read_text(encoding="utf-8")).get("version", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def reguli_propuse(gfile, accepta=(), respinge=()):
+    """Regulile propuse de Meta-Agent într-o rulare: fără numere doar le listează; cu numere (de la 1) le mută pe
+    cele acceptate în reguli_<rol>.md (cu „aprobată <data>”) și le scoate pe cele respinse. Un număr inexistent nu
+    schimbă nimic (exit 2). Fiecare decizie rămâne în reguli_propuse.jsonl, lângă fișier."""
+    gd = Path(gfile).resolve().parent
+    f = gd / "reguli_propuse.md"
+    linii = [l for l in (citeste_text(f).splitlines() if f.exists() else []) if l.strip()]
+    propuse = [PROPUSA.match(l) for l in linii]
+    if not accepta and not respinge:
+        if not linii:
+            print("nicio regulă propusă")
+        for i, (l, mt) in enumerate(zip(linii, propuse), 1):
+            print(f"{i}. [{mt[1]}] {mt[2]}" if mt else f"{i}. (format necunoscut) {l}")
+        return 0
+    alese = list(accepta) + list(respinge)
+    if any(not (1 <= i <= len(linii)) or not propuse[i - 1] for i in alese) or len(set(alese)) != len(alese):
+        print(f"numere valide: 1–{len(linii)}, fiecare o singură dată; nu s-a schimbat nimic", file=sys.stderr)
+        return 2
+    zi = acum()[:10]
+    with _LACAT_REGULI:
+        for i in alese:
+            mt = propuse[i - 1]
+            rol, regula, sursa = mt[1], mt[2], mt[3] or "meta"
+            if rol not in ("builder", "critic", "planner", "analist"):
+                print(f"rol necunoscut: {rol}", file=sys.stderr)
+                return 2
+            decizie = "acceptata" if i in accepta else "respinsa"
+            if decizie == "acceptata":
+                with open(SKILL / "templates" / f"reguli_{rol}.md", "a", encoding="utf-8") as g:
+                    g.write(f"- {regula} _({sursa}; aprobată {zi})_\n")
+            with open(gd / "reguli_propuse.jsonl", "a", encoding="utf-8") as g:
+                g.write(json.dumps({"t": acum(), "decizie": decizie, "rol": rol, "regula": regula},
+                                   ensure_ascii=False) + "\n")
+        f.write_text("".join(l + "\n" for i, l in enumerate(linii, 1) if i not in alese), encoding="utf-8")
+    print(f"acceptate {len(accepta)}, respinse {len(respinge)}")
+    return 0
+
+
+def nota_rulare(gfile, nota, fraza=""):
+    """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în stare.json, în note_rulari.jsonl (lângă
+    stare_agenti.json, cu versiunea superboris) și, ca fapt, în registrul invatare când acesta există."""
+    if not re.fullmatch(r"[1-5]", str(nota).strip()):
+        print("nota e un întreg de la 1 la 5", file=sys.stderr)
+        return 2
+    nota = int(nota)
+    gd = Path(gfile).resolve().parent
+    fs = gd / "stare.json"
+    st = json.loads(citeste_text(fs)) if fs.exists() else {}
+    rul = (yaml.safe_load(citeste_text(Path(gfile))) or {}).get("rulare") or {}
+    nume = rul.get("nume", gd.parent.name)
+    intrare = {"t": acum(), "rulare": nume, "dir": str(gd.parent), "versiune": versiune_superboris(),
+               "nota": nota, "fraza": str(fraza)[:500]}
+    st["nota"] = intrare
+    fs.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    with open(SKILL / "note_rulari.jsonl", "a", encoding="utf-8") as g:
+        g.write(json.dumps(intrare, ensure_ascii=False) + "\n")
+    print(f"nota {nota} păstrată pentru {nume} (superboris {intrare['versiune'] or '?'})")
+    return 0
+
+
 def main(a):
     if not a:
         sys.exit(__doc__)
@@ -3195,6 +3289,17 @@ def main(a):
             sys.exit("INVALID:\n" + "\n".join(f"- {x}" for x in probleme))
         print(f"OK: raport de analiză valid ({fel})")
         sys.exit(0)
+    if cmd == "reguli_propuse" and len(a) >= 2:
+        nr = {"--accepta": [], "--respinge": []}
+        rest = a[2:]
+        while rest:
+            if rest[0] not in nr or len(rest) < 2 or not rest[1].isdigit():
+                sys.exit(__doc__)
+            nr[rest[0]].append(int(rest[1]))
+            rest = rest[2:]
+        sys.exit(reguli_propuse(a[1], nr["--accepta"], nr["--respinge"]))
+    if cmd == "nota" and len(a) in (3, 4):
+        sys.exit(nota_rulare(a[1], a[2], a[3] if len(a) == 4 else ""))
     if cmd == "reguli":
         if len(a) != 1:
             sys.exit(__doc__)
