@@ -20,6 +20,14 @@ are reserved for the parallel branches `noduri-izolate` and `banca-evaluare`.
 - `graf.py nota <graf.yaml> <1-5> ["<sentence>"]`: the user's rating of a run, kept in `stare.json` and, per superboris
   version, in `graf/note_rulari.jsonl` (not committed); the retro ends by asking for it.
 
+### Fixed (review of the unified PR #38)
+- Isolation is prudent: a parallel node stays in the run folder, logged as `izolare_sarita` with the reason, when the
+  folder has `.git`, `node_modules`, `.venv` or `venv`, when its check or brief uses the run folder's absolute path,
+  when `_graf` is the run folder itself, or when the folder is over 200 MB. Before, `izolare: auto` broke graphs that
+  passed on main (absolute paths failed every iteration; git in the copy worked on the real repo; dependencies were
+  missing). Symlinks stay symlinks in the copy; a partial copy left by a failed rename no longer stops the node.
+- `graf.py reguli_propuse` checks every role before writing anything.
+
 ### Fixed
 - A node approved and then stopped during the Meta step is no longer re-run on `resume` (seen live in
   `patrulater_html`: the approved test node was rebuilt from scratch); the approval is on disk before the Meta step.

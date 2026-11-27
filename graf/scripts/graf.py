@@ -2247,8 +2247,46 @@ class Rulare:
                     or any(_acopera_tot(norm(x, self.dir)) for c in ("intrari", "iesiri") for x in lista(n.get(c))):
                 return False
             ordonati = self.stramosi(nid) | {j for j in self.noduri if nid in self.stramosi(j)}
-            return any(j != nid and j not in ordonati and self.stare["noduri"].get(j, {}).get("status") in PENDING
-                       for j in self.noduri)
+            paralel = any(j != nid and j not in ordonati and self.stare["noduri"].get(j, {}).get("status") in PENDING
+                          for j in self.noduri)
+        if not paralel:
+            return False
+        motiv = self.fara_izolare(nid)
+        if motiv:
+            self.log(nid, "izolare_sarita", motiv=motiv)
+            return False
+        return True
+
+    MAX_COPIE = 200 * 1024 * 1024  # octeți: peste atât, folderul rulării nu se mai copiază pe fiecare nod paralel
+
+    def fara_izolare(self, nid):
+        """De ce nodul paralel rămâne totuși în folderul rulării (izolare prudentă, revizia PR #38): cazurile în care o
+        copie ar strica un graf care merge în folderul comun. Fără motiv: None."""
+        if self.gd == self.dir:
+            return "_graf e chiar folderul rulării: copia l-ar cuprinde"
+        for f in (".git", "node_modules", ".venv", "venv"):
+            if (self.dir / f).exists():
+                return f"folderul rulării are {f}: în copie git ar lucra pe repo-ul real, iar dependențele ar lipsi"
+        n = self.noduri[nid]
+        text = f"{n.get('verificare') or ''}\n{n.get('brief') or ''}"
+        for forma in {cale(self.dir), str(self.dir)}:
+            if forma.lower() in text.lower():
+                return "verificarea sau brieful folosesc calea absolută a folderului rulării, nu căi relative"
+        if not hasattr(self, "_marime_dir"):
+            total = 0
+            for r, foldere, nume in os.walk(self.dir):
+                foldere[:] = [x for x in foldere if x not in self.FARA_RAPORT and Path(r, x) != self.gd]
+                for x in nume:
+                    try:
+                        total += Path(r, x).lstat().st_size
+                    except OSError:
+                        pass
+                if total > self.MAX_COPIE:
+                    break
+            self._marime_dir = total
+        if self._marime_dir > self.MAX_COPIE:
+            return f"folderul rulării e prea mare pentru o copie pe nod (peste {self.MAX_COPIE // (1024 * 1024)} MB)"
+        return None
 
     def fisiere_iesiri(self, radacina, iesiri):
         """Fișierele de sub `radacina` potrivite de `iesiri` (relative, cu `/`), fără `_graf` și folderele de unelte."""
@@ -2275,7 +2313,9 @@ class Rulare:
             except OSError:  # un fișier ținut deschis (Windows): încercarea veche se pierde, copia nouă nu
                 shutil.rmtree(w, ignore_errors=True)
         sari = lambda d, nume: [x for x in nume if x in self.FARA_RAPORT or Path(d, x) == self.gd]
-        shutil.copytree(self.dir, w, ignore=sari, ignore_dangling_symlinks=True)
+        # legăturile simbolice rămân legături (un set de date mare din afară nu se copiază), iar o copie rămasă
+        # parțial după un rename eșuat nu oprește nodul
+        shutil.copytree(self.dir, w, ignore=sari, symlinks=True, dirs_exist_ok=True)
         initiale = self.fisiere_iesiri(w, iesiri)
         if vechi.is_dir():
             for rel in self.fisiere_iesiri(vechi, iesiri):
@@ -3203,14 +3243,15 @@ def reguli_propuse(gfile, accepta=(), respinge=()):
     if any(not (1 <= i <= len(linii)) or not propuse[i - 1] for i in alese) or len(set(alese)) != len(alese):
         print(f"numere valide: 1–{len(linii)}, fiecare o singură dată; nu s-a schimbat nimic", file=sys.stderr)
         return 2
+    necunoscute = [propuse[i - 1][1] for i in alese if propuse[i - 1][1] not in ("builder", "critic", "planner", "analist")]
+    if necunoscute:  # validate toate înainte de orice scriere: altfel o parte s-ar scrie, iar propunerile ar rămâne
+        print(f"rol necunoscut: {', '.join(necunoscute)}; nu s-a schimbat nimic", file=sys.stderr)
+        return 2
     zi = acum()[:10]
     with _LACAT_REGULI:
         for i in alese:
             mt = propuse[i - 1]
             rol, regula, sursa = mt[1], mt[2], mt[3] or "meta"
-            if rol not in ("builder", "critic", "planner", "analist"):
-                print(f"rol necunoscut: {rol}", file=sys.stderr)
-                return 2
             decizie = "acceptata" if i in accepta else "respinsa"
             if decizie == "acceptata":
                 with open(SKILL / "templates" / f"reguli_{rol}.md", "a", encoding="utf-8") as g:
