@@ -110,24 +110,35 @@ def rot (c : List Char) : List Char := c.drop 4 ++ c.take 4
 /-- `"".join(str(int(x, 36)) for x in c[4:] + c[:4])`, ca listă de cifre -/
 def cifreIban (c : List Char) : List Nat := (rot c).flatMap cifreCar
 
-/-- `iban_valid` (graf.py): `15 <= len(c) <= 34` și `int(n) % 97 == 1`. Python ar ridica ValueError pe caractere
-nealfanumerice; aici sunt respinse (nu se ajunge la ele: `DP_IBAN` nu le potrivește). -/
+/-- Cifrele de control (pozițiile 3-4): `int(c[2:4])`. -/
+def cdIban (c : List Char) : Nat := 10 * ((c.getD 2 ' ').toNat - 48) + ((c.getD 3 ' ').toNat - 48)
+
+/-- `iban_valid` (graf.py, după `c = c.upper()`): `15 <= len(c) <= 34`, `c[2:4]` cifre cu `2 <= int(c[2:4]) <= 98`
+(ISO 13616) și `int(n) % 97 == 1`. Python ar ridica ValueError pe caractere nealfanumerice; aici sunt respinse (nu se
+ajunge la ele: `DP_IBAN` nu le potrivește). `valCar` primește litere mici ca mari, ca `int(x, 36)`. -/
 def ibanValidL (c : List Char) : Bool :=
-  decide (15 ≤ c.length) && decide (c.length ≤ 34) && c.all alnum && num (cifreIban c) % 97 == 1
+  decide (15 ≤ c.length) && decide (c.length ≤ 34) && c.all alnum
+    && (c.getD 2 ' ').isDigit && (c.getD 3 ' ').isDigit && decide (2 ≤ cdIban c ∧ cdIban c ≤ 98)
+    && num (cifreIban c) % 97 == 1
 
 def ibanValid (s : String) : Bool := ibanValidL s.toList
 
-/-- Specificația: lungime, caractere, restul. -/
+/-- Cifrele de control sunt două cifre între 02 și 98. -/
+def ControlIban (c : List Char) : Prop :=
+  (c.getD 2 ' ').isDigit = true ∧ (c.getD 3 ' ').isDigit = true ∧ 2 ≤ cdIban c ∧ cdIban c ≤ 98
+
+/-- Specificația: lungime, caractere, cifre de control, restul. -/
 def IbanSpec (c : List Char) : Prop :=
-  15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ num (cifreIban c) % 97 = 1
+  15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c ∧ num (cifreIban c) % 97 = 1
 
 theorem ibanValid_iff (c : List Char) : ibanValidL c = true ↔ IbanSpec c := by
-  simp [ibanValidL, IbanSpec, List.all_eq_true, and_assoc]
+  simp [ibanValidL, IbanSpec, ControlIban, List.all_eq_true, and_assoc]
 
 /-- Variantă incrementală a aceleiași validări: dacă Python (sau oricine) calculează restul cifră cu cifră,
 verdictul e același. -/
 theorem ibanValid_incremental (c : List Char) :
-    ibanValidL c = true ↔ 15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ modInc (cifreIban c) = 1 := by
+    ibanValidL c = true ↔ 15 ≤ c.length ∧ c.length ≤ 34 ∧ (∀ x ∈ c, alnum x = true) ∧ ControlIban c
+      ∧ modInc (cifreIban c) = 1 := by
   rw [ibanValid_iff, IbanSpec, modInc_eq]
 
 /-! ### Greșeli de un caracter -/
@@ -324,8 +335,8 @@ theorem iban_substitutie (P Q : List Char) (x y : Char) (hx : x.isDigit = true) 
   refine Bool.eq_false_iff.mpr (fun hc => ?_)
   have h1 := (ibanValid_iff _).mp h
   have h2 := (ibanValid_iff _).mp hc
-  have a1 := h1.2.2.2
-  have a2 := h2.2.2.2
+  have a1 := h1.2.2.2.2
+  have a2 := h2.2.2.2.2
   rw [cifreIban_eq, hr] at a1 a2
   exact valMod_subst A B x y hx hy hne (a1.trans a2.symm)
 
@@ -336,8 +347,8 @@ theorem iban_transpozitie (P Q : List Char) (x y : Char) (hx : x.isDigit = true)
   refine Bool.eq_false_iff.mpr (fun hc => ?_)
   have h1 := (ibanValid_iff _).mp h
   have h2 := (ibanValid_iff _).mp hc
-  have a1 := h1.2.2.2
-  have a2 := h2.2.2.2
+  have a1 := h1.2.2.2.2
+  have a2 := h2.2.2.2.2
   rw [cifreIban_eq] at a1 a2
   by_cases hP : P.length = 3
   · rw [rot_transp_gr P Q hP] at a1 a2
@@ -353,6 +364,180 @@ theorem iban_transpozitie (P Q : List Char) (x y : Char) (hx : x.isDigit = true)
   · obtain ⟨A, B, hr⟩ := rot_transp_adj P Q hP
     rw [hr] at a1 a2
     exact valMod_transp A B x y hx hy hne (a1.trans a2.symm)
+
+/-! ## Majuscule și minuscule: `iban_valid` și `DP_IBAN` nu depind de ele
+
+În Python: `iban_valid` face `c.upper()` (și `int(x, 36)` nu distinge literele), iar `DP_IBAN` are
+`re.IGNORECASE | re.ASCII`. Aici: `Char.toUpper` e ASCII; teoremele spun că verdictul e același pentru orice două șiruri
+care diferă doar prin majuscule/minuscule. -/
+
+theorem toNat_toUpper (c : Char) :
+    (Char.toUpper c).toNat = if 97 ≤ c.toNat ∧ c.toNat ≤ 122 then c.toNat - 32 else c.toNat := by
+  unfold Char.toUpper
+  split
+  · rename_i h
+    obtain ⟨h1, h2⟩ := h
+    have a : 97 ≤ c.val.toNat := by
+      have := (UInt32.le_iff_toNat_le).mp h1
+      simpa using this
+    have b : c.val.toNat ≤ 122 := by
+      have := (UInt32.le_iff_toNat_le).mp h2
+      simpa using this
+    have X : ('A'.val - 'a'.val).toNat = 4294967264 := by decide
+    have lt := UInt32.toNat_lt c.val
+    have e : (c.val + ('A'.val - 'a'.val)).toNat = c.val.toNat - 32 := by
+      rw [UInt32.toNat_add, X]
+      omega
+    have hc : c.toNat = c.val.toNat := rfl
+    show (c.val + ('A'.val - 'a'.val)).toNat = _
+    have hh : 97 ≤ c.toNat ∧ c.toNat ≤ 122 := by omega
+    rw [e]
+    simp only [hh, and_self, ↓reduceIte]
+    omega
+  · rename_i h
+    have : ¬ (97 ≤ c.toNat ∧ c.toNat ≤ 122) := by
+      intro h'
+      apply h
+      constructor
+      · exact (UInt32.le_iff_toNat_le).mpr (by simpa using h'.1)
+      · exact (UInt32.le_iff_toNat_le).mpr (by simpa using h'.2)
+    simp [this]
+
+theorem toUpper_idem (c : Char) : Char.toUpper (Char.toUpper c) = Char.toUpper c := by
+  apply Char.toNat_inj.mp
+  have h1 := toNat_toUpper c
+  have h2 := toNat_toUpper (Char.toUpper c)
+  by_cases h : 97 ≤ c.toNat ∧ c.toNat ≤ 122
+  · simp only [h, and_self, ↓reduceIte] at h1
+    have h3 : ¬ (97 ≤ c.toNat - 32 ∧ c.toNat - 32 ≤ 122) := by omega
+    rw [h1] at h2
+    simp only [h3, ↓reduceIte] at h2
+    omega
+  · simp only [h, ↓reduceIte] at h1
+    rw [h1] at h2
+    simp only [h, ↓reduceIte] at h2
+    omega
+
+theorem isDigit_iff (c : Char) : c.isDigit = true ↔ 48 ≤ c.toNat ∧ c.toNat ≤ 57 := by
+  unfold Char.isDigit
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Char.toNat]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨by simpa using (UInt32.le_iff_toNat_le).mp h1, by simpa using (UInt32.le_iff_toNat_le).mp h2⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨(UInt32.le_iff_toNat_le).mpr (by simpa using h1), (UInt32.le_iff_toNat_le).mpr (by simpa using h2)⟩
+
+theorem isUpper_iff (c : Char) : c.isUpper = true ↔ 65 ≤ c.toNat ∧ c.toNat ≤ 90 := by
+  unfold Char.isUpper
+  simp only [decide_eq_true_eq, Char.toNat]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨by simpa using (UInt32.le_iff_toNat_le).mp h1, by simpa using (UInt32.le_iff_toNat_le).mp h2⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨(UInt32.le_iff_toNat_le).mpr (by simpa using h1), (UInt32.le_iff_toNat_le).mpr (by simpa using h2)⟩
+
+theorem isLower_iff (c : Char) : c.isLower = true ↔ 97 ≤ c.toNat ∧ c.toNat ≤ 122 := by
+  unfold Char.isLower
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Char.toNat]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨by simpa using (UInt32.le_iff_toNat_le).mp h1, by simpa using (UInt32.le_iff_toNat_le).mp h2⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨(UInt32.le_iff_toNat_le).mpr (by simpa using h1), (UInt32.le_iff_toNat_le).mpr (by simpa using h2)⟩
+
+theorem isDigit_toUpper (c : Char) : c.toUpper.isDigit = c.isDigit := by
+  have hn := toNat_toUpper c
+  apply Bool.eq_iff_iff.mpr
+  rw [isDigit_iff, isDigit_iff, hn]
+  split <;> omega
+
+theorem isUpper_toUpper (c : Char) : c.toUpper.isUpper = (c.isUpper || c.isLower) := by
+  have hn := toNat_toUpper c
+  apply Bool.eq_iff_iff.mpr
+  rw [isUpper_iff, Bool.or_eq_true, isUpper_iff, isLower_iff, hn]
+  split <;> omega
+
+theorem isLower_toUpper (c : Char) : c.toUpper.isLower = false := by
+  have hn := toNat_toUpper c
+  apply Bool.eq_false_iff.mpr
+  intro h
+  rw [isLower_iff, hn] at h
+  split at h <;> omega
+
+theorem valCar_toUpper (c : Char) : valCar c.toUpper = valCar c := by
+  have hn := toNat_toUpper c
+  unfold valCar
+  rw [isDigit_toUpper, isUpper_toUpper]
+  by_cases hd : c.isDigit = true
+  · have := (isDigit_iff c).mp hd
+    have h0 : ¬ (97 ≤ c.toNat ∧ c.toNat ≤ 122) := by omega
+    simp only [h0, ↓reduceIte] at hn
+    simp [hd, hn]
+  · by_cases hu : c.isUpper = true
+    · have := (isUpper_iff c).mp hu
+      have h0 : ¬ (97 ≤ c.toNat ∧ c.toNat ≤ 122) := by omega
+      simp only [h0, ↓reduceIte] at hn
+      simp [hd, hu, hn]
+    · by_cases hl : c.isLower = true
+      · have := (isLower_iff c).mp hl
+        have h0 : (97 ≤ c.toNat ∧ c.toNat ≤ 122) := by omega
+        simp only [h0] at hn
+        simp [hd, hu, hl, hn]
+        omega
+      · have h0 : ¬ (97 ≤ c.toNat ∧ c.toNat ≤ 122) := fun h => hl ((isLower_iff c).mpr h)
+        simp only [h0, ↓reduceIte] at hn
+        simp [hd, hu, hl, hn]
+
+theorem alnum_toUpper (c : Char) : alnum c.toUpper = alnum c := by
+  unfold alnum
+  rw [isDigit_toUpper, isUpper_toUpper, isLower_toUpper]
+  cases c.isDigit <;> cases c.isUpper <;> cases c.isLower <;> rfl
+
+theorem cifreCar_toUpper (c : Char) : cifreCar c.toUpper = cifreCar c := by
+  unfold cifreCar; rw [valCar_toUpper]
+
+theorem cifreIban_toUpper (l : List Char) : cifreIban (l.map Char.toUpper) = cifreIban l := by
+  unfold cifreIban rot
+  rw [← List.map_drop, ← List.map_take, ← List.map_append, List.flatMap_map]
+  congr 1
+  funext c
+  exact cifreCar_toUpper c
+
+theorem toUpper_space : Char.toUpper ' ' = ' ' := by decide
+
+theorem toUpper_digit (x : Char) (h : x.isDigit = true) : x.toUpper = x := by
+  have := (isDigit_iff x).mp h
+  have hn := toNat_toUpper x
+  have h0 : ¬ (97 ≤ x.toNat ∧ x.toNat ≤ 122) := by omega
+  simp only [h0, ↓reduceIte] at hn
+  exact Char.toNat_inj.mp hn
+
+theorem getD_map_toUpper (l : List Char) (i : Nat) :
+    (l.map Char.toUpper).getD i ' ' = (l.getD i ' ').toUpper := by
+  induction l generalizing i with
+  | nil => simp [toUpper_space]
+  | cons a t ih =>
+    cases i with
+    | zero => simp
+    | succ n => rw [List.map_cons, List.getD_cons_succ, List.getD_cons_succ]; exact ih n
+
+/-- Trecerea la majuscule nu schimbă validitatea IBAN-ului. -/
+theorem ibanValidL_toUpper (l : List Char) : ibanValidL (l.map Char.toUpper) = ibanValidL l := by
+  unfold ibanValidL cdIban
+  simp only [List.length_map, List.all_map, Function.comp_def, alnum_toUpper, cifreIban_toUpper, getD_map_toUpper,
+    isDigit_toUpper]
+  generalize l.getD 2 ' ' = a
+  generalize l.getD 3 ' ' = b
+  by_cases ha : a.isDigit = true
+  · by_cases hb : b.isDigit = true
+    · simp [toUpper_digit a ha, toUpper_digit b hb]
+    · simp [hb]
+  · simp [ha]
+
+/-- Orice două șiruri care diferă doar prin litere mari/mici au același verdict de validitate. -/
+theorem ibanValidL_caz (l l' : List Char) (h : l.map Char.toUpper = l'.map Char.toUpper) :
+    ibanValidL l = ibanValidL l' := by
+  rw [← ibanValidL_toUpper l, h, ibanValidL_toUpper]
 
 /-! ## CNP: modelul lui `cnp_valid` (graf.py) -/
 
@@ -580,11 +765,66 @@ theorem o_singura_cifra_de_control (p : List Nat) :
 
 
 /-- `Σ_{i<n} f i` -/
-def suma (n : Nat) (f : Nat → Nat) : Nat := (List.range n).foldl (fun a i => a + f i) 0
+def suma : Nat → (Nat → Nat) → Nat
+  | 0, _ => 0
+  | n + 1, f => suma n f + f n
 
 /-- Condiția de dată a lui `cnp_valid` pe numere: prima cifră `s`, anul `yy`, luna `mm`, ziua `zz`. -/
 def dataBun (s yy mm zz : Nat) : Bool :=
   decide (1 ≤ mm ∧ mm ≤ 12) && (secole s).any fun sec => decide (1 ≤ zz ∧ zz ≤ zileLuna (sec + yy) mm)
+
+theorem suma_congr (n : Nat) (f g : Nat → Nat) (h : ∀ i < n, f i = g i) : suma n f = suma n g := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [suma]
+    rw [ih (fun i hi => h i (by omega)), h n (by omega)]
+
+theorem suma_zeros (n : Nat) : suma n (fun _ => 0) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [suma]; rw [ih]
+
+theorem suma_zero (n : Nat) (f : Nat → Nat) (h : ∀ i < n, f i = 0) : suma n f = 0 := by
+  rw [suma_congr n f (fun _ => 0) h, suma_zeros]
+
+theorem zileLuna_le (an ll : Nat) : zileLuna an ll ≤ 31 := by
+  unfold zileLuna
+  by_cases h : ll - 1 < 12
+  · have : ll - 1 = 0 ∨ ll - 1 = 1 ∨ ll - 1 = 2 ∨ ll - 1 = 3 ∨ ll - 1 = 4 ∨ ll - 1 = 5 ∨ ll - 1 = 6 ∨ ll - 1 = 7
+        ∨ ll - 1 = 8 ∨ ll - 1 = 9 ∨ ll - 1 = 10 ∨ ll - 1 = 11 := by omega
+    rcases this with h | h | h | h | h | h | h | h | h | h | h | h <;> rw [h] <;> by_cases h2 : ll = 2 <;> by_cases hb : bisect an = true <;> simp_all
+  · have hn : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][ll - 1]? = none :=
+      List.getElem?_eq_none (by simp; omega)
+    have : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].getD (ll - 1) 0 = 0 := by
+      simp [List.getD_eq_getElem?_getD, hn]
+    rw [this]
+    by_cases h2 : ll = 2 <;> by_cases hb : bisect an = true <;> simp_all
+
+theorem count_le : ∀ M < 32, suma 32 (fun zz => if 1 ≤ zz ∧ zz ≤ M then 1 else 0) = M := by decide
+
+/-- cel mai mare număr de zile pe pe care îl are vreun secol posibil -/
+def zileMax (s yy mm : Nat) : Nat := ((secole s).map fun sec => zileLuna (sec + yy) mm).foldl max 0
+
+theorem dataBun_eq (s yy mm zz : Nat) (hm : 1 ≤ mm ∧ mm ≤ 12) :
+    dataBun s yy mm zz = decide (1 ≤ zz ∧ zz ≤ zileMax s yy mm) := by
+  unfold dataBun zileMax secole
+  simp only [hm, and_self, decide_true, Bool.true_and]
+  split
+  · simp
+  · split
+    · simp
+    · split
+      · simp
+      · simp only [List.any_cons, List.any_nil, Bool.or_false, List.map_cons, List.map_nil, List.foldl_cons,
+          List.foldl_nil]
+        apply Bool.eq_iff_iff.mpr
+        simp only [Bool.or_eq_true, decide_eq_true_eq]
+        omega
+
+theorem zileMax_le (s yy mm : Nat) : zileMax s yy mm ≤ 31 := by
+  unfold zileMax secole
+  split <;> (try split) <;> (try split) <;> simp [List.foldl_cons, Nat.max_le, zileLuna_le]
 
 /-- Numărul `V` de patru-uple `(s, yy, mm, zz)` (prima cifră 1-9, an de două cifre, lună, zi) cu dată validă.
 Luna se caută în 1..12 și ziua în 1..31 (în afara lor `dataBun` e fals: `zz ≤ zileLuna ≤ 31`). -/
@@ -592,12 +832,44 @@ def totalData : Nat :=
   suma 10 fun s => if s = 0 then 0 else suma 100 fun yy => suma 13 fun mm => suma 32 fun zz =>
     if dataBun s yy mm zz then 1 else 0
 
+def totalRapid : Nat :=
+  suma 10 fun s => if s = 0 then 0 else suma 100 fun yy => suma 13 fun mm =>
+    if 1 ≤ mm ∧ mm ≤ 12 then zileMax s yy mm else 0
+
+theorem contZile (s yy mm : Nat) :
+    suma 32 (fun zz => if dataBun s yy mm zz then 1 else 0) = if 1 ≤ mm ∧ mm ≤ 12 then zileMax s yy mm else 0 := by
+  by_cases hm : 1 ≤ mm ∧ mm ≤ 12
+  · simp only [hm]
+    rw [suma_congr 32 _ (fun zz => if 1 ≤ zz ∧ zz ≤ zileMax s yy mm then 1 else 0)
+      (fun zz _ => by rw [dataBun_eq s yy mm zz hm]; simp)]
+    exact count_le _ (by have := zileMax_le s yy mm; omega)
+  · simp only [hm, ↓reduceIte]
+    apply suma_zero
+    intro zz _
+    simp [dataBun, hm]
+
+theorem totalData_eq : totalData = totalRapid := by
+  unfold totalData totalRapid
+  apply suma_congr
+  intro s _
+  by_cases hs : s = 0
+  · simp [hs]
+  · simp only [hs, ↓reduceIte]
+    apply suma_congr
+    intro yy _
+    apply suma_congr
+    intro mm _
+    exact contZile s yy mm
+
+theorem totalRapid_val : totalRapid = 328721 := by decide +kernel
+
 /-- Numărul de coduri de județ acceptate: `10·j1 + j2` cu `j1, j2` cifre. -/
 def totalJudete : Nat := suma 100 fun j => if judete.contains j then 1 else 0
 
 theorem totalJudete_val : totalJudete = 50 := by decide +kernel
 
-theorem totalData_val : totalData = 328721 := by decide +kernel
+/-- `V = 328721` (cele patru bucle au 10·100·13 termeni după eliminarea zilelor: `contZile`). -/
+theorem totalData_val : totalData = 328721 := by rw [totalData_eq]; exact totalRapid_val
 
 
 /-! ## IBAN: forma întreagă potrivită de `DP_IBAN` și bucla de „coadă” din `date_personale` -/
@@ -625,22 +897,50 @@ def coada : List Char → Bool
   | ' ' :: r => decide (1 ≤ r.length ∧ r.length ≤ 3) && r.all maj09
   | r => decide (r.length ≤ 3) && r.all maj09
 
-/-- `DP_IBAN` potrivește ÎNTREGUL șir: `[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?`.
-Doar pentru șiruri întregi: un șir care conține IBAN-ul înconjurat de alt text nu e modelat. -/
-def ibanForma : List Char → Bool
+/-- Forma, pe un șir deja trecut la majuscule: `[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?`. -/
+def ibanFormaMaj : List Char → Bool
   | a :: b :: c :: d :: r =>
     a.isUpper && b.isUpper && c.isDigit && d.isDigit
       && (let p := grupe4 7 r; decide (2 ≤ p.1) && coada p.2)
   | _ => false
 
+/-- `DP_IBAN` (cu `re.IGNORECASE | re.ASCII`) potrivește ÎNTREGUL șir: potrivirea cu litere mici = potrivirea
+șirului trecut la majuscule ASCII. Doar pentru șiruri întregi: un șir care conține IBAN-ul înconjurat de alt text
+nu e modelat. -/
+def ibanForma (l : List Char) : Bool := ibanFormaMaj (l.map Char.toUpper)
+
+/-- `str.split(" ")` -/
+def splitSp : List Char → List (List Char)
+  | [] => [[]]
+  | c :: r =>
+    if c == ' ' then [] :: splitSp r
+    else match splitSp r with
+      | h :: t => (c :: h) :: t
+      | [] => [[c]]
+
 /-- `date_personale`, ramura IBAN, pe un șir care e întreg potrivirea: `grupe = m[0].split(" ")`, apoi
 `while grupe and not iban_valid("".join(grupe)): grupe.pop()`; găsit dacă a rămas ceva, adică dacă există un
 prefix nevid de grupe cu `iban_valid`. -/
-def ibanDetect (s : String) : Bool :=
-  ibanForma s.toList &&
-    (let t := s.splitOn " "
-     (List.range t.length).any fun i => ibanValid (String.join (t.take (i + 1))))
+def ibanDetectL (l : List Char) : Bool :=
+  let u := l.map Char.toUpper
+  ibanFormaMaj u &&
+    (let t := splitSp u
+     (List.range t.length).any fun i => ibanValidL (List.flatten (t.take (i + 1))))
 
+def ibanDetect (s : String) : Bool := ibanDetectL s.toList
+
+/-- Detectarea nu depinde de litere mari/mici: orice două șiruri care diferă doar prin ele au același verdict. -/
+theorem ibanDetectL_toUpper (l : List Char) : ibanDetectL (l.map Char.toUpper) = ibanDetectL l := by
+  unfold ibanDetectL
+  simp [List.map_map, Function.comp_def, toUpper_idem]
+
+theorem ibanDetectL_caz (l l' : List Char) (h : l.map Char.toUpper = l'.map Char.toUpper) :
+    ibanDetectL l = ibanDetectL l' := by
+  rw [← ibanDetectL_toUpper l, h, ibanDetectL_toUpper]
+
+theorem ibanForma_caz (l l' : List Char) (h : l.map Char.toUpper = l'.map Char.toUpper) :
+    ibanForma l = ibanForma l' := by
+  unfold ibanForma; rw [h]
 
 /-- Puntea dintre `cnpValidCifre` și numărătoare: pe un CNP scris ca 13 cifre, doar `s`, anul, luna, ziua,
 județul și cifra de control contează (cifrele de ordine `n1 n2 n3` intră doar în rest). -/
@@ -669,7 +969,7 @@ theorem densitate_fals_pozitive :
     18 * totalSiruri < 10000 * acceptate ∧ 10000 * acceptate < 19 * totalSiruri := by
   rw [acceptate_val]
   unfold totalSiruri
-  decide
+  constructor <;> omega
 
 end DatePersonale
 end Superboris

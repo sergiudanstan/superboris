@@ -196,3 +196,39 @@ def test_brief_cu_date_personale_trece_cu_permite(m):
     b = dict(A, brief="Contact public: contact@exemplu.ro.")
     m.scrie([b], sarcina="Fă a.txt.", permite_date_personale=True)
     assert m.cli("run", m.gfile) == 0 and m.fals.prompturi
+
+
+def iban_cu_control(cd, banca="TEST"):
+    """IBAN RO cu exact cifrele de control `cd` și restul mod 97 egal cu 1 (căutare pe conturi: ~3/97 le au pentru 00, 01, 02)."""
+    for n in range(100000):
+        cont = f"{n:016d}"
+        v = int((banca + cont + "RO" + cd).translate({ord(c): str(ord(c) - 55) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}))
+        if v % 97 == 1:
+            return f"RO{cd}{banca}{cont}"
+    raise AssertionError(cd)
+
+
+def test_iban_cu_litere_mici_sau_mixte_e_prins():
+    for forma in (IBAN.lower(), IBAN[:2].lower() + IBAN[2:], IBAN[:2] + IBAN[2:].lower()):
+        assert tipuri(f"cont {forma}") == ["IBAN"], forma
+        assert tipuri("cont " + " ".join(forma[i:i + 4] for i in range(0, len(forma), 4))) == ["IBAN"], forma
+    assert graf.iban_valid(IBAN.lower()) and graf.iban_valid(IBAN.swapcase())
+
+
+def test_iban_cu_litere_mici_si_control_gresit_nu_e_prins():
+    assert tipuri(f"cont {IBAN_GRESIT.lower()}") == []
+
+
+@pytest.mark.parametrize("cd", ["00", "01", "99"])
+def test_iban_cu_control_in_afara_lui_02_98_nu_e_valid(cd):
+    """ISO 13616: cifrele de control sunt 02-98, chiar dacă restul mod 97 iese 1."""
+    ib = iban_cu_control(cd)
+    assert not graf.iban_valid(ib)
+    assert tipuri(f"cont {ib}") == []
+
+
+@pytest.mark.parametrize("cd", ["02", "97", "98"])
+def test_iban_cu_control_la_marginile_02_98_e_valid(cd):
+    ib = iban_cu_control(cd)
+    assert graf.iban_valid(ib)
+    assert tipuri(f"cont {ib}") == ["IBAN"]
