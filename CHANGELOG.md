@@ -19,6 +19,8 @@ Found in the live test run `patrulater_html` (Windows, real agents), plus two id
 - Plan critics: when an external critic fails, Claude takes over too (asked by the user), logged as
   `preluare_claude` with `familie_comuna: true` because the plan is Claude's own.
 - The hook asks for the `herdr` skill deterministically (only with `HERDR_ENV=1`) and "before any herdr command".
+- Review of PR #38: the team tab of an agent that is no longer running is closed too (before, it left the registry
+  but stayed open, orphaned); an invalid or past absolute reset date no longer raises or unblocks the agent.
 - The fake herdr in the tests recognises the Windows panel preparation (`$env:INVATARE_OPRIT='1'`): 19 tests that
   failed only on Windows now pass.
 

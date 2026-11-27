@@ -1130,12 +1130,16 @@ class Rulare:
                 pana = c if c > acum_ else c.replace(year=c.year + 1)
             else:
                 pana = c if c > acum_ else c + dt.timedelta(days=1)
-        abs_ = re.search(r"try again at (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
+        abs_ = re.search(r"try again at\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
                          r"\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)  # codex: „try again at Nov 29th, 2026 11:34 AM”
         if abs_ and not sec:
             h = int(abs_[4]) % 12 + (12 if (abs_[6] or "").lower() == "pm" else 0) if abs_[6] else int(abs_[4])
-            pana = dt.datetime(int(abs_[3]), "janfebmaraprmayjunjulaugsepoctnovdec".index(abs_[1].lower()) // 3 + 1,
-                               int(abs_[2]), h, int(abs_[5]))
+            try:  # o dată invalidă (30 februarie, ora 24) sau din trecut (mesaj vechi pe ecran) nu se folosește
+                c = dt.datetime(int(abs_[3]), "janfebmaraprmayjunjulaugsepoctnovdec".index(abs_[1].lower()) // 3 + 1,
+                                int(abs_[2]), h, int(abs_[5]))
+                pana = c if c > dt.datetime.now() else pana
+            except ValueError:
+                pass
         cota = self.cfg["agenti"].get(agent, {}).get("cota")  # agenții de pe același abonament au o singură cotă
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
@@ -1337,6 +1341,8 @@ class Rulare:
             intrare = self.echipa.pop(agent, None)
         if intrare:
             registru_echipe(lambda reg: reg.pop(intrare["tab"], None))
+            # tabul e al runner-ului și nu mai are agent: scos din registru, nu l-ar mai închide nimeni (revizia PR #38)
+            herdr("tab", "close", intrare["tab"], check=False)
         self.log(nid, "tab_fara_agent", agent=agent, tab=intrare and intrare["tab"], err=str(e)[:200])
 
     def ia_tab_echipa(self, agent, nid):

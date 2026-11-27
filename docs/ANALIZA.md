@@ -354,5 +354,6 @@ Prima rulare reală cu analiză se compară cu cele două de mai sus, pe cifrele
 | Claude preia și la criticii planului | cerut de utilizator; familia anthropic era exclusă strict | `test_criticul_planului_cazut_e_preluat_de_claude_chiar_daca_planul_e_al_lui_claude` |
 | Doza de reguli Meta pe rulare | regulile sintetice degradează baza de reguli fără o limită | `test_peste_doza_regulile_meta_asteapta_in_reguli_propuse` |
 | Lista de verificare per critic | cerințe descompuse, refolosite între iterații, editabile | `test_criticul_primeste_lista_lui_de_verificare_aceeasi_la_fiecare_iteratie` |
+| Revizia PR #38: tabul de echipă al agentului care nu mai rulează se închide; data de reset invalidă sau trecută e ignorată | tabul rămânea orfan (exact cazul grok din echipă); `ValueError` făcea nodul să cadă | `test_tabul_de_echipa_al_agentului_care_nu_mai_ruleaza_e_inchis`, `test_o_data_de_reset_invalida_sau_trecuta_nu_strica_nodul` (3 cazuri; pică fără reparație) |
 | Herdr-ul fals recunoaște pregătirea panoului pe Windows | 19 teste picau doar pe Windows | suita: de la 26 la 7 eșecuri pe Windows, cele 7 existau și pe main |
 
