@@ -29,46 +29,25 @@ Numele vine de la Boris Cherny, care conduce Claude Code: „My job is to write 
 
 ```mermaid
 flowchart TB
-    S(["superboris + sarcina"]) --> AN
+    S(["superboris + sarcina"])
+    S --> A1["Analist: cerințe"] & A2["Analist: tehnic"] & A3["Analist: risc"]
+    A1 & A2 & A3 -->|"cvorum: 2 din 3"| SI["Sinteză: ANALIZA.md"]
+    SI --> PL["Claude scrie planul: graf.yaml"]
+    PL --> C1["Critic plan 1"] & C2["Critic plan 2"]
+    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi?"}
+    AP -->|da| NA & NB
 
-    subgraph AN["1 · Analiză: trei lentile în paralel"]
-        direction LR
-        A1["Cerințe"]
-        A2["Tehnic"]
-        A3["Risc"]
+    subgraph NA["nod A"]
+        BA["builder"] --> VA["verificare"] --> KA["critici"]
+        KA -.->|"respins: model mai puternic"| BA
+    end
+    subgraph NB["nod B, în paralel cu A"]
+        BB["builder"] --> VB["verificare"] --> KB["critici"]
+        KB -.->|"respins: model mai puternic"| BB
     end
 
-    AN -->|"cvorum: cel puțin 2 din 3"| SI["Sinteză: ANALIZA.md<br/>lentila lipsă apare la Limitări"]
-    SI --> PL["Claude scrie planul: graf.yaml<br/>noduri, depinde_de, verificare"]
-    PL --> RV
-
-    subgraph RV["2 · Revizia planului: critici în paralel"]
-        direction LR
-        C1["Critic 1"]
-        C2["Critic 2"]
-    end
-
-    RV --> MA["Meta-Agent aplică observațiile"] --> AP{"Aprobi?"}
-    AP -->|da| EX
-
-    subgraph EX["3 · Execuție: nodurile independente rulează în paralel, cel mult max_taburi"]
-        direction TB
-        subgraph NA["nod A"]
-            direction LR
-            BA["builder"] --> VA["verificare"] --> KA["critici"]
-            KA -->|"respins: model mai puternic"| BA
-        end
-        subgraph NB["nod B"]
-            direction LR
-            BB["builder"] --> VB["verificare"] --> KB["critici"]
-            KB -->|"respins: model mai puternic"| BB
-        end
-        NC["nod C: pornește după A și B"]
-        NA --> NC
-        NB --> NC
-    end
-
-    EX --> CS["Critic de sistem"] --> R(["Rezultat + retro.md<br/>ocupare pe agent, lanț critic, jurnal cu hash-uri"])
+    NA & NB --> NC["nod C: depinde de A și B"]
+    NC --> CS["Critic de sistem"] --> R(["Rezultat + retro.md"])
 ```
 
 1. **Analiza.** Trei analiști lucrează în paralel, fiecare pe alt agent din lanțul `analiza`: implicit cerințele pe Sonnet, partea tehnică pe Opus și riscurile pe codex (un agent epuizat sau prea lent e înlocuit din același lanț). Sinteza, cu critic, produce `_graf/analiza/ANALIZA.md` și pornește și cu 2 din 3 lentile (`cvorum`): lentila lipsă e numită obligatoriu la „## Limitări”. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` hotărăsc explicit.
