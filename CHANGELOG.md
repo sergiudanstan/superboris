@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-11-27
+
+An evaluation bench, asked by the user: without one, a rule or a code change that makes results worse goes unseen.
+
+### Added
+- Three reference tasks in `graf/bench/` (`calc_py`, `patrulater_html`, `nota_md`): a small graph each, no plan review,
+  `meta: la_probleme`, no approval and no final critic, plus an acceptance gate (`accept.py`) independent of the node's
+  own verification. `calc_py` runs hidden tests; `patrulater_html` checks the HTML with the standard library and, when
+  Playwright has Chromium, the displayed area on load and after dragging a vertex; `nota_md` checks headings, their
+  order and the options table.
+- `graf.py bench run [--sarcina X] [--dir D]`: a fresh run folder per task (default
+  `~/Downloads/_bench/v<version>/<task>-<time>/`), the runner in the same process as `graf.py run`, then the gate; one
+  JSON line per run in `graf/bench/istoric.jsonl` (run state, not committed) with the version, acceptance, runner exit
+  code, minutes, iterations per node, handoffs, agents and Meta interventions, read by name from `_graf/`.
+- `graf.py bench compara [--fata-de VERSION]`: the newest version in the history against the previous one (semver
+  order) or the given one; `--istoric F` reads another history (the installed copy's, when releasing from a
+  worktree). A regression is a task that passed and now fails, a median time per task over +50%, or more
+  iterations in total; exit 1 on regression, 0 otherwise, 2 without data.
+- `/livrare` runs `bench compara` before tagging when the history has the current version; a regression stops the
+  release until the user explains it. `bench run` stays optional: it uses real quota.
+
 ## [0.2.26] - 2026-11-27
 
 Found in the live test run `patrulater_html` (Windows, real agents), plus two ideas from recent papers.

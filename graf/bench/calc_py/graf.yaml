@@ -1,0 +1,20 @@
+# Sarcina de referință calc_py: un modul Python mic, cu propriile teste. Poarta (accept.py) are alte teste, ascunse.
+rulare:
+  nume: bench_calc_py
+  dir: .                   # bench run îl înlocuiește cu folderul rulării
+  sarcina: Un modul Python calc.py cu add, mul și div; div ridică ZeroDivisionError la împărțirea la 0.
+  revizie_plan: false
+  aprobare: false
+  meta: la_probleme
+  critic_final: false
+noduri:
+  - id: calc
+    tip: cod
+    brief: |
+      Scrie calc.py cu trei funcții, fără dependențe în afara bibliotecii standard:
+      - add(a, b): suma;
+      - mul(a, b): produsul;
+      - div(a, b): împărțirea reală (div(1, 4) == 0.25); la b == 0 ridică ZeroDivisionError.
+      Scrie și test_calc.py, cu unittest din biblioteca standard, care acoperă cele trei funcții și împărțirea la 0.
+    iesiri: [calc.py, test_calc.py]
+    verificare: python3 -m unittest -q test_calc
