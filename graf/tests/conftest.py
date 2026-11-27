@@ -76,7 +76,10 @@ def fel_brief(nume):
             return fel, "_meta" if fel == "meta" else "_plan", int(m[1])
     if nume == "_sistem.md":
         return "sistem", "_sistem", 0
-    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.q(\d+)\.md", "raspuns"),
+    if nume == "_audit.md":
+        return "audit", "_audit", 0
+    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.formal\.(\d+)\.md", "formal"),
+                       (r"(.+)\.q(\d+)\.md", "raspuns"),
                        (r"(.+)\.(\d+)\.md", "builder")):
         m = re.fullmatch(tipar, nume)
         if m:
@@ -96,6 +99,7 @@ class HerdrFals:
         self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
         self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
+        self.audit = []       # răspunsurile auditorului; apoi FARA_ANOMALII
         self.meta = []        # deciziile Meta-Agentului (dict sau text YAML); apoi „continua”
         self.builderi = {}    # nod -> funcție(ctx); implicit: creează ieșirile declarate
         self.epuizati = set()  # agenți care răspund cu un mesaj de cotă
@@ -303,6 +307,8 @@ class HerdrFals:
             return lista.pop(0) if lista else "APROBAT\n"
         if fel == "sistem":
             return self.sistem.pop(0) if self.sistem else "APROBAT\n"
+        if fel == "audit":
+            return self.audit.pop(0) if self.audit else "FARA_ANOMALII\n"
         if fel == "meta":
             d = self.meta.pop(0) if self.meta else {"decizie": "continua", "motiv": "ok", "actiuni": []}
             d = d(ctx) if callable(d) else d
@@ -337,7 +343,10 @@ class Mediu:
         self.R = None
 
     def scrie(self, noduri, **rulare):
-        r = {"nume": "t", "dir": str(self.dir), "echipa": [], "critic_final": False, "meta": "niciodata", **rulare}
+        # verificarea automată cu agenți (formal, mutanți, auditor) e oprită implicit, ca `critic_final`: o pornesc
+        # testele care o urmăresc
+        r = {"nume": "t", "dir": str(self.dir), "echipa": [], "critic_final": False, "meta": "niciodata",
+             "formal": False, "mutanti": False, "auditor": False, **rulare}
         self.gfile.write_text(yaml.safe_dump({"rulare": r, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
         return self.gfile
 
