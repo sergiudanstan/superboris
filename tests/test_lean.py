@@ -43,7 +43,7 @@ def toolchain_instalat():
 cere_lean = pytest.mark.skipif(LAKE is None or not toolchain_instalat(),
                                reason="Lean (lake și toolchain-ul din lean-toolchain) nu e instalat")
 AXIOME_PERMISE = {"propext", "Quot.sound"}
-TEOREME_CHEIE = 18  # fără `deblocare_consecventa`, o tautologie prin construcție  # câte `#print axioms` are lean/Superboris/Axiome.lean
+TEOREME_CHEIE = 19  # câte `#print axioms` are lean/Superboris/Axiome.lean
 
 
 # ---------- fără Lean ----------
@@ -127,6 +127,22 @@ def test_deblocheaza_elibereaza_exact_cand_dispecerul_nu_ar_bloca(dep, k, debloc
     assert (R.stare["noduri"]["x"]["status"] == "asteapta") is deblocat
 
 
+def test_deblocheaza_merge_pana_la_punctul_fix():
+    # `x` depinde de `b`, `b` de `d`; `x` e parcurs înaintea lui `b`: e nevoie de a doua trecere
+    noduri = {"x": {"depinde_de": ["b"]}, "b": {"depinde_de": ["d"]}, "d": {}}
+    R = _rulare_goala(noduri, {"x": "blocat", "b": "blocat", "d": "asteapta"})
+    R.deblocheaza()
+    assert R.stare["noduri"]["x"]["status"] == R.stare["noduri"]["b"]["status"] == "asteapta"
+
+
+def test_o_dependenta_blocata_tine_nodul_blocat_fara_cvorum():
+    # `fara_cvorum_blocheaza_iff`: `blocat` blochează ca și `esuat`, nu doar `esuat`
+    noduri = {"x": {"depinde_de": ["b"]}, "b": {"depinde_de": ["e"]}, "e": {}}
+    R = _rulare_goala(noduri, {"x": "blocat", "b": "blocat", "e": "esuat"})
+    R.deblocheaza()
+    assert R.stare["noduri"]["x"]["status"] == "blocat"
+
+
 def _jurnal(tmp_path, n=3):
     """Un jurnal scris ca de `Rulare.log`: fiecare `prev` e hash-ul rândului de dinainte."""
     linii, prev = [], graf.ZERO
@@ -155,6 +171,14 @@ def test_jurnalul_se_poarta_ca_teoremele_despre_ancora(tmp_path):
     assert graf.verifica_lant(f)[0]                               # `ultimul_rand_nu_e_prins_fara_ancora`
     assert not graf.verifica_lant(f, ancora)[0]                   # `cu_ancora_modificare_prinsa` (rândul n)
     assert graf.verifica_lant(f, {"linii": 2, "h": graf.hash_rand(linii[1])})[0]  # `dupa_ancora_nu_e_prins`
+
+
+def test_jurnalul_prinde_ultimul_rand_rescris_fara_prev(tmp_path):
+    f, linii = _jurnal(tmp_path)
+    o = json.loads(linii[2])
+    del o["prev"]  # rescris ca un rând „vechi”, după ce lanțul a început
+    f.write_text("\n".join(linii[:2] + [json.dumps(o, ensure_ascii=False)]) + "\n", encoding="utf-8")
+    assert not graf.verifica_lant(f)[0]
 
 
 def test_jurnalul_prinde_un_rand_din_mijloc(tmp_path):
@@ -195,6 +219,13 @@ def test_lean_compileaza_si_foloseste_doar_axiomele_nucleului():
     assert axiome_nepermise(a.stdout) == {}
 
 
+@cere_lean
+def test_enunturile_teoremelor_cheie_sunt_cele_fixate():
+    assert _lake("build").returncode == 0
+    r = _lake("env", "lean", "Superboris/Enunturi.lean")
+    assert r.returncode == 0 and "error" not in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+
+
 def _trece_python(vechi, nou):
     R = graf.Rulare.__new__(graf.Rulare)
     R.lock = threading.RLock()
@@ -229,6 +260,8 @@ PERTURBARI = [
      "  | p, r :: rs => lantDela H (H r) rs"),                             # verificarea care uită de `prev`
     ("Jurnal", "Jurnal.lean", "  lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h",
      "  lantValid H zero l && decide (n ≤ l.length)"),                     # ancora care nu mai compară hash-ul
+    ("Jurnal", "Jurnal.lean", "  lantValid H zero l && decide (n ≤ l.length) && capat H zero (l.take n) == h",
+     "  lantValid H zero l && capat H zero (l.take n) == h"),              # ancora care nu mai vede coada tăiată
     ("Cvorum", "Generat.lean", "  | .ruleaza => true", "  | .ruleaza => false"),  # `ruleaza` scos din PENDING
     ("Cvorum", "Cvorum.lean", "    else if deps.any (fun d => d == .esuat || d == .blocat) then .blocheaza\n    else .asteapta",
      "    else if deps.any (fun d => d == .esuat || d == .blocat) then .asteapta\n    else .blocheaza"),  # fără cvorum, inversat
@@ -236,7 +269,7 @@ PERTURBARI = [
 
 
 @cere_lean
-@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=["Tranzitii", "Cvorum", "Jurnal-prev", "Jurnal-ancora", "Pending", "Fara-cvorum"])
+@pytest.mark.parametrize("modul,fisier,vechi,nou", PERTURBARI, ids=["Tranzitii", "Cvorum", "Jurnal-prev", "Jurnal-ancora", "Jurnal-coada", "Pending", "Fara-cvorum"])
 def test_perturbarea_modelului_strica_demonstratia(tmp_path, modul, fisier, vechi, nou):
     copie = tmp_path / "lean"
     shutil.copytree(LEAN, copie, ignore=shutil.ignore_patterns(".lake"))

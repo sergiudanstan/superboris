@@ -26,3 +26,4 @@ Nu face parte din biblioteca construită de `lake build`.
 #print axioms Superboris.pending_spec
 #print axioms Superboris.fara_cvorum_blocheaza_iff
 #print axioms Superboris.asteapta_doar_cu_dependente_in_lucru
+#print axioms Superboris.Jurnal.ancora_peste_lungime_respinsa

@@ -29,6 +29,9 @@ inductive Drum : List Stare → Prop where
   | init : Drum [.asteapta]
   | pas {s t : Stare} {rest : List Stare} : Drum (s :: rest) → permis s t = true → Drum (t :: s :: rest)
 
+/-- Modelul nu e vid: drumul obișnuit al unui nod, `asteapta → ruleaza → aprobat`, e un `Drum`. -/
+example : Drum [.aprobat, .ruleaza, .asteapta] := .pas (.pas .init rfl) rfl
+
 /-- Singurele stări din care se poate ajunge în `aprobat`. -/
 theorem inainte_de_aprobat (s : Stare) (h : permis s .aprobat = true) :
     s = .ruleaza ∨ s = .coordonare ∨ s = .aprobat := by
