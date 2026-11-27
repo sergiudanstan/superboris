@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.36] - 2026-11-27
+
+Four guards from an external review of the method (security, privacy, human control). 0.2.35 belongs to the open
+parallel branches `verificare-automata` (#45) and `orchestrare-adaptiva` (#48).
+
+### Added
+- `rulare.verificare_obligatorie` (default false): every work node (`mecanic`, `cod`, `continut`) needs `verificare`
+  or a non-empty `fara_verificare: "<reason>"`; checked by `valideaza` (graph and planner fragments), at start and on
+  nodes added or rewritten by the Meta-Agent. Reasons go to the log and to `retro.md`.
+- `rulare.iesiri_stricte` (default false): a write outside `iesiri` rejects the node without a critic, always in an
+  isolated copy and in the shared folder only when no unrelated node ran there in the node's time window; otherwise
+  it is reported to the critics as before, with `scriere_in_afara_nerespinsa` and the reason.
+- `rulare.aprobare_meta` (default: on when graph approval is on, so off under `auto`): Meta-Agent changes beyond the
+  approved plan (new nodes, agents outside the plan, changed `iesiri`/`protejat`/`verificare`) stop the run with
+  exit 3; `resume` approves, the new `graf.py respinge_meta <graf.yaml> ["reason"]` rejects and feeds the refusal
+  back to the Meta-Agent. `retro.md` always lists the differences from the approved plan, also under `auto`.
+- Personal-data check next to the secret check: `analiza`, `run`, `resume` and `auto` refuse to start when the task
+  or context contain a Romanian CNP with a valid check digit, a valid IBAN (mod-97), an email or a Romanian phone
+  number; the message names the type with a masked value. Bypass: `rulare.permite_date_personale: true`
+  (`auto --permite-date-personale`).
+
 ## [0.2.34] - 2026-11-27
 
 From a second architecture proposal the user brought (an incident-investigation agent): the control plane is
