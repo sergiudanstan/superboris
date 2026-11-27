@@ -39,6 +39,7 @@ Protocol cu agenții (prin fișiere în _graf/): briefs/<nod>.<nr>.md, gata/<nod
 intrebari/<nod>.md (prima linie CATRE: <rol|agent>), raspunsuri/<nod>.critic<k>.<nr>.md (APROBAT | MODIFICARI),
 graf_nou/<nod>.yaml. <nr> = numărul încercării nodului (nu se resetează), <pornire> = a câta pornire a runner-ului.
 """
+import calendar
 import codecs
 import contextlib
 import datetime as dt
@@ -573,8 +574,14 @@ def probleme_limitari(f):
 
 DP_CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
 DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
-DP_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-DP_TEL = re.compile(r"(?<![\w+.-])(?:(?:\+|00)40[ .-]?|0)[2378](?:[ .-]?\d){8}(?!\d)")
+# nu se potrivește forma SSH `user@host:cale` (după domeniu urmează `:` lipit de o cale) și nici un TLD lipit de alte caractere
+DP_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])(?!:[\w~/.])")
+# nu se potrivește nici cu cifre după număr, nici cu un separator urmat de cifră (restul unei date sau al unui număr mai lung)
+DP_TEL = re.compile(r"(?<![\w+.-])(?:(?:\+|00)40[ .-]?|0)[2378](?:[ .-]?\d){8}(?!\d)(?![./-]\d)")
+# o dată (zz.ll.aaaa, zz/ll/aaaa, zz-ll-aaaa) nu e telefon: se șterge din text înainte de căutarea telefoanelor
+DP_DATA = re.compile(r"(?<!\d)\d{1,2}([./-])\d{1,2}\1\d{2,4}(?!\d)")
+# județe în CNP: 01-46 (județe, București = 40, sectoarele 1-6 = 41-46), 47-48 (sectoarele 7-8, vechi), 51 Călărași, 52 Giurgiu
+DP_JUDETE = {*range(1, 49), 51, 52}
 
 
 def iban_valid(c):
@@ -585,35 +592,59 @@ def iban_valid(c):
     return int(n) % 97 == 1
 
 
+def cnp_valid(c):
+    """Cifra de control (1/11 din numerele întâmplătoare o au), data nașterii și județul. Prima cifră 1-9: 9 = străini cu
+    domiciliu în România, care au CNP; 1-2 = 1900-1999, 3-4 = 1800-1899, 5-6 = 2000-2099, 7-9 = secol necunoscut."""
+    r = sum(int(x) * int(p) for x, p in zip(c, "279146358279")) % 11
+    if int(c[12]) != (1 if r == 10 else r) or int(c[7:9]) not in DP_JUDETE:
+        return False
+    yy, ll, zz = int(c[1:3]), int(c[3:5]), int(c[5:7])
+    secole = {"1": (1900,), "2": (1900,), "3": (1800,), "4": (1800,), "5": (2000,), "6": (2000,)}.get(c[0], (1900, 2000))
+    return 1 <= ll <= 12 and any(1 <= zz <= calendar.monthrange(s + yy, ll)[1] for s in secole)
+
+
+def email_valid(e):
+    """Exclude `git@gazdă` (contul comun al gazdelor git, nu o persoană) și domeniile fără nicio etichetă cu litere
+    înaintea TLD-ului (`foo@2.0.beta` e o versiune)."""
+    local, domeniu = e.rsplit("@", 1)
+    return local.lower() != "git" and any(re.search(r"[A-Za-z]", e_) for e_ in domeniu.split(".")[:-1])
+
+
 def date_personale(text):
-    """[(tip, valoare mascată)] pentru CNP cu cifră de control validă, IBAN cu mod-97, email și telefon românesc.
+    """[(tip, valoare mascată)] pentru CNP valid (control, dată, județ), IBAN cu mod-97, email și telefon românesc.
     Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
     gasite = []
     for m in DP_CNP.finditer(text):
-        c = m[0]
-        r = sum(int(x) * int(p) for x, p in zip(c, "279146358279")) % 11
-        if int(c[12]) == (1 if r == 10 else r):
-            gasite.append(("CNP", c))
+        if cnp_valid(m[0]):
+            gasite.append(("CNP", m[0]))
     for m in DP_IBAN.finditer(text):
         grupe = m[0].split(" ") if " " in m[0] else [m[0]]
         while grupe and not iban_valid("".join(grupe)):
             grupe.pop()  # coada poate fi un cuvânt de 4 litere lipit de IBAN
         if grupe:
             gasite.append(("IBAN", m[0]))
-    gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text)]
-    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(text)]
+    gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text) if email_valid(m[0])]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(DP_DATA.sub("#", text))]
     return [(t, v[:2] + "…") for t, v in gasite]
 
 
-def refuz_date_personale(text, unde):
-    """Mesajul de refuz dacă `text` conține date personale; altfel None."""
+def refuz_date_personale(text, unde, ce="sarcină sau în context"):
+    """Mesajul de refuz dacă `text` conține date personale; altfel None. `ce` numește locul din mesaj."""
     gasite = date_personale(text)
     if not gasite:
         return None
     lista_ = ", ".join(f"{t} ({v})" for t, v in gasite[:5]) + (f" și încă {len(gasite) - 5}" if len(gasite) > 5 else "")
-    return (f"{unde}: în sarcină sau în context apar date personale: {lista_}. Textul ajunge la modele din afara "
+    return (f"{unde}: în {ce} apar date personale: {lista_}. Textul ajunge la modele din afara "
             "mașinii (GDPR): scoate-le sau minimizează-le. Pentru un caz legitim (de exemplu un email public de "
             "contact) scrie `permite_date_personale: true` în `rulare` (la `auto`: `--permite-date-personale`).")
+
+
+def permite_dp_din(r):
+    """`rulare.permite_date_personale`: bool (lipsă = false); un șir ca „false” ar fi truthy și ar opri garda."""
+    v = r.get("permite_date_personale", False)
+    if not isinstance(v, bool):
+        raise ValueError(f"rulare.permite_date_personale: {v!r} (se acceptă true sau false)")
+    return v
 
 
 def graf_analiza(gfile):
@@ -630,7 +661,11 @@ def graf_analiza(gfile):
     if Rulare.SECRET.search(sarcina + "\n" + context):
         sys.exit("analiza: în sarcină sau în context apare ceva ce arată a cheie, parolă sau token. Textul ajunge la "
                  "modele din afara mașinii: scoate secretul și pornește din nou.")
-    if not r.get("permite_date_personale") and (msg := refuz_date_personale(sarcina + "\n" + context, "analiza")):
+    try:
+        permite_dp = permite_dp_din(r)
+    except ValueError as e:
+        sys.exit(f"analiza: {e}")
+    if not permite_dp and (msg := refuz_date_personale(sarcina + "\n" + context, "analiza")):
         sys.exit(msg)
     cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"].get("analiza") or []
@@ -1224,7 +1259,7 @@ class Rulare:
         self.delte = []   # schimbările lui self.sa încă nesalvate: salveaza() le reaplică peste starea de pe disc
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api"))
-        self.permite_dp = bool(r.get("permite_date_personale"))
+        self.permite_dp = permite_dp_din(r)
         self.context_rulare = str(r.get("context") or "")
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
@@ -3397,6 +3432,11 @@ class Rulare:
         if not self.permite_dp and (msg := refuz_date_personale(
                 f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run")):
             raise SystemExit(msg)
+        # brief-urile nodurilor pleacă și ele la agenți (fișierele din `intrari` nu se scanează: sunt fișiere de proiect)
+        if not self.permite_dp:
+            for i, n in self.noduri.items():
+                if msg := refuz_date_personale(str(n.get("brief") or ""), "run", f"brief-ul nodului `{i}`"):
+                    raise SystemExit(msg)
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         self.log("_graf", "pornire")  # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`)
         self.verifica_integrari()
