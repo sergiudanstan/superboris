@@ -1,6 +1,6 @@
 # Critică încrucișată pentru nodul `{{ID}}`
 
-Director: `{{DIR}}`. Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un model din altă familie: judecă independent, nu fi politicos cu lucrarea și nu modifica fișierele.
+Director: `{{DIR}}`.{{IZOLARE}} Lucrarea a fost făcută de **{{BUILDER}}**. Tu ești un model din altă familie: judecă independent, nu fi politicos cu lucrarea și nu modifica fișierele.
 
 ## Perspectiva ta
 {{PERSPECTIVA}}
