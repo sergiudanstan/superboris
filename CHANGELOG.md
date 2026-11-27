@@ -36,12 +36,17 @@ one branch after 0.2.29, at the user's request (fewer branches).
 ### Fixed (from `windows-audit`, 24.11, and the sixth review of PR #38)
 - On Windows, a TUI agent herdr does not know (vibe) is seen as alive from the shell's child processes, not from the
   foreground process herdr reports (the shell itself): before, vibe was taken for an agent that had left its tab.
-- Paths in the commands given to agents are quoted with double quotes when they contain spaces (single quotes are not
-  quotes in cmd.exe); the runner's own interpreter starts the generated commands.
+- The validate command given to a planner quotes paths with spaces in double quotes (single quotes are not quotes in
+  cmd.exe) and, on Windows, starts with `& ` so PowerShell runs it; the runner's own interpreter starts the
+  commands it runs itself. A run folder with spaces is still not supported: `{{GATA}}` and `{{INTREBARE}}` in
+  the templates are not quoted yet (`test_o_rulare_intr_un_folder_cu_spatii_se_incheie` stays xfail).
 - Node checks reach Git Bash through the environment (`eval "$GRAF_VERIFICARE"`), not through the Windows command
   line, which MSYS re-parsed (`\` became `\`, a multi-line command stopped at its first line); `PYTHONUTF8=1`
   unless the user set it.
-- `lacat_fisier` also retries on `PermissionError` (a lock file being deleted on Windows); a Meta proposal that could
+- `lacat_fisier` also retries on `PermissionError`, and an unreadable lock file still reaches the timeout and the
+  sleep (before, a lock that could not be created spun forever at 100% CPU)
+- In the shared `stare_agenti.json`, the longest quota deadline wins: a run that guessed 5 hours no longer erases another
+  run's real reset time (a lock file being deleted on Windows); a Meta proposal that could
   not be written because the lock stayed busy is logged as `propunere_neinscrisa` and listed apart in the retro, not
   counted as proposed.
 

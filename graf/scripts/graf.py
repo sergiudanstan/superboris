@@ -152,9 +152,17 @@ def cale_cmd(p):
     """Calea dintr-o comandă sau dintr-un mesaj dat unui agent: ca `cale`, iar dacă are spații, între ghilimele duble,
     singura formă care merge în PowerShell, cmd și bash. Fără ele, `echo GATA > C:/Users/Nume Prenume/…` scria un
     fișier „Nume” în loc de fișierul gata, în toate cele patru shelluri (probat, 24.11.2026). O cale fără spații
-    rămâne scrisă ca până acum."""
+    rămâne scrisă ca până acum. Încă nefolosită pentru {{GATA}} și {{INTREBARE}} din șabloane: o rulare într-un
+    folder cu spații tot nu se încheie (`test_o_rulare_intr_un_folder_cu_spatii_se_incheie`, xfail)."""
     c = cale(p)
     return f'"{c}"' if re.search(r"\s", c) else c
+
+
+def comanda_exe(exe):
+    """Executabilul pus primul într-o comandă tastată de un agent. Cu spații: între ghilimele duble și, pe Windows
+    (panouri PowerShell), cu `& ` înainte: altfel un șir între ghilimele pus primul e o expresie, nu o comandă."""
+    c = cale_cmd(exe)
+    return f"& {c}" if WINDOWS and c.startswith('"') else c
 
 
 def python_curent():
@@ -1009,7 +1017,7 @@ class Rulare:
             l = v.setdefault("durate", {}).setdefault(d[2], [])
             l.append(d[3])
             del l[:-8]
-        else:  # epuizat
+        elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
             v["epuizat_pana"], v["mesaj"] = d[2], d[3]
 
     def noteaza(self, *d):
@@ -1981,7 +1989,7 @@ class Rulare:
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
             PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{cale_cmd(sys.executable)} {cale_cmd(SCRIPT)} valideaza "
+                                      VALIDEAZA=f"{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)} valideaza "
                                                 f"{cale_cmd(self.gd / 'graf_nou' / (nid + '.yaml'))}")
             if n.get("tip") == "planner" else ""))
         return f
@@ -3363,7 +3371,7 @@ def lacat_fisier(f, asteapta=10.0):
                     f.unlink(missing_ok=True)
                     continue
             except OSError:
-                continue
+                pass  # lacătul nu se poate citi (inexistent, ținut de antivirus): timeout și somn, ca mai jos
             if time.time() - start > asteapta:
                 raise TimeoutError(f"lacătul {f} e ocupat")
             time.sleep(0.05)
