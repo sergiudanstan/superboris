@@ -3573,7 +3573,11 @@ class Rulare:
                 elif act == "sablon":
                     if a.get("rol") not in ("builder", "critic", "planner", "analist"):
                         raise ValueError("sablon: rol trebuie să fie builder/critic/planner/analist")
-                    sabloane.append((a["rol"], str(a.get("regula", "")).strip()))
+                    regula = str(a.get("regula", "")).strip()
+                    if not self.permite_dp and regula and (
+                            msg := refuz_date_personale(regula, "meta", f"regula pentru `{a['rol']}`")):
+                        raise ValueError(msg)   # regula ajunge în briefurile viitoare, deci la agenții din afara mașinii
+                    sabloane.append((a["rol"], regula))
                 elif act == "rutare":
                     if not isinstance(a.get("ordine"), list):
                         raise ValueError("rutare: `ordine` trebuie să fie o listă de agenți")
@@ -3880,6 +3884,8 @@ class Rulare:
         nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
         scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
         `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate)
+        `sterge` pe un nod din plan (acoperirea cerințelor), `sablon` cu scriere directă în graf/templates
+        (`max_reguli_meta` neepuizat; regulile din `reguli_propuse.md` rămân libere: sunt doar propuneri)
         și `depinde_de` cu dependențe scoase (a adăuga una rămâne liber: nodul așteaptă mai mult).
         Rămân libere `brief`, `max_iter`, `intrari` și `resurse`: sunt reparația obișnuită a lui Meta,
         iar `intrari`/`resurse` doar ordonează nodurile, fără să dea scrieri sau agenți în plus. `agenti` e singurul
@@ -3917,6 +3923,13 @@ class Rulare:
                     motive.append(f"`{x}`: escaladare repornită")
                 if "depinde_de" in a and set(lista(p.get("depinde_de"))) - set(lista(a["depinde_de"])):
                     motive.append(f"`{x}`: depinde_de scoase")
+            if act == "sterge" and x in plan:   # acoperirea cerințelor: doar omul scoate un nod din planul aprobat
+                motive.append(f"`{x}`: nod din plan șters")
+            if act == "sablon" and str(a.get("regula", "")).strip() \
+                    and len(self.stare.get("reguli_meta") or []) < self.max_reguli_meta:
+                # `regula_meta` o scrie direct în graf/templates (în repo, persistentă); altfel merge doar în
+                # `reguli_propuse.md`, o propunere pe care o decide omul
+                motive.append(f"sablon `{a.get('rol')}`: regulă scrisă direct în graf/templates")
             if act == "rutare":
                 noi = set(a.get("ordine") or []) - agenti_plan - set(self.lant({}, a.get("tip")))
                 if noi:
@@ -3938,6 +3951,9 @@ class Rulare:
                 nou = {i: v for i, v in self.plan_nod_cu_campuri().items() if i in atinse}
                 self.autorizeaza_agenti(nou.values())   # înainte de înlocuirea nodurilor din plan
                 self.stare["plan_autorizat"].update(nou)
+                for a in p["actiuni"]:   # un nod șters cu aprobarea omului iese și din planul autorizat
+                    if a.get("actiune") == "sterge" and a.get("nod") not in self.noduri:
+                        self.stare["plan_autorizat"].pop(a.get("nod"), None)
                 self.log("_meta", "meta_aprobata_de_utilizator", k=p["k"])
             except Exception as e:
                 # aprobarea n-a mai putut fi aplicată (graful s-a schimbat între timp): nu rămâne tăcută, Meta-Agentul

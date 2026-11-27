@@ -14,7 +14,8 @@ import Superboris.GardaMeta
   f=fara_verificare b=brief (omis dacă = id) m=max_iter n=depinde_de (omis dacă gol) in=intrari rs=resurse.
   Acțiune: a=tip (r reia, m modifica, + adauga, / imparte, - sterge, s sablon, u rutare, c continua, ? necunoscută),
   x=nod țintă, N=noduri noi, ro=rol, T=tip rutare, O=ordine, plus cheile de nod pentru câmpuri.
-  Brief cu codul 9 = brief cu date personale (`DP` în test); `pd` = rulare.permite_date_personale.
+  Brief sau regulă (`rg`) cu codul 9 = text cu date personale (`DP` în test); `pd` = rulare.permite_date_personale;
+  `dr` = o regulă `sablon` s-ar scrie direct în graf/templates (max_reguli_meta neepuizat).
   Caz: am=aprobare_meta (doar dacă e false), pn=fără plan_autorizat, p=plan, x=agenti_autorizati în plus, l=lanțuri (lipsă = cele standard din `lant`), a=acțiuni,
   m=motive, r=rezultatul `aplica` (fără cheia `r` = respins; `r.n`/`r.l` lipsesc dacă nodurile/lanțurile nu s-au schimbat).
 -/
@@ -115,7 +116,7 @@ def genActiune (plan : List Nod) : G Actiune := do
   else if k < 58 then
     return .imparte x (← many (← nat 3) (do genNod (← pick [5, 6, 7]))) (← genCampuri p)
   else if k < 65 then return .sterge x
-  else if k < 69 then return .sablon (← nat 5)
+  else if k < 69 then return .sablon (← nat 5) (← pick [0, 1, 2, 9])
   else if k < 85 then return .rutare (← nat 9) (← sample agentiPool 3)
   else if k < 97 then return .continua
   else return .necunoscuta
@@ -128,6 +129,7 @@ def lantStd : List (List Nat) := (List.range 8).map fun _ => [0, 1, 2]
 
 structure Caz where
   permite : Bool := false
+  direct : Bool := false
   aprobareMeta : Bool
   planNone : Bool
   plan : List Nod
@@ -145,7 +147,8 @@ def genCaz : G Caz := do
   let aprobareMeta ← pct 85
   let planNone ← pct 3
   let permite ← pct 8
-  return { permite, aprobareMeta, planNone, plan, extra, lant, actiuni }
+  let direct ← pct 30
+  return { permite, direct, aprobareMeta, planNone, plan, extra, lant, actiuni }
 
 /-! ## Cazuri de margine (scrise de mână) -/
 
@@ -183,6 +186,19 @@ def margini : List Caz := [
   mk [.adauga [{ id := 3, brief := 9 }]],
   mk [.imparte 1 [{ id := 3, brief := 9 }] {}],
   { mk [.reia 2 { brief := some 9 }] with permite := true },           -- permis: se aplică
+  mk [.sterge 2],                                                      -- nod din plan: cere
+  mk [.sterge 1],
+  mk [.sterge 7],                                                      -- nod inexistent
+  mk [.adauga [{ id := 3 }], .sterge 3],                               -- adăugat și șters: doar `adauga` cere
+  mk [.sterge 2, .adauga [{ id := 2 }]],                               -- șters și readăugat: cere ambele
+  mk [.sterge 1, .sterge 2],
+  { mk [.sablon 1 5] with direct := true },                            -- scriere directă: cere
+  mk [.sablon 1 5],                                                    -- doar propunere: liber
+  { mk [.sablon 2 0] with direct := true },                            -- regulă goală: liber
+  { mk [.sablon 7 5] with direct := true },                            -- rol invalid
+  mk [.sablon 1 9],                                                    -- regulă cu date personale: refuzat
+  { mk [.sablon 1 9] with permite := true },
+  { mk [.sablon 0 3, .sablon 3 4] with direct := true },
   mk [.imparte 1 [] { agenti := some (some [2]) }],                    -- imparte fără noduri
   mk [.adauga []],
   mk [.modifica 2 { agenti := some (some [1]) }],                      -- garda globală pe agenți: liber
@@ -199,7 +215,7 @@ def margini : List Caz := [
   mk [.reia 1 { cvorum := some (some 1) }],
   mk [.reia 1 { tip := some (some 2), iesiri := some (some [9]), protejat := some none, verificare := some (some 0) }],
   mk [.reia 9 { tip := some (some 2) }],                               -- nod inexistent
-  mk [.sablon 1, .sablon 7, .continua, .necunoscuta],
+  mk [.sablon 1 2, .sablon 7 2, .continua, .necunoscuta],
   mk [.imparte 1 [{ id := 3 }] {}, .rutare 2 [5]] [nX, nY] [] false,   -- garda oprită (auto)
   mk [.adauga [{ id := 5 }]] [nX, nY] [] true true                     -- fără plan autorizat
 ]
@@ -253,7 +269,7 @@ def actiuneJson : Actiune → String
       jobj ([("a", jstr "/"), ("x", toString x)] ++ (if ns.isEmpty then [] else [("N", jlist (ns.map nodJson))])
         ++ campuriJson c)
   | .sterge x => jobj [("a", jstr "-"), ("x", toString x)]
-  | .sablon r => jobj [("a", jstr "s"), ("ro", toString r)]
+  | .sablon r g => jobj [("a", jstr "s"), ("ro", toString r), ("rg", toString g)]
   | .rutare t o => jobj [("a", jstr "u"), ("T", toString t), ("O", jnats o)]
   | .continua => jobj [("a", jstr "c")]
   | .necunoscuta => jobj [("a", jstr "?")]
@@ -265,7 +281,7 @@ def actiuneForma : Actiune → String
   | .adauga ns => s!"+{ns.length}"
   | .imparte x ns c => s!"/{ns.length}" ++ (if x > 4 then "!" else "") ++ String.intercalate "" ((campuriJson c).map (·.1))
   | .sterge _ => "-"
-  | .sablon r => s!"s{if r < 4 then 0 else 1}"
+  | .sablon r g => s!"s{if r < 4 then 0 else 1}{if g == 0 then 0 else if g == 9 then 2 else 1}"
   | .rutare t o => s!"u{if t < 8 then 0 else 1}{o.length}"
   | .continua => "c"
   | .necunoscuta => "?"
@@ -282,11 +298,13 @@ def motivJson : Motiv → String
   | .doarScos x => jstr s!"doar:{x}"
   | .escaladareRepornita x => jstr s!"esc:{x}"
   | .depScoase x => jstr s!"dep:{x}"
+  | .stergeNod x => jstr s!"sterge:{x}"
+  | .sablonDirect r => jstr s!"sablon:{min r 4}"
   | .rutare t l => jstr s!"rutare:{t}:{String.intercalate "," (l.map toString)}"
 
 def motivForma : Motiv → String
   | .nodNou _ => "nod" | .camp _ c => "camp" ++ campNume c | .agentiNoi _ _ => "agenti" | .criticScazut _ => "critic"
-  | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep"
+  | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep" | .stergeNod _ => "sterge" | .sablonDirect _ => "sablon"
   | .rutare _ _ => "rutare"
 
 def lantFn (l : List (List Nat)) : Nat → List Nat := fun t => l.getD t []
@@ -294,7 +312,7 @@ def lantFn (l : List (List Nat)) : Nat → List Nat := fun t => l.getD t []
 /-- JSON-ul cazului și semnătura lui (forma acțiunilor + verdictul modelului). -/
 def cazRez (c : Caz) : String × String :=
   let S : Stare := { noduri := c.plan, lant := lantFn c.lant }
-  let P : PlanAutorizat := { noduri := c.plan, agentiExtra := c.extra, lanes := fun _ => [] }
+  let P : PlanAutorizat := { noduri := c.plan, direct := c.direct, agentiExtra := c.extra, lanes := fun _ => [] }
   let motive := motiveCuGarda c.aprobareMeta (if c.planNone then none else some P) S.lant c.actiuni
   let ap := aplica (cfgPara c.permite) S c.actiuni
   let rez := match ap with
@@ -303,14 +321,14 @@ def cazRez (c : Caz) : String × String :=
       let lantNou := (List.range 8).map fun t => S'.lant t
       [("r", jobj ((if S'.noduri == c.plan then [] else [("n", jlist (S'.noduri.map nodJson))])
         ++ (if lantNou == c.lant then [] else [("l", jlist (lantNou.map jnats))])))]
-  let json := jobj ((if c.aprobareMeta then [] else [("am", "false")]) ++ (if c.planNone then [("pn", "true")] else []) ++ (if c.permite then [("pd", "true")] else [])
+  let json := jobj ((if c.aprobareMeta then [] else [("am", "false")]) ++ (if c.planNone then [("pn", "true")] else []) ++ (if c.permite then [("pd", "true")] else []) ++ (if c.direct then [("dr", "true")] else [])
     ++ [("p", jlist (c.plan.map nodJson))] ++ (if c.extra.isEmpty then [] else [("x", jnats c.extra)])
     ++ (if c.lant == lantStd then [] else [("l", jlist (c.lant.map jnats))])
     ++ [("a", jlist (c.actiuni.map actiuneJson)),
         ("m", jlist (motive.map motivJson))] ++ rez)
   let semn := String.intercalate "|" (c.actiuni.map actiuneForma) ++ "=>" ++ String.intercalate "," (motive.map motivForma)
     ++ (if ap.isNone then "!" else "") ++ (if c.aprobareMeta then "" else "A") ++ (if c.planNone then "P" else "")
-    ++ (if c.extra.isEmpty then "" else "X")
+    ++ (if c.extra.isEmpty then "" else "X") ++ (if c.direct then "D" else "") ++ (if c.permite then "Q" else "")
   (json, semn)
 
 /-- `rulare.aprobare_meta`: toate combinațiile (cheie lipsă / true / false / nebooleană) x `aprobare`. -/

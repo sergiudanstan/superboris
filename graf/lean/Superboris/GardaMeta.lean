@@ -88,8 +88,8 @@ inductive Actiune where
   | adauga (noduri : List Nod)
   | imparte (x : Nat) (noduri : List Nod) (c : Campuri)
   | sterge (x : Nat)
-  /-- `rol`: 0..3 = builder/critic/planner/analist, altfel eroare -/
-  | sablon (rol : Nat)
+  /-- `rol`: 0..3 = builder/critic/planner/analist, altfel eroare; `regula`: codul textului (0 = gol) -/
+  | sablon (rol : Nat) (regula : Nat)
   | rutare (tip : Nat) (ordine : List Nat)
   | continua
   /-- `actiune` necunoscută: `ValueError` -/
@@ -105,6 +105,8 @@ structure Stare where
 aprobare” (config + rutările aprobate), față de care se citește `self.lant` curent. -/
 structure PlanAutorizat where
   noduri : List Nod
+  /-- py: `len(stare["reguli_meta"]) < max_reguli_meta`: o regulă `sablon` s-ar scrie direct în graf/templates -/
+  direct : Bool := false
   /-- py: `stare["agenti_autorizati"]`: agenții autorizați anterior, o mulțime care doar crește -/
   agentiExtra : List Nat := []
   lanes : Nat → List Nat
@@ -143,6 +145,10 @@ inductive Motiv where
   | doarScos (x : Nat)
   /-- py: `` `x`: escaladare repornită `` -/
   | escaladareRepornita (x : Nat)
+  /-- py: `` `x`: nod din plan șters `` -/
+  | stergeNod (x : Nat)
+  /-- py: `` sablon `rol`: regulă scrisă direct în graf/templates `` -/
+  | sablonDirect (rol : Nat)
   /-- py: `` `x`: depinde_de scoase `` -/
   | depScoase (x : Nat)
   /-- py: `` rutare `tip`: agenți noi ... `` -/
@@ -248,8 +254,10 @@ def motiveActiune (P : PlanAutorizat) (lant : Nat → List Nat) : Actiune → Li
   -- py: if act == "rutare": noi = set(ordine) - agenti_plan - set(self.lant({}, tip)); if noi: ...
   | .rutare t o => if noiSortati (noiSortati o (agentiAut P)) (lant t) ≠ [] then
                       [Motiv.rutare t (noiSortati (noiSortati o (agentiAut P)) (lant t))] else []
-  | .sterge _ => []
-  | .sablon _ => []
+  -- py: if act == "sterge" and x in plan: motive.append("nod din plan șters")
+  | .sterge x => if P.noduri.any (fun n => n.id == x) then [Motiv.stergeNod x] else []
+  -- py: if act == "sablon" and regula and len(reguli_meta) < max_reguli_meta: motive.append("regulă scrisă direct")
+  | .sablon rol reg => if reg ≠ 0 ∧ P.direct = true then [Motiv.sablonDirect rol] else []
   | .continua => []
   | .necunoscuta => []
 
@@ -325,8 +333,8 @@ def pas (rf : Nat → Bool) : Acc → Actiune → Option Acc
   -- py: elif act == "sterge": dependenți -> raise; tot.pop(x, None)
   | (tot, r), .sterge x =>
       if tot.any (fun n => n.id != x && n.depinde_de.contains x) then none else some (tot.filter (fun n => n.id != x), r)
-  -- py: elif act == "sablon": rol invalid -> raise; altfel doar scrie regula (nu atinge planul)
-  | (tot, r), .sablon rol => if rol < 4 then some (tot, r) else none
+  -- py: elif act == "sablon": rol invalid sau regulă cu date personale -> raise; altfel doar scrie regula
+  | (tot, r), .sablon rol reg => if rol < 4 && !rf reg then some (tot, r) else none
   -- py: elif act == "rutare": tip invalid -> raise; rutare[a["tip"]] = a["ordine"]
   | (tot, r), .rutare t o => if t < 8 then some (tot, (t, o) :: r) else none
   | s, .continua => some s
@@ -611,7 +619,7 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
       refine ⟨?_, hI2⟩
       intro c hc
       exact hI1 c (List.mem_filter.mp hc).1
-  | sablon rol =>
+  | sablon rol reg =>
     simp only [pas] at hp
     split at hp
     · cases hp; exact ⟨hI1, hI2⟩
@@ -741,6 +749,122 @@ theorem neescaladare_secventa (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀
   | nil => intro C h; exact h
   | cons A r ih => intro C h; exact ih _ (intervine_pastreaza cfg P hcfg C A h)
 
+/-! ## Acoperirea: nodurile planului autorizat nu dispar fără om -/
+
+/-- Fiecare nod din planul autorizat `P` are în `C` un nod cu același id. -/
+def acopera (C : Stare) (P : PlanAutorizat) : Prop := ∀ p ∈ P.noduri, ∃ c ∈ C.noduri, c.id = p.id
+
+theorem pas_acopera {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Nat} {s s' : Acc} {a : Actiune}
+    (hI : ∀ p ∈ P.noduri, ∃ c ∈ s.1, c.id = p.id) (hm : motiveActiune P lant0 a = [])
+    (hp : pas rf s a = some s') : ∀ p ∈ P.noduri, ∃ c ∈ s'.1, c.id = p.id := by
+  obtain ⟨tot, r⟩ := s
+  have hmodif : ∀ (l : List Nod) (x : Nat) (f : Nod → Nod), (∀ n, (f n).id = n.id) →
+      (∀ p ∈ P.noduri, ∃ c ∈ l, c.id = p.id) → ∀ p ∈ P.noduri, ∃ c ∈ modif l x f, c.id = p.id := by
+    intro l x f hf hl p hpP
+    obtain ⟨c, hc, hcid⟩ := hl p hpP
+    refine ⟨if c.id == x then f c else c, ?_, ?_⟩
+    · unfold modif; rw [List.mem_map]; exact ⟨c, hc, rfl⟩
+    · by_cases h : (c.id == x) = true
+      · show (if c.id == x then f c else c).id = p.id
+        have e : (if c.id == x then f c else c) = f c := by simp [h]
+        rw [e, hf]; exact hcid
+      · show (if c.id == x then f c else c).id = p.id
+        have e : (if c.id == x then f c else c) = c := by simp [h]
+        rw [e]; exact hcid
+  cases a with
+  | reia x cx =>
+    simp only [pas] at hp; split at hp
+    · cases hp; exact hmodif tot x _ (fun n => rfl) hI
+    · cases hp
+  | modifica x cx =>
+    simp only [pas] at hp; split at hp
+    · cases hp; exact hmodif tot x _ (fun n => rfl) hI
+    · cases hp
+  | adauga ns =>
+    simp only [motiveActiune] at hm
+    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hm
+    subst this
+    simp [pas, adaugaNoduri] at hp
+    subst hp; exact hI
+  | imparte x ns cx =>
+    simp only [motiveActiune, List.append_eq_nil_iff] at hm
+    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hm
+    subst this
+    simp only [pas, adaugaNoduri] at hp
+    split at hp
+    · cases hp; exact hmodif tot x _ (fun n => rfl) hI
+    · cases hp
+  | sterge x =>
+    simp only [pas] at hp; split at hp
+    · cases hp
+    · cases hp
+      intro p hpP
+      obtain ⟨c, hc, hcid⟩ := hI p hpP
+      refine ⟨c, List.mem_filter.mpr ⟨hc, ?_⟩, hcid⟩
+      -- motivul nul: `x` nu e în plan, deci `c.id = p.id ≠ x`
+      have hx : P.noduri.any (fun n => n.id == x) = false := by
+        by_cases h : P.noduri.any (fun n => n.id == x) = true
+        · simp [motiveActiune, h] at hm
+        · simpa using h
+      have : p.id ≠ x := by
+        intro h; rw [List.any_eq_false] at hx; exact hx p hpP (by simpa using h)
+      simpa [hcid] using this
+  | sablon rol reg =>
+    simp only [pas] at hp; split at hp
+    · cases hp; exact hI
+    · cases hp
+  | rutare t o =>
+    simp only [pas] at hp; split at hp
+    · cases hp; exact hI
+    · cases hp
+  | continua => simp only [pas] at hp; cases hp; exact hI
+  | necunoscuta => simp [pas] at hp
+
+theorem aplicaAcc_acopera {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Nat} :
+    ∀ (A : List Actiune) (s s' : Acc), (∀ p ∈ P.noduri, ∃ c ∈ s.1, c.id = p.id) →
+      (∀ a ∈ A, motiveActiune P lant0 a = []) → aplicaAcc rf s A = some s' →
+      ∀ p ∈ P.noduri, ∃ c ∈ s'.1, c.id = p.id := by
+  intro A
+  induction A with
+  | nil => intro s s' hI _ h; simp [aplicaAcc] at h; subst h; exact hI
+  | cons a r ih =>
+    intro s s' hI hm h
+    simp only [aplicaAcc] at h
+    cases hp : pas rf s a with
+    | none => simp [hp] at h
+    | some s1 =>
+      simp only [hp, Option.bind_some] at h
+      exact ih s1 s' (pas_acopera hI (hm a (List.mem_cons_self ..)) hp)
+        (fun b hb => hm b (List.mem_cons_of_mem _ hb)) h
+
+/-- **Acoperire (un pas).** Dacă garda nu cere nimic (`motive = []`), fiecare nod din planul autorizat `P` rămâne
+în graful rezultat: Meta nu poate scoate fără om un nod aprobat (de ex. cel cu testul de acceptare). -/
+theorem acoperire (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
+    (hC : acopera C P) (hm : motive P C.lant A = []) (ha : aplica cfg C A = some C') : acopera C' P := by
+  obtain ⟨tot, r, hacc, hC'⟩ := aplica_some ha
+  subst hC'
+  have hm' : ∀ a ∈ A, motiveActiune P C.lant a = [] := fun a ha' => List.flatMap_eq_nil_iff.mp hm a ha'
+  exact aplicaAcc_acopera (rf := cfg.rf) (lant0 := C.lant) A (C.noduri, []) (tot, r) (fun p hp => hC p hp) hm' hacc
+
+theorem intervine_acopera (cfg : Cfg) (P : PlanAutorizat) (C : Stare) (A : List Actiune) (hC : acopera C P) :
+    acopera (intervine cfg P C A) P := by
+  unfold intervine
+  split
+  · rename_i hm
+    cases ha : aplica cfg C A with
+    | none => simpa using hC
+    | some C' => simpa using acoperire cfg P C C' A hC hm ha
+  · exact hC
+
+/-- **Acoperire pe o secvență arbitrară de intervenții** (inducție pe listă): fiecare nod din planul autorizat
+rămâne în graf cât timp nicio intervenție nu e aprobată de om. -/
+theorem acoperire_secventa (cfg : Cfg) (P : PlanAutorizat) :
+    ∀ (Bs : List (List Actiune)) (C : Stare), acopera C P → acopera (secventa cfg P C Bs) P := by
+  intro Bs
+  induction Bs with
+  | nil => intro C h; exact h
+  | cons A r ih => intro C h; exact ih _ (intervine_acopera cfg P C A h)
+
 /-! ## Aprobarea umană și refuzul -/
 
 /-- py: `{a.get("nod")} | {n.get("id") for a ... for n in a.get("noduri")}` (nodurile atinse de acțiuni). -/
@@ -754,11 +878,13 @@ def atinseAct : Actiune → List Nat
 
 def atinse (A : List Actiune) : List Nat := A.flatMap atinseAct
 
-/-- py (`rezolva_meta_asteptata`): `plan_autorizat.update({i: v for i, v in plan_nod_cu_campuri().items() if i in atinse})`.
+/-- py (`rezolva_meta_asteptata`): `plan_autorizat.update({i: v for i, v in plan_nod_cu_campuri().items() if i in atinse})`, apoi nodurile șterse
+cu aprobarea omului ies din plan (`plan_autorizat.pop`).
 `lanes` (fantoma) primește lanțurile curente. -/
 def actualizeazaPlan (P : PlanAutorizat) (A : List Actiune) (C' : Stare) : PlanAutorizat :=
   let noi := C'.noduri.filter (fun n => (atinse A).contains n.id)
-  { noduri := noi ++ P.noduri.filter (fun p => !(noi.any (fun n => n.id == p.id)))
+  { noduri := noi ++ P.noduri.filter (fun p => !(atinse A).contains p.id)
+    direct := P.direct
     agentiExtra := agentiAut P ++ agentiPlan noi
     lanes := fun t => P.lanes t ++ C'.lant t }
 
@@ -851,7 +977,7 @@ theorem pas_atins {rf : Nat → Bool} {C0 : List Nod} {T : List Nat} {s s' : Acc
     simp only [pas] at hp; split at hp
     · cases hp
     · cases hp; intro c hc; exact hJ c (List.mem_filter.mp hc).1
-  | sablon rol =>
+  | sablon rol reg =>
     simp only [pas] at hp; split at hp
     · cases hp; exact hJ
     · cases hp
@@ -916,7 +1042,7 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
     intro n hn
     rw [hnoi, List.mem_filter] at hn
     exact ⟨hn.1, by simpa using hn.2⟩
-  have hP' : (actualizeazaPlan P A C').noduri = noi ++ P.noduri.filter (fun p => !(noi.any (fun n => n.id == p.id))) := by
+  have hP' : (actualizeazaPlan P A C').noduri = noi ++ P.noduri.filter (fun p => !(atinse A).contains p.id) := by
     rw [hnoi]; rfl
   by_cases hid : c.id ∈ atinse A
   · -- nod atins: în P' e chiar el
@@ -946,13 +1072,10 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
       · exact h
       · exact absurd h hid
     obtain ⟨p, hp, hinc⟩ := hC.1 c hcC
-    have hkeep : ∀ a : Nod, a.id = c.id → (!(noi.any (fun n => n.id == a.id))) = true := by
+    have hkeep : ∀ a : Nod, a.id = c.id → (!(atinse A).contains a.id) = true := by
       intro a ha
-      simp only [Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
-      intro n hn hnid
-      have : n.id ∈ atinse A := (hmem n hn).2
-      rw [hnid, ha] at this
-      exact hid this
+      rw [ha]
+      simpa using hid
     have hf : (actualizeazaPlan P A C').noduri.find? (fun n => n.id == c.id) = some p := by
       rw [hP', List.find?_append]
       have hn : noi.find? (fun n => n.id == c.id) = none := by
@@ -963,12 +1086,14 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
         rw [hnc] at this
         exact hid this
       rw [hn, List.find?_filter]
-      have hfun : (fun a : Nod => decide ((!(noi.any (fun n => n.id == a.id))) = true ∧ (a.id == c.id) = true))
+      have hfun : (fun a : Nod => decide ((!(atinse A).contains a.id) = true ∧ (a.id == c.id) = true))
           = (fun a : Nod => a.id == c.id) := by
         funext a
         by_cases h : (a.id == c.id) = true
-        · have := hkeep a (by simpa using h)
-          simp [this, h]
+        · have h2 : a.id = c.id := by simpa using h
+          simp [h]
+          rw [h2]
+          exact hid
         · simp [h]
       rw [hfun, hp]; rfl
     refine ⟨p, hf, nodIncl_ap hinc ?_⟩
@@ -1046,10 +1171,30 @@ theorem null_in_lista_refuzat (cfg : Cfg) (S : Stare) (x : Nat) (c : Campuri) (h
     aplica cfg S [.reia x c] = none := by
   simp [aplica, aplicaAcc, pas, campuriOk, h]
 
-/-- `continua`, `sablon` și `sterge` nu cer niciodată aprobare (nu extind autoritatea unui nod). -/
-theorem continua_sablon_sterge_libere (P : PlanAutorizat) (lant : Nat → List Nat) (r x : Nat) :
-    motiveActiune P lant .continua = [] ∧ motiveActiune P lant (.sablon r) = [] ∧ motiveActiune P lant (.sterge x) = [] :=
-  ⟨rfl, rfl, rfl⟩
+/-- `continua` nu cere niciodată aprobare; `sterge` pe un nod care nu e în plan (de ex. adăugat de Meta), nici;
+`sablon` fără scriere directă sau cu regulă goală, nici. -/
+theorem continua_sablon_sterge_libere (P : PlanAutorizat) (lant : Nat → List Nat) (r reg x : Nat)
+    (hx : P.noduri.any (fun n => n.id == x) = false) (hs : P.direct = false ∨ reg = 0) :
+    motiveActiune P lant .continua = [] ∧ motiveActiune P lant (.sablon r reg) = [] ∧
+      motiveActiune P lant (.sterge x) = [] := by
+  refine ⟨rfl, ?_, ?_⟩
+  · rcases hs with h | h <;> simp [motiveActiune, h]
+  · simp [motiveActiune, hx]
+
+/-- **`sterge` pe un nod din plan cere aprobare.** -/
+theorem sterge_din_plan_cere (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat)
+    (hx : P.noduri.any (fun n => n.id == x) = true) : motiveActiune P lant (.sterge x) = [Motiv.stergeNod x] := by
+  simp [motiveActiune, hx]
+
+/-- **`sablon` cu scriere directă în graf/templates cere aprobare** (regula nu e goală). -/
+theorem sablon_direct_cere (P : PlanAutorizat) (lant : Nat → List Nat) (rol reg : Nat) (hd : P.direct = true)
+    (hr : reg ≠ 0) : motiveActiune P lant (.sablon rol reg) = [Motiv.sablonDirect rol] := by
+  simp [motiveActiune, hd, hr]
+
+/-- Regula cu date personale (`cfg.rf`) nu se scrie: `sablon` refuzat (`ValueError`). -/
+theorem sablon_cu_date_personale_refuzat (cfg : Cfg) (S : Stare) (rol reg : Nat) (hr : cfg.rf reg = true) :
+    aplica cfg S [.sablon rol reg] = none := by
+  simp [aplica, aplicaAcc, pas, hr]
 
 /-- Orice nod nou cere aprobare. -/
 theorem adauga_cere (P : PlanAutorizat) (lant : Nat → List Nat) (n : Nod) (ns : List Nod) :
@@ -1067,8 +1212,8 @@ theorem dependente_adaugate_libere (ap : List Nat) (x : Nat) (p : Nod) (v : List
 
 /-! ## Limite și observații (decise; nu se repară)
 
-  * `sablon` nu e păzit: scrie o regulă în `reguli_<rol>.md`, nu schimbă planul; îl limitează `max_reguli_meta`
-    (implicit 0, regulile așteaptă omul în `reguli_propuse.md`).
+  * `sablon`: scrierea directă în graf/templates (`max_reguli_meta > 0`) cere aprobare, textul trece prin detector;
+    ce merge în `reguli_propuse.md` rămâne liber (e doar o propunere).
   * Garda pe agenți e globală, ca în README: `modifica` poate da unui nod `doar` orice agent din plan (primul
     `example` de mai jos). Garda pe lanțuri compară mulțimi: ordinea nu e autoritate.
   * `escaladare`: aprobarea se cere doar când acțiunea conține `escaladare` și o repornește
@@ -1104,8 +1249,8 @@ theorem reia_escaladare_true_cere :
 example : motiveActiune (pl [{ id := 1, escaladare := some false }]) (fun _ => [])
     (.reia 1 { escaladare := some (some false), brief := some 3 }) = [] := by decide
 
-/-- `sterge` urmat de `adauga` cu același id nu ocolește garda: `adauga` cere mereu. -/
-example : motive (pl [nodX]) (fun _ => []) [.sterge 1, .adauga [{ id := 1, agenti := some [9] }]] = [Motiv.nodNou 1] := by decide
+/-- `sterge` urmat de `adauga` cu același id nu ocolește garda: ambele cer. -/
+example : motive (pl [nodX]) (fun _ => []) [.sterge 1, .adauga [{ id := 1, agenti := some [9] }]] = [Motiv.stergeNod 1, Motiv.nodNou 1] := by decide
 
 /-- `rutare` cu un agent din afara planului și a lanțului curent cere aprobare. -/
 example : motive (pl [nodX]) (fun _ => [5]) [.rutare 1 [5, 7]] = [Motiv.rutare 1 [7]] := by decide
