@@ -455,3 +455,6 @@ Respinse sau amânate:
 - routerele învățate (kNN, XGBoost, ponderi) — cer date etichetate și dependențe noi, iar acuratețea raportată e pe un singur domeniu (23: 10.3390/electronics15040720; 30: 10.3390/electronics15091845)
 - agregarea criticilor diferită de unanimitate (slăbiciunea 8) — un judecător independent pe perechi cere încă un apel la fiecare dezacord, iar încrederea autoraportată nu a ajutat la vot (22: 10.3390/app16104914; 16: 10.3390/electronics15081661)
 - rațiunea rutării în jurnal — o adaugă PR #45 (verificare-automata) la evenimentul start
+
+Revizia independentă a PR #48: amprenta normalizează doar cifrele fără sens (ore, durate, `fișier:linie`, `linia N`, adrese), iar verificarea pe gol rulează înaintea instantaneului fișierelor protejate (`test_repetata_progresul_pe_contoare_nu_opreste_bucla`, `test_gol_verificarea_pe_gol_nu_e_atribuita_builderului`, ambele pică fără reparație). Respinse: oprirea la aceeași eroare dată de doi agenți diferiți (cel mai clar semn că problema e în specificație sau mediu; Meta primește nodul), intrarea ultimei respingeri repetată în istoric (tokeni, nu corectitudine), nota „pe gol” pierdută după `resume`.
+
