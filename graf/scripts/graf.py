@@ -10,6 +10,7 @@
   graf.py auto   "<sarcina>" [dir] [--fara-aprobare] [--sandbox | --sandbox=strict] [--permite-date-personale]   un planner construiește graful, apoi rulează
   graf.py run    <graf.yaml>     rulează un graf scris de mână
   graf.py resume <graf.yaml>     reia (după aprobare, întrerupere sau reset de cotă)
+  graf.py respinge_meta <graf.yaml> ["motiv"]   respinge schimbarea Meta-Agentului care așteaptă aprobarea (apoi `resume`)
   graf.py arata  <graf.yaml>     diagrama mermaid + tabelul nodurilor
   graf.py status <graf.yaml>     starea curentă
   graf.py valideaza <fragment.yaml>   validează nodurile propuse de un planner
@@ -1136,6 +1137,8 @@ class Rulare:
         if not isinstance(self.iesiri_stricte, bool):
             raise ValueError(f"rulare.iesiri_stricte: {self.iesiri_stricte!r} (se acceptă true sau false)")
         self.aprobare = r.get("aprobare", False)
+        # schimbările Meta-Agentului care depășesc planul aprobat așteaptă omul; implicit ca aprobarea grafului
+        self.aprobare_meta = r.get("aprobare_meta", self.aprobare)
         self.critic_final = r.get("critic_final", True)
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
@@ -3124,6 +3127,9 @@ class Rulare:
         (reia / modifica / adauga / imparte / sterge noduri) sau îmbunătățește agenții (reguli în șabloane,
         rutare). Întoarce True dacă a aplicat schimbări."""
         with self.meta_lock:
+            if self.stare.get("meta_in_asteptare"):  # o schimbare așteaptă omul: nu se mai stivuiesc altele
+                self.log(nid or "_meta", "meta_sarita_in_asteptare", declansator=declansator)
+                return False
             k = self.stare.get("n_meta", 0) + 1
             # verificările de rutină (după un nod aprobat) lasă `rezerva_meta` intervenții pentru eșecuri
             # și pentru criticul de sistem; altfel bugetul se termină exact când e nevoie de el
@@ -3158,7 +3164,16 @@ class Rulare:
             self.elibereaza(s[2])
             try:
                 d = yaml.safe_load(citeste_text(rasp)) or {}
-                schimbat = self.aplica_meta(d.get("actiuni") or [], nid)
+                motive = self.actiuni_peste_plan(d.get("actiuni") or [])
+                if motive:  # aceeași oprire ca la aprobarea grafului: nodurile active se termină, apoi exit 3
+                    with self.lock:
+                        self.stare["meta_in_asteptare"] = {"k": k, "nod": nid, "declansator": declansator, "motive": motive,
+                                                           "actiuni": d["actiuni"], "decizie": None}
+                        self.pauza = True
+                    self.log(nid or "_meta", "meta_asteapta_aprobare", k=k, motive=motive)
+                    schimbat = False
+                else:
+                    schimbat = self.aplica_meta(d.get("actiuni") or [], nid)
             except Exception as e:
                 self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300])
                 return False
@@ -3425,12 +3440,23 @@ class Rulare:
         return bool(self.aprobare and self.stare.get("de_aprobat") and not self.stare.get("aprobat"))
 
     def opreste_pentru_aprobare(self):
-        self.stare["oprire"] = "aprobare"  # doar după această oprire `resume` înseamnă „aprob”
+        p = self.stare.get("meta_in_asteptare")
+        meta = bool(p) and not self.cere_aprobare()   # planul nearobat are întâietate
+        # doar după această oprire `resume` înseamnă „aprob” (aprobare_meta: aprobă schimbarea Meta-Agentului)
+        self.stare["oprire"] = "aprobare_meta" if meta else "aprobare"
         self.salveaza()
         self.scrie_plan_efectiv()
-        (self.gd / "graf_propus.md").write_text(self.text_propus() + self.mermaid(), encoding="utf-8")
-        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"))
-        self.notifica("Graful așteaptă aprobarea (graf_propus.md).", "request")
+        cerere = ""
+        if meta:
+            cerere = (f"# Schimbare propusă de Meta-Agent (intervenția {p['k']}, declanșator {p['declansator']})\n"
+                      "Depășește planul aprobat: " + "; ".join(p["motive"]) + "\n\n```yaml\n"
+                      + yaml.safe_dump(p["actiuni"], allow_unicode=True, sort_keys=False) + "```\n\n"
+                      f"Aprobi: `graf.py resume {cale(self.gfile)}`. Respingi: "
+                      f"`graf.py respinge_meta {cale(self.gfile)} \"motiv\"`, apoi `resume`.\n\n")
+        (self.gd / "graf_propus.md").write_text(cerere + self.text_propus() + self.mermaid(), encoding="utf-8")
+        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"), meta=meta)
+        self.notifica("Schimbarea Meta-Agentului așteaptă aprobarea (graf_propus.md)." if meta
+                      else "Graful așteaptă aprobarea (graf_propus.md).", "request")
         return 3
 
     def anunta_fara_verificare(self):
@@ -3439,6 +3465,63 @@ class Rulare:
             if n.get("fara_verificare") and (i, n["fara_verificare"]) not in self.fara_verificare_anuntate:
                 self.fara_verificare_anuntate.add((i, n["fara_verificare"]))
                 self.log(i, "fara_verificare", motiv=n["fara_verificare"])
+
+    def plan_nod_cu_campuri(self):
+        """Nodurile cu câmpurile din plan (`CAMPURI_NOD`), copie independentă: ce s-a aprobat sau autorizat."""
+        return json.loads(json.dumps({i: {c: n[c] for c in self.CAMPURI_NOD if c in n} for i, n in self.noduri.items()},
+                                      default=str))
+
+    def actiuni_peste_plan(self, actiuni):
+        """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
+        nu cer aprobare): noduri noi, agenți care nu apar în plan, schimbări de iesiri/protejat/verificare."""
+        plan = self.stare.get("plan_autorizat")
+        if not self.aprobare_meta or plan is None:
+            return []
+        agenti_plan = {g for n in plan.values() for g in lista(n.get("agenti"))}
+        motive = []
+        for a in actiuni:
+            act, x = a.get("actiune"), a.get("nod")
+            if act in ("adauga", "imparte"):
+                motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []]
+            if act in ("reia", "modifica", "imparte"):
+                for c in ("iesiri", "protejat", "verificare", "agenti"):
+                    if c in a and a[c] != plan.get(x, {}).get(c) and (
+                            c != "agenti" or set(lista(a[c])) - agenti_plan):
+                        motive.append(f"`{x}`: {c}" + (f" (agenți noi: {', '.join(sorted(set(lista(a[c])) - agenti_plan))})"
+                                                       if c == "agenti" else " schimbat"))
+            if act == "rutare":
+                noi = set(a.get("ordine") or []) - agenti_plan - set(self.lant({}, a.get("tip")))
+                if noi:
+                    motive.append(f"rutare `{a.get('tip')}`: agenți noi {', '.join(sorted(noi))}")
+        return motive
+
+    def rezolva_meta_asteptata(self):
+        """După aprobare sau respingere: aplică schimbarea Meta-Agentului sau îi dă refuzul ca feedback. Întoarce True
+        dacă rularea trebuie să se oprească din nou (nicio decizie încă, sau Meta-Agentul a cerut altceva)."""
+        p = self.stare["meta_in_asteptare"]
+        if p.get("decizie") is None:  # `resume` după o întrerupere nu înseamnă „aprob”
+            return True
+        self.stare.pop("meta_in_asteptare")
+        if p["decizie"] == "aprobat":
+            try:
+                self.aplica_meta(p["actiuni"], p.get("nod"))
+                self.stare["plan_autorizat"].update({i: v for i, v in self.plan_nod_cu_campuri().items()
+                                                     if i in {a.get("nod") for a in p["actiuni"]}
+                                                     | {n.get("id") for a in p["actiuni"] for n in a.get("noduri") or []}})
+                self.log("_meta", "meta_aprobata_de_utilizator", k=p["k"])
+            except Exception as e:
+                self.log("_meta", "meta_decizie_invalida", err=repr(e)[:300], k=p["k"])
+            self.salveaza()
+            return False
+        self.log("_meta", "meta_respinsa_de_utilizator", k=p["k"], motiv=p.get("motiv", "")[:200])
+        self.salveaza()
+        if self.mod_meta != "niciodata":
+            self.meta("meta_respins", p.get("nod"),
+                      f"Utilizatorul a RESPINS schimbarea propusă în intervenția {p['k']} (depășea planul aprobat: "
+                      f"{'; '.join(p['motive'])}). Motivul lui: {p.get('motiv') or '(nespecificat)'}. Graful a rămas "
+                      "neschimbat. Rămâi în planul aprobat sau propune altceva, fără să repeți schimbarea respinsă.\n\n"
+                      + yaml.safe_dump(p["actiuni"], allow_unicode=True, sort_keys=False))
+        return self.pauza
 
     def run_o_data(self):
         self.verifica_graf(self.noduri)
@@ -3450,6 +3533,12 @@ class Rulare:
             self.revizuieste_planul()
         self.forma("plan")
         if self.cere_aprobare():
+            return self.opreste_pentru_aprobare()
+        if "plan_aprobat" not in self.stare:  # planul cu care începe execuția: la el se raportează Meta-Agentul
+            self.stare["plan_aprobat"] = self.plan_nod_cu_campuri()
+            self.stare["plan_autorizat"] = self.plan_nod_cu_campuri()
+            self.salveaza()
+        if self.stare.get("meta_in_asteptare") and self.rezolva_meta_asteptata():
             return self.opreste_pentru_aprobare()
         if self.interzis_cost:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
@@ -3497,6 +3586,8 @@ class Rulare:
                     self.stare.pop("critic_sistem", None)
                     self.salveaza()
                     return "reia"
+        if self.pauza:  # Meta-Agentul din criticul de sistem a cerut ceva peste planul aprobat
+            return self.opreste_pentru_aprobare()
         self.curata_copiile()
         self.stare["final"] = acum()
         self.salveaza()
@@ -3504,6 +3595,21 @@ class Rulare:
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
         return 0 if toate else 2
+
+    def retro_diferente(self):
+        """Rânduri cu ce deosebește planul efectiv de cel cu care a început execuția (Meta-Agent, noduri de la planner):
+        noduri adăugate sau scoase, câmpuri schimbate, agenți noi. Mereu, și în modul auto."""
+        vechi, nou = self.stare.get("plan_aprobat"), self.plan_nod_cu_campuri()
+        if vechi is None:
+            return []
+        L = [f"- nod adăugat: `{i}`" for i in nou if i not in vechi] + [f"- nod scos: `{i}`" for i in vechi if i not in nou]
+        for i in nou:
+            if i in vechi and nou[i] != vechi[i]:
+                L.append(f"- `{i}`: câmpuri schimbate: " + ", ".join(c for c in self.CAMPURI_NOD
+                                                                   if nou[i].get(c) != vechi[i].get(c)))
+        plan = {g for n in vechi.values() for g in lista(n.get("agenti"))}
+        noi = sorted({g for n in nou.values() for g in lista(n.get("agenti"))} - plan)
+        return L + ([f"- agenți noi: {', '.join(noi)}"] if noi else [])
 
     def retro_ocupare(self, ev):
         """Secțiunea „Ocupare” din retro: cât a lucrat fiecare agent și dacă așteptarea vine din graf (lanțul critic
@@ -3607,6 +3713,7 @@ class Rulare:
                      f"{sum(m['min'] for m in meta.values()):.1f} min")
         else:
             L.append("- nicio intervenție")
+        L += ["\n## Diferențe față de planul aprobat"] + (self.retro_diferente() or ["- niciuna"])
         sarite = sum(e["ev"] == "meta_limita_atinsa" for e in ev)
         if sarite:
             L.append(f"- {sarite} intervenții sărite din lipsă de buget (max_meta {self.max_meta}, rezervă {self.rezerva_meta})")
@@ -3951,6 +4058,15 @@ def main(a):
             ok, mesaj = False, f"stare.json nu se poate citi ca ancoră ({e})"
         print(mesaj)
         sys.exit(0 if ok else 1)
+    if cmd == "respinge_meta" and len(a) in (2, 3):
+        R = Rulare(a[1], resume=True, descopera=False, reia=False)
+        p = R.stare.get("meta_in_asteptare")
+        if not p:
+            sys.exit("respinge_meta: nicio schimbare a Meta-Agentului nu așteaptă aprobarea")
+        p.update(decizie="respins", motiv=a[2] if len(a) == 3 else "")
+        R.salveaza()
+        print("schimbarea Meta-Agentului e respinsă; `resume` continuă rularea")
+        sys.exit(0)
     if cmd == "nota" and len(a) in (3, 4):
         sys.exit(nota_rulare(a[1], a[2], a[3] if len(a) == 4 else ""))
     if cmd == "reguli":
@@ -4030,6 +4146,9 @@ def main(a):
         # după o întrerupere sau un eșec, graful încă neaprobat se oprește din nou la aprobare
         if cmd == "resume" and R.aprobare and R.stare.get("oprire") == "aprobare":
             R.stare["aprobat"] = True
+        p = R.stare.get("meta_in_asteptare")
+        if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None:
+            p["decizie"] = "aprobat"
         R.stare.pop("oprire", None)
         sys.exit(R.run())
 
