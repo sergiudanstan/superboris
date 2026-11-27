@@ -113,6 +113,21 @@ Cu uv, fără venv: `uv run --no-project --with pytest --with pyyaml python -B -
 
 Testele rulează grafuri întregi pe un herdr fals, cu agenți scriptați: nu deschid taburi și nu consumă cotă. Orice schimbare în `graf.py` sau în hook vine cu testul ei.
 
+### Verificare formală (Lean)
+
+Gărzile din 0.2.36 au modele în Lean 4 (`graf/lean/`, doar Lean core, fără Mathlib), cu teoreme demonstrate fără `sorry`, `admit` sau axiome proprii:
+
+- **Garda Meta** (`GardaMeta.lean`): o intervenție a Meta-Agentului care nu cere aprobare nu dă mai multă autoritate decât planul autorizat (noduri, agenți, `iesiri`, `protejat`, `verificare`, `tip`, `cvorum`, `critic`, dependențe), pe orice secvență de intervenții; aprobarea umană restabilește invariantul; un refuz lasă planul neschimbat; cu `aprobare_meta: false` nu se cere nimic.
+- **Verificarea obligatorie și ieșirile stricte** (`Graf.lean`): un graf acceptat cu `verificare_obligatorie` are în fiecare nod `verificare`, `fara_verificare` nevid sau un tip scutit cu ieșiri doar în `_graf`; un nod respins pentru scriere în folderul comun nu a avut vecini neînrudiți activi în fereastra lui, deci nu se pedepsește nodul greșit; un fișier atins doar de comanda de verificare nu e atribuit builderului la nicio iterație; cu opțiunea oprită nu se respinge nimic.
+
+Teoremele sunt despre model. Legătura cu codul Python e un test diferențial: generatoarele Lean (`lake exe vectori_meta`, `vectori_graf`, `vectori_date`) scriu în `graf/lean/vectori/` cazuri cu verdictul modelului, iar `graf/tests/test_lean_*.py` cer ca `graf.py` să dea același verdict, offline, fără Lean instalat. Fiecare test a fost probat cu o perturbare a codului Python, care l-a făcut să pice. Modelarea a găsit șase defecte reale, reparate cu test: patru la atribuirea scrierilor (`final` rămas la reluare, `start` cu precizie de o secundă, artefactele unei verificări picate, plafonul de 20 aplicat înaintea filtrării git) și două la garda Meta (agenții autorizați pierduți la o aprobare, `depinde_de` scos fără aprobare). Telefonul și emailul din detectorul de date personale nu au model formal.
+
+```bash
+cd graf/lean && lake build                     # demonstrațiile
+lake exe vectori_meta > vectori/meta.json      # după o schimbare în model (la fel vectori_graf, vectori_date)
+SUPERBORIS_LEAN=1 uv run --no-project --with pytest --with pyyaml python -B -m pytest graf/tests/test_lean.py
+```
+
 ## CI și versiuni
 
 `.github/workflows/ci.yml` rulează testele (Python 3.13; 3.14 fără a bloca merge-ul), verificarea că `plugin.json` și `CHANGELOG.md` au aceeași versiune și un job `security audit` (`pip-audit` pe `.github/requirements-ci.lock`, cu hash-uri, plus `zizmor` pe workflow-uri). La o etichetă `v*`, `release.yml` refuză publicarea dacă eticheta, manifestul și changelog-ul nu coincid, apoi creează release-ul GitHub cu o arhivă a sursei. Atestările de proveniență nu sunt disponibile pentru repo-uri private pe planul GitHub Free și nu se produc. Dependabot propune lunar actualizări grupate. Versionarea e SemVer; eticheta o pune `livrare.py` (vezi mai jos). Notă: Actions pe repo-uri private nu pornesc cât timp facturarea contului e blocată, de aceea workflow-urile `CI` și `Release` sunt dezactivate (26.11.2026) și verificările se rulează local. După deblocare: `gh workflow enable CI && gh workflow enable Release`.
