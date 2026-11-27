@@ -15,6 +15,13 @@ Fiecare strat are o parte deterministă, în cod, care nu poate fi convinsă, ș
 
 Fără pachete obligatorii: hypothesis, z3, mypy, pyright și node se folosesc doar dacă există; altfel rămâne rezerva
 stdlib (generator cu sămânță fixă, `py_compile`), iar evenimentul spune ce lipsea.
+
+Limite cunoscute:
+- folderul de lucru e primul pe `sys.path` (intenționat, ca un livrabil `calendar.py` să fie cel testat), deci un modul
+  al builderului cu nume de bibliotecă standard poate umbri biblioteca standard într-o proprietate;
+- fără sandbox, un builder care rulează cod poate rescrie și jurnalul: înghețarea apără de greșeli, nu de un
+  adversar cu drepturile utilizatorului;
+- mediul curățat scoate secretele după nume (`mediu_curat`); un secret într-o variabilă cu alt nume rămâne vizibil.
 """
 import ast
 import concurrent.futures
@@ -29,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 COD = (".py", ".js", ".mjs", ".cjs")
@@ -38,7 +46,18 @@ PRAG, MAX = 0.8, 40      # implicit pentru `mutanti`
 # și restul se mută)
 FLAGURI_INERTE = {"exist_ok", "parents", "missing_ok", "ignore_errors", "flush", "indent", "ensure_ascii",
                   "sort_keys", "encoding", "errors", "daemon"}
+# variabilele de mediu cu secrete: nu ajung la procesele pornite aici (o proprietate scrisă de agent le-ar putea
+# tipări în feedbackul altor agenți); numele se compară fără deosebire de majuscule
+SECRETE_CONTINE = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH")
+SECRETE_INCEPE = ("AWS_", "GH_", "GITHUB_", "ANTHROPIC", "OPENAI", "GEMINI", "GOOGLE_APPLICATION", "AZURE_", "MISTRAL",
+                  "DASHSCOPE", "XAI")
 IGNORA_COPIE = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+
+def mediu_curat(env=None):
+    """Mediul procesului (sau `env`) fără variabilele cu secrete; PATH, HOME, LANG, LC_*, TMPDIR, PYTHON* rămân."""
+    return {k: v for k, v in (os.environ if env is None else env).items()
+            if not any(x in k.upper() for x in SECRETE_CONTINE) and not k.upper().startswith(SECRETE_INCEPE)}
 
 
 def unelte():
@@ -143,6 +162,8 @@ def agent_formal(R, nid, n, builder, nr):
         R.log(nid, "formal_fara_agent")
         return False
     R.elibereaza(cs[2])
+    if not proprietati(d):   # doar `proprietati.md`: nu se loghează `formal_scris`, verificatorul e chemat din nou
+        return True          # (folderul se golește la fiecare chemare), iar builderul nu-și scrie proprietăți
     R.log(nid, "formal_scris", agent=cs[0], builder=builder, fisiere=[f.name for f in proprietati(d)])
     ingheata(R, nid)  # de acum builderul nu le mai poate relaxa: o schimbare e restaurată și respinsă
     return True
@@ -195,7 +216,10 @@ def copie_schimbata(R, nid):
                 shutil.copyfile(d / k, i / k)
             return []
         return sorted(h)
-    acum = {f.name: _sha(f) for f in i.iterdir()}
+    if i.is_symlink():
+        return sorted(h)
+    # o legătură sau un nume care nu e fișier obișnuit nu e copie: conținutul ei se poate schimba pe ascuns
+    acum = {f.name: _sha(f) if f.is_file() and not f.is_symlink() else "!" for f in i.iterdir()}
     return sorted(k for k in set(h) | set(acum) if h.get(k) != acum.get(k))
 
 
@@ -207,7 +231,9 @@ def restaureaza_inghetate(d):
     atinse = []
     for c in sorted(i.iterdir()):
         f = d / c.name
-        if not f.exists() or f.read_bytes() != c.read_bytes():
+        if f.is_symlink() or not f.exists() or f.read_bytes() != c.read_bytes():
+            if f.is_symlink():   # `copyfile` ar scrie prin legătură, în fișierul ei țintă
+                f.unlink()
             shutil.copyfile(c, f)
             atinse.append(c.name)
     for f in proprietati(d):
@@ -255,9 +281,11 @@ def analiza_statica(w, fisiere, u):
 
 
 def _ruleaza(cmd, cwd, timeout=TIMEOUT_PROP, env=None):
+    """Singurul loc în care verificare.py pornește un proces: mereu cu mediul curățat de secrete. (Verificarea
+    nodului, comanda utilizatorului, o rulează `graf.py` și nu trece pe aici.)"""
     try:
         return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+                              timeout=timeout, env=mediu_curat(env), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 124, f"a depășit {timeout} s", "")
     except OSError as e:
@@ -268,12 +296,25 @@ def _coada(text, n=30):
     return "```\n" + "\n".join((text or "").strip().splitlines()[-n:]) + "\n```"
 
 
-RULEAZA_PROP = ("import runpy, sys, random, importlib\n"
+# Învelitorul unei proprietăți. Exit 0 nu ajunge: codul builderului (`os._exit(0)`, `sys.exit(0)` la import) ieșe
+# curat înainte de aserțiuni. Proprietatea trece doar dacă ajunge la capăt și tipărește marcajul rulării, un token
+# generat de runner, dat prin mediu și scos din el înainte de orice import. Funcțiile `test_*` de la nivelul
+# modulului (stil pytest) se apelează aici. Un fișier fără funcții `test_*`, `assert`, `raise` sau `exit` e gol.
+RULEAZA_PROP = ("import runpy, sys, random, importlib, os, ast, inspect\n"
+                "tok = os.environ.pop('GRAF_MARCAJ', '')\n"
                 "for x in ('hypothesis', 'z3'):\n"
                 "    try: importlib.import_module(x)\n"
                 "    except ImportError: pass\n"
                 "f, w = sys.argv[1], sys.argv[2]; sys.argv = [f]; sys.path.insert(0, w)\n"
-                "runpy.run_path(f, run_name='__main__')")
+                "arb = ast.parse(open(f, encoding='utf-8').read())\n"
+                "if not any(isinstance(x, (ast.Assert, ast.Raise)) or (isinstance(x, ast.FunctionDef) and "
+                "x.name.startswith('test_')) or (isinstance(x, ast.Call) and getattr(x.func, 'id', getattr("
+                "x.func, 'attr', '')) in ('exit', 'quit', '_exit')) for x in ast.walk(arb)):\n"
+                "    print('proprietate goală: niciun assert, raise, exit sau test_* în fișier'); sys.exit(3)\n"
+                "g = runpy.run_path(f, run_name='__main__')\n"
+                "for k, v in list(g.items()):\n"
+                "    if k.startswith('test_') and inspect.isfunction(v): v()\n"
+                "print(); print(tok)")
 
 
 def formal(R, n):
@@ -295,12 +336,16 @@ def formal(R, n):
         # -I: fără PYTHONPATH, fără site-ul utilizatorului, fără folderul curent pe sys.path (un `sitecustomize.py`
         # lăsat de builder nu se încarcă); `random`, hypothesis și z3 se încarcă înainte, din mediu, apoi folderul
         # de lucru vine primul (un livrabil `calendar.py` e cel testat, nu modulul standard)
-        r = _ruleaza([sys.executable, "-I", "-B", "-X", "utf8", "-c", RULEAZA_PROP, str(f), str(w)], w)
-        if r.returncode:
+        marcaj = uuid.uuid4().hex
+        r = _ruleaza([sys.executable, "-I", "-B", "-X", "utf8", "-c", RULEAZA_PROP, str(f), str(w)], w,
+                     env={**os.environ, "GRAF_MARCAJ": marcaj})
+        if r.returncode or marcaj not in r.stdout:
             ok = False
             picate.append(f.name)
-            L.append(f"Proprietățile din `{f.name}` au picat (exit {r.returncode}); contraexemplul:\n"
-                     f"{_coada(r.stdout + r.stderr)}")
+            prematur = ("; a ieșit cu 0 fără să ajungă la capăt (`os._exit`/`sys.exit` în cod sau în proprietate)"
+                        if not r.returncode else "")
+            L.append(f"Proprietățile din `{f.name}` au picat (exit {r.returncode}{prematur}); contraexemplul:\n"
+                     f"{_coada(r.stdout.replace(marcaj, '') + r.stderr)}")
     if not fisiere:
         L.append(f"Nicio proprietate în {d.as_posix()} (verificatorul formal nu le-a scris).")
     else:
@@ -442,6 +487,8 @@ def genereaza(w, fisiere, maxim):
             src = (Path(w) / rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        if not rel.endswith(COD):
+            continue   # README.md și restul nu sunt cod: nu primesc mutații
         if rel.endswith(".py"):
             try:
                 baza = ast.parse(src)
@@ -490,7 +537,7 @@ def mutanti(R, n, cfg=None, durata=None):
     fisiere = cfg.get("fisiere") or fisiere_cod(R, n, cu_stramosi=str(n["id"]).startswith("teste_"))
     radacina = w.resolve()
     # o cale absolută sau cu `../` (din graf.yaml sau de la Meta) ar muta fișierul original, în afara copiei
-    fisiere = [f for f in fisiere if not Path(f).is_absolute() and not str(f).startswith(("/", "\\"))
+    fisiere = [f for f in fisiere if f.endswith(COD) and not Path(f).is_absolute() and not str(f).startswith(("/", "\\"))
                and radacina in (radacina / f).resolve().parents
                and not any((radacina / f).parents[k].is_symlink() for k in range(len(Path(f).parts) - 1))
                and not (radacina / f).is_symlink()]

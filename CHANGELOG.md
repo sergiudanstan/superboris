@@ -24,8 +24,8 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
   chain, another agent than the builder) writes invariants, pre- and postconditions in
   `_graf/formal/<node>/proprietati.md` and encodes them as `test_prop_*.py` (hypothesis or z3 when installed,
   otherwise a seeded stdlib generator). The runner runs them plus the static analysis it finds (mypy or pyright,
-  else `py_compile`; `node --check` for JS); a failing property rejects the work with the counterexample in the
-  feedback. Properties are frozen at approval (`.inghetat/`): a relaxed one is restored and rejected.
+  reported only; a syntax error from `py_compile` or `node --check` rejects); a failing property rejects the work
+  with the counterexample in the feedback. Properties are frozen at approval (`.inghetat/`): a relaxed one is restored and rejected.
   `graf.py formal <graf.yaml> <node>` runs the same check.
 - **Mutation testing (`mutanti`).** On by default for `teste_*` nodes and `cod` nodes with tests. Operator-level
   mutants (`+`/`-`, `<`/`<=`, `==`/`!=`, `and`/`or`, `True`/`False`, a removed `return`, a constant +1; `ast` for
@@ -51,19 +51,24 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
   files. Delivering a run result requires it (`.claude/commands/livrare.md`, `graf/SKILL.md`).
 
 ### Changed
+- The critic texts (critic brief, `graf/SKILL.md`, README, the comment in `graf/agenti.yaml`) follow
+  `politica.critic_alt_model`: the critic is another model than the builder, from another family only when the policy
+  is false.
+- A rejection from `formal` or `mutanti` counts as a failed verification for the repeated-error guard of 0.2.35: two
+  identical rejections in a row send the node to Meta instead of spending all of `max_iter`.
 - `Rulare.verifica` takes an optional `cwd` and `timeout` (used by the mutants).
 - The test harness (`conftest.py`) turns the agent parts off by default, like `critic_final`; the new tests turn
   them on.
 
 ### Fixed (independent review of PR #45)
-- Mutants go only into the node's own code and its direct dependencies (`depinde_de`), not indirect ancestors: a
+- Mutants go only into the node's own code and, for a `teste_*` node, its direct dependencies (`depinde_de`), not indirect ancestors: a
   correct test node was rejected for code it has no reason to cover. Constants in keyword arguments
   (`exist_ok=True`, `flush=True`) are not mutated (equivalent mutants nobody can kill).
 - Mutants are skipped, with the reason logged (`mutanti_sariti`), when the verification uses the run folder's absolute
   path (every mutant would test the original code) or the folder has `node_modules`, `.venv` or `venv`.
 - A run started before this version and resumed after it no longer exits with 2: approvals before the first
   `pornire` marked `audit: 1` are warnings (`avertismente`), not problems.
-- A Meta `reia`/`modifica` that changes a node's brief or outputs removes its frozen formal properties, after the
+- A Meta `reia`/`modifica`/`imparte` that changes a node's brief, outputs, `cerinte` or `protejat` (or removes and re-adds it) removes its frozen formal properties, after the
   whole action list is validated (a rejected list leaves them alone).
 - `graf.py semneaza` refuses while the run has no `final`, and no longer writes to `log/evenimente.jsonl` (another
   process would fork the hash chain); signatures come into the audit chronology from `semnaturi.json`.
@@ -108,6 +113,23 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
   runner; a skipped mutation layer is an audit warning; the gate's exit code is read after the command, not from it
   (`|| (exit 1)`); `protejat` changes and a node deleted and added back unfreeze its properties; `check=`, `text=` and
   `capture_output=` constants are mutated.
+
+### Fixed (round 5 of the independent review, six reviewers in parallel)
+- The human signature could be forged by any agent writing `_graf/semnaturi.json` with any name. It now carries an
+  HMAC-SHA256 over the signer, time, deliverable hashes, the log's last hash and the hash of `audit.json`, with a key
+  kept outside the run folder (`~/.claude/superboris/semnatura.key`, 0600); `responsabilitate` accepts it only with
+  a valid HMAC, matching hashes, a log hash still in the chain and a complete audit at signing time. `cine` is
+  validated, a corrupt `semnaturi.json` is an error, and a signature over zero deliverables is not valid. Limit: an
+  unsandboxed agent with the user's rights can read the key; full assurance needs signing off the machine (GPG).
+- Formal properties could pass vacuously: a pytest-style file without `__main__` exited 0 without running anything,
+  and builder code calling `os._exit(0)` ended the property before its assertions. A property now passes only with
+  exit 0 and a per-run marker printed after every `test_*` function ran; an empty property is rejected. A verifier
+  that wrote only `proprietati.md` no longer counts as having written properties.
+- Properties, static analysis and the tools they start run with an environment stripped of keys and tokens.
+- Personal data in the responsibility document is masked (file and line kept); text from the log or the CLI is
+  neutralised for markdown; an audit with approved nodes but no audit boundary warns.
+- Symlinks in the frozen properties folder are restored or counted as changed; mutants touch only code files.
+
 
 ## [0.2.38] - 2026-11-27
 
