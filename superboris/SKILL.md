@@ -7,6 +7,8 @@ description: Cuvânt magic al utilizatorului. Când utilizatorul scrie „superb
 
 Mesajul cere o sarcină și conține cuvântul magic. Sarcina (mesajul fără cuvântul magic și fără opțiuni) se rulează cu metoda **graf**. Invocă skill-ul `graf` și urmează-l; pașii de mai jos sunt aceiași, pe scurt.
 
+Încarcă și skill-ul oficial `herdr` (Skill tool), odată cu `graf`: runner-ul lucrează în taburi herdr, iar tu inspectezi și controlezi taburile, panourile și agenții doar după regulile lui (`HERDR_ENV=1`, ID-uri din JSON, `--no-focus`, închizi doar taburile deschise de rulare). Dacă lipsește, `install.sh` îl scrie cu `herdr --skill`.
+
 ## Opțiunile din mesaj
 Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. Verifică dacă expresia chiar asta voia să spună. La `/superboris <sarcina>` hook-ul nu rulează: citește tu opțiunile din argumente, după aceleași reguli.
 
