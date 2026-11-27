@@ -33,6 +33,19 @@ one branch after 0.2.29, at the user's request (fewer branches).
 - grok and opencode are out of the routing chains (`graf/agenti.yaml`): they were slow (a critique took 14 min at
   grok against about a minute at codex, Gemini and vibe). They stay defined and can still be named with `agenti:`.
 
+### Fixed (from `windows-audit`, 24.11, and the sixth review of PR #38)
+- On Windows, a TUI agent herdr does not know (vibe) is seen as alive from the shell's child processes, not from the
+  foreground process herdr reports (the shell itself): before, vibe was taken for an agent that had left its tab.
+- Paths in the commands given to agents are quoted with double quotes when they contain spaces (single quotes are not
+  quotes in cmd.exe); the runner's own interpreter starts the generated commands.
+- Node checks reach Git Bash through the environment (`eval "$GRAF_VERIFICARE"`), not through the Windows command
+  line, which MSYS re-parsed (`\` became `\`, a multi-line command stopped at its first line); `PYTHONUTF8=1`
+  unless the user set it.
+- `lacat_fisier` also retries on `PermissionError` (a lock file being deleted on Windows); a Meta proposal that could
+  not be written because the lock stayed busy is logged as `propunere_neinscrisa` and listed apart in the retro, not
+  counted as proposed.
+
+
 ## [0.2.29] - 2026-11-27
 
 Asked by the user after comparing superboris with the conditions of an orchestrator that learns. 0.2.27 and 0.2.28
