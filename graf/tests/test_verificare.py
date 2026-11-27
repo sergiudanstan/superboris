@@ -730,6 +730,9 @@ def test_un_director_parinte_legatura_simbolica_nu_se_muta(m):
     "class TestX:\n    def test_a(self):\n        assert False\n",
     "async def test_a():\n    assert False\n",
     "def test_a(tmp_path):\n    assert False\n",
+    "if True:\n    async def test_a():\n        assert False\n",
+    "try:\n    class TestX:\n        def test_a(self):\n            assert False\nexcept Exception:\n    pass\n",
+    "def test_ok(n=5):\n    assert n == 5\n",
 ])
 def test_proprietatile_care_nu_s_ar_rula_sunt_respinse(tmp_path, corp):
     import subprocess, sys as _sys, uuid
@@ -738,5 +741,8 @@ def test_proprietatile_care_nu_s_ar_rula_sunt_respinse(tmp_path, corp):
     tok = uuid.uuid4().hex
     r = subprocess.run([_sys.executable, "-I", "-c", vf().RULEAZA_PROP, str(f), str(tmp_path)],
                        capture_output=True, text=True, env={**vf().mediu_curat(), "GRAF_MARCAJ": tok})
-    assert not (r.returncode == 0 and tok in r.stdout), r.stdout   # înainte: exit 0 cu marcaj, deci „trecută”
+    if corp.startswith("def test_ok"):                              # control: valoarea implicită se rulează
+        assert r.returncode == 0 and tok in r.stdout, r.stdout + r.stderr
+    else:                                                            # înainte: exit 0 cu marcaj, deci „trecută”
+        assert r.returncode == 3 and "nesuportată" in r.stdout and tok not in r.stdout, r.stdout + r.stderr
 
