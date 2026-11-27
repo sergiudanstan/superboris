@@ -175,3 +175,35 @@ def test_limitarile_numesc_lentila_ca_cuvant_intreg(tmp_path):
     assert graf.probleme_limitari(tmp_path / "ANALIZA.md")         # „riscurile” nu numește lentila `risc`
     (tmp_path / "ANALIZA.md").write_text(SINTEZA + "\n## Limitări\n- Lentila Risc a lipsit.\n", encoding="utf-8")
     assert graf.probleme_limitari(tmp_path / "ANALIZA.md") == []
+
+
+# ---------- revizia PR #46, runda 2 ----------
+def test_deblocheaza_stie_de_cvorum(m):
+    x = {**A, "id": "x", "iesiri": ["x.txt"]}
+    y = {**A, "id": "y", "iesiri": ["y.txt"]}
+    s = {**B, "id": "s", "depinde_de": ["a", "x", "y"], "intrari": ["a.txt"], "cvorum": 2}
+    m.scrie([A, x, y, s])
+    R = graf.Rulare(m.gfile)
+    for i, st in (("a", "aprobat"), ("x", "esuat"), ("y", "aprobat"), ("s", "blocat")):
+        R.stare["noduri"][i]["status"] = st                    # a refăcut de Meta și aprobat; x tot eșuat
+    R.deblocheaza()
+    assert R.stare["noduri"]["s"]["status"] == "asteapta"       # 2 din 3: cvorum atins
+    R.stare["noduri"]["y"]["status"] = "esuat"
+    R.stare["noduri"]["s"]["status"] = "blocat"
+    R.deblocheaza()
+    assert R.stare["noduri"]["s"]["status"] == "blocat"         # perturbare: 1 din 3 nu ajunge
+
+
+def test_cacheul_analizei_vede_si_rapoartele_lentilelor(m):
+    from mostre import MOSTRE
+    ad = m.gd / "analiza"
+    ad.mkdir(parents=True)
+    for nume, text in MOSTRE.items():
+        (ad / nume).write_text(text, encoding="utf-8")
+    bun = (ad / "risc.md").read_text(encoding="utf-8")
+    (ad / "risc.md").write_text("# fără secțiuni\n", encoding="utf-8")
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    assert R.ref_analiza("builder") == ""                       # risc invalid, sinteza fără „Limitări”
+    (ad / "risc.md").write_text(bun, encoding="utf-8")          # lentila refăcută; ANALIZA.md neatinsă
+    assert "Analiza inițială" in R.ref_analiza("builder")
