@@ -12,6 +12,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
 - Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 1 = regresie); `bench run` rulează agenți reali, deci cotă, doar la cerere
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
+- Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`
 
 ## Capcane
 
