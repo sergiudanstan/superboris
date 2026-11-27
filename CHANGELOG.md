@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-11-27
+
+### Added
+- Isolated parallel nodes (`rulare.izolare`, default `auto`): a node that can run at the same time as another
+  unfinished node works in its own copy of the run folder (`_graf/wt/<node>/`, without `_graf`, `.git`,
+  `node_modules`, `.venv` and caches). The builder, critics, questions, the `protejat` snapshot, the secret scan and
+  the gate (also `graf.py verifica`) all use the copy. After approval only the files in `iesiri` (new, changed or
+  deleted) come back to the run folder, before downstream nodes start; anything else stays in the copy and is reported
+  to the critics. A failed node keeps its copy for inspection (named in `retro.md`); `run`/`resume` remove old copies.
+  A chain graph makes no copy; `integrare`, read-all nodes, nodes without `iesiri`, analysts and planners stay in the
+  run folder. `izolare: niciuna` keeps the previous behaviour.
+- With isolation, tabs still start in the run folder: team tabs serve many nodes, and the codex/agy trust entry and
+  the sandbox write zone belong to that folder, which contains both the copy and `_graf`.
+
+### Changed
+- The planner text pushes for width: with isolation, nodes with disjoint `iesiri` run in parallel safely and a chain
+  is justified only by a consumed file (or a shared resource). The "chain graph" warning says so too.
+
 ## [0.2.26] - 2026-11-27
 
 Found in the live test run `patrulater_html` (Windows, real agents), plus two ideas from recent papers.
