@@ -17,3 +17,8 @@ lean_exe vectori_meta where
 
 lean_exe vectori_graf where
   root := `Superboris.Vectori.Graf
+
+-- Axiomele fiecărei teoreme din Superboris.* (doar propext, Classical.choice, Quot.sound sunt admise).
+lean_exe axiome where
+  root := `Superboris.Vectori.Axiome
+  supportInterpreter := true
