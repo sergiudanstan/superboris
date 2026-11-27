@@ -98,6 +98,16 @@ only gets small hooks (after the gate, at the end of the run, in the retro).
 - `mutanti.fisiere` entries that are absolute or leave the work folder are dropped (they mutated the original file).
 - Source lines are split as `ast` counts them, not with `splitlines` (a form feed shifted every later mutant).
 - The accountability draft for the system critic no longer stops the run on an exception (`audit_eroare`).
+- Fourth review round: the formal verifier is called once per node, so properties deleted by the builder are restored
+  and the work rejected (a new verifier, possibly the previous builder, used to write fresh ones); a verifier that
+  writes no `test_prop_*.py` gives `formal_fara_proprietati`, not `formal_trecut`, and the audit shows it as a warning
+  instead of evidence; hypothesis and z3 are looked up under `python -I`, like the properties, and the work folder
+  comes first on `sys.path` (a deliverable `calendar.py` was shadowed by the standard library), with `random`,
+  hypothesis and z3 loaded beforehand; mutants are skipped for a work folder above 200 MB, for files reached through a
+  symbolic link (the mutant was written into the original), and by `graf.py mutanti` under the same rules as the
+  runner; a skipped mutation layer is an audit warning; the gate's exit code is read after the command, not from it
+  (`|| (exit 1)`); `protejat` changes and a node deleted and added back unfreeze its properties; `check=`, `text=` and
+  `capture_output=` constants are mutated.
 
 ## [0.2.38] - 2026-11-27
 
