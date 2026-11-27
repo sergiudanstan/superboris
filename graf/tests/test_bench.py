@@ -92,8 +92,13 @@ def test_compara_timp_median_cu_peste_50_la_suta_mai_mare_e_regresie(bench):
 
 
 def test_compara_mai_multe_iteratii_in_total_e_regresie(bench):
+    """O singură iterație în plus e zgomotul obișnuit al agenților (revizia PR #38): regresie e doar peste o iterație
+    și peste 25% în plus."""
     scrie_istoric(bench.ISTORIC, [rand("0.2.27", "calc_py", iteratii={"a": 1}),
                                   rand("0.2.28", "calc_py", iteratii={"a": 2})])
+    assert bench.main(["compara"]) == 0
+    scrie_istoric(bench.ISTORIC, [rand("0.2.27", "calc_py", iteratii={"a": 1}),
+                                  rand("0.2.28", "calc_py", iteratii={"a": 3})])
     assert bench.main(["compara"]) == 1
 
 

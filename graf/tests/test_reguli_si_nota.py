@@ -4,6 +4,7 @@
 - la finalul unei rulări, utilizatorul dă o notă (1–5) și o frază: `graf.py nota`, care o păstrează în stare,
   în `note_rulari.jsonl` (lângă stare_agenti.json) și, dacă e cazul, în registrul invatare."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -71,7 +72,8 @@ def test_nota_se_pastreaza_in_stare_si_in_istoricul_notelor(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.cli("nota", m.gfile, "4", "bun, dar prea lent pentru un HTML simplu") == 0
-    assert m.stare()["nota"]["nota"] == 4
+    # în fișierul ei: stare.json îl rescrie runner-ul din memorie, deci nota ar dispărea la următorul `salveaza`
+    assert json.loads((m.gd / "nota.json").read_text(encoding="utf-8"))["nota"] == 4
     note = [json.loads(l) for l in (m.skill / "note_rulari.jsonl").read_text(encoding="utf-8").splitlines()]
     assert note[-1]["nota"] == 4 and note[-1]["rulare"] == "t" and "prea lent" in note[-1]["fraza"]
     assert note[-1]["versiune"]                                     # versiunea superboris la care s-a dat nota
@@ -157,3 +159,24 @@ def test_un_rol_necunoscut_nu_lasa_reguli_scrise_pe_jumatate(m):
     inainte = reguli(m)
     assert m.cli("reguli_propuse", m.gfile, "--accepta", "1", "--accepta", "2") == 2
     assert reguli(m) == inainte and R1 in (m.gd / "reguli_propuse.md").read_text(encoding="utf-8")
+
+
+def test_regula_meta_pe_mai_multe_randuri_ramane_o_singura_propunere(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", "linia unu\n  linia doi", "a")
+    propuse = (m.gd / "reguli_propuse.md").read_text(encoding="utf-8").splitlines()
+    assert len(propuse) == 1 and "linia unu linia doi" in propuse[0]       # înainte: rândul 2 era „format necunoscut”
+
+
+def test_reguli_propuse_si_runnerul_scriu_sub_acelasi_lacat_de_fisier(m, monkeypatch):
+    """Între procese, _LACAT_REGULI (threading) nu apără nimic: comanda și runner-ul folosesc un lacăt pe fișier."""
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.regula_meta("builder", R1, "a")
+    vazut = []
+    real = graf.lacat_fisier
+    monkeypatch.setattr(graf, "lacat_fisier", lambda f, **kw: vazut.append(Path(f).name) or real(f, **kw))
+    R.regula_meta("critic", R2, "a")
+    assert m.cli("reguli_propuse", m.gfile, "--respinge", "1") == 0
+    assert vazut == ["reguli_propuse.md.lock", "reguli_propuse.md.lock"]

@@ -8,6 +8,20 @@ import pytest
 import graf
 
 
+@pytest.fixture(autouse=True)
+def izolare_ceruta(m):
+    """De la revizia PR #38 izolarea e opt-in (`izolare: niciuna` implicit): testele de aici o cer explicit."""
+    original = m.scrie
+    m.scrie = lambda noduri, **r: original(noduri, **{"izolare": "auto", **r})
+    m.scrie_implicit = original
+
+
+def test_implicit_nu_se_izoleaza_nimic(m):
+    m.scrie_implicit([nd("a"), nd("b")])                               # fără `izolare` în rulare
+    assert m.run() == 0
+    assert not m.ev("copie_creata")                                    # înainte: `auto` implicit, două copii
+
+
 def nd(i, **kw):
     return {"id": i, "tip": "mecanic", "brief": f"Scrie {i}.txt.", "iesiri": [f"{i}.txt"], "critic": 0,
             "verificare": f"test -f {i}.txt", **kw}

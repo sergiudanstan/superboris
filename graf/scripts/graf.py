@@ -854,7 +854,9 @@ class Rulare:
             raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
         # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
         # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
-        self.izolare = r.get("izolare", "auto")
+        # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
+        # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
+        self.izolare = r.get("izolare", "niciuna")
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
         self.aprobare = r.get("aprobare", False)
@@ -2801,6 +2803,7 @@ class Rulare:
         return schimbat
 
     def regula_meta(self, rol, regula, nid):
+        regula = " ".join(str(regula).split())  # un singur rând: altfel restul ar deveni „format necunoscut”
         """Regula învățată de Meta-Agent: scrisă în reguli_<rol>.md ca până acum, dar nedublată. Dacă există deja una cu
         J >= INRUDITE (0,15; lecțiile `superboris:<rol>` din registrul invatare sau același fișier), regula nu se mai
         scrie: `incalcare` pe lecția din registru, altfel evenimentul `dublura_evitata`. Orice eroare sau lacătul
@@ -2840,11 +2843,12 @@ class Rulare:
                     # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se
                     # numără pe toată rularea, și după `resume` (contorul stă în stare.json).
                     fp = self.gd / "reguli_propuse.md"
-                    if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
-                        self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
-                        return
-                    with open(fp, "a", encoding="utf-8") as f:
-                        f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
+                    with lacat_fisier(fp.with_name(fp.name + ".lock")):  # și comanda `reguli_propuse` scrie aici
+                        if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
+                            self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
+                            return
+                        with open(fp, "a", encoding="utf-8") as f:
+                            f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
                     self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
                     return
@@ -3225,12 +3229,44 @@ def versiune_superboris():
         return ""
 
 
+@contextlib.contextmanager
+def lacat_fisier(f, asteapta=10.0):
+    """Lacăt între procese pe fișierul `f` (creat exclusiv; șters la ieșire). Un lacăt rămas de la un proces mort mai
+    vechi de 60 s se ignoră. Fără lacăt în `asteapta` secunde: TimeoutError."""
+    f = Path(f)
+    start = time.monotonic() if hasattr(time, "monotonic") else 0
+    while True:
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if dt.datetime.now().timestamp() - f.stat().st_mtime > 60:
+                    f.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue
+            if hasattr(time, "monotonic") and time.monotonic() - start > asteapta:
+                raise TimeoutError(f"lacătul {f} e ocupat")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        f.unlink(missing_ok=True)
+
+
 def reguli_propuse(gfile, accepta=(), respinge=()):
     """Regulile propuse de Meta-Agent într-o rulare: fără numere doar le listează; cu numere (de la 1) le mută pe
     cele acceptate în reguli_<rol>.md (cu „aprobată <data>”) și le scoate pe cele respinse. Un număr inexistent nu
     schimbă nimic (exit 2). Fiecare decizie rămâne în reguli_propuse.jsonl, lângă fișier."""
     gd = Path(gfile).resolve().parent
     f = gd / "reguli_propuse.md"
+    with lacat_fisier(f.with_name(f.name + ".lock")):  # runner-ul poate adăuga o propunere chiar acum
+        return _reguli_propuse(gd, f, accepta, respinge)
+
+
+def _reguli_propuse(gd, f, accepta, respinge):
     linii = [l for l in (citeste_text(f).splitlines() if f.exists() else []) if l.strip()]
     propuse = [PROPUSA.match(l) for l in linii]
     if not accepta and not respinge:
@@ -3272,14 +3308,12 @@ def nota_rulare(gfile, nota, fraza=""):
         return 2
     nota = int(nota)
     gd = Path(gfile).resolve().parent
-    fs = gd / "stare.json"
-    st = json.loads(citeste_text(fs)) if fs.exists() else {}
     rul = (yaml.safe_load(citeste_text(Path(gfile))) or {}).get("rulare") or {}
     nume = rul.get("nume", gd.parent.name)
     intrare = {"t": acum(), "rulare": nume, "dir": str(gd.parent), "versiune": versiune_superboris(),
                "nota": nota, "fraza": str(fraza)[:500]}
-    st["nota"] = intrare
-    fs.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    # în fișierul ei, nu în stare.json: runner-ul îl rescrie din memorie la fiecare `salveaza`
+    (gd / "nota.json").write_text(json.dumps(intrare, ensure_ascii=False, indent=1), encoding="utf-8")
     with open(SKILL / "note_rulari.jsonl", "a", encoding="utf-8") as g:
         g.write(json.dumps(intrare, ensure_ascii=False) + "\n")
     print(f"nota {nota} păstrată pentru {nume} (superboris {intrare['versiune'] or '?'})")
