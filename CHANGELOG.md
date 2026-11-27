@@ -12,18 +12,19 @@ Asked by the user: verify the runner's deterministic logic with Lean.
 
 ### Added
 - `lean/`: a Lean 4 project (no Mathlib) with machine-checked proofs about a model of the runner. On any path `trece`
-  accepts, a node reaches `aprobat` only after passing through `ruleaza` since its last `asteapta`; with `cvorum`, a
+  accepts from a node created in `asteapta` (a `stare.json` edited by hand is outside the model), a node reaches `aprobat` only after passing through `ruleaza` since its last `asteapta`; with `cvorum`, a
   node never starts while a dependency is still pending, starts when all are approved, and is blocked only when the
   quorum can no longer be reached; `deblocheaza` and the dispatcher agree; a log written by `log` passes
   `verifica_lant`, any single modified line but the last breaks the chain, and the anchor `(n, h)` catches every line up to
   the n-th. Proven limits: the last line without the anchor, and lines written after the last save. The hash is not
   assumed injective (no real hash is); each theorem needs only that the new line does not collide with the replaced
   one. Spec theorems pin the generated `TRANZITII` and `PENDING` tables; without `cvorum`, a node is blocked exactly
-  when a dependency failed or is blocked, and with or without it a node waits only while a dependency is pending. The 19
+  when a dependency failed or is blocked, and with or without it a node waits only while a dependency is pending. The 18
   key theorems use at most the `propext` and `Quot.sound` axioms.
 - The model is tied to the code four ways (`tests/test_lean.py`): `lean/genereaza.py` writes `TRANZITII` and `PENDING`
   into `Generat.lean` from `graf.py`, and the test fails if it falls behind; a source check requires the dispatcher and
-  `deblocheaza` to call `decizie_dependente`; a differential test compares the Lean model with `Rulare.trece` and
+  `deblocheaza` to use the result of `decizie_dependente`, and behavioural tests require `deblocheaza` and
+  `verifica_lant` to act as the theorems say; a differential test compares the Lean model with `Rulare.trece` and
   `decizie_dependente` on all 36 state pairs and 1295 small dependency cases; perturbing each model (an unsafe
   transition, a quorum that does not wait, a chain check that ignores `prev`) must break exactly that module's proof.
   The Lean checks run only where Lean is installed (skipped in CI); the table sync and the source check always run.
