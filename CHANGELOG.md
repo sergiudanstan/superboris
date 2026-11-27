@@ -45,6 +45,9 @@ escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`)
   ``` lines (a cut open block swallowed the brief's rules), runs only on nodes with a real verification, is not
   asked when another seat has no critic, asks once when no critic is available, reports a missing answer as
   `fara_raspuns` instead of a confirmation, and an overruled objection that comes back asks again.
+- Second review round: the judge's label is read from its header only, an empty answer counts as `fara_raspuns`,
+  an exception in the judge leaves the loop as before, the judge gets only the two rejections (marked as data), and
+  code spans are read as in Markdown (empty and double-backtick spans, absolute paths, multi-dot file names).
 
 ## [0.2.35] - 2026-11-27
 
