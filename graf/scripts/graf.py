@@ -18,6 +18,8 @@
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
   graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
+  graf.py bench run [--sarcina X] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
+  graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -3199,6 +3201,9 @@ def main(a):
         randuri, de_facut = raport_reguli()
         print("\n".join(randuri))
         sys.exit(2 if de_facut else 0)
+    if cmd == "bench":  # banca de evaluare: modul separat, primește modulul acesta (în teste, cu herdr-ul fals)
+        import bench
+        sys.exit(bench.main(a[1:], sys.modules[__name__]))
     if cmd == "verifica" and len(a) == 3:
         R = Rulare(a[1], resume=True, descopera=False, reia=False)
         if a[2] not in R.noduri:
