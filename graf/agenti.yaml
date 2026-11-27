@@ -62,30 +62,37 @@ preluare:
 
 # Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
 # la tokeni epuizați preia următorul (REGULA DE PREDARE).
+# Claude întâi (cerut de utilizator, 27.11.2026: „am văzut de multe ori că unele taburi stăteau, deci prefer
+# să fie toate pe claude dacă restul doar stau degeaba”). Agenții externi rămân doar rezervă: la cota
+# Claude epuizată sau la escaladare. Criticul e alt model Claude decât builderul (`politica`).
 rutare:
   # ordonate SLAB → PUTERNIC. La lucrare respinsă (verificare picată / critic), iterația următoare
-  # urcă automat la următorul agent din lanț (escaladare de calitate). Claude-ul tău e mereu la urmă, în afara lanțului `meta`.
-  mecanic:  [opencode, agy-flash, vibe, codex-luna, hermes, agy, codex-terra, claude-haiku, qwen, agy-argon, codex, agy-sonnet, claude-sonnet, claude]
-  cod:      [codex, agy-argon, agy-sonnet, grok, vibe, agy-hydrogen, codex-astra, agy-opus, claude-sonnet, claude]
-  continut: [agy-sonnet, grok, codex, agy-opus, claude-sonnet, claude]
-  # Niciodată același agent ca builderul. Gemini și vibe stau înaintea lui grok din 24.11.2026 (hotărât de utilizator):
-  # o critică a durat în medie 1 min 14 s la codex, 1 min 01 s la Gemini, sub un minut la vibe și 14 min 02 s la grok.
-  critic:   [codex, agy-hydrogen, vibe, grok, agy-sonnet, agy-argon, codex-astra, agy-opus, opencode, claude-sonnet, claude]
-  planner:  [codex-astra, agy-opus, grok, claude-sonnet, claude]
-  judecata: [agy-opus, codex-astra, claude]
-  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți, câte unul pe
-  # familie de model: cerințele pe codex, partea tehnică pe Gemini, riscul pe vibe (gratuit). Dacă unul n-are
-  # tokeni, lentila lui trece la următorul din lanț (grok), nu la agentul altei lentile. grok a fost scos dintre
-  # primii trei pe 24.11.2026: a stat peste 5 minute pe o lentilă pe care claude a scris-o apoi în 1 min 12 s.
-  # Sinteza merge la cei mai puternici doi dinaintea Claude-ului tău.
-  analiza:  [codex, agy-hydrogen, vibe, grok, agy-sonnet, codex-astra, agy-opus, claude-sonnet, claude]
-  # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300): codex, Gemini
-  # sau claude, cerut de utilizator pe 24.11.2026. În rulările reale grok a stat 10–19 minute pe o critică, iar
-  # codex, Gemini și Claude sub 3,5 (Gemini: 0,8–1,3). Întâi preia unul din altă familie decât builderul (la un
-  # nod construit de codex: Gemini, apoi claude); dacă niciunul nu e liber, unul din aceeași familie.
-  rapid:    [codex, codex-astra, agy-hydrogen, claude-sonnet, claude]
+  # urcă automat la următorul agent din lanț (escaladare de calitate). Din 27.11.2026 Claude e primul peste tot;
+  # externii vin după el, ca rezervă la cota epuizată.
+  # Din 26.11.2026 lanțurile au doar familiile claude, codex, agy, vibe și qwen (hotărât de utilizator: grok și opencode
+  # erau lenți; hermes era deja exclus de politica de cost). Definițiile lor rămân sus, pentru `agenti: [...]` explicit.
+  mecanic:  [claude-haiku, claude-sonnet, claude, agy-flash, codex-luna, agy, codex-terra, qwen, agy-argon, codex, vibe]
+  cod:      [claude-sonnet, claude, codex, agy-argon, agy-hydrogen, codex-astra, qwen, vibe]
+  continut: [claude-sonnet, claude, agy-sonnet, codex, agy-opus]
+  # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`). Rezervele, în
+  # ordinea vitezei măsurate pe 24.11.2026: codex 1 min 14 s, Gemini 1 min 01 s pe critică.
+  critic:   [claude-sonnet, claude, codex, agy-hydrogen, qwen, agy-argon, codex-astra, vibe]
+  planner:  [claude, claude-sonnet, codex-astra, agy-opus]
+  judecata: [claude, claude-sonnet, agy-opus, codex-astra]
+  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți diferiți:
+  # cerințele pe claude-sonnet, partea tehnică pe claude, riscul pe codex. Dacă unul n-are tokeni, lentila lui
+  # trece la următorul din lanț (agy-hydrogen), nu la agentul altei lentile.
+  analiza:  [claude-sonnet, claude, codex, agy-hydrogen, vibe, agy-sonnet, codex-astra]
+  # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300): Claude întâi,
+  # apoi codex și Gemini (în rulările reale toți trei au stat sub 3,5 minute pe o critică).
+  rapid:    [claude-sonnet, claude, codex, codex-astra, agy-hydrogen]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
   # În ordinea puterii, hotărâtă de utilizator pe 24.11.2026: Opus 5.5 din Claude-ul tău (effort xhigh) primul,
-  # apoi codex astra, grok, cel mai puternic Gemini din agy, vibe, opencode. E singurul lanț în care Claude-ul tău
-  # nu stă la urmă: fiecare intervenție a Meta-Agentului consumă din abonamentul tău Claude.
-  meta:     [claude-opus-xhigh, codex-astra, grok, agy-hydrogen, vibe, opencode]
+  # apoi codex astra, cel mai puternic Gemini din agy, vibe. Fiecare intervenție consumă din abonamentul tău Claude.
+  meta:     [claude-opus-xhigh, codex-astra, agy-hydrogen, vibe]
+
+# Criticul trebuie să fie alt model decât builderul; cu `critic_alt_model: true` (implicit, 27.11.2026) poate fi
+# din aceeași familie (Opus critică ce a scris Sonnet), iar jurnalul notează `critic_aceeasi_familie`. Cu false:
+# regula veche, criticul dintr-o altă familie de model.
+politica:
+  critic_alt_model: true
