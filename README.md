@@ -214,6 +214,8 @@ Ce garantează runner-ul, fără să creadă pe cuvânt niciun agent:
 | Rezultatul răspunde sarcinii | criticul de sistem judecă tot, la final |
 | Jurnalul nu a fost atins | fiecare rând din `log/evenimente.jsonl` poartă hash-ul rândului anterior; `graf.py lant` iese cu 1 la un rând modificat, șters, inserat sau la o coadă tăiată față de `stare.json` |
 
+**Demonstrații Lean.** Logica deterministă de sub garanțiile de mai sus (tranzițiile, decizia de pornire cu și fără `cvorum`, lanțul jurnalului) e demonstrată în Lean 4, în [lean/](lean/README.md), iar testele leagă modelul de cod: tabelele se generează din `graf.py`, funcțiile se compară pe toate cazurile mici, iar o perturbare a modelului strică demonstrația. Verificarea Lean rulează doar unde e instalat Lean.
+
 Limita jurnalului: cine rescrie tot și recalculează și ancora din `stare.json` trece; garanția deplină cere ca ultimul hash (tipărit de `graf.py lant`) să plece de pe mașină, de exemplu într-un PR.
 
 ### Starea unui nod
@@ -352,6 +354,7 @@ superboris/              SKILL.md, hook-ul, modul de culori
 invatare/                invatare.py (registru, potrivire, CLI), SKILL.md, hook-urile
 tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea
 docs/                    ANALIZA.md (de ce s-a schimbat fiecare versiune), REFERINTE.md, jurnale
+lean/                    demonstrațiile Lean: modelul, teoremele, generatorul tabelelor (lean/README.md)
 ```
 
 `graf/stare_agenti.json`, `graf/modele_descoperite.json` și `graf/echipe.json` sunt stare de rulare și nu intră în git. Vezi și [CONTRIBUTING.md](CONTRIBUTING.md) și [SECURITY.md](SECURITY.md).
