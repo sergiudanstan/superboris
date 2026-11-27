@@ -76,3 +76,71 @@ def test_iesiri_stricte_necunoscut_e_refuzat(m):
     m.scrie([nd("a")], iesiri_stricte="poate")
     with pytest.raises(ValueError):
         graf.Rulare(m.gfile, descopera=False)
+
+
+def test_verificarea_care_scrie_artefacte_nu_e_vina_builderului(m):
+    """Revizia PR #50: `scrieri_in_afara` rula după verificare, deci raportul scris de comanda de verificare
+    (coverage, build) făcea respingere pe nedrept. Fișierul de după pornirea verificării nu se socotește."""
+    m.scrie([nd("a", verificare="test -f a.txt && echo acoperire > acoperire.xml")], izolare="niciuna", iesiri_stricte=True)
+    assert m.run() == 0
+    assert (m.dir / "acoperire.xml").exists()
+    assert not m.ev("scriere_in_afara_respinsa") and not m.ev("scriere_in_afara_iesirilor")
+
+
+def test_scrierea_builderului_se_respinge_chiar_cu_verificare_care_scrie(m):
+    """Control: limita de sus nu lasă builderul nepedepsit; strain.txt (scris înainte de verificare) tot se respinge."""
+    m.scrie([nd("a", verificare="test -f a.txt && echo acoperire > acoperire.xml")], izolare="niciuna", iesiri_stricte=True)
+    m.fals.builderi["a"] = cu_strain("a", o_singura_data=True)
+    assert m.run() == 0
+    assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["strain.txt"]
+
+
+def test_marcajul_izolat_se_sterge_cand_nodul_reporneste_in_folderul_comun(m):
+    """Revizia PR #50: `izolat` rămânea pe viață; după `reia` în folderul comun, nodul nu mai conta ca vecin."""
+    m.scrie([nd("a"), nd("b")], izolare="auto", iesiri_stricte=True)
+    R = graf.Rulare(m.gfile)
+    R.pregateste_copie("a")
+    assert R.stare["noduri"]["a"]["izolat"] is True
+    R.sterge_copia("a")
+    R.izolare = "niciuna"
+    R.stare["noduri"]["a"]["status"] = "ruleaza"
+    R.stare["noduri"]["a"]["start"] = "2000-01-01T00:00:00"
+    R.stare["noduri"]["b"].update(status="ruleaza", start="2000-01-01T00:00:01")
+    R.reseteaza_izolarea("a")
+    assert not R.stare["noduri"]["a"].get("izolat")
+    assert "alt nod (`a`" in (R.atribuire_nesigura("b") or "")
+
+
+def test_mesajul_nu_cere_stergerea_unui_fisier_existent_fara_git(m):
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=True)
+    m.fals.builderi["a"] = cu_strain("a", o_singura_data=True)
+    assert m.run() == 0
+    brief = m.brief("a.2.md")
+    assert "NU-l șterge" in brief and "Șterge-le" not in brief
+
+
+def test_mesajul_in_folder_git_separa_noile_de_cele_urmarite(m):
+    import subprocess
+    (m.dir / "existent.txt").write_text("original\n", encoding="utf-8")
+    g = lambda *a: subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=m.dir, check=True,
+                                  capture_output=True)
+    g("init", "-q")
+    g("add", "existent.txt")
+    g("commit", "-q", "-m", "x")
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=True)
+    incercari = []
+
+    def b(ctx):
+        incercari.append(ctx.nr)
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        if len(incercari) == 1:
+            (ctx.dir / "existent.txt").write_text("stricat\n", encoding="utf-8")
+            (ctx.dir / "nou.txt").write_text("n\n", encoding="utf-8")
+        else:
+            (ctx.dir / "nou.txt").unlink(missing_ok=True)
+            g("checkout", "--", "existent.txt")
+    m.fals.builderi["a"] = b
+    assert m.run() == 0
+    brief = m.brief("a.2.md")
+    assert "git checkout -- existent.txt" in brief and "Fișiere noi (nou.txt)" in brief
+    assert "NU le șterge" in brief and "Șterge-le" not in brief

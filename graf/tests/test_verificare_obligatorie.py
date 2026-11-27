@@ -34,8 +34,27 @@ def test_motivul_trebuie_sa_fie_text_nevid(m, motiv):
 
 
 def test_tipurile_fara_comanda_sunt_scutite(m):
-    scutite = [{"id": t, "tip": t, "brief": "x", "iesiri": [f"{t}.md"]} for t in ("planner", "analiza", "judecata", "critic", "meta")]
+    scutite = [{"id": t, "tip": t, "brief": "x", "iesiri": [f"_graf/{t}.md"]} for t in ("planner", "analiza", "judecata", "critic", "meta")]
     m.scrie(scutite, verificare_obligatorie=True)
+    assert m.cli("valideaza", m.gfile) == 0
+    m.scrie([{"id": "p", "tip": "planner", "brief": "x"}, {"id": "j", "tip": "judecata", "brief": "x"}],
+            verificare_obligatorie=True)                                      # fără `iesiri`: tot scutit
+    assert m.cli("valideaza", m.gfile) == 0
+
+
+@pytest.mark.parametrize("tip", ["planner", "analiza", "judecata", "critic", "meta"])
+@pytest.mark.parametrize("iesire", ["raport.md", "src/", "./raport.md"])
+def test_tipul_scutit_cu_fisier_de_lucru_nu_ocoleste_regula(m, tip, iesire):
+    """Revizia PR #50: `tip: judecata` + `iesiri` fără `verificare` trecea, iar `tip: cod` era refuzat."""
+    nod = {"id": "j", "tip": tip, "brief": "x", "iesiri": [iesire]}
+    m.scrie([nod], verificare_obligatorie=True)
+    cod = m.cli("valideaza", m.gfile)
+    assert isinstance(cod, str) and "verificare_obligatorie" in cod
+    m.scrie([{**nod, "iesiri": ["_graf/j.md", iesire]}], verificare_obligatorie=True)   # un singur fișier de lucru ajunge
+    assert isinstance(m.cli("valideaza", m.gfile), str)
+    m.scrie([{**nod, "fara_verificare": MOTIV}], verificare_obligatorie=True)           # excepția declarată rămâne
+    assert m.cli("valideaza", m.gfile) == 0
+    m.scrie([{**nod, "verificare": "true"}], verificare_obligatorie=True)
     assert m.cli("valideaza", m.gfile) == 0
 
 
