@@ -485,3 +485,43 @@ def test_obiectie_securitate_fara_alarme_pe_nume_de_fisiere():
               "MODIFICARI\n- `secrets.py` lipsește din `iesiri`"):
         assert not graf.obiectie_de_securitate(x), x
     assert graf.obiectie_de_securitate("MODIFICARI\n- tokenul de acces e în clar în `config.yaml`")
+
+
+# ---------- revizia PR #51, agy pe f02b367 ----------
+def test_obiectie_de_securitate_reformulata_ramane_la_critic(m):
+    # a doua respingere repetă obiecția de securitate fără cuvântul-cheie: contează și respingerea anterioară
+    reformulata = ("MODIFICARI\n- Problema din `config/app.yaml`, `scripts/deploy.sh` și `tests/test_deploy.py` "
+                   "semnalată anterior nu e remediată.\n")
+    assert not graf.obiectie_de_securitate(reformulata)
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [SECURITATE_1, reformulata]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert m.ev("a_doua_opinie") == [] and opinii(m) == []
+
+
+def test_obiectie_eroare_dupa_pornirea_judecatorului_ii_inchide_tabul(m, monkeypatch):
+    trimite = graf.Rulare.trimite
+
+    def cade(self, pane, agent, text):
+        if ".opinie" in text:
+            raise RuntimeError("herdr: transport întrerupt")
+        return trimite(self, pane, agent, text)
+    monkeypatch.setattr(graf.Rulare, "trimite", cade)
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [o["verdict"] for o in m.ev("a_doua_opinie", nod="a")] == ["eroare"]
+    deschise = [t["label"] for t in m.fals.taburi.values() if t["deschis"]]
+    assert not any("~opinie" in x for x in deschise), deschise
+
+
+def test_obiectie_aprobat_neacceptat_nu_apare_ca_confirmare(m):
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
+    m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
+    m.fals.opinii["a"] = ["APROBAT\n- Cererea e în afara sarcinii.\n"]
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    b3 = m.brief("a.3.md")
+    assert "### A doua opinie" not in b3 and "Actualizează `scripts/export_cad.sh`" in b3
