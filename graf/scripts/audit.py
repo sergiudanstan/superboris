@@ -110,10 +110,8 @@ def diff_plan(inainte, dupa):
 
 
 def evenimente(R):
-    f = R.gd / "log" / "evenimente.jsonl"
-    if not f.exists():
-        return []
-    return [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+    """Evenimentele jurnalului (cu cititorul runner-ului: un rând rupt de o oprire bruscă se sare)."""
+    return _g(R).evenimente_jurnal(R.gd / "log" / "evenimente.jsonl")
 
 
 def _intrare(e):
@@ -141,9 +139,16 @@ def _intrare(e):
 
 def construieste(R):
     ev = evenimente(R)
-    cron = [_intrare(e) for e in ev if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
+    alese = [e for e in ev if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
+    cron = [_intrare(e) for e in alese]
+    # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
-                for x in cron if x["fel"] == "rutare" and not x.get("motiv")]
+                for e, x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e]
+    jurnal = R.gd / "log" / "evenimente.jsonl"
+    if jurnal.exists():  # lanțul de hash-uri al jurnalului (v0.2.32): un rând modificat, șters sau tăiat se vede
+        lant_ok, lant_mesaj = _g(R).verifica_lant(jurnal, R.stare.get("jurnal"))
+        if not lant_ok:
+            probleme.append(f"jurnalul evenimentelor: {lant_mesaj}")
     noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
         if nid.startswith("_") or s.get("status") != "aprobat":

@@ -167,3 +167,16 @@ def test_criticul_de_sistem_verifica_documentul_de_responsabilitate(m):
     assert m.run() == 0
     assert (m.gd / "responsabilitate.md").as_posix() in m.brief("_sistem.md")
 
+
+
+def test_un_rand_al_jurnalului_modificat_dupa_rulare_face_auditul_incomplet(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    f = m.gd / "log" / "evenimente.jsonl"
+    linii = f.read_text(encoding="utf-8").splitlines(True)
+    k = next(i for i, l in enumerate(linii) if '"ev": "poarta"' in l)
+    linii[k] = linii[k].replace('"exit": 0', '"exit": 0, "nota": "adăugat de mână"')   # motivul rămâne, lanțul se rupe
+    f.write_text("".join(linii), encoding="utf-8")
+    capsys.readouterr()
+    assert m.cli("audit", m.gfile) == 1
+    assert "jurnalul evenimentelor" in capsys.readouterr().out
