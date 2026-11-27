@@ -2647,8 +2647,13 @@ class Rulare:
             with self.lock:
                 scrise = self.stare.setdefault("reguli_meta", [])
                 if len(scrise) >= self.max_reguli_meta:
-                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul
-                    with open(self.gd / "reguli_propuse.md", "a", encoding="utf-8") as f:
+                    # peste doză: regula nu intră în briefuri până n-o citește Claude sau utilizatorul. Doza se
+                    # numără pe toată rularea, și după `resume` (contorul stă în stare.json).
+                    fp = self.gd / "reguli_propuse.md"
+                    if fp.exists() and f"- [{rol}] {regula} " in citeste_text(fp):
+                        self.log(nid or "_meta", "propunere_dubla", rol=rol, regula=regula[:200])
+                        return
+                    with open(fp, "a", encoding="utf-8") as f:
                         f.write(f"- [{rol}] {regula} _(meta, {acum()[:10]}, {self.nume})_\n")
                     self.stare.setdefault("reguli_amanate", []).append({"rol": rol, "regula": regula[:300]})
                     self.log(nid or "_meta", "regula_amanata", rol=rol, regula=regula[:200], max=self.max_reguli_meta)
