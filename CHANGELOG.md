@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.32] - 2026-11-27
+
+Asked by the user after a conversation about orchestration (idle agents, routing, auditability ahead of more autonomous
+agents). 0.2.31 is reserved for the parallel branch `verificare-automata`, which also owns `graf.py audit`.
+
+### Added
+- Hash chain in `_graf/log/evenimente.jsonl`: every line carries `prev`, the SHA-256 of the line before it (the first
+  line of a new log has 64 zeros; an old log without `prev` is continued from its last line). `salveaza` keeps the line
+  count and the last hash in `stare.json` (`jurnal`), so a cut tail is caught too. `graf.py lant <graf.yaml>` checks the
+  chain (exit 0 intact, 1 broken). Limit: whoever rewrites the log and recomputes every hash, `stare.json` included,
+  passes, and lines logged after the last save are not anchored; full assurance needs the last hash to leave the
+  machine. The Meta-Agent's brief gets the events without `prev`.
+- A `tura` event after every agent turn (agent, type, seconds, outcome) and a „Ocupare” section in `retro.md`: minutes
+  of work per agent and their share of the working window (per runner start, so a pause for approval is not counted as
+  waiting), the critical path through `depinde_de` with the nodes' durations, and a verdict that tells waiting caused by
+  dependencies from time lost inside the nodes (checks, waited-for critics, runner).
+
+### Changed
+- Chain routing by recent results: `penalizare` reads the last 10 attempts per agent and type (`recente` in
+  `stare_agenti.json`: approved, failed check, rejected by a critic). Before, the counters never expired and an agent
+  that improved stayed at the end of the chain for good. Without three attempts in the window, the old counters decide.
+
+### Fixed (independent review of PR #43)
+- Failed nodes (`esuate`) count in the `recente` window, as in the old counters: without them, an agent with 8 failed
+  nodes and 3 approvals was no longer penalized.
+- A node's duration on the critical path is measured per runner start: a 3-hour stop before `resume` made the verdict
+  say „dependencies” for a 10-minute run.
+- A line half-written at an abrupt stop no longer glues to the next one: the first `log` after it ends it with a newline;
+  `graf.py lant` reports such a line at the tail (exit 1) and accepts it in the middle when the next line chains to it.
+  The retro and the Meta brief read the log through the same reader (split on `\n` only, broken lines skipped), so
+  U+2028 in an event or a broken line no longer stops the retro.
+- Second review round: a node that fell with `eroare` closes on the critical path (as in `concurenta`); a log with no
+  `prev` at all is reported as unverifiable (exit 1), not as an intact chain; an unreadable `stare.json` gives exit 1
+  with a message instead of a traceback; events without `t`/`ev` are skipped and a clock going back gives 0, not a
+  negative duration. Two runners on the same `_graf/` at once would fork the chain (each continues from its own copy
+  of the last hash); `lant` then reports a modified line.
+
 ## [0.2.30] - 2026-11-27
 
 Optimization and verification of the runner, the hook and the planner rules, from the `optimizare` branch (PR #35,
