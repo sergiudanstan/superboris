@@ -44,24 +44,29 @@ Numele vine de la Boris Cherny, care conduce Claude Code: „My job is to write 
 flowchart TB
     S(["superboris + sarcina"])
     S --> A1["Analist: cerințe"] & A2["Analist: tehnic"] & A3["Analist: risc"]
-    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>pornește cu cel puțin 2 din 3"]
-    SI --> PL["Claude scrie planul: graf.yaml"]
-    PL --> C1["Critic plan 1"] & C2["Critic plan 2"]
-    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?"}
+    S -.->|"sarcină mică: fără analiză"| PL
+    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>cvorum 2 din 3"]
+    SI --> PL["Claude scrie planul<br/>graf.yaml + reguli"]
+    PL --> PV["Verificări probate<br/>+ graf.py valideaza"]
+    PV --> C1["Critic plan 1"] & C2["Critic plan 2"]
+    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?<br/>(dacă aprobarea e activă)"}
     AP --> NA & NB
 
     subgraph NA["nod A"]
-        BA["builder"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici"]
+        BA["builder<br/>fără cotă: alt agent"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici în paralel"]
         KA -.->|"respins: model mai puternic"| BA
     end
     subgraph NB["nod B, în paralel cu A"]
-        BB["builder"] --> VB["verificare<br/>formal, mutanți"] --> KB["critici"]
+        BB["builder<br/>fără cotă: alt agent"] --> VB["verificare<br/>formal, mutanți"] --> KB["critici în paralel"]
         KB -.->|"respins: model mai puternic"| BB
     end
 
-    NA & NB --> NC["nod C: depinde de A și B"]
-    NC --> CS["Critic de sistem"] --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + retro.md"])
-    R -.-> SG["semnătura ta: graf.py semneaza"]
+    NA & NB --> MN["Meta-Agent, dacă e pornit<br/>după nod aprobat sau eșuat"]
+    MN --> NC["nod C: depinde de A și B"]
+    NC --> CS["Critic de sistem"]
+    CS -.->|"respins: Meta poate relua"| MN
+    CS --> AU["Audit + auditor<br/>+ responsabilitate"] --> R(["Rezultat + retro.md<br/>exit 0 doar cu audit complet"])
+    R -.-> SG["nota și semnătura ta<br/>graf.py nota / semneaza"]
 ```
 
 1. **Analiza.** Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza` (implicit: cerințele pe Sonnet, partea tehnică pe Opus, riscurile pe codex). Sinteza, cu critic, scrie `_graf/analiza/ANALIZA.md`. Ea pornește și cu două lentile din trei (`cvorum`); lentila lipsă trebuie numită la „## Limitări”, altfel verificarea o respinge. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` decid explicit.
