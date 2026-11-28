@@ -823,6 +823,8 @@ def amprenta(nod):
 # ---------- orchestrare adaptivă: istoricul builderului, eroarea repetată, verificarea pe gol ----------
 PREFIX_EROARE_REPETATA = ("Aceeași eroare la două încercări la rând: cauza e probabil în specificație, mediu sau "
                           "verificare, nu în builder.")
+PREFIX_FEEDBACK_IGNORAT = ("Nu ai schimbat nimic în ieșiri față de iterația respinsă: feedbackul de mai jos rămâne "
+                          "valabil întreg. Citește-l și repară, nu retrimite aceeași lucrare.")
 NOTA_PE_GOL = "Atenție: verificarea a trecut și înainte ca builderul să scrie ceva; judecă tu ieșirile."
 
 
@@ -1287,7 +1289,8 @@ def concurenta(evenimente, ids):
 
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
-REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0}
+# `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
+REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0, "feedback_ignorat": 0}
 
 
 def hash_rand(rand):
@@ -1395,6 +1398,11 @@ def reunite(intervale):
     return tot / 60
 
 
+def ceas_real():
+    """Ceasul real, în secunde: durata turelor unui agent (bugetul de minute). Separat de `time`, care în teste e virtual."""
+    return dt.datetime.now().timestamp()
+
+
 def interval_tura(e):
     t1 = dt.datetime.fromisoformat(e["t"]).timestamp()
     return t1 - max(0.0, float(e.get("sec") or 0)), t1
@@ -1438,6 +1446,9 @@ def lant_critic(noduri, durate):
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
     pe_gol_activ = False  # `rulare.verificare_pe_gol`
+    max_apeluri = max_minute_agent = None  # `rulare.max_apeluri`, `rulare.max_minute_agent` (opt-in)
+    apeluri, sec_agent = 0, 0.0  # consumul acestei porniri: sarcini date agenților și secunde de lucru ale lor
+    buget_80_dat, buget_epuizat = False, None  # epuizat: ce buget s-a terminat („apeluri” sau „minute”)
     jurnal = None    # capătul lanțului din evenimente.jsonl ({linii, h}), citit de pe disc la primul `log`
     analiza_ok = None  # (mtime ANALIZA.md, problemele ei): verificarea analizei se face o dată pe versiune de fișier
 
@@ -1499,6 +1510,17 @@ class Rulare:
         self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
+        # bugetul rulării (opt-in): sarcini date agenților și minute de lucru ale lor, numărate pe pornire (un `resume`
+        # pornește cu bugetul întreg); la 80% Meta trece pe `la_probleme`, la 100% nodurile care n-au pornit se blochează
+        self.max_apeluri = r.get("max_apeluri")
+        if self.max_apeluri is not None and not (type(self.max_apeluri) is int and self.max_apeluri > 0):
+            raise ValueError(f"rulare.max_apeluri: {self.max_apeluri!r} (se acceptă un întreg pozitiv)")
+        self.max_minute_agent = r.get("max_minute_agent")
+        if self.max_minute_agent is not None and not (type(self.max_minute_agent) in (int, float)
+                                                      and self.max_minute_agent > 0):
+            raise ValueError(f"rulare.max_minute_agent: {self.max_minute_agent!r} (se acceptă un număr pozitiv)")
+        self.apeluri, self.sec_agent, self.buget_80_dat, self.buget_epuizat = 0, 0.0, False, None
+        self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
         # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice” (degradarea recursivă la date
         # sintetice, Knowledge-Based Systems 2026) și nu își schimbă singur regulile de bază (cerut de utilizator,
         # 27.11.2026): implicit 0, deci toate așteaptă în _graf/reguli_propuse.md până la `graf.py reguli_propuse`
@@ -1656,6 +1678,7 @@ class Rulare:
                 return False
             if status == "asteapta":
                 s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
+                s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
             s.update(status=status, **campuri)
             return True
 
@@ -1684,6 +1707,26 @@ class Rulare:
                     fh.write(rand + "\n")
                 self.jurnal = {"linii": self.jurnal["linii"] + 1, "h": hash_rand(rand)}
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
+
+    def buget_verifica(self):
+        """Pragurile bugetului rulării, după fiecare sarcină dată unui agent și fiecare tură încheiată. La 80% din
+        oricare buget: `buget_80` și, cu `meta: mereu`, Meta trece pe `la_probleme` (economisește apeluri). La 100%:
+        `buget_epuizat`, iar dispecerul nu mai pornește noduri. Fiecare eveniment se scrie o singură dată."""
+        with self.lock:
+            folosit = {"apeluri": self.apeluri, "minute": round(self.sec_agent / 60, 2)}
+            limite = {"apeluri": self.max_apeluri, "minute": self.max_minute_agent}
+            for tip, limita in limite.items():
+                if limita is None:
+                    continue
+                if folosit[tip] >= 0.8 * limita and not self.buget_80_dat:
+                    self.buget_80_dat = True
+                    trecut = self.mod_meta == "mereu"
+                    if trecut:
+                        self.mod_meta = "la_probleme"
+                    self.log("_buget", "buget_80", tip=tip, folosit=folosit[tip], limita=limita, meta_la_probleme=trecut)
+                if folosit[tip] >= limita and self.buget_epuizat is None:
+                    self.buget_epuizat = tip
+                    self.log("_buget", "buget_epuizat", tip=tip, folosit=folosit[tip], limita=limita)
 
     def stat(self, agent, tip, cheie):
         self.noteaza("stat", agent, tip, cheie)
@@ -1812,7 +1855,8 @@ class Rulare:
         if len(r) >= 3:
             return 1 if r.count(0) / len(r) > 0.5 else 0
         s = self.sa.get(a, {}).get("stat", {}).get(tip, {})
-        rau = s.get("verificari_picate", 0) + s.get("respins_de_critic", 0) + s.get("esuate", 0)
+        rau = s.get("verificari_picate", 0) + s.get("respins_de_critic", 0) + s.get("esuate", 0) \
+            + s.get("feedback_ignorat", 0)
         tot = rau + s.get("aprobate", 0)
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
@@ -2381,6 +2425,8 @@ class Rulare:
         dacă și-a scris deja rezultatul (`produs`: fișierele pe care trebuie să le lase), e lăsat să termine.
         Agentul oprit nu mai primește critici în rularea aceea, cât timp există altul."""
         exclude, preluare, doar_asteapta = set(exclude), None, False
+        de_la_apelant = set(exclude)  # agenții excluși de apelant (respinși la iterații anterioare), nu cei predați aici
+        self.fara_agent.pop(nid.split("~")[0], None)
         lant, cu_limita = tip, bool(self.timp_critic) and tip in ("critic", "analiza")
         produs = [Path(p) for p in produs] or ([self.dir / x for x in n.get("iesiri", [])] if tip == "analiza" else [])
 
@@ -2397,6 +2443,7 @@ class Rulare:
             return unul(exclude | self.lenti) or (unul(exclude) if lant != "rapid" else None)
         Path(gata).unlink(missing_ok=True)  # un „gata” rămas de la o încercare veche (nod reluat) ar păcăli așteptarea
         cazut = None  # (agentul, motivul) când agentul de dinainte n-a mers: preia întâi Claude (`preluare`)
+        ultim_rez = None  # de ce a fost predată ultima oară sarcina: la „niciun agent”, cauza nodului (`cauza`)
         while True:
             if sesiune is None:
                 agent, preluat = None, None
@@ -2417,6 +2464,11 @@ class Rulare:
                 if not agent:
                     self.log(nid, "niciun_agent_disponibil", tip=tip, **(
                         {"motiv": "sandbox strict: candidații fără sandbox nu pornesc"} if self.sandbox == "strict" else {}))
+                    # de ce nu mai e niciun agent: ultima predare a fost un timeout; toți agenții lanțului au fost deja
+                    # respinși de apelant (nu e o problemă de cotă); sau cota ori politica i-au scos pe ceilalți
+                    cand = self.lant(n, tip)
+                    self.fara_agent[nid.split("~")[0]] = "timeout" if ultim_rez == "timeout" else (
+                        "lant_epuizat" if cand and all(a in de_la_apelant for a in cand) else "cota")
                     return None
                 try:
                     ses = self.ia_tab_echipa(agent, nid)
@@ -2443,8 +2495,13 @@ class Rulare:
             agent, pane, tab = sesiune
             rez = None
             vazut = doar_asteapta  # agentul rămas pe sarcină după o oprire eșuată a fost văzut lucrând
+            t_buget = ceas_real()  # bugetul de minute numără doar runda aceasta (`sec` din `tura` se suprapune după o oprire eșuată)
             if not doar_asteapta:
                 pornit = dt.datetime.now().timestamp()  # ceas real, ca mtime-ul fișierelor
+                t_tura = ceas_real()
+                with self.lock:  # bugetul: fiecare sarcină dată unui agent, de orice fel (builder, critic, Meta, formal)
+                    self.apeluri += 1
+                    self.buget_verifica()
                 baza = len(QUOTA.findall(self.citeste(pane, agent)))
                 try:
                     trimis = self.trimite(pane, agent, text)
@@ -2474,7 +2531,11 @@ class Rulare:
                     lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
                     a_lucrat=vazut)
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
-            self.log(nid, "tura", agent=agent, tip=tip, sec=round(dt.datetime.now().timestamp() - pornit), rez=rez)
+            sec_tura = ceas_real() - t_tura
+            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez)
+            with self.lock:
+                self.sec_agent += max(0.0, ceas_real() - t_buget)
+                self.buget_verifica()
             if rez == "gata":
                 self.tine_minte_durata(agent, tip, txt)
                 return sesiune
@@ -2498,6 +2559,7 @@ class Rulare:
                 # fără oră de reset în el, agentul e ocolit doar 30 de minute, nu 5 ore
                 self.marcheaza_epuizat(agent, txt, 1800 if pe_ecran else 5 * 3600)
             exclude.add(agent)
+            ultim_rez = rez
             preluare = self.scrie_preluare(nid, agent, txt, rez)
             with self.lock:
                 self.stare["predari"].append({"t": acum(), "nod": nid, "de_la": agent, "motiv": rez, "preluare": str(preluare)})
@@ -3579,6 +3641,8 @@ class Rulare:
         feedback, ses, respinsi, istoric = "", None, set(), []
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         obiectii = {}  # ultima respingere pe fiecare loc de critic, pentru garda de obiecție repetată, doar în memorie
+        h_respins = None  # hash-urile ieșirilor iterației respinse de verificare sau critic, pentru `feedback_ignorat`
+        cauza = "max_iter"  # de ce se încheie bucla fără aprobare; se schimbă la ieșirile din buclă (`break`)
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
         copie = self.pregateste_copie(nid) if self.de_izolat(nid) or self.dir_lucru(nid) != self.dir else None
         if not copie:
@@ -3607,10 +3671,14 @@ class Rulare:
                     f"Răspunsul la întrebarea ta e în {cale(rasp)}. Continuă sarcina din {cale(brief)}; la final creează {cale(gata)}."
                     if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale(brief)}; la final creează {cale(gata)}."))
             if not ses:
+                cauza = self.fara_agent.get(nid, "cota")
                 break
             secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
+            # ieșirile identice cu cele ale iterației respinse înseamnă că builderul n-a ținut cont de feedback
+            h_iesiri = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+            ignorat = bool(h_iesiri) and h_iesiri == h_respins
             if secrete:
                 self.log(nid, "secret_in_cod", agent=ses[0], fisiere=secrete)
                 ok, out = False, (f"Securitate: în {', '.join(secrete)} apare ceva ce arată a cheie, parolă sau token. "
@@ -3709,6 +3777,11 @@ class Rulare:
             if not ok:
                 if fel != "critic":
                     obiectii.clear()  # obiecția se repetă doar între două critici la rând
+                if ignorat and fel in ("verificare", "critic"):  # respins din nou, cu aceleași ieșiri
+                    self.log(nid, "feedback_ignorat", iter=it, agent=ses[0])
+                    self.stat(ses[0], tip, "feedback_ignorat")
+                    feedback = PREFIX_FEEDBACK_IGNORAT + "\n" + feedback
+                h_respins = h_iesiri if fel in ("verificare", "critic") else None
                 istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + intrare_istoric(feedback))
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
                 # o verificare fără ieșire (doar antetul comenzii) nu deosebește cauzele, iar un nod fără escaladare
@@ -3722,6 +3795,7 @@ class Rulare:
                     self.log(nid, "eroare_repetata", iter=it, agent=ses[0], agent_anterior=ag_ant, amprenta=amp,
                              motiv="aceeași amprentă de eroare la două verificări picate la rând")
                     feedback = PREFIX_EROARE_REPETATA + "\n" + feedback[-(3000 - len(PREFIX_EROARE_REPETATA) - 1):]
+                    cauza = "eroare_repetata"
                     break  # traseul existent de eșec: Meta primește nodul
                 amp_ant, ag_ant = amp, ses[0]
                 ses = self.escaladeaza(nid, n, ses, respinsi)
@@ -3758,14 +3832,16 @@ class Rulare:
         if ses:
             self.stat(ses[0], tip, "esuate")
             self.elibereaza(ses[2], inchide=False)
-        self.log(nid, "esuat", iter=s["iter"], tab_ramas_deschis=ses[2] if ses else None)
+        self.log(nid, "esuat", iter=s["iter"], tab_ramas_deschis=ses[2] if ses else None, cauza=cauza)
         self.trece(nid, "coordonare", ultim_feedback=feedback[-3000:])
         detalii = feedback[-3000:] + (f"\n\nLucrarea nodului e în copia lui izolată: {cale(copie[0])}" if copie else "")
         if self.mod_meta != "niciodata" and self.meta("nod_esuat", nid, detalii) \
                 and s["status"] == "asteapta":
             return  # Meta-Agentul a reprogramat nodul
+        if nid in self.meta_limitat:
+            cauza = "meta_limita"  # Meta n-a mai putut interveni: bugetul `max_meta` era gata
         if s["status"] == "coordonare":
-            self.trece(nid, "esuat", final=acum())
+            self.trece(nid, "esuat", final=acum(), cauza=cauza)
         self.salveaza()
 
     def nod_sigur(self, nid):
@@ -3773,7 +3849,7 @@ class Rulare:
             try:
                 self.nod(nid)
             except Exception as e:
-                self.trece(nid, "esuat")
+                self.trece(nid, "esuat", cauza="exceptie")
                 with self.lock:  # tabul de echipă ținut de nod (sau de criticul lui) redevine liber
                     for tab in self.echipa.values():
                         if tab["ocupat"] and tab["ocupat"].split("~")[0] == nid:
@@ -3870,6 +3946,8 @@ class Rulare:
             limita = self.max_meta - (self.rezerva_meta if declansator == "nod_aprobat" else 0)
             if k > limita:
                 self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta, declansator=declansator)
+                if nid and declansator == "nod_esuat":
+                    self.meta_limitat.add(nid)
                 return False
             self.stare["n_meta"] = k
             # numele fișierelor vin dintr-un contor care doar crește: două intervenții paralele nu-și calcă fișierele,
@@ -4453,7 +4531,10 @@ class Rulare:
                     if decizie == "asteapta":
                         continue
                     if decizie == "blocheaza":
-                        self.trece(nid, "blocat")
+                        self.trece(nid, "blocat", cauza="blocat_amonte")
+                        continue
+                    if self.buget_epuizat:  # nodurile în lucru se termină; cele care n-au pornit nu mai pornesc
+                        self.trece(nid, "blocat", cauza="buget")
                         continue
                     lipsa = [d for d in n.get("depinde_de", []) if st[d]["status"] != "aprobat"]
                     if k is not None and lipsa:
@@ -4568,6 +4649,66 @@ class Rulare:
             L.append(f"- doar de critici sau neacoperite: {', '.join(doar)}")
         return L
 
+    def retro_cauze(self, ev):
+        """Secțiunea „Eșecuri pe cauză”: nodurile `esuat` și `blocat`, grupate după `cauza` din stare.json."""
+        pe_cauza = {}
+        for i, s in self.stare["noduri"].items():
+            if s.get("status") in ("esuat", "blocat"):
+                pe_cauza.setdefault(s.get("cauza") or "necunoscută (rulare de dinainte de `cauza`)", []).append(i)
+        return ["\n## Eșecuri pe cauză"] + ([f"- {c}: {', '.join(n)}" for c, n in sorted(pe_cauza.items())] or ["- niciunul"])
+
+    @staticmethod
+    def retro_feedback_ignorat(ev):
+        """Secțiunea „Feedback ignorat”: iterații respinse a căror înlocuitoare a lăsat ieșirile neschimbate, pe agent."""
+        pe_agent = {}
+        for e in ev:
+            if e["ev"] == "feedback_ignorat":
+                pe_agent[e.get("agent")] = pe_agent.get(e.get("agent"), 0) + 1
+        return ["\n## Feedback ignorat"] + ([f"- {a}: {k}" for a, k in sorted(pe_agent.items(), key=lambda kv: (-kv[1], str(kv[0])))]
+                                           or ["- niciunul"])
+
+    def retro_buget(self, ev):
+        """Secțiunea „Buget și eficiență”, mereu, și fără buget setat: apelurile și minutele de agent din ture, nodurile
+        aprobate pe agent-oră și risipa (minutele de agent pe iterații respinse, din total). O iterație e respinsă când
+        o închide `verificare_picata`, `fragment_respins`, `secret_in_cod`, `fisiere_protejate_modificate` sau un
+        `critic_modificari` (și turele criticilor ei); o închide `aprobat` când e primită. Turele Meta, ale criticului
+        de sistem și ale auditorului intră în total, nu în risipă."""
+        total, respins, aprobate_n = 0.0, 0.0, 0
+        ture = [e for e in ev if e["ev"] == "tura"]
+        deschis, rej = {}, {}  # nod -> secunde de la ultimul verdict; nod -> iterația curentă e respinsă
+        for e in ev:
+            baza = str(e.get("nod", "")).split("~")[0]
+            if e["ev"] == "tura":
+                sec = max(0.0, float(e.get("sec") or 0))
+                total += sec
+                if baza.startswith("_"):
+                    continue
+                if "~" not in str(e["nod"]):
+                    rej[baza] = False  # builderul începe o iterație nouă
+                if rej.get(baza):
+                    respins += sec
+                else:
+                    deschis[baza] = deschis.get(baza, 0.0) + sec
+            elif e["ev"] in ("verificare_picata", "fragment_respins", "secret_in_cod", "fisiere_protejate_modificate",
+                             "critic_modificari") and not baza.startswith("_"):
+                respins += deschis.pop(baza, 0.0)
+                rej[baza] = True
+            elif e["ev"] == "aprobat" and not baza.startswith("_"):
+                deschis.pop(baza, None)
+                rej[baza] = False
+                aprobate_n += 1
+        minute_ = total / 60
+        L = ["\n## Buget și eficiență", f"- Apeluri către agenți: {len(ture)}", f"- Minute de agent: {minute_:.1f}"]
+        bugete = [f"{c} {v}" for c, v in (("max_apeluri", self.max_apeluri), ("max_minute_agent", self.max_minute_agent))
+                  if v is not None]
+        L.append(f"- Buget: {', '.join(bugete)}" if bugete else "- Buget: fără buget setat")
+        L += [f"- {e['ev']}: {e['tip']} {e['folosit']} din {e['limita']}" for e in ev if e["ev"] in ("buget_80", "buget_epuizat")]
+        L.append(f"- Noduri aprobate pe agent-oră: {aprobate_n / (minute_ / 60):.1f}" if minute_ else
+                 "- Noduri aprobate pe agent-oră: -")
+        L.append(f"- Risipă (iterații respinse): {100 * respins / total:.0f}% din minutele de agent" if total else
+                 "- Risipă (iterații respinse): -")
+        return L
+
     def retro(self):
         ev = evenimente_jurnal(self.gd / "log" / "evenimente.jsonl")
 
@@ -4599,6 +4740,11 @@ class Rulare:
             L += self.retro_evaluabilitate()
         except Exception as e:
             L.append(f"\nEvaluabilitate: nu s-a putut calcula ({e!r})")
+        for bloc in (self.retro_cauze, self.retro_feedback_ignorat, self.retro_buget):
+            try:
+                L += bloc(ev)
+            except Exception as e:
+                L.append(f"\n{bloc.__name__}: nu s-a putut calcula ({e!r})")
         cs = self.stare.get("critic_sistem")
         if cs and cs.get("graf") != self.judecat():
             L.append(f"\nCritic de sistem: verdictul dat de {cs['agent']} nu mai acoperă graful de acum (nod adăugat, "

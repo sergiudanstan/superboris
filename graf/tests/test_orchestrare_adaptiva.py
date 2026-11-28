@@ -42,7 +42,8 @@ VERIF = "cat out.txt; head -n 1 out.txt | grep -qx TRECE"
 
 # R12: cheile nodului din stare.json scrise de graf.py din 83715af pe aceleași scenarii (măsurate cu `git show`)
 CHEI_VECHI_ISTORIC = ["agent_final", "agenti", "final", "iter", "nr", "start", "status"]
-CHEI_VECHI_REPETATA = ["agenti", "final", "iter", "nr", "start", "status", "ultim_feedback"]
+# + `cauza` (v0.2.43): cauza terminală a nodului eșuat, singura cheie nouă dorită
+CHEI_VECHI_REPETATA = ["agenti", "cauza", "final", "iter", "nr", "start", "status", "ultim_feedback"]
 
 
 def nd(i, **kw):
