@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.46] - 2026-11-28
+
+### Changed
+- Index journal events by node during audit generation to avoid repeated full-journal scans.
+
 ## [0.2.42] - 2026-11-28
 
 0.2.40 and 0.2.41 are reserved for the work on the `revizie-optimizare` branch; 0.2.36 and 0.2.37 for PRs #50 and #51.
@@ -569,7 +574,7 @@ Documentation and repository hygiene only; apart from the version bump, no chang
 the hook or the skills.
 
 ### Changed
-- `docs/JURNAL_paralelism.md` and `docs/JURNAL_ramase.md` are marked as archives and their delivery
+- `docs/arhiva/JURNAL_paralelism.md` and `docs/arhiva/JURNAL_ramase.md` are marked as archives and their delivery
   steps are ticked; the README lists the `docs/JURNAL_*.md` journals under "Structură".
 - CONTRIBUTING says that `main` protection is kept by the process (not available on GitHub Free)
   and how a release is made by hand while Actions cannot start; GitHub releases were added for
