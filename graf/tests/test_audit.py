@@ -556,3 +556,55 @@ def test_data_semnaturii_nu_injecteaza_un_titlu_in_document(m):
     m.cli("responsabilitate", m.gfile)
     assert "\n# FALS" not in (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
 
+
+
+# ---------- REPOSITORY_REVIEW.md #2 și #3: aprobarea legată de poartă, ieșirile declarate lipsă ----------
+def _audit_dupa(m, schimba):
+    """Auditul unei rulări al cărei jurnal e rescris de `schimba(ev)`, cu lanțul refăcut (falsificare consecventă)."""
+    import graf
+    ev = _jurnal(m)
+    schimba(ev)
+    _refa_lant(m, ev)
+    return importlib.import_module("audit").construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+
+
+@pytest.mark.parametrize("fel", ["iter", "iesiri"])
+def test_aprobarea_trebuie_sa_acopere_ce_a_verificat_poarta(m, fel):
+    m.scrie([A])
+    assert m.run() == 0
+
+    def schimba(ev):
+        for e in ev:
+            if e["ev"] == "poarta" and e["nod"] == "a":
+                if fel == "iter":
+                    e["iter"] = 7                                  # poarta trecută e a altei încercări
+                else:
+                    e["iesiri"] = {"a.txt": "0" * 64}              # poarta a verificat alți octeți
+    a = _audit_dupa(m, schimba)
+    assert not a["complet"] and any("poart" in p and "`a`" in p for p in a["probleme"]), a["probleme"]
+
+
+def test_aprobarea_legata_de_poarta_trece_pe_jurnalul_nemodificat(m):
+    m.scrie([A])
+    assert m.run() == 0
+    a = _audit_dupa(m, lambda ev: None)                            # control: același jurnal, lanț refăcut
+    assert a["complet"], a["probleme"]
+
+
+def test_iesirea_declarata_lipsa_la_aprobare_face_auditul_incomplet(m):
+    def builder(ctx):
+        (ctx.dir / "a.txt").write_text("ok\n", encoding="utf-8")
+
+    m.fals.builderi["a"] = builder
+    m.scrie([dict(A, iesiri=["a.txt", "rezultat.txt"])])          # builderul uită rezultat.txt; verificarea nu-l cere
+    assert m.run() != 0                                            # rularea iese cu 0 doar cu audit complet
+    assert [e["iesiri"] for e in m.ev("aprobat", nod="a")] and m.ev("aprobat", nod="a")[0]["iesiri"].keys() == {"a.txt"}
+    a = audit_json(m)
+    assert not a["complet"] and any("rezultat.txt" in p and "`a`" in p for p in a["probleme"]), a["probleme"]
+
+
+def test_iesirile_prin_folder_sau_tipar_nu_cer_fisiere_anume(m):
+    # control: `out/` și `*.log` nu numesc un fișier anume; doar numele întregi se cer la aprobare
+    m.scrie([dict(A, iesiri=["a.txt", "out/", "*.log"])])
+    assert m.run() == 0
+    assert audit_json(m)["complet"]

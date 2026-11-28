@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-11-29
+
+0.2.43 and 0.2.44 are reserved for PRs #55 and #57; PR #58 moves from 0.2.45 to 0.2.47, since PR #59 shipped 0.2.46.
+
+### Fixed
+From the external repository review (`REPOSITORY_REVIEW.md`, branch `codex/repository-review`, findings 1–3):
+- A tail truncated between runs no longer disappears on `resume`. The first log write of a run checks the saved
+  anchor before the next save replaces it; a mismatch is kept in `stare.json` (`jurnal_rupt`) and logged as
+  `jurnal_rupt`, and both `graf.py lant` and the audit report it from then on. Lines written after the last save by a
+  killed runner still leave the anchor valid.
+- The audit binds approval to the gate: the last passing gate must belong to the approved iteration, and its output
+  hashes must equal the approved ones. A consistent forged journal with either mismatch used to return `complet: true`.
+- A file named in `iesiri` (not a folder or pattern, inside the run folder, outside `_graf` and tool folders) that is
+  missing or unreadable at approval makes the audit incomplete; it used to pass because only existing files were hashed.
+
 ## [0.2.47] - 2026-11-29
 
 0.2.43 and 0.2.44 are reserved for PRs #55 and #57. Planned as 0.2.45; shipped as 0.2.47 because PR #59 took 0.2.46.
@@ -20,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 - Single-agent baseline (2026-11-28): codex `gpt-6.2-sol` alone, given every brief of the graph, passed both gates
   3 of 3 (65–80 s). The tasks therefore measure the graph's cost on module work a single agent can do; they do not
   show where the graph adds value. The graph side is not measured yet (`bench run` needs a herdr pane).
+
 
 ## [0.2.46] - 2026-11-28
 

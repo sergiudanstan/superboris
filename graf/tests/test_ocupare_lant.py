@@ -255,3 +255,33 @@ def test_evenimentele_fara_t_sau_ev_si_ora_care_merge_inapoi_nu_strica_ocuparea(
          {"t": "2026-11-27T09:30:00", "ev": "tura", "nod": "a", "agent": "x", "sec": 60},
          {"t": "2026-11-27T09:30:00", "ev": "aprobat", "nod": "a"}]
     assert "Lanțul critic: a = 0.0 min" in "\n".join(R.retro_ocupare(E))
+
+
+def test_reluarea_nu_sterge_dovada_cozii_taiate(m):
+    # REPOSITORY_REVIEW.md #1: prima scriere a reluării refăcea ancora din jurnalul de pe disc, iar salvarea o
+    # suprascria pe cea veche; coada tăiată înainte de `resume` trecea apoi drept lanț întreg
+    m.scrie([A])
+    assert m.run() == 0
+    linii = graf.randuri_jurnal(jurnal(m))
+    rescrie(m, linii[:3])                                    # coada tăiată după ultima salvare
+    assert m.cli("lant", m.gfile) == 1
+    m.scrie([A, B])
+    m.run("resume")
+    assert m.cli("lant", m.gfile) == 1                       # dovada rămâne după reluare
+    rupt = m.stare()["jurnal_rupt"]
+    assert len(rupt) == 1 and rupt[0]["ancora"]["linii"] == len(linii) and "tăiată" in rupt[0]["mesaj"]
+    ev = graf.evenimente_jurnal(jurnal(m))
+    assert any(e["ev"] == "jurnal_rupt" for e in ev)         # și în jurnal, la reluare
+    audit = json.loads((m.gd / "audit.json").read_text(encoding="utf-8"))
+    assert not audit["complet"] and any("la reluarea din" in p for p in audit["probleme"])
+
+
+def test_reluarea_dupa_o_oprire_bruscă_nu_e_jurnal_rupt(m):
+    # control: rândurile scrise după ultima salvare (runner omorât) lasă ancora validă; nu e o tăiere
+    m.scrie([A])
+    assert m.run() == 0
+    with open(jurnal(m), "a", encoding="utf-8") as f:
+        f.write('{"t": "2026-11-27T10:00:00", "nod": "a", "ev": "st')
+    m.scrie([A, B])
+    assert m.run("resume") == 0
+    assert "jurnal_rupt" not in m.stare()
