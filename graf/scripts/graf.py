@@ -1005,6 +1005,17 @@ def capat_jurnal(f):
     return {"linii": len(l), "h": hash_rand(l[-1]) if l else ZERO}
 
 
+def verifica_ancora(linii, ancora):
+    """(ok, mesaj): rândul `ancora["linii"]` al jurnalului e încă cel cu hash-ul `ancora["h"]` văzut la ultima salvare.
+    Rândurile scrise după ea (o oprire bruscă înainte de salvare) nu contează: doar coada tăiată sau rescrisă."""
+    n, h = int(ancora.get("linii", 0)), ancora.get("h")
+    if n > len(linii):
+        return False, f"stare.json a văzut {n} rânduri, jurnalul are {len(linii)}: coada a fost tăiată"
+    if (hash_rand(linii[n - 1]) if n else ZERO) != h:
+        return False, f"rândul {n} nu mai e cel pe care l-a văzut stare.json la ultima salvare"
+    return True, ""
+
+
 def verifica_lant(f, ancora=None):
     """(ok, mesaj): fiecare `prev` e hash-ul rândului de dinainte. `ancora` ({linii, h} din stare.json) prinde și
     coada tăiată sau rescrisă până la ultima salvare. Rândurile vechi, fără `prev`, sunt primite doar la început.
@@ -1034,11 +1045,9 @@ def verifica_lant(f, ancora=None):
     if not legate:  # un jurnal cu `prev` șters din toate rândurile arată la fel ca unul de dinainte de v0.2.32
         return False, f"fără lanț: niciunul din cele {len(linii)} rânduri nu are `prev`; jurnalul nu se poate verifica"
     if ancora:
-        n, h = int(ancora.get("linii", 0)), ancora.get("h")
-        if n > len(linii):
-            return False, f"stare.json a văzut {n} rânduri, jurnalul are {len(linii)}: coada a fost tăiată"
-        if (hash_rand(linii[n - 1]) if n else ZERO) != h:
-            return False, f"rândul {n} nu mai e cel pe care l-a văzut stare.json la ultima salvare"
+        ok, mesaj = verifica_ancora(linii, ancora)
+        if not ok:
+            return False, mesaj
     return True, (f"lanț întreg: {legate} rânduri legate" + (f", {vechi} vechi fără `prev` înaintea lor" if vechi else "")
                   + (f", {rupte} rând{'uri' if rupte > 1 else ''} rupt{'e' if rupte > 1 else ''} de o oprire bruscă, "
                      "legat de următorul" if rupte else "") + f"; ultimul hash {prev}")
@@ -1315,15 +1324,25 @@ class Rulare:
         `graf.py lant`); ultimul hash și numărul de rânduri intră în stare.json la fiecare `salveaza`."""
         with self.lock:
             f = self.gd / "log" / "evenimente.jsonl"
+            randuri = []
             if self.jurnal is None:
                 self.jurnal = capat_jurnal(f)
+                # prima scriere a acestei porniri: ancora salvată se verifică înainte ca salvarea s-o înlocuiască,
+                # altfel o coadă tăiată între porniri dispare din dovezi (REPOSITORY_REVIEW.md #1)
+                ancora = self.stare.get("jurnal")
+                if isinstance(ancora, dict):
+                    ok, mesaj = verifica_ancora(randuri_jurnal(f) if f.exists() else [], ancora)
+                    if not ok:
+                        self.stare.setdefault("jurnal_rupt", []).append({"t": acum(), "ancora": ancora, "mesaj": mesaj})
+                        randuri.append(("_graf", "jurnal_rupt", {"ancora": ancora, "mesaj": mesaj}))
                 if self.jurnal["linii"] and not f.read_bytes().endswith(b"\n"):
                     with open(f, "a", encoding="utf-8") as fh:  # rândul rupt de o oprire bruscă rămâne rândul lui
                         fh.write("\n")
-            rand = json.dumps({"t": acum(), "nod": nid, "ev": ev, **kw, "prev": self.jurnal["h"]}, ensure_ascii=False)
-            with open(f, "a", encoding="utf-8") as fh:
-                fh.write(rand + "\n")
-            self.jurnal = {"linii": self.jurnal["linii"] + 1, "h": hash_rand(rand)}
+            for n, e, k in randuri + [(nid, ev, kw)]:
+                rand = json.dumps({"t": acum(), "nod": n, "ev": e, **k, "prev": self.jurnal["h"]}, ensure_ascii=False)
+                with open(f, "a", encoding="utf-8") as fh:
+                    fh.write(rand + "\n")
+                self.jurnal = {"linii": self.jurnal["linii"] + 1, "h": hash_rand(rand)}
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
 
     def stat(self, agent, tip, cheie):
@@ -3978,11 +3997,14 @@ def main(a):
         if not f.exists():
             sys.exit(f"lant: lipsește {f}")
         try:
-            ancora = json.loads(sf.read_text(encoding="utf-8")).get("jurnal") if sf.exists() else None
+            st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+            ancora = st.get("jurnal")
             if ancora is not None and not isinstance(ancora, dict):
                 raise ValueError(f"`jurnal` e {type(ancora).__name__}, nu obiect")
             ok, mesaj = verifica_lant(f, ancora)
-        except (ValueError, AttributeError) as e:
+            if ok and st.get("jurnal_rupt"):  # dovada păstrată de o reluare: lanțul de acum e întreg, cel vechi nu
+                ok, mesaj = False, "; ".join(f"la reluarea din {r['t']}: {r['mesaj']}" for r in st["jurnal_rupt"])
+        except (ValueError, AttributeError, KeyError, TypeError) as e:
             ok, mesaj = False, f"stare.json nu se poate citi ca ancoră ({e})"
         print(mesaj)
         sys.exit(0 if ok else 1)
