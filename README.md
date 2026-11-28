@@ -394,7 +394,7 @@ graf/tests/              rulări întregi pe herdr fals
 superboris/              SKILL.md, hook-ul, modul de culori
 invatare/                invatare.py (registru, potrivire, CLI), SKILL.md, hook-urile
 tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea
-docs/                    ANALIZA.md (de ce s-a schimbat fiecare versiune), REFERINTE.md, jurnale
+docs/                    ANALIZA.md (de ce s-a schimbat fiecare versiune), REFERINTE.md, specificația învățării și arhiva jurnalelor în docs/arhiva/
 lean/                    demonstrațiile Lean: modelul, teoremele, generatorul tabelelor (lean/README.md)
 ```
 
