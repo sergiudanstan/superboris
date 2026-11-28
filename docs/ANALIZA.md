@@ -510,3 +510,12 @@ Revizia a 5-a a PR #45 (preluat pe Mac la cererea utilizatorului), cu șase revi
 ## v0.2.46 — Indexarea evenimentelor pentru audit
 
 Auditul grupează evenimentele după nod într-o singură parcurgere și păstrează poziția ultimei aprobări. La verificarea unui nod citește doar istoricul acelui nod până la aprobare.
+
+**v0.2.47 (29.11.2026; planificată ca 0.2.45; 0.2.43 și 0.2.44 sunt ale PR-urilor #55 și #57, 0.2.46 a PR-ului #59): două sarcini pe module în bancă și prima linie de bază cu un agent singur.** Utilizatorul a cerut, după o critică a textului despre orchestratorul ideal, dovada că graful bate un agent singur. Banca nu fusese rulată niciodată, iar graful nu se poate rula în afara unui panou herdr. De aceea s-a măsurat întâi linia de bază: codex `gpt-6.2-sol` singur, cu brieful și verificarea nodului, în sandbox `workspace-write`. Sonnet n-a putut rula, din cauza limitei săptămânale. Codex a trecut cele trei sarcini mici de 2 din 2 ori (17–39 s) și cele două sarcini noi de 3 din 3 ori (65–80 s), cu toate briefurile grafului concatenate. Criteriul propus („o sarcină grea e una pe care agentul singur o pică măcar o dată”) nu e îndeplinit de niciuna: o specificație precisă, oricât de plină de capcane, e rezolvată de un agent singur puternic.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `tva_py` și `plan_py` în `graf/bench/`, cu `SPEC.md`, `graf.yaml` pe module (`teste_<modul>` → `<modul>`), `accept.py` și README | măsoară costul grafului pe lucru pe module, nu doar pe un nod | `test_sarcina_grea_e_un_graf_pe_module_valid_cu_specificatia_in_fiecare_brief` (`graf.py valideaza`, SPEC.md identic în ambele briefuri), `test_verificarea_nodului_de_teste_cere_modulul_lipsa` (trece cu testele care importă modulul lipsă, pică fără) |
+| Porțile ascunse: capcane scrise în specificație; la `plan_py`, comparația cu o implementare de referință pe 300 de grafuri aleatoare | un agent care sare o regulă trebuie să pice, iar poarta nu trebuie să fie moartă | `test_poarta_grea_accepta_solutia_de_referinta` (soluțiile din `graf/tests/referinte_banca/`), `test_poarta_grea_respinge_varianta_gresita` (12 variante, fiecare pe capcana ei), `test_poarta_grea_respinge_modulul_lipsa` |
+
+Rămâne deschis: rularea grafului pe bancă, dintr-un panou herdr, ca să existe comparația; sarcini care separă cu adevărat graful de un agent singur, cu specificație incompletă sau ambiguă (unde lucrează analiza și întrebările) ori lungi, cu multe module care trebuie să se potrivească.
