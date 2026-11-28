@@ -83,14 +83,14 @@ Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura 
 
 | Pas | Comandă | Ce garantează |
 |---|---|---|
-| Memoria episodică | automat la analiză; `graf.py memorie "<sarcina>"` | rulările asemănătoare (din `~/Downloads/*/_graf/` sau `SUPERBORIS_RULARI`) ajung la analiști ca date, nu ca instrucțiuni; `rulare.memorie: false` o oprește |
+| Memoria episodică | automat la analiză; `graf.py memorie "<sarcina>"` | rulările asemănătoare (din `~/Downloads/*/_graf/` sau `SUPERBORIS_RULARI`) ajung la analiști ca date, pe câte un rând, după garda de secrete și date personale (un episod care nu trece e omis); rulările stricate se sar; `rulare.memorie: false` o oprește |
 | Extragerea | `graf.py competenta <graf.yaml> <nume>` | doar dintr-o rulare încheiată, cu toate nodurile aprobate, audit complet și criticul de sistem APROBAT (dacă a rulat); scrie `_graf/competente/<nume>/`: `SKILL.md`, `graf.yaml` (fără `agenti`/`doar`) și `exemplu/` (livrabilele) |
-| Validarea | `graf.py valideaza_competenta <candidat>` | deterministă: frontmatter (`name` = folderul), nicio legare de model, verificare pe fiecare nod, `graf.py valideaza` pe șablon, fiecare verificare trece pe exemplu și măcar una pică pe un folder gol, fără secrete sau date personale |
+| Validarea | `graf.py valideaza_competenta <candidat>` | rulează comenzile de verificare ale candidatului (se validează doar candidați din propriile rulări sau citiți înainte); deterministă: frontmatter (`name` = folderul), nicio legare de model, verificare pe fiecare nod, `graf.py valideaza` pe șablon, fiecare verificare trece pe exemplu și măcar una pică pe un folder gol, fără secrete sau date personale |
 | Promovarea | `graf.py promoveaza <candidat> "<cine>"` | doar un candidat valid și doar cu numele omului care aprobă; versiunea crește, proveniența (rularea, ancora jurnalului, hash-ul folderului) intră în `biblioteca/biblioteca.json` |
-| Compunerea | `graf.py din_competente <dir> <nume>...` | o rulare nouă din skill-uri validate, cu id-uri `<skill>__<nod>`; `valideaza` prinde două skill-uri care scriu același fișier |
-| Măsurarea | automat la finalul rulării compuse; `graf.py biblioteca` | fiecare skill folosit primește folosirea, reușita sau eșecul și minutele: unitatea de evaluare e skill-ul |
+| Compunerea | `graf.py din_competente <dir> <nume>...` | o rulare nouă din skill-uri validate, cu id-uri `<skill>__<nod>`; un skill modificat după promovare (hash diferit) e refuzat; `valideaza` prinde două skill-uri care scriu același fișier |
+| Măsurarea | automat la finalul rulării compuse; `graf.py biblioteca` | fiecare skill folosit primește folosirea, reușita sau eșecul și minutele, o singură dată pe rulare și sub zăvor între procese: unitatea de evaluare e skill-ul |
 
-Biblioteca stă în repo, versionată în git: e patrimoniul sistemului. Nu se editează de mână; un skill nou intră doar prin `promoveaza`, după validare. Extragerea scrie metoda determinist, din plan, analiză și retro.
+Biblioteca stă în repo, versionată în git (`biblioteca.json` apare la prima promovare): e patrimoniul sistemului. Nu se editează de mână; un skill nou intră doar prin `promoveaza`, după validare. Extragerea scrie metoda determinist, din plan, analiză și retro.
 
 ## Guvernanță
 
@@ -140,7 +140,7 @@ Runner-ul pornește doar într-un panou herdr (`HERDR_ENV=1`); altfel refuză, c
 
 ### În timpul rulării
 
-- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă rămân deschise și primesc sarcini pe rând, iar tabul unui agent fără cotă se închide.
+- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă primesc sarcini pe rând, tabul unui agent fără cotă se închide, iar un tab de echipă care stă degeaba peste `tab_inactiv` secunde (implicit 600) se închide și el.
 - **Notificări.** herdr anunță, cu sunet, oprirea pentru aprobare și sfârșitul rulării.
 - **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; fiecare eveniment ajunge în `_graf/log/evenimente.jsonl`.
 - **Aprobarea.** La exit 3, planul e în `_graf/graf_propus.md` și în `plan_efectiv.yaml`. Aprobi cu `resume`; ca să schimbi ceva, editezi `_graf/graf.yaml` (editarea ta câștigă peste rescrierile Meta-Agentului) și apoi dai `resume`.
@@ -201,6 +201,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `aprobare_meta` | schimbările Meta peste planul aprobat așteaptă „da”-ul tău | vezi `graf/SKILL.md` |
 | `critic_final`, `auditor` | criticul de sistem la sfârșit / agentul care citește `audit.md` | `true` |
 | `timeout_nod`, `timp_critic` | secunde până la predare / până la înlocuirea unui critic lent | 3600, 300 |
+| `tab_inactiv` | secunde după care un tab de echipă liber se închide (0 = niciodată); agentul primește un tab nou dacă mai ajunge la rând | 600 |
 | `max_apeluri`, `max_minute_agent` | bugetul de apeluri și de minute de agent; `buget_80` și `buget_epuizat` în jurnal, „Buget și eficiență” în retro | fără buget |
 | `verificare_obligatorie` | fiecare nod are `verificare` sau `fara_verificare` cu motiv | `false` |
 | `iesiri_stricte` | scrierea în afara `iesiri` respinge nodul, nu doar notează | `false` |
@@ -228,7 +229,7 @@ Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de s
 | `meta` | Opus (xhigh) → codex-astra → agy-hydrogen → vibe |
 
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
-- **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat; preia întâi Claude, apoi următorul din lanț. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
+- **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat; preia întâi Claude, apoi următorul din lanț. La fel când agentul de la rând e deja fără tokeni: dacă grok, codex, qwen, opencode sau agy nu mai au cotă, sarcina trece pe Claude, nu pe alt agent extern. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
 - **Criticul e alt model.** Cu `politica.critic_alt_model: true` (implicit), după Sonnet critică Opus; cu `false`, criticul vine din altă familie. Obiecția repetată a aceluiași critic primește a doua opinie de la alt critic.
 - **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț; un critic cu cel puțin 5 respingeri măsurate, peste jumătate fără dovadă (`calitate_critic`), coboară în lanțul criticilor; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
 - **Modele noi.** La pornire, runner-ul descoperă modelele disponibile și le pune singur în lanțuri după nume (`graf.py modele`).

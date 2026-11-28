@@ -103,3 +103,38 @@ def test_meta_si_analiza_au_listele_lor_in_configuratia_reala():
     assert p["meta"][0] == "claude-opus-xhigh" and p["analiza"][0] == "claude"
     assert all(a in yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
                for l in p.values() for a in l)
+
+
+def _fara_cota(m, *agenti):
+    """Agenți marcați fără tokeni dinainte (`epuizat_pana` în viitor), ca după o rulare anterioară."""
+    f = m.skill / "stare_agenti.json"
+    sa = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    for a in agenti:
+        sa.setdefault(a, {})["epuizat_pana"] = "2099-01-01T00:00:00"
+    f.write_text(json.dumps(sa), encoding="utf-8")
+
+
+def test_agentul_extern_fara_tokeni_dinainte_lasa_sarcina_lui_claude(m):
+    # cerut de utilizator pe 29.11.2026: dacă grok, codex, qwen, opencode sau agy nu mai au tokeni, totul trece pe
+    # Claude; înainte, agentul ocolit lăsa sarcina următorului din lanț, adică tot unui agent extern
+    m.agenti(preluare=PRELUARE)
+    _fara_cota(m, "slab")
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tare"            # nu `mediu`, următorul din lanț
+    assert m.ev("preluare_claude", de_la="slab", agent="tare", motiv="epuizat")
+
+
+def test_nodul_cu_lista_impusa_fara_tokeni_dinainte_trece_la_claude(m):
+    m.agenti(preluare=PRELUARE)
+    _fara_cota(m, "slab")
+    m.scrie([dict(A, agenti=["slab"], doar=True)])
+    assert m.run() == 0                                                  # înainte: „niciun agent disponibil”
+    assert m.stare()["noduri"]["a"]["agent_final"] == "tare"
+
+
+def test_fara_preluare_agentul_fara_tokeni_lasa_lantul_ca_inainte(m):
+    _fara_cota(m, "slab")                                                # control: fără secțiunea `preluare`
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare_claude")

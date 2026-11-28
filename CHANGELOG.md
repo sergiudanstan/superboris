@@ -25,6 +25,20 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
   empty folder, no secrets or personal data), `promoveaza` copies it into `biblioteca/` only with a named human,
   `din_competente` composes validated skills into a new run, and each skill gets its usage statistics at the end of
   such a run (`graf.py biblioteca`).
+- An agent whose turn it is but which is already marked out of tokens (grok, codex, qwen, opencode, agy) hands the task
+  to Claude (`preluare`), not to the next external agent in the chain; a node with `doar: true` no longer fails then.
+- Idle team tabs close: the dispatcher evaluates them every turn and closes one that has been free for more than
+  `rulare.tab_inactiv` seconds (default 600; 0 disables), logging `tab_inactiv_inchis`.
+
+### Fixed (independent review of PR #61)
+- Episodic memory goes through the secret and personal-data guard before reaching external models; an episode that
+  fails is omitted and the omission is stated. Fields from old runs are reduced to one line (no new section can be
+  opened), and a broken old run (non-UTF-8 retro, a list as state, non-dict nodes) is skipped instead of stopping
+  `graf.py analiza`.
+- The library registry is updated under a cross-process lock (4 processes × 15 notes used to keep 20 of 60), usage is
+  counted once per run (a `resume` of a finished run no longer counts again), `din_competente` accepts `depinde_de`
+  as a string and refuses a skill edited after promotion (hash check), an over-limit example stops the extraction with
+  a clear message, and the critic-quality penalty also applies to critics with recent history.
 
 ## [0.2.55] - 2026-11-29
 

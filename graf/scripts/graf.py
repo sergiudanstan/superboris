@@ -773,7 +773,8 @@ def graf_analiza(gfile):
     r = (yaml.safe_load(citeste_text(gfile)) or {}).get("rulare") or {}
     sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
     # memoria episodică și biblioteca: analiștii pornesc de la ce s-a învățat, nu de la zero (`memorie: false` oprește)
-    experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl") \
+    experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
+                                           g=sys.modules[__name__]) \
         if r.get("memorie", True) and sarcina else ""
     if not sarcina:
         sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
@@ -1485,6 +1486,8 @@ class Rulare:
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
+        # secunde după care un tab de echipă liber se închide (taburi care au terminat și stau degeaba); 0 = niciodată
+        self.tab_inactiv = r.get("tab_inactiv", 600)
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
         # false | true (agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; ceilalți rămân, anunțați în
@@ -1867,6 +1870,11 @@ class Rulare:
     def penalizare(self, a, tip):
         """Meta: un model respins în peste jumătate din ultimele ≥3 încercări pe acest tip (cel mult 10, `recente`)
         coboară în lanț. Fără trei încercări în fereastră, decid contoarele de dinainte de fereastră."""
+        if tip in ("critic", "rapid"):  # strategia învățată: criticul care respinge des fără dovadă coboară în lanț
+            c = self.sa.get(a, {}).get("calitate_critic") or {}
+            if c.get("respingeri", 0) >= PRAG_CRITIC_FARA_DOVADA[0] \
+                    and c.get("respingeri_fara_dovada", 0) / c["respingeri"] > PRAG_CRITIC_FARA_DOVADA[1]:
+                return 1
         r = self.sa.get(a, {}).get("recente", {}).get(tip, [])
         if len(r) >= 3:
             return 1 if r.count(0) / len(r) > 0.5 else 0
@@ -1874,11 +1882,6 @@ class Rulare:
         rau = s.get("verificari_picate", 0) + s.get("respins_de_critic", 0) + s.get("esuate", 0) \
             + s.get("feedback_ignorat", 0)
         tot = rau + s.get("aprobate", 0)
-        if tip in ("critic", "rapid"):  # strategia învățată: criticul care respinge des fără dovadă coboară în lanț
-            c = self.sa.get(a, {}).get("calitate_critic") or {}
-            if c.get("respingeri", 0) >= PRAG_CRITIC_FARA_DOVADA[0] \
-                    and c.get("respingeri_fara_dovada", 0) / c["respingeri"] > PRAG_CRITIC_FARA_DOVADA[1]:
-                return 1
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
     def lant(self, n, tip):
@@ -2185,6 +2188,7 @@ class Rulare:
             iesit = self.status_pane(e["pane"], agent) == "inchis"
             if not iesit:
                 e["ocupat"] = nid
+                e.pop("liber_de", None)
                 baza = nid.split("~")[0]
                 vechi, e["ultimul"] = e.get("ultimul"), baza
         if iesit:
@@ -2221,6 +2225,27 @@ class Rulare:
             registru_echipe(lambda reg: reg.pop(tab, None))
         herdr("tab", "close", tab, check=False)
         self.log(nid, "tab_inchis", agent=agent, tab=tab, motiv=motiv, de_echipa=bool(de_echipa))
+
+    def inchide_taburi_inactive(self):
+        """Taburile de echipă libere de peste `tab_inactiv` secunde se închid; dispecerul le evaluează la fiecare tură
+        (cerut de utilizator, 29.11.2026: taburi care au terminat și stăteau degeaba). Ceasul inactivității pornește
+        când tabul e văzut liber și se anulează când primește o sarcină. Agentul primește un tab nou dacă mai ajunge
+        la rând, ca orice agent din afara echipei."""
+        if not self.tab_inactiv:
+            return
+        acum_s, de_inchis = time.time(), []
+        with self.lock:
+            for a, e in list(self.echipa.items()):
+                if e.get("ocupat") is not None:
+                    e.pop("liber_de", None)
+                    continue
+                e.setdefault("liber_de", acum_s)
+                if acum_s - e["liber_de"] >= self.tab_inactiv:
+                    de_inchis.append((a, self.echipa.pop(a)))
+        for a, e in de_inchis:
+            registru_echipe(lambda reg, tab=e["tab"]: reg.pop(tab, None))
+            herdr("tab", "close", e["tab"], check=False)
+            self.log("_echipa", "tab_inactiv_inchis", agent=a, tab=e["tab"], secunde=int(acum_s - e["liber_de"]))
 
     def elibereaza(self, tab, inchide=True):
         """Tabul unui membru al echipei rămâne deschis și devine liber; celelalte taburi se închid
@@ -2484,6 +2509,11 @@ class Rulare:
         while True:
             if sesiune is None:
                 agent, preluat = None, None
+                if not cazut:  # agentul de la rând e deja fără tokeni (marcat dinainte): tot o predare, deci preia
+                    # Claude, nu următorul agent extern din lanț (cerut de utilizator pe 29.11.2026)
+                    la_rand = next((a for a in self.lant(n, lant) if a not in exclude), None)
+                    if la_rand and (p := self.sa.get(la_rand, {}).get("epuizat_pana")) and p > acum():
+                        cazut = (la_rand, "epuizat")
                 if cazut and (claude := self.lista_preluare(tip)):
                     # ca la înlocuirea criticului lent: un agent oprit pentru lentoare nu mai primește critici
                     agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
@@ -4599,6 +4629,7 @@ class Rulare:
                 ramase = any(s["status"] in PENDING for s in st.values())
             if not activ and (not ramase or self.pauza):
                 break
+            self.inchide_taburi_inactive()
             time.sleep(2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
@@ -5166,7 +5197,7 @@ def main(a):
             rest = rest[2:]
         sys.exit(reguli_propuse(a[1], nr["--accepta"], nr["--respinge"]))
     if cmd == "memorie" and len(a) == 2:
-        print(competente.context_competente(a[1], note=SKILL / "note_rulari.jsonl").strip()
+        print(competente.context_competente(a[1], note=SKILL / "note_rulari.jsonl", g=sys.modules[__name__]).strip()
               or "memorie: nicio rulare anterioară asemănătoare și niciun skill potrivit")
         sys.exit(0)
     if cmd == "competenta" and len(a) == 3:
