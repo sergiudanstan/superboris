@@ -302,7 +302,7 @@ def test_repetata_verificarea_pe_mai_multe_randuri_fara_iesire(m):
 
 
 def test_repetata_doua_timeouturi_la_rand_opresc_bucla(m, monkeypatch):
-    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.3)
+    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.08)
     m.fals.builderi["a"] = builder(["x"])
     m.scrie([nd("a", max_iter=4, verificare="sleep 5")])
     m.run()

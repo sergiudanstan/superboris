@@ -69,6 +69,7 @@ START_SISTEM = ("<command-name>", "<local-command-stdout>", "<local-command-cave
 
 def norm(s):
     s = s.replace("’", "'").replace("‘", "'").replace("`", "'")
+    s = re.sub(r"[\ud800-\udfff]", "\ufffd", s)  # surogat izolat: nu s-ar mai putea scrie în UTF-8 (cheile din stare)
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
 
 
@@ -366,7 +367,8 @@ def linii_de_scanat(cale, stare):
 # ---------------------------------------------------------------- decizia
 
 def _citat(t):
-    return " ".join(t.split())[:CITAT_MAX]
+    # un surogat izolat (emoji tăiat) ar face starea și ieșirea imposibil de scris în UTF-8: hook-ul ar tăcea mereu
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", " ".join(t.split())[:CITAT_MAX])
 
 
 def _motiv(noi, coada, sid=None):

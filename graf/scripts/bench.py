@@ -22,6 +22,7 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -180,7 +181,7 @@ def ablatie(graf, sarcina=None, dir_=None, istoric=None, repeta=1, componenta=No
 
 
 def cheie_semver(v):
-    return tuple(int(x) if x.isdigit() else -1 for x in v.split("."))
+    return tuple(int(x) for x in re.findall(r"\d+", v))   # 0.2.10+3 > 0.2.10 > 0.2.9
 
 
 def cuartile(x):

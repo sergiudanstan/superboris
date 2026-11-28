@@ -696,7 +696,7 @@ def text_responsabilitate(r):
         L += [f"- `{_md(x['fisier'])}` (nodul `{_md(x['nod'])}`):"] + [f"  - {_md(d)}" for d in x["dovezi"] or ["(niciuna)"]]
     L += ["", "## Dependențe declarate și licențe"]
     L += [f"- {_md(d['nume'])} ({d['ecosistem']}, din {_md(d['declarat_in'])}): "
-          + (d["licenta"] if d["licenta"] else "**licență necunoscută: de verificat înainte de livrare**")
+          + (_md(d["licenta"]) if d["licenta"] else "**licență necunoscută: de verificat înainte de livrare**")
           for d in r["dependente"]] or ["- niciuna declarată în livrabile"]
     L += ["", "## Scanerul de secrete", "- " + (_md(", ".join(r["secrete"])) + ": arată a secret" if r["secrete"] else "nimic găsit")]
     L += ["", "## Semnale GDPR (euristic, local; nimic nu a fost trimis în afară)"]

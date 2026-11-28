@@ -133,7 +133,6 @@ def test_nodul_reprogramat_de_meta_pierde_marcajul_de_aprobare(m, monkeypatch):
     monkeypatch.setattr(graf.Rulare, "meta", meta)
     m.scrie([dict(A, max_iter=1), B], meta="mereu")
     R = graf.Rulare(m.gfile)
-    n = R.noduri["a"]
     R.stare["noduri"]["a"].update(iter=0, status="ruleaza")          # cum îl pornește dispecerul
     R.nod("a")                                                       # aprobat → Meta îl reia → rămâne „asteapta”
     assert not [e for e in m.ev() if e["ev"] == "tranzitie_nepermisa"]  # a trecut prin `coordonare`

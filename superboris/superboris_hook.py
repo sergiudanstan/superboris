@@ -17,7 +17,7 @@ import sys
 import unicodedata
 
 # același tipar ca în hooks/register.ts (tests/test_hook.py le compară pe aceleași mesaje)
-TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[])superboris(?![A-Za-z0-9_\-`'"“”’»)\]]|[./\\][A-Za-z0-9_])"""
+TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[\\{‹])superboris(?![A-Za-z0-9_\-`'"“”’»)\]}›]|[./\\][A-Za-z0-9_])"""
 COD = r"```[\s\S]*?```|`[^`\n]*`"
 BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
@@ -35,6 +35,8 @@ _DESCHIDERE = re.compile(rf"<({BLOCURI})", re.I)
 _FAMILIE_LOCAL = re.compile(r"local-command-", re.I)
 _FAMILIE_COMANDA = re.compile(r"command-", re.I)
 _INCHIDERE_CACHE = {}
+_CROSS = re.compile(r"<cross-session-message\s", re.I)
+_FROM = re.compile(r"\bfrom=", re.I)
 
 
 def _inchidere(nume):
@@ -74,7 +76,7 @@ def _scoate_blocuri(p):
     pătratic. Majusculele rămân pe seama lui re.I (textul nu se pliază cu lower()/casefold()); `[^>]*`
     trece peste linii noi și peste alte taguri, până la prima `>`.
     """
-    blocuri, memo, scurte, scanat = [], {}, {}, 0
+    blocuri, memo, scurte, scanat, gt = [], {}, {}, 0, -1
     for m in _DESCHIDERE.finditer(p):
         if m.start() < scanat:
             continue  # deschidere înghițită de un bloc deja scos
@@ -93,10 +95,11 @@ def _scoate_blocuri(p):
             candidati += scurt
         if not candidati:
             continue  # \b nu se potrivește nici pe numele întreg, nici pe cele scurtate
-        eticheta = p.find(">", q)  # [^>]*>: până la prima > după nume
-        if eticheta < 0:
-            continue
-        dupa = eticheta + 1
+        if gt < q:  # [^>]*>: până la prima > după nume; aceeași > servește toate deschiderile dinaintea ei
+            gt = p.find(">", q)
+            if gt < 0:
+                break  # nicio > mai departe: nicio deschidere rămasă nu se mai poate închide
+        dupa = gt + 1
         for n in candidati:
             stare = memo.get(n)
             if stare is None:
@@ -140,7 +143,20 @@ def curata(p):
     p = re.sub(COD, lambda m: " " * len(m[0]), p)
     # cross-session-message neînchis, doar cu from= și doar în afara codului (eticheta goală sau citată între backtick-uri,
     # pomenită de un om, nu taie nimic; proza fără backtick-uri cu forma completă rămâne tratată ca mesaj între sesiuni)
-    return re.sub(r"<cross-session-message\s[^>]*\bfrom=.*", " ", p, flags=re.S | re.I)
+    # liniar: from= se caută doar până la prima > după fiecare deschidere; deschiderile dinaintea aceleiași > au o
+    # porțiune inclusă în cea deja căutată, deci se sar (re.sub-ul vechi relua [^>]* de la fiecare: pătratic)
+    poz = 0
+    while True:
+        m = _CROSS.search(p, poz)
+        if m is None:
+            return p
+        gt = p.find(">", m.end())
+        sfarsit = gt if gt >= 0 else len(p)
+        if _FROM.search(p, m.end(), sfarsit):
+            return p[:m.start()] + " "
+        if gt < 0:
+            return p
+        poz = gt
 
 
 def fara_diacritice(s):

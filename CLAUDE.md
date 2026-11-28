@@ -4,13 +4,13 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 
 ## Comenzi
 
-- Toate testele (offline, pe un herdr fals, ~10 s; ~50 s cu demonstrațiile Lean, dacă `lake` e instalat): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
+- Toate testele (offline, pe un herdr fals, cu demonstrațiile Lean dacă `lake` e instalat, ~38 s): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
   (sau `python3 -B -m pytest`, pe un Python care are PyYAML și pytest, de exemplu `python3.14`)
 - Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
 - Manifestul modului: `claude plugin validate superboris`
-- Regulile învățate: `uv run --script graf/scripts/graf.py reguli`
+- Regulile învățate: `uv run --script graf/scripts/graf.py reguli` (exit 2 = un fișier de reguli e de consolidat)
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
-- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 1 = regresie); `bench run` rulează agenți reali, deci cotă, doar la cerere
+- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: istoricul `graf/bench/istoric.jsonl` nu e în git, deci lipsește într-un worktree); `bench run` rulează agenți reali, deci cotă, doar la cerere
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 - Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`
 - Lean (modelele gărzilor, `graf/lean`, Lean core fără Mathlib): `cd graf/lean && lake build`; vectorii se regenerează cu `lake exe vectori_date > vectori/date.json` (la fel `vectori_meta`, `vectori_graf`); reconstruirea și compararea vectorilor în suită: `SUPERBORIS_LEAN=1` în fața comenzii de teste

@@ -231,15 +231,43 @@ def test_verificatorul_de_axiome_prinde_sorry():
     assert axiome_nepermise("'T' depends on axioms: [propext, Quot.sound]\n'U' does not depend on any axioms") == {}
 
 
+_ENV_LEAN = None
+_BUILD_OK = None
+_LAKE_ORIG = _lake
+
+
+def _lake(*args, cwd=LEAN, timeout=600):
+    global _BUILD_OK
+    if args == ("build",) and cwd == LEAN:
+        if _BUILD_OK is None:
+            _BUILD_OK = _LAKE_ORIG("build", cwd=LEAN, timeout=timeout)
+        return _BUILD_OK
+    return _LAKE_ORIG(*args, cwd=cwd, timeout=timeout)
+
+
+def _lean_direct(fisier):
+    global _ENV_LEAN
+    if _ENV_LEAN is None:
+        r = _lake("env", "sh", "-c", 'python3 -c "import os,json; print(json.dumps(dict(os.environ)))"')
+        _ENV_LEAN = json.loads(r.stdout) if r.returncode == 0 else None
+    if _ENV_LEAN:
+        return subprocess.run(["lean", fisier], cwd=LEAN, env=_ENV_LEAN, capture_output=True, text=True, timeout=600)
+    return _lake("env", "lean", fisier)
+
+
 @cere_lean
 def test_lean_compileaza_si_foloseste_doar_axiomele_nucleului():
+    import concurrent.futures
     r = _lake("build")
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     # fiecare fișier compilat din nou (build-ul din cache nu reafișează avertismentul): niciun `sorry`, nici într-o lemă
-    for f in sorted((LEAN / "Superboris").glob("*.lean")):
-        c = _lake("env", "lean", f"Superboris/{f.name}")
+    fisiere = sorted((LEAN / "Superboris").glob("*.lean"))
+    _lean_direct("Superboris/Axiome.lean")  # inițializează _ENV_LEAN o dată
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(fisiere)) as ex:
+        rez = dict(zip(fisiere, ex.map(lambda f: _lean_direct(f"Superboris/{f.name}"), fisiere)))
+    for f, c in rez.items():
         assert c.returncode == 0 and "sorry" not in c.stdout + c.stderr, (f.name, (c.stdout + c.stderr)[-1500:])
-    a = _lake("env", "lean", "Superboris/Axiome.lean")
+    a = rez[LEAN / "Superboris" / "Axiome.lean"]
     assert a.returncode == 0, a.stdout[-2000:] + a.stderr[-2000:]
     verificate = re.findall(r"^'([^']+)' (?:depends on axioms|does not depend on any axioms)", a.stdout, re.M)
     assert len(verificate) == TEOREME_CHEIE, verificate
@@ -249,7 +277,7 @@ def test_lean_compileaza_si_foloseste_doar_axiomele_nucleului():
 @cere_lean
 def test_enunturile_teoremelor_cheie_sunt_cele_fixate():
     assert _lake("build").returncode == 0
-    r = _lake("env", "lean", "Superboris/Enunturi.lean")
+    r = _lean_direct("Superboris/Enunturi.lean")
     assert r.returncode == 0 and "error" not in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
 
 
@@ -264,7 +292,7 @@ def _trece_python(vechi, nou):
 @cere_lean
 def test_modelul_lean_calculeaza_ca_runnerul():
     assert _lake("build").returncode == 0
-    r = _lake("env", "lean", "Superboris/Diferential.lean")
+    r = _lean_direct("Superboris/Diferential.lean")
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     randuri = [l.split(" ") for l in r.stdout.splitlines() if l[:2] in ("P ", "D ")]
     perechi = [x for x in randuri if x[0] == "P"]

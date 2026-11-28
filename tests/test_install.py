@@ -15,6 +15,23 @@ HOOK = "~/.claude/skills/superboris/superboris_hook.py"
 COMANDA = f"uv run --script {HOOK}" if shutil.which("uv") else f"python3 {HOOK}"
 
 
+def _cale_uv_rapid():
+    """Un wrapper `uv` în PATH-ul testelor care răspunde instantaneu la proba `uv run --quiet --script` din install.sh,
+    ca cele ~20 de rulări ale lui install.sh să nu pornească de fiecare dată un subproces uv + python."""
+    real = shutil.which("uv")
+    if not real or os.name == "nt":
+        return os.environ["PATH"]
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="uv-test-"))
+    w = d / "uv"
+    w.write_text(f'#!/bin/sh\n[ "$1" = run ] && [ "$2" = --quiet ] && exit 0\nexec "{real}" "$@"\n', encoding="utf-8")
+    w.chmod(0o755)
+    return f"{d}{os.pathsep}{os.environ['PATH']}"
+
+
+_PATH_RAPID = _cale_uv_rapid()
+
+
 def fara_uv():
     """PATH-ul de acum fără folderele în care e `uv`."""
     return os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if not Path(d, "uv").exists())
@@ -22,7 +39,7 @@ def fara_uv():
 
 def instaleaza(home, path=None):
     return subprocess.run(["bash", str(REPO / "install.sh")],
-                          env={**os.environ, "HOME": str(home), "PATH": path or os.environ["PATH"]},
+                          env={**os.environ, "HOME": str(home), "PATH": path if path is not None else _PATH_RAPID},
                           capture_output=True, text=True, encoding="utf-8")
 
 
@@ -183,7 +200,7 @@ def cu_herdr_fals(tmp_path, text="---\nname: herdr\n---\n# Herdr\n"):
     h = bin_ / "herdr"
     h.write_text(f"#!/bin/sh\n[ \"$1\" = --skill ] && printf '%s' '{text}'\n", encoding="utf-8")
     h.chmod(0o755)
-    return {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+    return {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{_PATH_RAPID}"}
 
 
 def ruleaza(env):
@@ -213,7 +230,7 @@ def test_un_skill_herdr_existent_nu_e_atins(tmp_path):
 
 
 def test_fara_herdr_nu_se_scrie_niciun_skill_herdr(tmp_path):
-    cale = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "herdr").exists())
+    cale = os.pathsep.join(d for d in _PATH_RAPID.split(os.pathsep) if not (Path(d) / "herdr").exists())
     r = subprocess.run(["bash", str(REPO / "install.sh")], env={**os.environ, "HOME": str(tmp_path), "PATH": cale},
                        capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
@@ -226,7 +243,7 @@ def test_un_herdr_fara_skill_nu_strica_instalarea(tmp_path):
     bin_.mkdir()
     (bin_ / "herdr").write_text("#!/bin/sh\necho 'unknown option --skill' >&2\nexit 2\n", encoding="utf-8")
     (bin_ / "herdr").chmod(0o755)
-    env = {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{bin_}{os.pathsep}{_PATH_RAPID}"}
     r = ruleaza(env)
     assert r.returncode == 0, r.stderr
     assert "herdr --skill" in r.stdout and not (tmp_path / "home" / ".claude" / "skills" / "herdr").exists()

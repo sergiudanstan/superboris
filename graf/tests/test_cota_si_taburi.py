@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 import graf
@@ -59,6 +58,7 @@ def test_varianta_descoperita_mosteneste_cota_bazei(m, monkeypatch, tmp_path):
     cache.write_text(json.dumps({"models": [{"slug": s, "visibility": "list"} for s in ("gpt-a", "gpt-nou")]}), encoding="utf-8")
     m.agenti(agenti={"cx": {"kind": "codex", "plata": "test", "args": ["-m", "gpt-a"], "cota": "chatgpt"}})
     monkeypatch.setattr(graf.Rulare, "descopera", DESCOPERA)
+    monkeypatch.setattr(graf, "cale_exe", lambda p: "/nu_exista/agy" if "agy" in str(p) else p)
     m.scrie([A])
     R = graf.Rulare(m.gfile, reia=False)
     assert R.cfg["agenti"]["codex~gpt-nou"]["cota"] == "chatgpt"
