@@ -179,7 +179,8 @@ Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deter
 - **Responsabilitate.** `_graf/responsabilitate.md` și `.json` conțin, pentru fiecare livrabil:
   - sha256;
   - cine l-a produs: agentul, modelul, furnizorul și plata;
-  - cerințele acoperite (`cerinte: [R1, R2]` pe nod, sau id-urile `R<n>` din brief) și dovezile.
+  - cerințele acoperite (`cerinte: [R1, R2]` pe nod, sau id-urile `R<n>` din brief) și dovezile;
+  - contribuțiile pe care jurnalul nu le vede (o iterație preluată manual), din `_graf/contributii.json`: `[{"fisier", "agent", "motiv"}]`. Scrie-o când preiei tu munca unui agent.
 
   Documentul mai conține licențele dependențelor declarate (necunoscută = semnalată), scanerul de secrete, semnalele GDPR (e-mail, telefon, CNP valid; euristic, nimic nu pleacă din mașină) și declarația de conținut generat de AI (AI Act art. 50). Criticul de sistem îl verifică. `graf.py semneaza <graf.yaml> "<nume sau rol>"` înregistrează acceptarea umană: cine, când și hash-urile acceptate. **Înainte să predai utilizatorului un rezultat de rulare ca livrat, `graf.py responsabilitate <graf.yaml>` trebuie să iasă cu 0**: audit complet și o semnătură care acoperă fișierele de acum. Semnătura o dă omul, nu tu. Responsabilitatea pentru livrare rămâne a omului care semnează. `semnaturi.json` e un fișier simplu din `_graf/`: orice proces cu acces la folder poate scrie o semnătură, deci semnătura dovedește acceptarea doar cât folderul e al omului.
 

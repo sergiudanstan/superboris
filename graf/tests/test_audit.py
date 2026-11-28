@@ -608,3 +608,18 @@ def test_iesirile_prin_folder_sau_tipar_nu_cer_fisiere_anume(m):
     m.scrie([dict(A, iesiri=["a.txt", "out/", "*.log"])])
     assert m.run() == 0
     assert audit_json(m)["complet"]
+
+
+def test_contributiile_din_afara_buclei_apar_la_livrabil(m):
+    m.scrie([A])
+    assert m.run() == 0
+    (m.gd / "contributii.json").write_text(json.dumps([
+        {"fisier": "a.txt", "agent": "slab", "motiv": "D8: a preluat iterația 3"},
+        {"fisier": "lipsa.txt", "agent": "slab", "motiv": "greșit"}]), encoding="utf-8")
+    m.cli("responsabilitate", m.gfile)
+    liv = {x["fisier"]: x for x in resp_json(m)["livrabile"]}
+    c = liv["a.txt"]["contributii"]
+    assert [(x["agent"], x["motiv"], x["furnizor"]) for x in c] == [("slab", "D8: a preluat iterația 3", "alfa")]
+    md = (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
+    assert "D8: a preluat iterația 3" in md
+    assert "lipsa.txt" in md and "nu e livrabil" in md                 # o intrare pe un fișier greșit nu dispare tăcut
