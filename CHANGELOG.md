@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.56] - 2026-11-29
+
+Competences are persistent, agents are ephemeral (asked by the user on 2026-11-29: autonomy, memory, learning and
+discovery encouraged by concrete acts; a system that builds its own skills, validated before promotion). Code in
+`graf/scripts/competente.py`; `graf.py` gets small hooks.
+
+### Added
+- Episodic memory: analysts get the similar past runs (result, failed nodes with `cauza`, ignored feedback, the user's
+  score) and the matching validated skills; `graf.py memorie "<task>"`; `rulare.memorie: false` turns it off.
+- `## Problema reală` is a required section of the requirements report and of the synthesis: whether the request
+  solves the problem behind it and what would make it counterproductive.
+- Critics learn from their quality: one with at least 5 measured rejections, more than half without evidence
+  (`calitate_critic`), moves down the critic chain (`PRAG_CRITIC_FARA_DOVADA`).
+- A skill library built by the system: `graf.py competenta` extracts a candidate from a successful run (all nodes
+  approved, complete audit, system critic approved), `valideaza_competenta` checks it deterministically (frontmatter,
+  no model binding, a check on every node, `valideaza` on the template, checks pass on the example and not all on an
+  empty folder, no secrets or personal data), `promoveaza` copies it into `biblioteca/` only with a named human,
+  `din_competente` composes validated skills into a new run, and each skill gets its usage statistics at the end of
+  such a run (`graf.py biblioteca`).
+
 ## [0.2.55] - 2026-11-29
 
 Branch `revizie-optimizare`, planned as 0.2.40; its work was never committed and reached `main` at the consolidation of 2026-11-29.

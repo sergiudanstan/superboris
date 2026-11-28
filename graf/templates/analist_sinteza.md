@@ -20,6 +20,8 @@ Ești analistul șef: unești cele trei rapoarte (cerințe, tehnic, risc), lista
 ```
 ## Rezumat
 <5-8 rânduri: scop, abordare, graf da/nu, deciziile cele mai probabil de schimbat>
+## Problema reală
+<din raportul cerințelor: cererea rezolvă problema reală? ce ar face-o inutilă sau contraproductivă (de exemplu o optimizare care mută blocajul în aval); o formulare sau o alternativă mai bună, ori „Cererea e problema reală”, cu temeiul>
 ## Cerințe
 ### R1 — <titlu scurt>
 - Prioritate: <obligatoriu SAU dorit SAU opțional>

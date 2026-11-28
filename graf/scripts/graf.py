@@ -31,6 +31,12 @@
   graf.py semneaza <graf.yaml> "<nume sau rol>"   acceptarea umană a livrabilelor (hash-urile de acum)
   graf.py responsabilitate <graf.yaml>   documentul de responsabilitate (exit 0 doar cu audit complet și semnătură)
   graf.py lant <graf.yaml>       lanțul de hash-uri din log/evenimente.jsonl e întreg (exit 0) sau rupt (exit 1)
+  graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
+  graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
+  graf.py valideaza_competenta <candidat>  validarea deterministă a candidatului (exit 0 / 1)
+  graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
+  graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
+  graf.py biblioteca             skill-urile validate și statisticile lor
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -72,6 +78,7 @@ import yaml
 
 import audit        # auditul deciziilor și responsabilitatea (module separate, ca bench.py)
 import verificare   # verificarea formală și mutanții
+import competente   # memoria episodică și biblioteca de skill-uri construite de sistem
 
 WINDOWS = os.name == "nt"
 if WINDOWS:
@@ -493,12 +500,12 @@ def fara_diacritice(s):
 # ---------- faza de analiză: forma rapoartelor ----------
 LENTILE = ("cerinte", "tehnic", "risc")
 SECTIUNI_ANALIZA = {  # titlurile H2 obligatorii, fără diacritice; un titlu se potrivește dacă începe cu cheia
-    "cerinte": ["scop", "livrabile", "cerinte", "nefunctionale", "in afara scopului", "spus si dedus", "intrebari deschise"],
+    "cerinte": ["scop", "problema reala", "livrabile", "cerinte", "nefunctionale", "in afara scopului", "spus si dedus", "intrebari deschise"],
     "tehnic": ["existent", "optiuni", "recomandare", "contracte si conventii", "decizii care se pot schimba",
                "pachete de lucru", "merita graf"],
     "risc": ["pre-mortem", "puncte oarbe", "probe", "riscuri", "lectii aplicabile", "securitate si conformitate",
              "strategia de verificare"],
-    "sinteza": ["rezumat", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
+    "sinteza": ["rezumat", "problema reala", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
                 "contracte si conventii", "riscuri si probe", "intrebari deschise", "ipoteze"],
 }
 CAMPURI_BLOC = {  # blocuri „### R1 — titlu” urmate de linii „- Câmp: valoare”
@@ -765,6 +772,9 @@ def graf_analiza(gfile):
     gfile = Path(gfile).expanduser().resolve()
     r = (yaml.safe_load(citeste_text(gfile)) or {}).get("rulare") or {}
     sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
+    # memoria episodică și biblioteca: analiștii pornesc de la ce s-a învățat, nu de la zero (`memorie: false` oprește)
+    experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl") \
+        if r.get("memorie", True) and sarcina else ""
     if not sarcina:
         sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
     if Rulare.SECRET.search(sarcina + "\n" + context):
@@ -797,7 +807,7 @@ def graf_analiza(gfile):
         return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
                 "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
                               + (f" --lentila {fel}" if fel != "sinteza" else ""),
-                "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=context or "(fără context suplimentar)",
+                "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=(context or "(fără context suplimentar)") + experienta,
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
     prime = [lant[k % len(lant)] for k in range(len(LENTILE))]  # agentul de pornire al fiecărei lentile
@@ -1294,6 +1304,7 @@ def concurenta(evenimente, ids):
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
+PRAG_CRITIC_FARA_DOVADA = (5, 0.5)  # cel puțin 5 respingeri măsurate, peste jumătate fără dovadă
 REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0, "feedback_ignorat": 0}
 
 
@@ -1466,6 +1477,7 @@ class Rulare:
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
+        self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
         # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
@@ -1862,6 +1874,11 @@ class Rulare:
         rau = s.get("verificari_picate", 0) + s.get("respins_de_critic", 0) + s.get("esuate", 0) \
             + s.get("feedback_ignorat", 0)
         tot = rau + s.get("aprobate", 0)
+        if tip in ("critic", "rapid"):  # strategia învățată: criticul care respinge des fără dovadă coboară în lanț
+            c = self.sa.get(a, {}).get("calitate_critic") or {}
+            if c.get("respingeri", 0) >= PRAG_CRITIC_FARA_DOVADA[0] \
+                    and c.get("respingeri_fara_dovada", 0) / c["respingeri"] > PRAG_CRITIC_FARA_DOVADA[1]:
+                return 1
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
     def lant(self, n, tip):
@@ -4601,6 +4618,10 @@ class Rulare:
         self.curata_copiile()
         self.stare["final"] = acum()
         self.salveaza()
+        try:  # unitatea de evaluare e skill-ul: fiecare skill folosit își primește rezultatul
+            competente.noteaza_rulare(self, toate)
+        except Exception as e:
+            self.log("_graf", "competente_nenotate", err=repr(e)[:300])
         self.retro()
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
@@ -5144,6 +5165,45 @@ def main(a):
             nr[rest[0]].append(int(rest[1]))
             rest = rest[2:]
         sys.exit(reguli_propuse(a[1], nr["--accepta"], nr["--respinge"]))
+    if cmd == "memorie" and len(a) == 2:
+        print(competente.context_competente(a[1], note=SKILL / "note_rulari.jsonl").strip()
+              or "memorie: nicio rulare anterioară asemănătoare și niciun skill potrivit")
+        sys.exit(0)
+    if cmd == "competenta" and len(a) == 3:
+        try:
+            d = competente.extrage(Rulare(a[1], resume=True, descopera=False, reia=False), a[2])
+        except ValueError as e:
+            sys.exit(f"competenta: {e}")
+        P = competente.valideaza(d, sys.modules[__name__])
+        print(f"candidat: {d}" + ("\nvalid: se poate promova cu `graf.py promoveaza`" if not P else
+                                  "\nnu e valid încă:\n- " + "\n- ".join(P)))
+        sys.exit(0 if not P else 1)
+    if cmd == "valideaza_competenta" and len(a) == 2:
+        P = competente.valideaza(a[1], sys.modules[__name__])
+        print("valid" if not P else "invalid:\n- " + "\n- ".join(P))
+        sys.exit(0 if not P else 1)
+    if cmd == "promoveaza" and len(a) == 3:
+        try:
+            x = competente.promoveaza(a[1], a[2], sys.modules[__name__])
+        except ValueError as e:
+            sys.exit(f"promoveaza: {e}")
+        print(f"promovat: {Path(a[1]).name} v{x['versiune']} în {competente.biblioteca()}")
+        sys.exit(0)
+    if cmd == "din_competente" and len(a) >= 3:
+        try:
+            g = competente.compune(a[2:], a[1])
+        except ValueError as e:
+            sys.exit(f"din_competente: {e}")
+        f = Path(a[1]).expanduser() / "_graf" / "graf.yaml"
+        if f.exists():
+            sys.exit(f"din_competente: {f} există deja; alege alt folder")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        print(f"graf compus din {', '.join(a[2:])}: {f} ({len(g['noduri'])} noduri); verifică-l cu `graf.py valideaza`")
+        sys.exit(0)
+    if cmd == "biblioteca" and len(a) == 1:
+        print(competente.text_biblioteca())
+        sys.exit(0)
     if cmd == "lant" and len(a) == 2:
         gd = Path(a[1]).expanduser().resolve().parent
         f, sf = gd / "log" / "evenimente.jsonl", gd / "stare.json"
