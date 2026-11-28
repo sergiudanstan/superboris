@@ -6,9 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.2.45] - 2026-11-28
+## [0.2.47] - 2026-11-29
 
-0.2.43 and 0.2.44 are reserved for PRs #55 and #57.
+0.2.43 and 0.2.44 are reserved for PRs #55 and #57. Planned as 0.2.45; shipped as 0.2.47 because PR #59 took 0.2.46.
 
 ### Added
 - Two module-shaped bench tasks, `tva_py` (a VAT report from a Romanian-format CSV) and `plan_py` (dependency
@@ -20,6 +20,11 @@ All notable changes to this project are documented here. The format follows
 - Single-agent baseline (2026-11-28): codex `gpt-6.2-sol` alone, given every brief of the graph, passed both gates
   3 of 3 (65–80 s). The tasks therefore measure the graph's cost on module work a single agent can do; they do not
   show where the graph adds value. The graph side is not measured yet (`bench run` needs a herdr pane).
+
+## [0.2.46] - 2026-11-28
+
+### Changed
+- Index journal events by node during audit generation to avoid repeated full-journal scans.
 
 ## [0.2.42] - 2026-11-28
 
@@ -584,7 +589,7 @@ Documentation and repository hygiene only; apart from the version bump, no chang
 the hook or the skills.
 
 ### Changed
-- `docs/JURNAL_paralelism.md` and `docs/JURNAL_ramase.md` are marked as archives and their delivery
+- `docs/arhiva/JURNAL_paralelism.md` and `docs/arhiva/JURNAL_ramase.md` are marked as archives and their delivery
   steps are ticked; the README lists the `docs/JURNAL_*.md` journals under "Structură".
 - CONTRIBUTING says that `main` protection is kept by the process (not available on GitHub Free)
   and how a release is made by hand while Actions cannot start; GitHub releases were added for
