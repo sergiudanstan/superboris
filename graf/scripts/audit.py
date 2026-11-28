@@ -47,12 +47,12 @@ FEL = {
     "start": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
     "critic_aceeasi_familie": "rutare", "preluare_in_afara_listei": "rutare", "niciun_agent_disponibil": "rutare",
     "fara_credite_api": "rutare",
-    "poarta": "verificare", "verificare_picata": "verificare", "formal_trecut": "verificare",
+    "poarta": "verificare", "verificare_picata": "verificare", "feedback_ignorat": "verificare", "formal_trecut": "verificare",
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
     "formal_scris": "verificare", "formal_fara_agent": "verificare", "formal_dezghetat": "verificare",
     "mutanti_sariti": "verificare", "mutanti_fara_cod": "verificare", "formal_fara_proprietati": "verificare",
-    "audit_eroare": "esec",
+    "audit_eroare": "esec", "buget_80": "esec", "buget_epuizat": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
@@ -286,8 +286,15 @@ def construieste(R):
             probleme.append(f"{rel}: schimbat după aprobare (aprobat la nodul `{nid}`)")
     g = _g(R)
     reguli = [{"fisier": f.name, "sha256": sha256(f)} for f in sorted((g.SKILL / "templates").glob("reguli_*.md"))]
+    # nodurile care nu s-au încheiat cu bine, cu cauza din stare.json (`cauza`), și iterațiile care au ignorat feedbackul
+    esuate = {i: {"status": s["status"], "cauza": s.get("cauza")} for i, s in R.stare["noduri"].items()
+              if s.get("status") in ("esuat", "blocat")}
+    ignorat = {}
+    for e in ev:
+        if e["ev"] == "feedback_ignorat":
+            ignorat[e["nod"]] = ignorat.get(e["nod"], 0) + 1
     return {"rulare": R.nume, "generat": g.acum(), "complet": not probleme, "probleme": probleme,
-            "avertismente": avertismente, "noduri": noduri,
+            "avertismente": avertismente, "noduri": noduri, "esuate": esuate, "feedback_ignorat": ignorat,
             "aprobate": {rel: {"sha256": h, "nod": nid, "vechi": v} for rel, (_, h, nid, v) in sorted(ultim.items())},
             "cronologie": sorted(cron + semnate, key=lambda x: x["t"]), "reguli": reguli, "reguli_meta": R.stare.get("reguli_meta", [])}
 
@@ -303,7 +310,8 @@ def _detalii(x):
     if x["ev"] == "meta_plan":
         return "diff de plan:\n\n```diff\n" + _md_bloc(x.get("diff") or "") + "\n```\n"
     rest = {k: v for k, v in x.items() if k not in ("t", "nod", "fel", "ev")}
-    return _md(json.dumps(rest, ensure_ascii=False)[:400])
+    nume = f"{x['ev']}: " if x["ev"] in ("feedback_ignorat", "buget_80", "buget_epuizat") else ""
+    return nume + _md(json.dumps(rest, ensure_ascii=False)[:400])
 
 
 def text_audit(a):
@@ -315,6 +323,12 @@ def text_audit(a):
     L += ["", "## Noduri aprobate", "| nod | builder | poartă | critic | aprobat | lipsește |", "|---|---|---|---|---|---|"]
     L += [f"| {_md(i)} | {_md(d.get('builder'))} | `{_md(d.get('poarta'))}` | {_md(d.get('critic'))} | "
           f"{d.get('aprobat', '-')} | {', '.join(d['lipsa']) or '-'} |" for i, d in a["noduri"].items()]
+    if a.get("esuate"):
+        L += ["", "## Noduri eșuate sau blocate", "| nod | status | cauza |", "|---|---|---|"]
+        L += [f"| {_md(i)} | {d['status']} | {_md(d.get('cauza') or 'necunoscută')} |" for i, d in a["esuate"].items()]
+    if a.get("feedback_ignorat"):
+        L += ["", "## Feedback ignorat (ieșiri neschimbate după o iterație respinsă)"]
+        L += [f"- {_md(i)}: {k}" for i, k in a["feedback_ignorat"].items()]
     L += ["", "## Cronologie", "| ora | nod | fel | detalii |", "|---|---|---|---|"]
     for x in a["cronologie"]:
         det = _detalii(x)
