@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.45] - 2026-11-28
+
+0.2.43 and 0.2.44 are reserved for PRs #55 and #57.
+
+### Added
+- Two module-shaped bench tasks, `tva_py` (a VAT report from a Romanian-format CSV) and `plan_py` (dependency
+  scheduling on single-task resources), each a `teste_<modul>` → `<modul>` graph whose briefs embed the task's
+  `SPEC.md` verbatim. Their hidden gates were checked against a reference solution (passes) and 12 plausible wrong
+  variants (each fails on its own trap): banker's rounding, missing thousands separator, logical line numbers, unread
+  BOM, exit 1, unquoted split, fixed header order, missing tie-break, rank = duration, resource busy at release,
+  cycle without downstream tasks, `True` as a duration.
+- Single-agent baseline (2026-11-28): codex `gpt-6.2-sol` alone, given every brief of the graph, passed both gates
+  3 of 3 (65–80 s). The tasks therefore measure the graph's cost on module work a single agent can do; they do not
+  show where the graph adds value. The graph side is not measured yet (`bench run` needs a herdr pane).
+
 ## [0.2.42] - 2026-11-28
 
 0.2.40 and 0.2.41 are reserved for the work on the `revizie-optimizare` branch; 0.2.36 and 0.2.37 for PRs #50 and #51.

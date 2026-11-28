@@ -317,3 +317,80 @@ def test_bench_run_in_afara_herdr_nu_scrie_nimic(m, monkeypatch, tmp_path):
     sarcina_de_test(tmp_path / "banca")
     assert m.cli("bench", "run", "--dir", tmp_path / "rulari") not in (0, None)
     assert not b.ISTORIC.exists()
+
+
+# ---------- sarcinile grele: teste_<modul> → <modul>, poartă ascunsă ----------
+SARCINI_GRELE = {"tva_py": "tva", "plan_py": "plan"}
+REFERINTE = Path(__file__).resolve().parent / "referinte_banca"
+# (sarcina, capcana, text din soluția de referință, înlocuire): fiecare variantă e greșită plauzibil și poarta o prinde
+MUTANTI_GREI = [
+    ("tva_py", "rotunjirea bancherului", ".quantize(DOI, ROUND_HALF_UP)", ".quantize(DOI)"),
+    ("tva_py", "fără separator de mii", 't.replace(".", "").replace(",", ".")', 't.replace(",", ".")'),
+    ("tva_py", "liniile goale nu se numără", "    for n, linie in enumerate(linii, 1):",
+     "    linii = [l for l in linii if l.strip()]\n    for n, linie in enumerate(linii, 1):"),
+    ("tva_py", "BOM necitit", "utf-8-sig", "utf-8"),
+    ("tva_py", "ieșirea 1 la eroare", "sys.exit(2)", "sys.exit(1)"),
+    ("tva_py", "ghilimele ignorate", 'next(csv.reader([linie], delimiter=";"))', 'linie.split(";")'),
+    ("tva_py", "antet în ordine fixă", "set(campuri) != COLOANE", "campuri != ['produs', 'cantitate', 'pret_unitar', 'cota']"),
+    ("plan_py", "fără durata la egalitate", '(-rang[i], -S[i]["durata"], i)', "(-rang[i], i)"),
+    ("plan_py", "rangul e doar durata", 'S[i]["durata"] + max((r(u) for u in urmasi[i]), default=0)', 'S[i]["durata"]'),
+    ("plan_py", "resursa eliberată la t e ocupată", "if liber.get(res, 0) <= t:", "if liber.get(res, -1) < t:"),
+    ("plan_py", "ciclul fără sarcinile din aval", 'raise ValueError("ciclu: " + ", ".join(sorted(ramase)))',
+     'raise ValueError("ciclu: " + ", ".join(sorted(i for i in ramase if i in set().union(*ramase.values()))))'),
+    ("plan_py", "True trece drept durată", "if type(d) is not int or d <= 0:", "if not isinstance(d, int) or d <= 0:"),
+]
+
+
+def referinta(sarcina):
+    return (REFERINTE / f"{SARCINI_GRELE[sarcina]}.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("sarcina", SARCINI_GRELE)
+def test_poarta_grea_accepta_solutia_de_referinta(sarcina, tmp_path):
+    cod, out = poarta(sarcina, tmp_path, {f"{SARCINI_GRELE[sarcina]}.py": referinta(sarcina)})
+    assert cod == 0, out
+
+
+@pytest.mark.parametrize("sarcina,capcana,vechi,nou", MUTANTI_GREI, ids=[m[1] for m in MUTANTI_GREI])
+def test_poarta_grea_respinge_varianta_gresita(sarcina, capcana, vechi, nou, tmp_path):
+    s = referinta(sarcina)
+    assert vechi in s, f"mutantul „{capcana}” nu mai se potrivește cu soluția de referință"
+    cod, out = poarta(sarcina, tmp_path, {f"{SARCINI_GRELE[sarcina]}.py": s.replace(vechi, nou)})
+    assert cod != 0, f"{capcana}: poarta a trecut\n{out}"
+
+
+@pytest.mark.parametrize("sarcina", SARCINI_GRELE)
+def test_poarta_grea_respinge_modulul_lipsa(sarcina, tmp_path):
+    cod, out = poarta(sarcina, tmp_path, {})
+    assert cod != 0 and "lipsește" in out, out
+
+
+@pytest.mark.parametrize("sarcina", SARCINI_GRELE)
+def test_sarcina_grea_e_un_graf_pe_module_valid_cu_specificatia_in_fiecare_brief(sarcina, tmp_path):
+    d, modul = BANCA / sarcina, SARCINI_GRELE[sarcina]
+    assert (d / "README.md").is_file()
+    spec = (d / "SPEC.md").read_text(encoding="utf-8")
+    g = yaml.safe_load((d / "graf.yaml").read_text(encoding="utf-8"))
+    r = g["rulare"]
+    assert (r["meta"], r["aprobare"], r.get("revizie_plan", False)) == ("la_probleme", False, False)
+    assert [n["id"] for n in g["noduri"]] == [f"teste_{modul}", modul]
+    assert all(spec in n["brief"] for n in g["noduri"]), "SPEC.md și briefurile s-au despărțit"
+    assert g["noduri"][1]["protejat"] == g["noduri"][0]["iesiri"]
+    r["dir"] = str(tmp_path)
+    (tmp_path / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
+    p = subprocess.run([sys.executable, "-B", str(GRAF / "scripts" / "graf.py"), "valideaza", str(tmp_path / "graf.yaml")],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert p.returncode == 0 and "OK" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.parametrize("sarcina", SARCINI_GRELE)
+def test_verificarea_nodului_de_teste_cere_modulul_lipsa(sarcina, tmp_path):
+    """Verificarea lui teste_<modul> trece doar dacă testele importă modulul care încă lipsește (ca în graf_exemplu)."""
+    modul = SARCINI_GRELE[sarcina]
+    g = yaml.safe_load((BANCA / sarcina / "graf.yaml").read_text(encoding="utf-8"))
+    test, verif = g["noduri"][0]["iesiri"][0], g["noduri"][0]["verificare"]
+    (tmp_path / test).write_text(f"import unittest\nimport {modul}\n\n\nclass T(unittest.TestCase):\n"
+                                 "    def test_a(self):\n        self.assertTrue(True)\n", encoding="utf-8")
+    assert subprocess.run(verif, shell=True, cwd=tmp_path).returncode == 0
+    (tmp_path / test).write_text("import unittest\n", encoding="utf-8")   # teste care nu ating modulul: verificarea pică
+    assert subprocess.run(verif, shell=True, cwd=tmp_path).returncode != 0

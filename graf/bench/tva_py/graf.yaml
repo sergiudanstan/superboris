@@ -1,0 +1,105 @@
+# Sarcina de referință tva_py (pe module): Un modul Python tva.py care calculează un raport de TVA dintr-un CSV în format românesc.
+# Două noduri, ca forma pe module din graf_exemplu.yaml: teste_tva → tva. Poarta (accept.py) are alte teste, ascunse.
+rulare:
+  nume: bench_tva_py
+  dir: .                   # bench run îl înlocuiește cu folderul rulării
+  sarcina: Un modul Python tva.py care calculează un raport de TVA dintr-un CSV în format românesc.
+  revizie_plan: false
+  aprobare: false
+  meta: la_probleme
+  critic_final: true
+noduri:
+  - id: teste_tva
+    tip: cod
+    brief: |
+      Scrie test_tva.py cu unittest din biblioteca standard: teste de acceptare pentru tva.py (încă inexistent),
+      scrise din specificația de mai jos. Acoperă fiecare regulă: BOM, antet în orice ordine, ghilimele, separator de mii, ROUND_HALF_UP, stornare, numărul liniei la eroare, ieșirea 2.
+      Nu scrie tva.py.
+
+      Specificația:
+
+      Modulul `tva.py` (doar biblioteca standard) calculează un raport de TVA dintr-un fișier CSV.
+
+      API:
+      - `raport(cale) -> dict`: citește fișierul și întoarce raportul;
+      - linie de comandă: `python3 tva.py <fisier.csv>` scrie raportul pe stdout ca JSON
+        (`json.dumps(r, ensure_ascii=False, sort_keys=True, indent=2)`) și iese cu 0.
+
+      Intrarea:
+      - UTF-8, cu sau fără BOM; separatorul de câmpuri e `;`; câmpurile pot fi între ghilimele duble și pot conține `;`.
+      - Prima linie e antetul, cu exact coloanele `produs`, `cantitate`, `pret_unitar`, `cota`, în orice ordine.
+      - Liniile goale sau doar cu spații se ignoră oriunde apar.
+      - Numerele sunt în format românesc: virgulă zecimală și, opțional, punct ca separator de mii (`1.234,5`, `12`, `-3`, `0,75`).
+        `cantitate` poate fi negativă (stornare).
+      - `cota` e unul dintre textele `21`, `11`, `0` (procente). Orice altceva e eroare.
+
+      Calculul, pe fiecare linie, cu `decimal.Decimal` (niciodată float):
+      - `baza = cantitate × pret_unitar`, rotunjită la 2 zecimale cu ROUND_HALF_UP (jumătatea se rotunjește departe de zero:
+        0,005 → 0,01 și −0,005 → −0,01);
+      - `tva = baza_rotunjită × cota / 100`, rotunjită la fel.
+      Totalurile sunt sume de valori deja rotunjite.
+
+      Raportul:
+      ```
+      {"cote": {"<cota>": {"baza": "...", "tva": "..."}, ...},   # doar cotele care apar în fișier
+       "total": {"baza": "...", "tva": "...", "de_plata": "..."}}  # de_plata = baza + tva
+      ```
+      Toate sumele sunt texte cu exact două zecimale, punct zecimal, fără separator de mii (`"1234.50"`, `"0.00"`, `"-12.30"`).
+      Un fișier fără nicio linie de date dă `{"cote": {}, "total": {"baza": "0.00", "tva": "0.00", "de_plata": "0.00"}}`.
+
+      Erori:
+      - orice linie invalidă (număr de câmpuri greșit, număr ilizibil, cotă necunoscută) ridică `ValueError` cu mesajul care
+        începe cu `linia N:`, unde N e numărul liniei fizice din fișier (antetul e linia 1; liniile goale se numără și ele);
+      - antet greșit (coloană lipsă, în plus sau repetată): `ValueError` cu mesajul care începe cu `linia 1:`;
+      - în linia de comandă, la `ValueError`: mesajul pe stderr, nimic pe stdout, cod de ieșire 2.
+    iesiri: [test_tva.py]
+    verificare: python3 -m unittest -q test_tva 2>&1 | grep -q "No module named 'tva'"
+    critic: 1
+  - id: tva
+    tip: cod
+    depinde_de: [teste_tva]
+    brief: |
+      Scrie tva.py după specificația de mai jos, astfel încât test_tva.py să treacă. Nu modifica testele.
+
+      Specificația:
+
+      Modulul `tva.py` (doar biblioteca standard) calculează un raport de TVA dintr-un fișier CSV.
+
+      API:
+      - `raport(cale) -> dict`: citește fișierul și întoarce raportul;
+      - linie de comandă: `python3 tva.py <fisier.csv>` scrie raportul pe stdout ca JSON
+        (`json.dumps(r, ensure_ascii=False, sort_keys=True, indent=2)`) și iese cu 0.
+
+      Intrarea:
+      - UTF-8, cu sau fără BOM; separatorul de câmpuri e `;`; câmpurile pot fi între ghilimele duble și pot conține `;`.
+      - Prima linie e antetul, cu exact coloanele `produs`, `cantitate`, `pret_unitar`, `cota`, în orice ordine.
+      - Liniile goale sau doar cu spații se ignoră oriunde apar.
+      - Numerele sunt în format românesc: virgulă zecimală și, opțional, punct ca separator de mii (`1.234,5`, `12`, `-3`, `0,75`).
+        `cantitate` poate fi negativă (stornare).
+      - `cota` e unul dintre textele `21`, `11`, `0` (procente). Orice altceva e eroare.
+
+      Calculul, pe fiecare linie, cu `decimal.Decimal` (niciodată float):
+      - `baza = cantitate × pret_unitar`, rotunjită la 2 zecimale cu ROUND_HALF_UP (jumătatea se rotunjește departe de zero:
+        0,005 → 0,01 și −0,005 → −0,01);
+      - `tva = baza_rotunjită × cota / 100`, rotunjită la fel.
+      Totalurile sunt sume de valori deja rotunjite.
+
+      Raportul:
+      ```
+      {"cote": {"<cota>": {"baza": "...", "tva": "..."}, ...},   # doar cotele care apar în fișier
+       "total": {"baza": "...", "tva": "...", "de_plata": "..."}}  # de_plata = baza + tva
+      ```
+      Toate sumele sunt texte cu exact două zecimale, punct zecimal, fără separator de mii (`"1234.50"`, `"0.00"`, `"-12.30"`).
+      Un fișier fără nicio linie de date dă `{"cote": {}, "total": {"baza": "0.00", "tva": "0.00", "de_plata": "0.00"}}`.
+
+      Erori:
+      - orice linie invalidă (număr de câmpuri greșit, număr ilizibil, cotă necunoscută) ridică `ValueError` cu mesajul care
+        începe cu `linia N:`, unde N e numărul liniei fizice din fișier (antetul e linia 1; liniile goale se numără și ele);
+      - antet greșit (coloană lipsă, în plus sau repetată): `ValueError` cu mesajul care începe cu `linia 1:`;
+      - în linia de comandă, la `ValueError`: mesajul pe stderr, nimic pe stdout, cod de ieșire 2.
+    intrari: [test_tva.py]
+    iesiri: [tva.py]
+    protejat: [test_tva.py]
+    verificare: python3 -m unittest -q test_tva
+    critic: 1
+    max_iter: 3
