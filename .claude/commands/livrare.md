@@ -12,4 +12,6 @@ Livrează ramura curentă a acestui repo. Pașii, în ordine:
 6. **Livrarea.** `uv run --script livrare.py --proba`, apoi `uv run --script livrare.py --zip <folder>` (la utilizatorul acestui repo: `~/Downloads/superboris_v0.2`). Scriptul marchează PR-ul draft ca gata, face merge, aduce copia instalată la zi, pune eticheta pe commit-ul de merge, scrie arhiva și șterge worktree-ul. Dacă se oprește după merge, aceeași comandă (cu același `--zip`), rulată din nou din worktree, termină restul. Scriptul verifică doar că raportul poartă sha-ul ultimului commit; că l-a scris un agent separat ține de pașii 2–4.
 7. **Raport.** Spune ce versiune e pe GitHub și ce versiune e instalată local.
 
+**Rezultatul unei rulări** (un folder cu `_graf/`, livrat utilizatorului sau mai departe, nu ramura acestui repo) se livrează doar cu `python3 -B graf/scripts/graf.py responsabilitate <folder>/_graf/graf.yaml` ieșit cu 0. Asta cere un audit complet și o semnătură umană care acoperă fișierele de acum (`graf.py semneaza <graf.yaml> "<nume sau rol>"`). Semnătura o dă omul, nu agentul.
+
 $ARGUMENTS
