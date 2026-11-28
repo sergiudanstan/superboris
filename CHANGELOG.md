@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.44] - 2026-11-28
+
+### Changed
+- Meta-Agent interventions run in parallel. The Meta lock now covers only the budget allocation and the application of a decision, not the agent's turn: before, it held the whole turn, so the routine reviews after each approved node queued one behind another (four of 10–27 min each in the `freecad-mcp-securitate` run), and the downstream nodes of one node also waited for the reviews of unrelated nodes. A downstream node still waits for the review of its own node, so Meta can still correct it before it starts (the three findings that mattered in that run did exactly that). File names come from a counter that only grows (`id_meta`), so parallel interventions never share files.
+
 ## [0.2.43] - 2026-11-28
 
 From the `freecad-mcp-securitate` run (2026-11-28), where these four defects cost iterations, an Opus escalation each and a crash at the end.

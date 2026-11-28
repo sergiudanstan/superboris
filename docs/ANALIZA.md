@@ -515,3 +515,10 @@ Revizia a 5-a a PR #45 (preluat pe Mac la cererea utilizatorului), cu șase revi
 | Editarea din `graf.yaml` câștigă și la nodurile adăugate de Meta | la `resume`, nodurile din `noduri_extra` fără amprentă `_yaml` treceau peste definiția scrisă de mână (dependențele lui `escapare_a/b/c` nu s-au aplicat) | `test_editarea_din_yaml_castiga_la_nodul_adaugat_de_meta` (pică fără reparație), `test_nodul_meta_ramane_cat_timp_lipseste_din_yaml` (controlul) |
 | Retro-ul tolerează `epuizat_pana: null` | `stare_agenti.json` real avea `null` la qwen, claude și claude-sonnet; comparația `None > str` dobora retro-ul și rularea ieșea cu 1 | `test_retro_trece_peste_epuizat_pana_null` (pică fără reparație cu TypeError) |
 
+**v0.2.44 (28.11.2026): Meta-Agentul în paralel.** Cererea utilizatorului: „să fie în paralel, nu în serie”, după nota 1 dată rulării `freecad-mcp-securitate` pentru lentoare.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `meta_lock` ține doar alocarea bugetului și aplicarea deciziei; tura agentului Meta rulează în afara lui; numele fișierelor din contorul `id_meta`, care doar crește | patru verificări de rutină de 10–27 min stăteau la coadă; `bridge` aștepta și verificările altor noduri | `test_doua_interventii_meta_lucreaza_in_acelasi_timp` și `test_avalul_lui_a_nu_asteapta_verificarea_lui_c` (ambele pică pe codul vechi), `test_avalul_asteapta_in_continuare_verificarea_nodului_lui` (controlul) |
+| Respins: pornirea nodurilor din aval fără verdictul Meta | Meta n-ar mai putea corecta nodul din aval înainte să pornească; în rularea freecad toate trei găsirile valoroase (reset TCP în macro, golul de acoperire al testului de injecție, coada socket-ului) au schimbat noduri din aval încă nepornite | încercat și scos: nouă teste existente care fixează acest contract picau |
+
