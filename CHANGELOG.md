@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.44] - 2026-11-28
+
+0.2.43 is reserved for PR #55.
+
+### Changed
+- README, „Cum decurge o rulare”: the flow diagram brought up to `main` (v0.2.42). It now shows the analysis skipped for small tasks, the planner rules, the probed verifications and `graf.py valideaza`, no approval stop with `superboris auto`, the handover when a builder runs out of quota, the Meta-Agent between nodes (after an approved or failed node, including the repeated-error guard), the system critic's rejection going back to the Meta-Agent, the auditor agent, and your rating next to the signature. Shorter labels so GitHub does not wrap them.
+
 ## [0.2.42] - 2026-11-28
 
 0.2.40 and 0.2.41 are reserved for the work on the `revizie-optimizare` branch; 0.2.36 and 0.2.37 for PRs #50 and #51.
