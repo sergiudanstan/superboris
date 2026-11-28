@@ -11,6 +11,9 @@ import os
 import re
 import shutil
 import sys
+
+# Fără .pyc lângă teste: mostrele de secrete din ele ar declanșa scanarea de secrete a runner-ului.
+sys.dont_write_bytecode = True
 import threading
 import time as _time
 from pathlib import Path

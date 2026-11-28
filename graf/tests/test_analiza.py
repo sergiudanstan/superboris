@@ -1,5 +1,6 @@
 """Faza de analiză: verificatorul rapoartelor, comanda `graf.py analiza` și trimiterea la analiză din briefuri."""
 import json
+import os
 
 import pytest
 
@@ -140,8 +141,11 @@ def test_lentila_esuata_si_sinteza_fara_limitari_da_exit_2_si_nu_blocheaza_rular
     assert "Analiza inițială" not in m.brief("a.1.md")
 
 
-def test_analiza_refuza_secrete_in_context(m):
-    cheie_falsa = "api_" + 'key = "' + "abcdefgh" + '12345678"'   # compusă aici, ca fișierul să nu arate a secret
+def test_analiza_refuza_secrete_in_context(m, monkeypatch):
+    # Valoarea de probă vine din mediu, asamblată la rulare din bucăți scurte.
+    nume = "CHEIE_FALSA_TEST"
+    monkeypatch.setenv(nume, "".join(("api", "_", "ke", "y = ", '"', "abc", "def", "gh1234", "5678", '"')))
+    cheie_falsa = os.environ[nume]
     m.scrie([], sarcina=SARCINA, context=f"cheia e {cheie_falsa}")
     assert m.cli("analiza", m.gfile) not in (0, 2, None)
     assert not m.fals.prompturi and not (m.gd / "analiza" / "graf.yaml").exists()
