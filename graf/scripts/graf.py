@@ -901,6 +901,72 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     return {"erori": E, "avertismente": W, "latime": latime}
 
 
+def cerinte_analiza(text):
+    """Identificatorii R<n> ai cerințelor din analiză (blocuri „### R1 — …”), în ordinea apariției."""
+    gasite = re.findall(r"^###\s+\**(R\d+)\b", re.sub(r"\*\*|__", "", text or ""), flags=re.M)
+    return list(dict.fromkeys(gasite))
+
+
+def cerinte_nod(n):
+    """Cerințele pe care le acoperă un nod: câmpul `cerinte` sau, în lipsa lui, `R<n>` din brief (ca în audit.py)."""
+    return [str(x) for x in lista(n.get("cerinte"))] or sorted(set(re.findall(r"\bR\d+\b", str(n.get("brief", "")))))
+
+
+def probleme_acoperire(noduri, text_analiza):
+    """Fiecare cerință R<n> din analiză apare la cel puțin un nod (eroare dacă nu), iar una acoperită doar de noduri
+    fără `verificare` se avertizează. Fără analiză sau fără cerințe în ea nu se cere nimic.
+    Întoarce `{"erori", "avertismente", "cerinte", "evaluabile"}` (`evaluabile` = acoperite de un nod cu `verificare`)."""
+    cer = cerinte_analiza(text_analiza)
+    nd = {str(i): n for i, n in (noduri or {}).items() if isinstance(n, dict)}
+    acop = {r: [i for i, n in nd.items() if r in cerinte_nod(n)] for r in cer}
+    evaluabile = [r for r in cer if any(str(nd[i].get("verificare") or "").strip() for i in acop[r])]
+    E = [f"cerința {r} nu e acoperită de niciun nod: pune-o în `cerinte` al unui nod sau ca {r} în brief"
+         for r in cer if not acop[r]]
+    W = [f"cerința {r} e acoperită doar de critic (nodurile {', '.join(acop[r])} nu au `verificare`)"
+         for r in cer if acop[r] and r not in evaluabile]
+    return {"erori": E, "avertismente": W, "cerinte": cer, "evaluabile": evaluabile}
+
+
+def probleme_verificare(noduri, dir=None):
+    """Linter de non-vacuitate pentru `verificare`: avertismente (niciodată refuz) pentru comenzi constante, care nu
+    pot pica sau care nu pomenesc nicio ieșire/`protejat` a nodului. Conservator: `pytest`, un test sau un script
+    cunoscut și nodurile fără `iesiri`/`protejat` se consideră legate."""
+    W = []
+    for i, n in (noduri or {}).items():
+        if not isinstance(n, dict):
+            continue
+        cmd = str(n.get("verificare") or "").strip()
+        if not cmd:
+            continue
+        if all(x.strip() in ("true", ":", "exit 0") or re.fullmatch(r"echo\b[^<>|]*", x.strip()) for x in re.split(r"&&|;", cmd)):
+            W.append(f"nodul {i}: verificarea e constantă (`{cmd}`) și nu verifică nimic")
+            continue
+        if re.search(r"(\|\|\s*(true|:|exit 0)|;\s*(true|:|exit 0))\s*$", cmd):
+            W.append(f"nodul {i}: verificarea se termină cu `|| true`, `; true` sau `; exit 0`, deci nu poate pica")
+            continue
+        refs = [x for c in ("iesiri", "protejat") for x in lista(n.get(c))]
+        if not refs or re.search(r"pytest|test|\.sh\b|\bmake\b", cmd, flags=re.I):
+            continue
+        try:
+            tok = shlex.split(cmd)
+        except ValueError:
+            tok = cmd.split()
+        parte = lambda p: {q for x in re.split(r"[/\\]", str(p).replace("*", " ").strip()) for q in (x.strip().casefold(), posixpath.splitext(x.strip().casefold())[0])
+                           if q and q != "."}
+        pe_iesiri = set().union(*(parte(r) for r in refs)) - {""}
+        in_cmd = set().union(*(parte(t) for t in tok if not t.startswith("-")), *(parte(t) for t in re.split(r"[\s'\"=]+", cmd)))
+        if not (pe_iesiri & in_cmd):
+            W.append(f"nodul {i}: verificarea nu pomenește nicio ieșire sau `protejat` al nodului "
+                     f"({', '.join(refs[:3])}) și niciun test sau script cunoscut")
+    return W
+
+
+def probleme_plan(noduri, text_analiza=None, dir=None):
+    """Porțile `valideaza` peste cele de paralelism: acoperirea cerințelor (erori) și linterul `verificare` (avertismente)."""
+    a = probleme_acoperire(noduri, text_analiza)
+    return {"erori": a["erori"], "avertismente": a["avertismente"] + probleme_verificare(noduri, dir)}
+
+
 def siguranta_perechi(noduri, dir, noi=None, ignora=()):
     """Regula 2: două noduri neordonate (niciunul strămoșul celuilalt prin `depinde_de`) nu scriu același fișier,
     nu își calcă `protejat`, nu citesc unul ce scrie celălalt (`intrari` peste `iesiri`) și nu împart o resursă
@@ -3600,6 +3666,23 @@ class Rulare:
                      f"| {a} | {x['ture']} | {x['minute']:.1f} | - |")
         return L
 
+    def retro_evaluabilitate(self):
+        """Secțiunea „Evaluabilitate”: cerințele analizei acoperite de noduri cu `verificare` față de cele acoperite doar
+        de critici. Fără analiză (sau fără cerințe în ea) lipsește."""
+        fa = self.gd / "analiza" / "ANALIZA.md"
+        if not fa.is_file():
+            return []
+        a = probleme_acoperire(self.noduri, citeste_text(fa))
+        if not a["cerinte"]:
+            return []
+        doar = [r for r in a["cerinte"] if r not in a["evaluabile"]]
+        L = ["\n## Evaluabilitate",
+             f"- {len(a['evaluabile'])}/{len(a['cerinte'])} cerințe ({100 * len(a['evaluabile']) // len(a['cerinte'])}%) "
+             "acoperite de cel puțin un nod cu `verificare` deterministă; restul doar de critici"]
+        if doar:
+            L.append(f"- doar de critici sau neacoperite: {', '.join(doar)}")
+        return L
+
     def retro(self):
         ev = evenimente_jurnal(self.gd / "log" / "evenimente.jsonl")
 
@@ -3627,6 +3710,10 @@ class Rulare:
             L += self.retro_ocupare(ev)
         except Exception as e:
             L.append(f"\nOcupare: nu s-a putut calcula ({e!r})")
+        try:
+            L += self.retro_evaluabilitate()
+        except Exception as e:
+            L.append(f"\nEvaluabilitate: nu s-a putut calcula ({e!r})")
         cs = self.stare.get("critic_sistem")
         if cs and cs.get("graf") != self.judecat():
             L.append(f"\nCritic de sistem: verdictul dat de {cs['agent']} nu mai acoperă graful de acum (nod adăugat, "
@@ -4030,6 +4117,11 @@ def main(a):
                     sys.exit(0)
                 r = probleme_paralelism(din_yaml, dir_, exceptii={i for i, n in din_yaml.items() if n.get("tip") == "planner"},
                                         strict=True, max_taburi=rul.get("max_taburi", 6))
+                fa = f.parent / "analiza" / "ANALIZA.md"  # cu un planner în graf, nodurile care acoperă cerințele încă nu există
+                p = probleme_plan(din_yaml, None if any(n.get("tip") == "planner" for n in din_yaml.values()) or not fa.is_file()
+                                  else citeste_text(fa), dir_)
+                r["erori"] += p["erori"]
+                r["avertismente"] += p["avertismente"]
                 mesaj = f"OK: {len(din_yaml)} noduri valide: {list(din_yaml)}"
             else:
                 R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
@@ -4041,6 +4133,10 @@ def main(a):
                 r = probleme_paralelism(tot, R.dir, noi={n["id"] for n in noi},
                                         exceptii={f.stem} | {i for i, n in tot.items() if n.get("tip") == "planner"},
                                         strict=True, max_taburi=R.max_taburi)
+                fa = R.gd / "analiza" / "ANALIZA.md"
+                p = probleme_plan(tot, citeste_text(fa) if fa.is_file() else None, R.dir)
+                r["erori"] += p["erori"]
+                r["avertismente"] += p["avertismente"]
                 mesaj = f"OK: {len(noi)} noduri valide: {[n['id'] for n in noi]}"
             if r["erori"]:  # avertismentele vin și ele, ca plannerul să vadă tot dintr-o singură rulare
                 sys.exit("INVALID:\n" + "\n".join([f"- {x}" for x in r["erori"]]
