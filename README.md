@@ -1,6 +1,6 @@
 # superboris
 
-> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs. Three analysts work in parallel, Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Claude models come first (Haiku, Sonnet, Opus); OpenAI codex, Gemini, Mistral and Qwen are fallbacks. Every node state change goes through a fixed transition table, the event log is a hash chain, and the retro measures how busy each agent was. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
+> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs. Three analysts work in parallel, Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Claude models come first (Haiku, Sonnet, Opus); OpenAI codex, Gemini, Mistral and Qwen are fallbacks. Every node state change goes through a fixed transition table, the event log is a hash chain, and the retro measures how busy each agent was. Code nodes also get formal properties written by another agent and mutation testing, and a run exits 0 only with a complete decision audit. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
 
 superboris transformă o sarcină scrisă pe un rând într-o rulare de agenți care lucrează **în paralel** acolo unde dependențele o permit și care nu declară „gata” pe cuvânt: fiecare bucată de lucru trece printr-o verificare care iese cu 0 sau nu, apoi printr-un critic care nu e modelul care a scris-o.
 
@@ -51,23 +51,24 @@ flowchart TB
     AP --> NA & NB
 
     subgraph NA["nod A"]
-        BA["builder"] --> VA["verificare"] --> KA["critici"]
+        BA["builder"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici"]
         KA -.->|"respins: model mai puternic"| BA
     end
     subgraph NB["nod B, în paralel cu A"]
-        BB["builder"] --> VB["verificare"] --> KB["critici"]
+        BB["builder"] --> VB["verificare<br/>formal, mutanți"] --> KB["critici"]
         KB -.->|"respins: model mai puternic"| BB
     end
 
     NA & NB --> NC["nod C: depinde de A și B"]
-    NC --> CS["Critic de sistem"] --> R(["Rezultat + retro.md"])
+    NC --> CS["Critic de sistem"] --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + retro.md"])
+    R -.-> SG["semnătura ta: graf.py semneaza"]
 ```
 
 1. **Analiza.** Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza` (implicit: cerințele pe Sonnet, partea tehnică pe Opus, riscurile pe codex). Sinteza, cu critic, scrie `_graf/analiza/ANALIZA.md`. Ea pornește și cu două lentile din trei (`cvorum`); lentila lipsă trebuie numită la „## Limitări”, altfel verificarea o respinge. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` decid explicit.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml`: noduri cu fișierele lor (`iesiri`), dependențe (`depinde_de`) și, pe fiecare nod, o `verificare`. Fiecare verificare e rulată înainte să intre în plan: pe lucrarea corectă iese 0, pe una greșită dar plauzibilă iese nenul. Poarta de paralelism (`graf.py valideaza`) refuză un plan în care două noduri care pot rula deodată scriu același fișier.
 3. **Revizia planului.** Doi critici judecă planul în paralel: fiecare cerință ajunge la un nod și la o verificare, fiecare nod își merită locul, paralelismul e real. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (`superboris auto` nu se oprește).
-4. **Execuția.** Nodurile fără dependențe între ele rulează în taburi separate (implicit cel mult 6), iar un nod pornește imediat ce dependențele lui sunt aprobate; nu există o barieră pe nivel. Cu `meta: mereu` (implicit), după fiecare nod aprobat care are noduri în aval, acestea așteaptă întâi verdictul Meta-Agentului; `meta: la_probleme` îl cheamă doar la eșecuri și scurtează așteptarea. Pe fiecare nod rulează bucla: builderul lucrează, verificarea rulează, criticii judecă (mai mulți, în paralel, cu perspective diferite). Lucrarea respinsă trece la următorul model, mai puternic, din lanțul tipului, până la `max_iter`. Meta-Agentul poate adăuga, rescrie, reasigna sau șterge noduri pe parcurs.
-5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata fiecărui nod, escaladările, predările, costul Meta-Agentului și ocuparea agenților, iar rularea se încheie cu nota ta (`graf.py nota`).
+4. **Execuția.** Nodurile fără dependențe între ele rulează în taburi separate (implicit cel mult 6), iar un nod pornește imediat ce dependențele lui sunt aprobate; nu există o barieră pe nivel. Cu `meta: mereu` (implicit), după fiecare nod aprobat care are noduri în aval, acestea așteaptă întâi verdictul Meta-Agentului; `meta: la_probleme` îl cheamă doar la eșecuri și scurtează așteptarea. Pe fiecare nod rulează bucla: builderul lucrează, verificarea rulează, criticii judecă (mai mulți, în paralel, cu perspective diferite). La nodurile `cod` cu ieșiri Python sau JS, după verificare un alt agent decât builderul scrie proprietăți formale (`test_prop_*.py`), pe care runner-ul le rulează; la nodurile `teste_*` și `cod` cu teste, testele trebuie să omoare cel puțin 80% din mutanții codului (`mutanti`). Lucrarea respinsă trece la următorul model, mai puternic, din lanțul tipului, până la `max_iter`. Meta-Agentul poate adăuga, rescrie, reasigna sau șterge noduri pe parcurs.
+5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata fiecărui nod, escaladările, predările, costul Meta-Agentului și ocuparea agenților. Runner-ul scrie auditul deciziilor (`audit.json`, `audit.md`) și documentul de responsabilitate, iar rularea iese cu 0 doar cu auditul complet. Rularea se încheie cu nota ta (`graf.py nota`) și, înainte de livrare, cu semnătura ta peste livrabile (`graf.py semneaza`).
 
 ## Instalare
 
@@ -152,6 +153,9 @@ noduri:
 | `protejat` | fișiere pe care builderul nu are voie să le schimbe (testele de acceptare); o atingere respinge iterația și se restaurează | — |
 | `resurse` | resurse comune (un GPU, o licență, un port) care serializează nodurile care le împart | — |
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește, după ce toate s-au încheiat | toate |
+| `formal` | proprietăți formale scrise de alt agent și rulate după verificare | `true` la `cod` cu ieșiri Python sau JS |
+| `mutanti` | testul cu mutanți: `false` sau `{prag, max, fisiere}` | `{prag: 0.8, max: 40}` la `teste_*` și la `cod` cu teste |
+| `cerinte` | cerințele acoperite de nod (`R1`, `R2`…), pentru documentul de responsabilitate | id-urile `R…` din brief |
 
 Tipurile de nod (celelalte valori, `critic`, `meta`, `analiza`, sunt interne) aleg lanțul de agenți: `mecanic` pentru sarcini simple și deterministe (fișiere, conversii, comenzi), `cod` pentru programare, `continut` pentru texte, documente și prezentări, `judecata` pentru evaluări și decizii, iar `planner` pentru un nod care propune noduri noi în timpul rulării (un fragment de graf, validat de runner înainte să intre în plan).
 
@@ -173,6 +177,8 @@ Tipurile de nod (celelalte valori, `critic`, `meta`, `analiza`, sunt interne) al
 | `sandbox` | `true` / `strict`: agenții pornesc izolați (vezi [De știut](#de-știut-înainte-de-folosire)) | `false` |
 | `izolare` | `auto`: nodurile paralele lucrează în copii separate (experimental) | `niciuna` |
 | `verificare_pe_gol` | rulează verificarea o dată înaintea builderului, ca să prindă porțile care trec și fără lucrare | `false` |
+| `formal`, `mutanti` | `false` oprește valoarea implicită pe toate nodurile (un nod o poate cere explicit) | `true` |
+| `auditor` | agentul care citește `audit.md` și semnalează anomalii (nu blochează) | `true` |
 | `permite_api` | `false` exclude și excepțiile plătite permise explicit; `true` permite și agenții pe chei API din mediu | excepțiile din `agenti.yaml` rămân |
 | `workspace` | workspace-ul herdr în care se deschid taburile | al sesiunii (`HERDR_WORKSPACE_ID`) |
 | `max_reguli_meta` | câte reguli scrie Meta-Agentul direct, fără decizia ta | 0 |
@@ -212,11 +218,15 @@ Ce garantează runner-ul, fără să creadă pe cuvânt niciun agent:
 | Bucla se oprește la aceeași eroare | două verificări picate la rând cu aceeași ieșire (căi, adrese, marcaje de timp și durate normalizate; liniile, contoarele și valorile comparate nu) opresc nodul (`eroare_repetata`) și îl trimit la Meta |
 | Verificarea nu trece degeaba | opțional (`verificare_pe_gol`), o verificare care trece înainte ca builderul să scrie ceva e semnalată criticilor |
 | Rezultatul răspunde sarcinii | criticul de sistem judecă tot, la final |
+| Codul respectă proprietăți scrise de altcineva | `formal`: alt agent decât builderul scrie invarianți și pre/postcondiții ca `test_prop_*.py`; o proprietate picată respinge lucrarea cu contraexemplul; proprietățile se îngheață imediat (cu hash în jurnal), iar una relaxată sau ștearsă e restaurată și lucrarea respinsă; analiza statică respinge doar erorile de sintaxă |
+| Testele prind greșeli | `mutanti`: mutanți de operator în codul nodului, rulați în copii prin verificarea lui; sub prag (implicit 80%, cel mult 40 de mutanți) nodul e respins cu mutanții supraviețuitori (fișier:linie) |
+| Fiecare decizie are un motiv scris | `_graf/audit.json` / `audit.md`: rutarea cu motivul ei, fiecare verificare cu hash-urile ieșirilor, verdictele, diff-urile Meta-Agentului, aprobările tale; `run` iese cu 0 doar cu auditul complet; un agent auditor semnalează anomalii, fără să blocheze |
+| Se știe cine răspunde de livrabil | `_graf/responsabilitate.md`: hash, agent, model și plată, cerințele acoperite, licențele dependențelor, scanarea de secrete, semnale GDPR (mascate), declarația de conținut generat de AI; semnătura ta (`graf.py semneaza`) poartă un HMAC cu o cheie din afara folderului rulării |
 | Jurnalul nu a fost atins | fiecare rând din `log/evenimente.jsonl` poartă hash-ul rândului anterior; `graf.py lant` iese cu 1 la un rând modificat, șters, inserat sau la o coadă tăiată față de `stare.json` |
 
 **Demonstrații Lean.** Logica deterministă de sub garanțiile de mai sus (tranzițiile, decizia de pornire cu și fără `cvorum`, lanțul jurnalului) e demonstrată în Lean 4, în [lean/](lean/README.md), iar testele leagă modelul de cod: tabelele se generează din `graf.py`, funcțiile se compară pe toate cazurile mici, iar o perturbare a modelului strică demonstrația. Verificarea Lean rulează doar unde e instalat Lean.
 
-Limita jurnalului: cine rescrie tot și recalculează și ancora din `stare.json` trece; garanția deplină cere ca ultimul hash (tipărit de `graf.py lant`) să plece de pe mașină, de exemplu într-un PR.
+Limita jurnalului: cine rescrie tot și recalculează și ancora din `stare.json` trece; garanția deplină cere ca ultimul hash (tipărit de `graf.py lant`) să plece de pe mașină, de exemplu într-un PR. Limita semnăturii e asemănătoare: un agent fără sandbox, cu drepturile tale, poate citi cheia (`~/.claude/superboris/semnatura.key`); garanția deplină cere semnarea în afara mașinii (GPG).
 
 ### Starea unui nod
 
@@ -273,6 +283,10 @@ Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agen�
     ├── gata/, intrebari/, meta/ semnalele agenților, întrebările dintre ei, deciziile Meta-Agentului
     ├── log/evenimente.jsonl     jurnalul, lanț de hash-uri
     ├── log/dialog.md            întrebările și răspunsurile dintre agenți
+    ├── formal/<nod>/            proprietățile formale și copia lor înghețată
+    ├── audit.json, audit.md     auditul deciziilor
+    ├── responsabilitate.md      cine a produs fiecare livrabil (și .json)
+    ├── semnaturi.json           semnătura ta, cu HMAC
     ├── reguli_propuse.md        regulile propuse de Meta-Agent
     ├── stare.json               starea nodurilor și ancora jurnalului
     ├── nota.json                nota ta (graf.py nota)
@@ -281,7 +295,7 @@ Urmează costul Meta-Agentului pe declanșator, predările, escaladările, agen�
 
 ## Comenzi
 
-Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `python3 graf/scripts/graf.py`, pe un Python cu PyYAML). Claude le folosește singur; ele sunt utile și de mână. `run` și `resume` ies cu 0 când toate nodurile sunt aprobate, cu 2 când rămân noduri neaprobate și cu 3 când rularea așteaptă aprobarea planului.
+Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `python3 graf/scripts/graf.py`, pe un Python cu PyYAML). Claude le folosește singur; ele sunt utile și de mână. `run` și `resume` ies cu 0 când toate nodurile sunt aprobate și auditul e complet, cu 2 când rămân noduri neaprobate și cu 3 când rularea așteaptă aprobarea planului.
 
 | Comandă | Ce face |
 |---|---|
@@ -293,6 +307,10 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>` (sau `pyth
 | `verifica <graf.yaml> <nod>` | rulează verificarea unui nod exact ca runner-ul (și pentru agenții din PowerShell) |
 | `verifica_analiza <fișier> [--lentila …]` | forma unui raport de analiză |
 | `lant <graf.yaml>` | verifică lanțul de hash-uri al jurnalului |
+| `formal <graf.yaml> <nod>` / `mutanti <graf.yaml> <nod>` | verificarea formală / testul cu mutanți al unui nod, ca runner-ul |
+| `audit <graf.yaml>` | scrie și verifică auditul (exit 1 = incomplet) |
+| `semneaza <graf.yaml> "<nume sau rol>"` | semnătura ta peste livrabile, după încheierea rulării |
+| `responsabilitate <graf.yaml>` | iese cu 0 doar cu auditul complet și o semnătură validă care încă acoperă fișierele; livrarea o cere |
 | `nota <graf.yaml> <1-5> ["<fraza>"]` | nota ta pentru rulare |
 | `reguli_propuse <graf.yaml> [--accepta N] [--respinge M]` | regulile propuse de Meta-Agent |
 | `reguli` | starea regulilor învățate (exit 2 = de consolidat) |

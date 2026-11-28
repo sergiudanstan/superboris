@@ -292,3 +292,9 @@ def test_echipa_implicita_e_doar_claude(m):
     g["rulare"].pop("echipa")                                          # ca într-un graf scris fără `echipa`
     m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
     assert graf.Rulare(m.gfile, reia=False).echipa_cfg == ["claude-sonnet", "claude"]
+
+
+def test_brieful_criticului_nu_ii_spune_ca_e_din_alta_familie():
+    """Revizia PR #42: cu `politica.critic_alt_model` criticul poate fi tot Claude; brieful îi spunea altceva."""
+    t = (Path(graf.__file__).parent.parent / "templates" / "brief_critic.md").read_text(encoding="utf-8")
+    assert "Tu ești un model din altă familie" not in t and "alt model decât cel care a lucrat" in t
