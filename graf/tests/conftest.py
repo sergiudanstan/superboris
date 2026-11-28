@@ -104,6 +104,7 @@ class HerdrFals:
         self.builderi = {}    # nod -> funcție(ctx); implicit: creează ieșirile declarate
         self.epuizati = set()  # agenți care răspund cu un mesaj de cotă
         self.tacuti = set()    # agenți care nu răspund deloc
+        self.fara_verdict = set()  # agenți care, ca critici, scriu doar GATA, fără fișierul de verdict (agy gpt-oss, 28.11.2026)
         self.banner = {}       # agent -> text deja pe ecran la deschiderea tabului
         self.dupa_prompt = None  # funcție(ctx), chemată după fiecare prompt recunoscut
         self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
@@ -290,7 +291,8 @@ class HerdrFals:
             else:
                 # prima cale absolută dintre backtick-uri care trece prin raspunsuri/ sau meta/ (poate avea spații)
                 rasp = Path(re.search(r"`((?:[A-Za-z]:)?/[^`\n]*/(?:raspunsuri|meta)/[^`\n]+)`", brief)[1])
-                rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
+                if not (fel == "critic" and agent in self.fara_verdict):
+                    rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
             gata.write_text(semn + "\n", encoding=self.codare)
             p["text"] += f"\n{semn} {nod}\n"
 
