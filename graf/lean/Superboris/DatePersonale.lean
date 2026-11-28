@@ -1036,13 +1036,17 @@ theorem totalData_val : totalData = 328721 := by rw [totalData_eq]; exact totalR
 /-- `[A-Z0-9]` -/
 def maj09 (c : Char) : Bool := c.isDigit || c.isUpper
 
-/-- ` ?[A-Z0-9]{4}`: un grup de 4 caractere, cu un spațiu opțional înainte; întoarce restul șirului. -/
-def grup4 : List Char → Option (List Char)
-  | ' ' :: a :: b :: c :: d :: r => if maj09 a && maj09 b && maj09 c && maj09 d then some r else none
+/-- patru caractere `[A-Z0-9]`; întoarce restul șirului -/
+def patru : List Char → Option (List Char)
   | a :: b :: c :: d :: r => if maj09 a && maj09 b && maj09 c && maj09 d then some r else none
   | _ => none
 
-/-- `(?: ?[A-Z0-9]{4}){0,n}`, lacom: numărul de grupe și restul. -/
+/-- `[ -]?[A-Z0-9]{4}`: un grup de 4 caractere, cu un separator (spațiu sau `-`) opțional înainte; întoarce restul. -/
+def grup4 : List Char → Option (List Char)
+  | s :: r => if esteSep s then patru r else patru (s :: r)
+  | [] => none
+
+/-- `(?:[ -]?[A-Z0-9]{4}){0,n}`, lacom: numărul de grupe și restul. -/
 def grupe4 : Nat → List Char → Nat × List Char
   | 0, l => (0, l)
   | n + 1, l =>
@@ -1050,17 +1054,25 @@ def grupe4 : Nat → List Char → Nat × List Char
     | some r => let p := grupe4 n r; (p.1 + 1, p.2)
     | none => (0, l)
 
-/-- `(?: ?[A-Z0-9]{1,3})?` urmat de sfârșitul șirului -/
+/-- `(?:[ -]?[A-Z0-9]{1,3})?` urmat de sfârșitul șirului -/
 def coada : List Char → Bool
   | [] => true
-  | ' ' :: r => decide (1 ≤ r.length ∧ r.length ≤ 3) && r.all maj09
-  | r => decide (r.length ≤ 3) && r.all maj09
+  | s :: r =>
+    if esteSep s then decide (1 ≤ r.length ∧ r.length ≤ 3) && r.all maj09
+    else decide ((s :: r).length ≤ 3) && (s :: r).all maj09
 
-/-- Forma, pe un șir deja trecut la majuscule: `[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?`. -/
+/-- Forma, pe un șir deja trecut la majuscule:
+`[A-Z]{2}[ -]?\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?` (separator opțional și după codul de țară). -/
 def ibanFormaMaj : List Char → Bool
-  | a :: b :: c :: d :: r =>
-    a.isUpper && b.isUpper && c.isDigit && d.isDigit
-      && (let p := grupe4 7 r; decide (2 ≤ p.1) && coada p.2)
+  | a :: b :: r =>
+    let r' := match r with
+      | s :: t => if esteSep s then t else r
+      | [] => r
+    match r' with
+    | c :: d :: r'' =>
+      a.isUpper && b.isUpper && c.isDigit && d.isDigit
+        && (let p := grupe4 7 r''; decide (2 ≤ p.1) && coada p.2)
+    | _ => false
   | _ => false
 
 /-- `DP_IBAN` (cu `re.IGNORECASE | re.ASCII`) potrivește ÎNTREGUL șir: potrivirea cu litere mici = potrivirea
@@ -1068,16 +1080,16 @@ def ibanFormaMaj : List Char → Bool
 nu e modelat. -/
 def ibanForma (l : List Char) : Bool := ibanFormaMaj (l.map Char.toUpper)
 
-/-- `str.split(" ")` -/
+/-- `re.split("[ -]", m[0])` -/
 def splitSp : List Char → List (List Char)
   | [] => [[]]
   | c :: r =>
-    if c == ' ' then [] :: splitSp r
+    if esteSep c then [] :: splitSp r
     else match splitSp r with
       | h :: t => (c :: h) :: t
       | [] => [[c]]
 
-/-- `date_personale`, ramura IBAN, pe un șir care e întreg potrivirea: `grupe = m[0].split(" ")`, apoi
+/-- `date_personale`, ramura IBAN, pe un șir care e întreg potrivirea: `grupe = re.split("[ -]", m[0])`, apoi
 `while grupe and not iban_valid("".join(grupe)): grupe.pop()`; găsit dacă a rămas ceva, adică dacă există un
 prefix nevid de grupe cu `iban_valid`. -/
 def ibanDetectL (l : List Char) : Bool :=

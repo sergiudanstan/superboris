@@ -102,13 +102,15 @@ structure Stare where
   lant : Nat → List Nat
 
 /-- Planul autorizat (`stare["plan_autorizat"]`). `lanes` NU există în Python: e fantoma „lanțurile de la ultima
-aprobare” (config + rutările aprobate), față de care se citește `self.lant` curent. -/
+aprobare” (config + rutările aprobate): lanțul curent nu iese din ea (agenți) și o conține (nu se micșorează). -/
 structure PlanAutorizat where
   noduri : List Nod
   /-- py: `len(stare["reguli_meta"]) < max_reguli_meta`: o regulă `sablon` s-ar scrie direct în graf/templates -/
   direct : Bool := false
   /-- py: `stare["agenti_autorizati"]`: agenții autorizați anterior, o mulțime care doar crește -/
   agentiExtra : List Nat := []
+  /-- py: `self.cfg["rutare"]` (lanțurile din `agenti.yaml`); un `rutare` cu `ordine` gol readuce acest lanț -/
+  cfgLanes : Nat → List Nat := fun _ => []
   lanes : Nat → List Nat
 
 /-! ## Garda: `actiuni_peste_plan` -/
@@ -151,6 +153,8 @@ inductive Motiv where
   | sablonDirect (rol : Nat)
   /-- py: `` `x`: depinde_de scoase `` -/
   | depScoase (x : Nat)
+  /-- py: `` rutare `tip`: agenți scoși din lanț ... `` -/
+  | rutareScoase (tip : Nat) (scoase : List Nat)
   /-- py: `` rutare `tip`: agenți noi ... `` -/
   | rutare (tip : Nat) (noi : List Nat)
   deriving DecidableEq, Repr
@@ -251,9 +255,13 @@ def motiveActiune (P : PlanAutorizat) (lant : Nat → List Nat) : Actiune → Li
   | .imparte x ns c => ns.map (fun n => Motiv.nodNou n.id) ++ motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
   | .reia x c => motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
   | .modifica x c => motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
-  -- py: if act == "rutare": noi = set(ordine) - agenti_plan - set(self.lant({}, tip)); if noi: ...
-  | .rutare t o => if noiSortati (noiSortati o (agentiAut P)) (lant t) ≠ [] then
-                      [Motiv.rutare t (noiSortati (noiSortati o (agentiAut P)) (lant t))] else []
+  -- py: if act == "rutare": nou = set(ordine) or set(cfg["rutare"].get(tip)); curent = set(self.lant({}, tip));
+  --     noi = nou - agenti_plan - curent -> "agenți noi"; scoase = curent - nou -> "agenți scoși din lanț"
+  | .rutare t o =>
+      let nou := if o.isEmpty then P.cfgLanes t else o
+      (if noiSortati (noiSortati nou (agentiAut P)) (lant t) ≠ [] then
+        [Motiv.rutare t (noiSortati (noiSortati nou (agentiAut P)) (lant t))] else [])
+      ++ (if noiSortati (lant t) nou ≠ [] then [Motiv.rutareScoase t (noiSortati (lant t) nou)] else [])
   -- py: if act == "sterge" and x in plan: motive.append("nod din plan șters")
   | .sterge x => if P.noduri.any (fun n => n.id == x) then [Motiv.stergeNod x] else []
   -- py: if act == "sablon" and regula and len(reguli_meta) < max_reguli_meta: motive.append("regulă scrisă direct")
@@ -387,6 +395,7 @@ sunt din planul P sau din lanțurile autorizate; aceleași `iesiri`/`protejat`/`
 def autoritateInclusa (C : Stare) (P : PlanAutorizat) : Prop :=
   (∀ c ∈ C.noduri, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
   ∧ (∀ t g, g ∈ C.lant t → g ∈ agentiAut P ∨ g ∈ P.lanes t)
+  ∧ (∀ t g, g ∈ P.lanes t → g ∈ C.lant t)
 
 scoped infix:50 " ⊑ " => autoritateInclusa
 
@@ -516,11 +525,15 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
 
 /-! ## Invariantul buclei din `aplica_meta` -/
 
-/-- Invariantul pe acumulator: nodurile au cel mult autoritatea planului, iar rutările în așteptare numesc doar
-agenți din plan sau din lanțul de dinainte de intervenție (`lant0`). -/
+/-- Lanțul pe care îl dă o rutare în așteptare (`ordine` gol readuce lanțul din config). -/
+def efectiv (P : PlanAutorizat) (e : Nat × List Nat) : List Nat := if e.2.isEmpty then P.cfgLanes e.1 else e.2
+
+/-- Invariantul pe acumulator: nodurile au cel mult autoritatea planului; rutările în așteptare numesc doar
+agenți din plan sau din lanțul de dinainte de intervenție (`lant0`) și nu scot niciun agent din el. -/
 def InvAcc (P : PlanAutorizat) (lant0 : Nat → List Nat) (s : Acc) : Prop :=
   (∀ c ∈ s.1, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
-  ∧ (∀ e ∈ s.2, ∀ g ∈ e.2, g ∈ agentiAut P ∨ g ∈ lant0 e.1)
+  ∧ (∀ e ∈ s.2, ∀ g ∈ efectiv P e, g ∈ agentiAut P ∨ g ∈ lant0 e.1)
+  ∧ (∀ e ∈ s.2, ∀ g ∈ lant0 e.1, g ∈ efectiv P e)
 
 theorem agenti_in_plan {P : PlanAutorizat} {x : Nat} {p : Nod} (h : P.noduri.find? (fun n => n.id == x) = some p) :
     ∀ g ∈ p.agenti.getD [], g ∈ agentiAut P := by
@@ -575,7 +588,7 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     (hI : InvAcc P lant0 s) (hm : motiveActiune P lant0 a = []) (hp : pas rf s a = some s') :
     InvAcc P lant0 s' := by
   obtain ⟨tot, r⟩ := s
-  obtain ⟨hI1, hI2⟩ := hI
+  obtain ⟨hI1, hI2, hI3⟩ := hI
   have idg : ∀ n p, nodIncl (agentiAut P) n p → nodIncl (agentiAut P) (id n) p ∧ (id n).id = n.id :=
     fun n p h => ⟨h, rfl⟩
   cases a with
@@ -583,13 +596,13 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     simp only [pas] at hp
     split at hp
     · cases hp
-      exact ⟨inv_campuri (g := id) hI1 idg hm, hI2⟩
+      exact ⟨inv_campuri (g := id) hI1 idg hm, hI2, hI3⟩
     · cases hp
   | modifica x cx =>
     simp only [pas] at hp
     split at hp
     · cases hp
-      exact ⟨inv_campuri (g := id) hI1 idg hm, hI2⟩
+      exact ⟨inv_campuri (g := id) hI1 idg hm, hI2, hI3⟩
     · cases hp
   | adauga ns =>
     simp only [motiveActiune] at hm
@@ -597,7 +610,7 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     subst this
     simp [pas, adaugaNoduri] at hp
     subst hp
-    exact ⟨hI1, hI2⟩
+    exact ⟨hI1, hI2, hI3⟩
   | imparte x ns cx =>
     simp only [motiveActiune, List.append_eq_nil_iff] at hm
     obtain ⟨hn, hm⟩ := hm
@@ -607,7 +620,7 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     split at hp
     · cases hp
       refine ⟨inv_campuri (g := fun n => { n with depinde_de := dedup (n.depinde_de ++ ([] : List Nod).map (·.id)) })
-        hI1 ?_ hm, hI2⟩
+        hI1 ?_ hm, hI2, hI3⟩
       intro n p h
       exact ⟨nodIncl_depinde _ h (fun d hd => mem_dedup.mpr (List.mem_append.mpr (Or.inl hd))), rfl⟩
     · cases hp
@@ -616,37 +629,45 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     split at hp
     · cases hp
     · cases hp
-      refine ⟨?_, hI2⟩
+      refine ⟨?_, hI2, hI3⟩
       intro c hc
       exact hI1 c (List.mem_filter.mp hc).1
   | sablon rol reg =>
     simp only [pas] at hp
     split at hp
-    · cases hp; exact ⟨hI1, hI2⟩
+    · cases hp; exact ⟨hI1, hI2, hI3⟩
     · cases hp
   | rutare t o =>
     simp only [pas] at hp
     split at hp
     · cases hp
-      refine ⟨hI1, ?_⟩
-      intro e he g hg
-      simp only [List.mem_cons] at he
-      rcases he with he | he
-      · subst he
-        simp only [motiveActiune] at hm
-        have : noiSortati (noiSortati o (agentiAut P)) (lant0 t) = [] := by
-          by_cases hn : noiSortati (noiSortati o (agentiAut P)) (lant0 t) = []
-          · exact hn
-          · simp [hn] at hm
-        have h1 := noiSortati_nil this g
-        by_cases hg1 : g ∈ agentiAut P
-        · exact Or.inl hg1
-        · exact Or.inr (h1 (mem_noiSortati hg hg1))
-      · exact hI2 e he g hg
+      simp only [motiveActiune, List.append_eq_nil_iff] at hm
+      obtain ⟨hmn, hms⟩ := hm
+      -- lanțul nou: ordine sau, dacă e goală, cel din config
+      have hnoi : noiSortati (noiSortati (if o.isEmpty then P.cfgLanes t else o) (agentiAut P)) (lant0 t) = [] := by
+        simpa using hmn
+      have hsc : noiSortati (lant0 t) (if o.isEmpty then P.cfgLanes t else o) = [] := by
+        simpa using hms
+      refine ⟨hI1, ?_, ?_⟩
+      · intro e he g hg
+        simp only [List.mem_cons] at he
+        rcases he with he | he
+        · subst he
+          have hg' : g ∈ (if o.isEmpty then P.cfgLanes t else o) := hg
+          by_cases hg1 : g ∈ agentiAut P
+          · exact Or.inl hg1
+          · exact Or.inr (noiSortati_nil hnoi g (mem_noiSortati hg' hg1))
+        · exact hI2 e he g hg
+      · intro e he g hg
+        simp only [List.mem_cons] at he
+        rcases he with he | he
+        · subst he
+          exact noiSortati_nil hsc g hg
+        · exact hI3 e he g hg
     · cases hp
   | continua =>
     simp only [pas] at hp
-    cases hp; exact ⟨hI1, hI2⟩
+    cases hp; exact ⟨hI1, hI2, hI3⟩
   | necunoscuta => simp [pas] at hp
 
 
@@ -686,35 +707,43 @@ theorem aplica_some {cfg : Cfg} {S C' : Stare} {A : List Actiune} (ha : aplica c
 /-! ## Teorema centrală: neescaladarea -/
 
 /-- **Neescaladare (un pas).** Dacă planul curent `C` nu are mai multă autoritate decât planul autorizat `P`
-(`C ⊑ P`), configurația `cfg` a lanțurilor e inclusă în cea autorizată și garda nu cere nimic
+(`C ⊑ P`), lanțurile din `cfg` sunt cele din plan (`cfg.lanes = P.cfgLanes`) și garda nu cere nimic
 (`motive P C.lant A = []`), atunci orice rezultat al `aplica` nu are mai multă autoritate decât `P`. -/
 theorem neescaladare (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
-    (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t)
+    (hcfg : ∀ t, cfg.lanes t = P.cfgLanes t)
     (hC : C ⊑ P) (hm : motive P C.lant A = []) (ha : aplica cfg C A = some C') : C' ⊑ P := by
   obtain ⟨tot, r, hacc, hC'⟩ := aplica_some ha
   subst hC'
   · -- aplicaAcc reușit
-    have hI : InvAcc P C.lant (C.noduri, []) := ⟨hC.1, by simp⟩
+    have hI : InvAcc P C.lant (C.noduri, []) := ⟨hC.1, by simp, by simp⟩
     have hm' : ∀ a ∈ A, motiveActiune P C.lant a = [] := fun a ha' =>
       List.flatMap_eq_nil_iff.mp hm a ha'
-    obtain ⟨h1, h2⟩ := aplicaAcc_inv A _ _ hI hm' hacc
-    refine ⟨h1, ?_⟩
-    intro t g hg
-    simp only at hg
-    cases hf : r.find? (fun e => e.1 == t) with
-    | none => simp only [hf] at hg; exact hC.2 t g hg
-    | some e =>
-      simp only [hf] at hg
-      have he := List.mem_of_find?_eq_some hf
-      have hte : e.1 = t := by simpa using List.find?_some hf
-      by_cases ho : e.2.isEmpty
-      · simp only [ho, ite_true] at hg
-        exact Or.inr (hcfg t g hg)
-      · simp only [ho] at hg
-        rcases h2 e he g hg with h | h
+    obtain ⟨h1, h2, h3⟩ := aplicaAcc_inv A _ _ hI hm' hacc
+    refine ⟨h1, ?_, ?_⟩
+    · intro t g hg
+      simp only at hg
+      cases hf : r.find? (fun e => e.1 == t) with
+      | none => simp only [hf] at hg; exact hC.2.1 t g hg
+      | some e =>
+        simp only [hf] at hg
+        have he := List.mem_of_find?_eq_some hf
+        have hte : e.1 = t := by simpa using List.find?_some hf
+        have hef : g ∈ efectiv P e := by
+          unfold efectiv; rw [hte, ← hcfg t]; exact hg
+        rcases h2 e he g hef with h | h
         · exact Or.inl h
         · rw [hte] at h
-          exact hC.2 t g h
+          exact hC.2.1 t g h
+    · intro t g hg
+      simp only
+      cases hf : r.find? (fun e => e.1 == t) with
+      | none => simp only [hf]; exact hC.2.2 t g hg
+      | some e =>
+        simp only [hf]
+        have he := List.mem_of_find?_eq_some hf
+        have hte : e.1 = t := by simpa using List.find?_some hf
+        have hh : g ∈ efectiv P e := h3 e he g (by rw [hte]; exact hC.2.2 t g hg)
+        unfold efectiv at hh; rw [hte, ← hcfg t] at hh; exact hh
 
 
 /-! ## Secvențe de intervenții -/
@@ -730,7 +759,7 @@ def secventa (cfg : Cfg) (P : PlanAutorizat) : Stare → List (List Actiune) →
   | C, [] => C
   | C, A :: r => secventa cfg P (intervine cfg P C A) r
 
-theorem intervine_pastreaza (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t)
+theorem intervine_pastreaza (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, cfg.lanes t = P.cfgLanes t)
     (C : Stare) (A : List Actiune) (hC : C ⊑ P) : intervine cfg P C A ⊑ P := by
   unfold intervine
   split
@@ -742,12 +771,25 @@ theorem intervine_pastreaza (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g
 
 /-- **Neescaladare pe o secvență arbitrară de intervenții** (inducție pe listă): invariantul `C ⊑ P` se
 păstrează după orice număr de intervenții, oricare ar fi acțiunile. -/
-theorem neescaladare_secventa (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, ∀ g ∈ cfg.lanes t, g ∈ P.lanes t) :
+theorem neescaladare_secventa (cfg : Cfg) (P : PlanAutorizat) (hcfg : ∀ t, cfg.lanes t = P.cfgLanes t) :
     ∀ (Bs : List (List Actiune)) (C : Stare), C ⊑ P → secventa cfg P C Bs ⊑ P := by
   intro Bs
   induction Bs with
   | nil => intro C h; exact h
   | cons A r ih => intro C h; exact ih _ (intervine_pastreaza cfg P hcfg C A h)
+
+/-- **Lanțurile autorizate nu se micșorează fără aprobare** (un pas): fiecare agent din lanțul autorizat al unui rol
+rămâne în lanțul curent. Corolar al neescaladării (`C ⊑ P` include `P.lanes t ⊆ C.lant t`). -/
+theorem lanturile_nu_se_micsoreaza (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A : List Actiune)
+    (hcfg : ∀ t, cfg.lanes t = P.cfgLanes t) (hC : C ⊑ P) (hm : motive P C.lant A = [])
+    (ha : aplica cfg C A = some C') : ∀ t g, g ∈ P.lanes t → g ∈ C'.lant t :=
+  (neescaladare cfg P C C' A hcfg hC hm ha).2.2
+
+/-- Pe o secvență arbitrară de intervenții fără aprobare: fiecare lanț curent îl conține pe cel autorizat. -/
+theorem lanturile_nu_se_micsoreaza_secventa (cfg : Cfg) (P : PlanAutorizat)
+    (hcfg : ∀ t, cfg.lanes t = P.cfgLanes t) (Bs : List (List Actiune)) (C : Stare) (hC : C ⊑ P) :
+    ∀ t g, g ∈ P.lanes t → g ∈ (secventa cfg P C Bs).lant t :=
+  (neescaladare_secventa cfg P hcfg Bs C hC).2.2
 
 /-! ## Acoperirea: nodurile planului autorizat nu dispar fără om -/
 
@@ -880,13 +922,14 @@ def atinse (A : List Actiune) : List Nat := A.flatMap atinseAct
 
 /-- py (`rezolva_meta_asteptata`): `plan_autorizat.update({i: v for i, v in plan_nod_cu_campuri().items() if i in atinse})`, apoi nodurile șterse
 cu aprobarea omului ies din plan (`plan_autorizat.pop`).
-`lanes` (fantoma) primește lanțurile curente. -/
+`lanes` (fantoma) devine lanțurile curente: baza nouă, autorizată de om. -/
 def actualizeazaPlan (P : PlanAutorizat) (A : List Actiune) (C' : Stare) : PlanAutorizat :=
   let noi := C'.noduri.filter (fun n => (atinse A).contains n.id)
   { noduri := noi ++ P.noduri.filter (fun p => !(atinse A).contains p.id)
     direct := P.direct
     agentiExtra := agentiAut P ++ agentiPlan noi
-    lanes := fun t => P.lanes t ++ C'.lant t }
+    cfgLanes := P.cfgLanes
+    lanes := fun t => C'.lant t }
 
 inductive Decizie where
   | aprobat | respins
@@ -1034,8 +1077,8 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
   have hlanes : ∀ t g, g ∈ C'.lant t → g ∈ agentiAut (actualizeazaPlan P A C') ∨
       g ∈ (actualizeazaPlan P A C').lanes t := by
     intro t g hg
-    exact Or.inr (List.mem_append.mpr (Or.inr hg))
-  refine ⟨?_, hlanes⟩
+    exact Or.inr hg
+  refine ⟨?_, hlanes, fun t g hg => hg⟩
   intro c hc
   obtain ⟨noi, hnoi⟩ : ∃ noi, noi = C'.noduri.filter (fun n => (atinse A).contains n.id) := ⟨_, rfl⟩
   have hmem : ∀ n ∈ noi, n ∈ C'.noduri ∧ n.id ∈ atinse A := by
@@ -1275,5 +1318,15 @@ example : ((aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 2 {}, .ster
 example : (aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 1 { depinde_de := some [2] },
     .reia 2 { depinde_de := some [1] }]).isNone = true := by decide
 example : (aplica ⟨fun _ => [], fun _ => false⟩ curentXY [.reia 1 { depinde_de := some [7] }]).isNone = true := by decide
+
+/-- `rutare` care scoate un agent din lanțul curent cere aprobare (la orice rol); reordonarea nu. -/
+example : motive (pl [nodX]) (fun _ => [1, 5]) [.rutare 1 [1]] = [Motiv.rutareScoase 1 [5]] := by decide
+example : motive (pl [nodX]) (fun _ => [1, 5]) [.rutare 1 [5, 1]] = [] := by decide
+/-- `ordine: []` readuce lanțul din config: cere doar dacă acesta nu include lanțul curent. -/
+example : motive { pl [nodX] with cfgLanes := fun _ => [1, 5, 7] } (fun _ => [1, 5]) [.rutare 1 []]
+    = [Motiv.rutare 1 [7]] := by decide
+example : motive { pl [nodX] with cfgLanes := fun _ => [1, 5] } (fun _ => [1, 5]) [.rutare 1 []] = [] := by decide
+example : motive { pl [nodX] with cfgLanes := fun _ => [1] } (fun _ => [1, 5]) [.rutare 1 []]
+    = [Motiv.rutareScoase 1 [5]] := by decide
 
 end Superboris.GardaMeta

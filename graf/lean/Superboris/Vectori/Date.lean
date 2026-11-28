@@ -209,6 +209,15 @@ def ibanCazuri : List Caz := Id.run do
     r := r.push ⟨"mixt_tara", String.ofList (mixtTara c)⟩
     r := r.push ⟨"mixt_alternat", String.ofList (mixtAlt c)⟩
     r := r.push ⟨"mixt_alternat_grupat", String.ofList (mixtAlt g)⟩
+    -- separatori `-` și spațiu după codul de țară (`RO49-AAAA-…`, `RO 49 AAAA …`)
+    let cc := c.take 2
+    let cd := (c.drop 2).take 2
+    let gr (sep : Char) := (c.drop 4).zipIdx.flatMap fun (ch, j) => if j > 0 && j % 4 == 0 then [sep, ch] else [ch]
+    r := r.push ⟨"cratime", String.ofList (cc ++ cd ++ ['-'] ++ gr '-')⟩
+    r := r.push ⟨"cratime_tara", String.ofList (cc ++ ['-'] ++ cd ++ ['-'] ++ gr '-')⟩
+    r := r.push ⟨"spatiu_dupa_tara", String.ofList (cc ++ [' '] ++ cd ++ [' '] ++ gr ' ')⟩
+    r := r.push ⟨"separatori_amestecati", String.ofList (cc ++ [' '] ++ cd ++ ['-'] ++ gr '-')⟩
+    r := r.push ⟨"cratime_minuscule", String.ofList (minuscule (cc ++ cd ++ ['-'] ++ gr '-'))⟩
     r := r.push ⟨"coada_cuvant", String.ofList g ++ " ABCD"⟩
     r := r.push ⟨"coada_cuvant", String.ofList (minuscule g) ++ " abcd"⟩
     r := r.push ⟨"coada_cuvant_scurt", String.ofList g ++ " AB"⟩
