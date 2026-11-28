@@ -308,6 +308,8 @@ Markerii sunt slabi, nu puternici: un semnal de ritm intră în coadă și se pr
 | Scoase cu motiv: criticul alt model decât builderul, nota Windows / Git Bash, oprirea la `aprobare` doar după revizie | le impune runner-ul (`familii_critic`, `pe_windows()`) sau șablonul din `graf/SKILL.md` | funcțiile și șablonul citate în CHANGELOG |
 | ~2300 → ~1500 de tokeni | regulile diluate se citesc mai prost | `graf.py reguli` iese cu 0 |
 
+**v0.2.44 (28.11.2026): schema rulării din README, adusă la zi.** Diagrama din „Cum decurge o rulare” era de la v0.2.39 și nu arăta pașii adăugați de atunci sau descriși doar în text: analiza sărită la sarcini mici, regulile planner-ului, verificările probate și `valideaza`, rularea `auto` fără oprire, predarea la cotă epuizată, Meta-Agentul între noduri (după un nod aprobat sau eșuat, inclusiv prin garda de eroare repetată), reluarea după respingerea criticului de sistem, agentul auditor și nota. Fiecare pas e luat din cod (`Rulare.ruleaza`, `audit.final`, garda `eroare_repetata`), nu din text. Randarea a fost verificată pe GitHub, pe ramură: prima variantă avea etichete rupte pe multe rânduri și o buclă de predare fără sursă vizibilă, iar eticheta scurtă din caseta builderului le-a înlocuit.
+
 ## 5. Ce a rămas
 
 - **Învățarea n-a închis încă bucla pe date reale**: registrul pornește la instalare; primele încălcări, escaladări și măsurători vin din sesiunile următoare. Detectarea unei încălcări repetate depinde de retro (Claude o recunoaște, cu candidatele date de hook), nu e automată.
