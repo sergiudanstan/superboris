@@ -87,7 +87,8 @@ def test_compara_timp_median_cu_peste_50_la_suta_mai_mare_e_regresie(bench):
     vechi = [rand("0.2.27", "calc_py", minute=x) for x in (2.0, 4.0, 3.0)]
     scrie_istoric(bench.ISTORIC, vechi + [rand("0.2.28", "calc_py", minute=x) for x in (4.4, 5.0, 1.0)])
     assert bench.main(["compara"]) == 0  # mediana 4.4 față de 3.0: +47%, încă nu
-    scrie_istoric(bench.ISTORIC, vechi + [rand("0.2.28", "calc_py", minute=x) for x in (4.6, 5.0, 1.0)])
+    # cu n >= 3 mediana singură nu ajunge: cuartilele trebuie să fie și separate (test_bench_repeta.py)
+    scrie_istoric(bench.ISTORIC, vechi + [rand("0.2.28", "calc_py", minute=x) for x in (4.6, 4.8, 5.0)])
     assert bench.main(["compara"]) == 1
 
 
