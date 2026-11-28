@@ -61,10 +61,10 @@ flowchart TB
         KB -.->|"respins: model mai puternic"| BB
     end
 
-    NA & NB --> MN["Meta-Agent<br/>după nod aprobat sau eșuat"]
+    NA & NB --> MN["Meta-Agent, dacă e pornit<br/>după nod aprobat sau eșuat"]
     MN --> NC["nod C: depinde de A și B"]
     NC --> CS["Critic de sistem"]
-    CS -.->|"respins: reluare"| MN
+    CS -.->|"respins: Meta poate relua"| MN
     CS --> AU["Audit + auditor<br/>+ responsabilitate"] --> R(["Rezultat + retro.md<br/>exit 0 doar cu audit complet"])
     R -.-> SG["nota și semnătura ta<br/>graf.py nota / semneaza"]
 ```
