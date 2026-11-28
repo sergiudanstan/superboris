@@ -49,7 +49,7 @@ flowchart TB
     SI --> PL["Claude scrie planul<br/>graf.yaml + reguli"]
     PL --> PV["Verificări probate<br/>+ graf.py valideaza"]
     PV --> C1["Critic plan 1"] & C2["Critic plan 2"]
-    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?<br/>(nu la auto)"}
+    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?<br/>(dacă aprobarea e activă)"}
     AP --> NA & NB
 
     subgraph NA["nod A"]
@@ -399,7 +399,7 @@ graf/tests/              rulări întregi pe herdr fals
 superboris/              SKILL.md, hook-ul, modul de culori
 invatare/                invatare.py (registru, potrivire, CLI), SKILL.md, hook-urile
 tests/                   hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea
-docs/                    ANALIZA.md (de ce s-a schimbat fiecare versiune), REFERINTE.md, jurnale
+docs/                    ANALIZA.md (de ce s-a schimbat fiecare versiune), REFERINTE.md, specificația învățării și arhiva jurnalelor în docs/arhiva/
 lean/                    demonstrațiile Lean: modelul, teoremele, generatorul tabelelor (lean/README.md)
 ```
 

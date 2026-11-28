@@ -6,12 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.2.44] - 2026-11-28
-
-0.2.43 is reserved for PR #55.
+## [0.2.47] - 2026-11-28
 
 ### Changed
 - README, „Cum decurge o rulare”: the flow diagram brought up to `main` (v0.2.42). It now shows the analysis skipped for small tasks, the planner rules, the probed verifications and `graf.py valideaza`, no approval stop with `superboris auto`, the handover when a builder runs out of quota, the Meta-Agent between nodes (after an approved or failed node, including the repeated-error guard), the system critic's rejection going back to the Meta-Agent, the auditor agent, and your rating next to the signature. Shorter labels so GitHub does not wrap them.
+
+## [0.2.46] - 2026-11-28
+
+### Changed
+- Index journal events by node during audit generation to avoid repeated full-journal scans.
 
 ## [0.2.42] - 2026-11-28
 
@@ -576,7 +579,7 @@ Documentation and repository hygiene only; apart from the version bump, no chang
 the hook or the skills.
 
 ### Changed
-- `docs/JURNAL_paralelism.md` and `docs/JURNAL_ramase.md` are marked as archives and their delivery
+- `docs/arhiva/JURNAL_paralelism.md` and `docs/arhiva/JURNAL_ramase.md` are marked as archives and their delivery
   steps are ticked; the README lists the `docs/JURNAL_*.md` journals under "Structură".
 - CONTRIBUTING says that `main` protection is kept by the process (not available on GitHub Free)
   and how a release is made by hand while Actions cannot start; GitHub releases were added for

@@ -193,32 +193,40 @@ def construieste(R):
         lant_ok, lant_mesaj = _g(R).verifica_lant(jurnal, R.stare.get("jurnal"))
         if not lant_ok:
             probleme.append(f"jurnalul evenimentelor: {lant_mesaj}")
+    pe_nod, aprobari = {}, {}
+    for k, e in enumerate(ev):
+        nid = e["nod"]
+        istoric = pe_nod.setdefault(nid, [])
+        if e["ev"] == "aprobat":
+            aprobari[nid] = (k, len(istoric))
+        istoric.append(e)
     noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
         if nid.startswith("_") or s.get("status") != "aprobat":
             continue
-        idx = [k for k, e in enumerate(ev) if e["nod"] == nid and e["ev"] == "aprobat"]
+        istoric = pe_nod.get(nid, [])
+        aprobare = aprobari.get(nid)
+        k, pozitie = aprobare or (len(ev), len(istoric))
         d = {"status": "aprobat", "builder": s.get("agent_final")}
         lipsa = []
-        if not idx:
+        if aprobare is None:
             lipsa.append("aprobare")
-        k = idx[-1] if idx else len(ev)
-        inainte = ev[:k]
-        if not any(e["ev"] == "start" and e["nod"] == nid for e in inainte):
+        inainte = istoric[:pozitie]
+        if not any(e["ev"] == "start" for e in inainte):
             lipsa.append("start")
-        porti = [e for e in inainte if e["nod"] == nid and e["ev"] == "poarta"]
+        porti = [e for e in inainte if e["ev"] == "poarta"]
         d["poarta"] = porti[-1].get("comanda") if porti else None
         if not porti or not porti[-1].get("ok"):
             lipsa.append("poartă trecută")
-        crit = [e for e in inainte if e["nod"] == nid and e["ev"] in ("critic_aprobat", "critic_0")]
+        crit = [e for e in inainte if e["ev"] in ("critic_aprobat", "critic_0")]
         d["critic"] = ("critic: 0" if crit and crit[-1]["ev"] == "critic_0" else crit[-1].get("critic")) if crit else None
         if not crit:
             lipsa.append("critic aprobat sau `critic: 0` declarat")
-        elif idx and crit[-1]["ev"] == "critic_aprobat" and "iter" in ev[k] and crit[-1].get("iter") != ev[k]["iter"]:
+        elif aprobare and crit[-1]["ev"] == "critic_aprobat" and "iter" in ev[k] and crit[-1].get("iter") != ev[k]["iter"]:
             lipsa.append("critic aprobat la iterația aprobată")
-        if idx and "iesiri" not in ev[k]:
+        if aprobare and "iesiri" not in ev[k]:
             lipsa.append("hash-ul ieșirilor la aprobare")
-        if idx:
+        if aprobare:
             d["aprobat"] = ev[k]["t"]
             iesiri, vechi = ev[k].get("iesiri"), "iesiri" not in ev[k] and k < granita
             if vechi:  # aprobat de o versiune fără hash-uri: se iau cele de acum, marcate „vechi”
@@ -229,11 +237,11 @@ def construieste(R):
         # un strat de verificare care nu a judecat nimic la iterația aprobată nu e o problemă, dar omul care semnează
         # trebuie să-l vadă
         for strat in ("formal_", "mutanti_"):  # ultimul rezultat al stratului înaintea aprobării
-            e = next((e for e in reversed(inainte) if e["nod"] == nid and e["ev"].startswith(strat)
+            e = next((e for e in reversed(inainte) if e["ev"].startswith(strat)
                       and e["ev"] not in ("formal_scris", "formal_inghetat", "formal_dezghetat")), None)
-            if idx and e and e["ev"] in ("formal_fara_proprietati", "formal_fara_agent", "mutanti_sariti"):
+            if aprobare and e and e["ev"] in ("formal_fara_proprietati", "formal_fara_agent", "mutanti_sariti"):
                 avertismente.append(f"`{nid}`: {e['ev'].replace('_', ' ')}" + (f" ({e['motiv']})" if e.get("motiv") else ""))
-        if lipsa and idx and k < granita:
+        if lipsa and aprobare and k < granita:
             avertismente.append(f"`{nid}`: aprobat dinainte de audit (lipsește {', '.join(lipsa)})")
             lipsa = []
         if lipsa:
