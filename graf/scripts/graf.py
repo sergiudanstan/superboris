@@ -1167,6 +1167,8 @@ class Rulare:
         # 27.11.2026): implicit 0, deci toate așteaptă în _graf/reguli_propuse.md până la `graf.py reguli_propuse`
         self.max_reguli_meta = r.get("max_reguli_meta", 0)
         self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
+        # doar alocarea bugetului și aplicarea deciziei: turele agenților Meta rulează în paralel (cerut de utilizator,
+        # 28.11.2026: „să fie în paralel, nu în serie”; patru verificări de rutină de 10–27 min stăteau la coadă)
         self.meta_lock = threading.Lock()
         self.max_taburi = r.get("max_taburi", 6)
         self.sem = threading.Semaphore(self.max_taburi)
@@ -3180,7 +3182,9 @@ class Rulare:
     def meta(self, declansator, nid, detalii):
         """Meta-Agentul (Opus 5.5 high) citește starea și decide dinamic: continuă, adaptează graful
         (reia / modifica / adauga / imparte / sterge noduri) sau îmbunătățește agenții (reguli în șabloane,
-        rutare). Întoarce True dacă a aplicat schimbări."""
+        rutare). Întoarce True dacă a aplicat schimbări.
+        Lacătul ține doar alocarea bugetului și aplicarea deciziei: turele agenților Meta rulează în paralel, deci
+        nodurile din aval ale unui nod aprobat așteaptă doar verificarea lui, nu și pe ale altor noduri."""
         with self.meta_lock:
             k = self.stare.get("n_meta", 0) + 1
             # verificările de rutină (după un nod aprobat) lasă `rezerva_meta` intervenții pentru eșecuri
@@ -3190,30 +3194,37 @@ class Rulare:
                 self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta, declansator=declansator)
                 return False
             self.stare["n_meta"] = k
-            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
-                                 self.gd / "briefs" / f"_meta.{k}.md")
-            rasp.unlink(missing_ok=True)
-            st = self.stare["noduri"]
-            stare = "\n".join(f"| {i} | {st[i]['status']} | {st[i]['iter']} | {' → '.join(st[i]['agenti'][-4:])} |"
-                              for i in self.noduri)
-            ev = (self.gd / "log" / "evenimente.jsonl")
-            ev = "\n".join(re.sub(r', "prev": "[0-9a-f]{64}"', "", l)  # hash-urile lanțului nu-i spun nimic Meta-Agentului
-                           for l in randuri_jurnal(ev)[-40:]) if ev.exists() else ""
-            noduri = self.plan_yaml()
-            agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
-                               for t in ROLURI if t != "meta")
-            scrie_pentru_agenti(brief, self.sablon(
-                "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
-                DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
-                DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
-                AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
-                ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
-            self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
-            s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
-            if not s:
-                self.stare["n_meta"] = k - 1  # niciun agent n-a răspuns: intervenția nu se scade din buget
-                return False
-            self.elibereaza(s[2])
+            # numele fișierelor vin dintr-un contor care doar crește: două intervenții paralele nu-și calcă fișierele,
+            # nici când una fără agent își dă înapoi unitatea de buget
+            idm = self.stare["id_meta"] = max(self.stare.get("id_meta", 0), k - 1) + 1
+            k = idm
+        rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
+                             self.gd / "briefs" / f"_meta.{k}.md")
+        rasp.unlink(missing_ok=True)
+        st = self.stare["noduri"]
+        stare = "\n".join(f"| {i} | {st[i]['status']} | {st[i]['iter']} | {' → '.join(st[i]['agenti'][-4:])} |"
+                          for i in self.noduri)
+        ev = (self.gd / "log" / "evenimente.jsonl")
+        ev = "\n".join(re.sub(r', "prev": "[0-9a-f]{64}"', "", l)  # hash-urile lanțului nu-i spun nimic Meta-Agentului
+                       for l in randuri_jurnal(ev)[-40:]) if ev.exists() else ""
+        noduri = self.plan_yaml()
+        agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
+                           for t in ROLURI if t != "meta")
+        scrie_pentru_agenti(brief, self.sablon(
+            "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
+            DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
+            DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
+            AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
+            ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
+        self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
+        s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
+        if not s:
+            with self.meta_lock:  # niciun agent n-a răspuns: intervenția nu se scade din buget
+                self.stare["n_meta"] = self.stare.get("n_meta", 1) - 1
+            return False
+        self.elibereaza(s[2])
+        with self.meta_lock:
+            noduri = self.plan_yaml()  # planul din clipa aplicării: altă intervenție paralelă l-a putut schimba
             try:
                 d = yaml.safe_load(citeste_text(rasp)) or {}
                 schimbat = self.aplica_meta(d.get("actiuni") or [], nid)
