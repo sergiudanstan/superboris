@@ -116,6 +116,8 @@ def motiv_lean(m, nume):
         return f"sterge:{r[1]}"
     if (r := re.fullmatch(r"sablon `(\w+)`: regulă scrisă direct în graf/templates", m)):
         return f"sablon:{['builder', 'critic', 'planner', 'analist'].index(r[1]) if r[1] != 'inexistent' else 4}"
+    if (r := re.fullmatch(r"rutare `(\w+)`: agenți scoși din lanț (.*)", m)):
+        return f"rutarescos:{ROLURI.index(r[1]) if r[1] in ROLURI else len(ROLURI)}:" + ",".join(str(nume.index(g)) for g in r[2].split(", "))
     if (r := re.fullmatch(r"rutare `(\w+)`: agenți noi (.*)", m)):
         return f"rutare:{ROLURI.index(r[1]) if r[1] in ROLURI else len(ROLURI)}:" + ",".join(str(nume.index(g)) for g in r[2].split(", "))
     raise AssertionError(f"motiv necunoscut: {m!r}")
@@ -442,3 +444,28 @@ def test_regula_sablon_cu_date_personale(m, permis):
     else:
         with pytest.raises(ValueError, match="date personale"):
             R.aplica_meta([act], None)
+
+
+# ---- `rutare` care scoate agenți din lanț -----------------------------------------------------------------------
+
+
+def test_rutare_care_scoate_agenti_din_lant_cere_aprobare(m):
+    """Ocolirea: `rutare critic` cu un singur agent din plan (al builderului) lăsa criticii pe același model cu
+    builderul, fără aprobare. Scoaterea unui agent din lanțul curent cere; reordonarea, adăugarea unui agent
+    autorizat și revenirea la config (când config include lanțul curent) rămân libere."""
+    R = _rulare_cu_plan(m, [dict(NA, agenti=["slab"])])
+    cfg = R.cfg["rutare"]["critic"]                    # lanțul curent = cel din config: slab, mediu, tare, jude
+    assert "slab" in cfg and len(cfg) >= 3
+    cere = R.actiuni_peste_plan
+    scoasi = ", ".join(sorted(set(cfg) - {"slab"}))
+    assert cere([{"actiune": "rutare", "tip": "critic", "ordine": ["slab"]}]) \
+        == [f"rutare `critic`: agenți scoși din lanț {scoasi}"]
+    assert cere([{"actiune": "rutare", "tip": "critic", "ordine": list(reversed(cfg))}]) == []        # reordonare
+    assert cere([{"actiune": "rutare", "tip": "critic", "ordine": cfg + ["slab"]}]) == []             # nimic scos
+    assert cere([{"actiune": "rutare", "tip": "critic", "ordine": []}]) == []                         # = config
+    R.sa["_rutare_meta"] = {"critic": ["slab"]}        # lanț deja micșorat (cu aprobare): revenirea la config adaugă
+    assert cere([{"actiune": "rutare", "tip": "critic", "ordine": []}])                               # agenți neautorizați
+    for rol in ("mecanic", "meta"):                    # la toate rolurile, nu doar la cele de revizie
+        lant = R.cfg["rutare"][rol]
+        assert cere([{"actiune": "rutare", "tip": rol, "ordine": lant[:1]}]) == (
+            [f"rutare `{rol}`: agenți scoși din lanț {', '.join(sorted(lant[1:]))}"] if len(lant) > 1 else [])

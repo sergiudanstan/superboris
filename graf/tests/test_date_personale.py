@@ -337,3 +337,102 @@ def test_email_cu_domeniu_idn_prins(email):
 @pytest.mark.parametrize("text", ["x@é.2", "foo@2.0.beta", "user@host:cale", "git@exämple.ro", "pachet@1.2.3"])
 def test_email_idn_nu_aduce_fals_pozitive(text):
     assert "email" not in tipuri(text), text
+
+
+# ---------- revizia finală: timp liniar, secrete, IBAN cu cratime ----------
+def _rep(unit, n):
+    return (unit * (n // len(unit) + 1))[:n]
+
+
+def _adversariale(n):
+    return {
+        "token": "a" * n, "cifre": "1" * n, "email_a@": _rep("a@", n), "email_puncte": _rep("a.", n) + "@x",
+        "email_lung": "a" * (n // 2) + "@" + "b" * (n // 2 - 4) + ".ro", "email_etichete": "a@" + _rep("b.", n),
+        "email_domeniu": "a@" + "b" * n, "tel_0722": _rep("0722 ", n), "tel_cratime": _rep("0722-", n),
+        "tel_spatii": "0722" + " " * n, "cratime_1": _rep("1-", n), "spatiu_1": _rep("1 ", n),
+        "base64": __import__("base64").b64encode(bytes(range(256)) * (n // 256 + 1)).decode()[:n],
+        "date": _rep("12.12.12 ", n), "date_prefix": _rep("0722.12.12 ", n), "date_slash": _rep("1/1/1/", n),
+        "iban": _rep("RO49 AAAA ", n), "iban_cratime": _rep("RO-49-AAAA-", n), "litere_cifre": _rep("AB12", n),
+        "cnp_grupat": _rep("1 800101 ", n), "paranteze": _rep("(0", n), "prefixe": _rep("+40 ", n),
+        "unicode": _rep("ă ٣", n), "puncte": "." * n, "cratime": "-" * n,
+        "secret_sk": _rep("sk-", n), "secret_begin": _rep("-----BEGIN ", n), "secret_parola": _rep("password ", n),
+        "secret_ghp": _rep("ghp_", n)}
+
+
+@pytest.mark.parametrize("nume", list(_adversariale(1000)))
+def test_detectorul_e_liniar_pe_intrari_adversariale(nume):
+    """Garda rulează pe sarcină, context și fiecare brief (sub `self.lock` la `adauga_graf_nou`): un text de câteva zeci
+    de KB nu are voie să o blocheze. Înainte, email-ul și `_fara_date` erau pătratice (40 KB = 30 s)."""
+    import time
+    text = _adversariale(100_000)[nume]
+    t0 = time.perf_counter()
+    graf.refuz_date_personale(text, "t")
+    assert time.perf_counter() - t0 < 1.0, nume
+
+
+def test_adresele_nu_se_ascund_in_spatele_unui_prefix_lung():
+    assert tipuri("a" * 500 + "ion@exemplu.ro") == ["email"]
+    assert tipuri("x" * 100_000 + " ion@exemplu.ro " + "y" * 100_000) == ["email"]
+
+
+@pytest.mark.parametrize("forma", [
+    "{cc}{cd}-{g}", "{cc}-{cd}-{g}", "{cc} {cd} {g}", "{cc} {cd}-{g}"])
+def test_iban_cu_cratime_sau_spatiu_dupa_cod_prins(forma):
+    grupe = {"-": "-".join(IBAN[4 + i:8 + i] for i in range(0, len(IBAN) - 4, 4)),
+             " ": " ".join(IBAN[4 + i:8 + i] for i in range(0, len(IBAN) - 4, 4))}
+    sep = "-" if forma.endswith("-{g}") else " "
+    text = forma.format(cc=IBAN[:2], cd=IBAN[2:4], g=grupe[sep])
+    for t in (text, text.lower()):
+        assert tipuri(f"cont {t} azi") == ["IBAN"], t
+
+
+def test_iban_cu_cratime_si_control_gresit_nu_e_prins():
+    gresit = IBAN_GRESIT
+    assert tipuri("cont " + "-".join(gresit[i:i + 4] for i in range(0, len(gresit), 4))) == []
+    assert tipuri(f"cont {gresit[:2]} {gresit[2:4]} {gresit[4:8]} {gresit[8:12]} {gresit[12:16]} {gresit[16:20]}") == []
+
+
+SK = "sk-" + "ant-api03-" + "Ab1Cd2Ef3G" * 3   # compus aici, ca fișierul să nu arate a secret
+
+
+@pytest.mark.parametrize("permite", [False, True])
+@pytest.mark.parametrize("camp", ["sarcina", "context"])
+@pytest.mark.parametrize("cmd", ["run", "resume"])
+def test_run_si_resume_refuza_secrete_in_sarcina_si_context_chiar_cu_permite(m, cmd, camp, permite):
+    m.scrie([A], **{"sarcina": "Fă a.txt.", "context": "Fără nimic.", camp: f"cheia mea {SK}",
+                    "permite_date_personale": permite})
+    cod = m.cli(cmd, m.gfile)
+    assert cod not in (0, 2, 3, None) and "cheie" in cod and SK not in cod and "nu acoperă secretele" in cod
+    assert not m.fals.prompturi
+
+
+@pytest.mark.parametrize("permite", [False, True])
+def test_run_refuza_secret_din_brief_chiar_cu_permite(m, permite):
+    b = dict(A, id="b", iesiri=["b.txt"], verificare="test -f b.txt", brief=f"Folosește {SK} la apel.")
+    m.scrie([A, b], sarcina="Fă a.txt.", permite_date_personale=permite)
+    cod = m.cli("run", m.gfile)
+    assert cod not in (0, 2, 3, None) and "`b`" in cod and SK not in cod
+    assert not m.fals.prompturi
+
+
+@pytest.mark.parametrize("flag", [[], ["--permite-date-personale"]])
+def test_auto_refuza_secret_inainte_sa_scrie_graful(m, tmp_path, flag):
+    cod = m.cli("auto", f"Apelează API-ul cu {SK}", tmp_path / "proiect", "--fara-aprobare", *flag)
+    assert cod not in (0, None) and "cheie" in cod and SK not in cod
+    assert not (tmp_path / "proiect" / "_graf" / "graf.yaml").exists()
+
+
+@pytest.mark.parametrize("permite", [False, True])
+def test_brief_adus_de_meta_cu_secret_e_refuzat_chiar_cu_permite(m, permite):
+    m.scrie([A], permite_date_personale=permite)
+    R = graf.Rulare(m.gfile, descopera=False)
+    with pytest.raises(ValueError, match="cheie, parolă sau token"):
+        R.verifica_campuri_meta("adauga", {"brief": f"cheia {SK}"}, "x")
+    assert R.verifica_campuri_meta("adauga", {"brief": "nimic secret"}, "x") is None
+
+
+def test_mesajul_de_refuz_spune_cum_se_ocolesc_datele_personale_dar_nu_secretele():
+    msg = graf.refuz_date_personale("sună la 0722 123 456", "run")
+    assert "telefon" in msg and "permite_date_personale: true" in msg and "--permite-date-personale" in msg
+    assert graf.refuz_date_personale("sună la 0722 123 456", "run", permite=True) is None
+    assert graf.refuz_date_personale(f"cheie {SK}", "run", permite=True) is not None

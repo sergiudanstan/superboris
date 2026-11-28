@@ -601,9 +601,13 @@ def probleme_limitari(f):
 
 DP_CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
 # litere mari sau mici (IGNORECASE cu ASCII: fără „ſ”/„K” Unicode); cifre și \b tot ASCII
-DP_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", re.IGNORECASE | re.ASCII)
-# nu se potrivește forma SSH `user@host:cale` (după domeniu urmează `:` lipit de o cale) și nici un TLD lipit de alte caractere
-DP_EMAIL = re.compile(r"(?:[^\W_]|[._%+-])+@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)*\.[^\W\d_]{2,}(?![\w-])(?!:[\w~/.])")
+# separatori între grupe și după codul de țară: spațiu sau `-` (`RO49-AAAA-…`, `RO 49 AAAA …`)
+DP_IBAN = re.compile(r"\b[A-Z]{2}[ -]?\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?\b", re.IGNORECASE | re.ASCII)
+# nu se potrivește forma SSH `user@host:cale` (după domeniu urmează `:` lipit de o cale) și nici un TLD lipit de alte caractere.
+# Potrivirea pornește doar la începutul unui token (lookbehind): fără el fiecare poziție dintr-un token lung ar reîncepe
+# scanarea lui, adică timp pătratic (40 KB de litere = 30 s). Fără limite de lungime ale RFC (64/63/253): un prefix de peste
+# 64 de caractere ar ascunde adresa, iar liniaritatea nu depinde de ele.
+DP_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)*\.[^\W\d_]{2,}(?![\w-])(?!:[\w~/.])")
 # nu se potrivește nici cu cifre după număr, nici cu un separator urmat de cifră (restul unei date sau al unui număr mai lung)
 # prefix: 0, +40 / 0040, cu `(` în jurul prefixului național sau `(0)` după +40; separatori ` .-/` și `)` între cifre;
 # după număr: nu cifră, nu `.cifră`, iar `-`/`/` + cifră doar dacă urmează un interior/variantă de 1-3 cifre
@@ -696,7 +700,7 @@ def _fara_date(text):
     """Înlocuiește datele (zz.ll.aaaa) cu `#`, ca să nu fie luate drept telefon, dar NU când „data” cu an de două cifre
     vine imediat după un prefix de telefon (`0722.12.34.56`, `0722-12-34-56`)."""
     def inlocuieste(m):
-        if len(m[0].rsplit(m[1], 1)[1]) == 2 and DP_PREFIX_TEL.search(text, 0, m.start()):
+        if len(m[0].rsplit(m[1], 1)[1]) == 2 and DP_PREFIX_TEL.search(text, max(0, m.start() - 24), m.start()):
             return m[0]
         return "#"
     return DP_DATA.sub(inlocuieste, text)
@@ -716,7 +720,7 @@ def date_personale(text):
             if cnp_valid(cifre):
                 gasite.append(("CNP", cifre))
     for m in DP_IBAN.finditer(text):
-        grupe = m[0].split(" ") if " " in m[0] else [m[0]]
+        grupe = re.split(r"[ -]", m[0])
         while grupe and not iban_valid("".join(grupe)):
             grupe.pop()  # coada poate fi un cuvânt de 4 litere lipit de IBAN
         if grupe:
@@ -726,9 +730,14 @@ def date_personale(text):
     return [(t, v[:2] + "…") for t, v in gasite]
 
 
-def refuz_date_personale(text, unde, ce="sarcină sau în context"):
-    """Mesajul de refuz dacă `text` conține date personale; altfel None. `ce` numește locul din mesaj."""
-    gasite = date_personale(text)
+def refuz_date_personale(text, unde, ce="sarcină sau în context", permite=False):
+    """Mesajul de refuz dacă `text` conține un secret sau date personale; altfel None. `ce` numește locul din mesaj.
+    Secretele (chei, parole, tokeni: `Rulare.SECRET`) refuză MEREU: `permite=True` (din `permite_date_personale`)
+    ocolește doar datele personale."""
+    if Rulare.SECRET.search(text):
+        return (f"{unde}: în {ce} apare ceva ce arată a cheie, parolă sau token. Textul ajunge la modele din afara "
+                "mașinii: scoate secretul și pornește din nou (`permite_date_personale` nu acoperă secretele).")
+    gasite = [] if permite else date_personale(text)
     if not gasite:
         return None
     lista_ = ", ".join(f"{t} ({v})" for t, v in gasite[:5]) + (f" și încă {len(gasite) - 5}" if len(gasite) > 5 else "")
@@ -763,7 +772,7 @@ def graf_analiza(gfile):
         permite_dp = permite_dp_din(r)
     except ValueError as e:
         sys.exit(f"analiza: {e}")
-    if not permite_dp and (msg := refuz_date_personale(sarcina + "\n" + context, "analiza")):
+    if msg := refuz_date_personale(sarcina + "\n" + context, "analiza", permite=permite_dp):
         sys.exit(msg)
     cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"].get("analiza") or []
@@ -3051,10 +3060,10 @@ class Rulare:
         try:
             with self.lock:
                 noi = self.fragment(f, nid)
-                if not self.permite_dp:   # brief-urile nodurilor noi pleacă la agenți ca cele din graf.yaml
-                    for n in noi:
-                        if msg := refuz_date_personale(str(n.get("brief") or ""), "graf_nou", f"brief-ul nodului `{n['id']}`"):
-                            return False, msg
+                for n in noi:   # brief-urile nodurilor noi pleacă la agenți ca cele din graf.yaml
+                    if msg := refuz_date_personale(str(n.get("brief") or ""), "graf_nou", f"brief-ul nodului `{n['id']}`",
+                                                   permite=self.permite_dp):
+                        return False, msg
                 tot = {**self.noduri, **{n["id"]: n for n in noi}}
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} | {nid}
                 erori = siguranta_perechi(tot, self.dir, {n["id"] for n in noi}, gata)
@@ -3925,8 +3934,8 @@ class Rulare:
         for c in self.CAMPURI_LISTA:
             if c in d and d[c] is None:
                 raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
-        if not self.permite_dp and d.get("brief") is not None:
-            if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`"):
+        if d.get("brief") is not None:
+            if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`", permite=self.permite_dp):
                 raise ValueError(msg)
 
     def aplica_meta(self, actiuni, nid):
@@ -4173,14 +4182,14 @@ class Rulare:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
-        if not self.permite_dp and (msg := refuz_date_personale(
-                f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run")):
+        if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
+                                       permite=self.permite_dp):
             raise SystemExit(msg)
         # brief-urile nodurilor pleacă și ele la agenți (fișierele din `intrari` nu se scanează: sunt fișiere de proiect)
-        if not self.permite_dp:
-            for i, n in self.noduri.items():
-                if msg := refuz_date_personale(str(n.get("brief") or ""), "run", f"brief-ul nodului `{i}`"):
-                    raise SystemExit(msg)
+        for i, n in self.noduri.items():
+            if msg := refuz_date_personale(str(n.get("brief") or ""), "run", f"brief-ul nodului `{i}`",
+                                           permite=self.permite_dp):
+                raise SystemExit(msg)
         self.salveaza()  # numărul pornirii ajunge pe disc înainte de primul prompt
         # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`); `audit: 1` marchează versiunea
         # care scrie evenimentele auditului: ce e dinaintea ei nu se judecă după ele (revizia PR #45)
@@ -4305,6 +4314,7 @@ class Rulare:
         nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
         scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
         `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate)
+        `rutare` care scoate un agent din lanțul curent al rolului (lanțurile autorizate nu se micșorează),
         `sterge` pe un nod din plan (acoperirea cerințelor), `sablon` cu scriere directă în graf/templates
         (`max_reguli_meta` neepuizat; regulile din `reguli_propuse.md` rămân libere: sunt doar propuneri)
         și `depinde_de` cu dependențe scoase (a adăuga una rămâne liber: nodul așteaptă mai mult).
@@ -4352,9 +4362,13 @@ class Rulare:
                 # `reguli_propuse.md`, o propunere pe care o decide omul
                 motive.append(f"sablon `{a.get('rol')}`: regulă scrisă direct în graf/templates")
             if act == "rutare":
-                noi = set(a.get("ordine") or []) - agenti_plan - set(self.lant({}, a.get("tip")))
-                if noi:
+                # lanțul care va fi: `ordine`, sau cel din config dacă `ordine` e gol (vezi `lant`)
+                curent = set(self.lant({}, a.get("tip")))
+                nou = set(a.get("ordine") or []) or set(self.cfg["rutare"].get(a.get("tip")) or [])
+                if noi := nou - agenti_plan - curent:
                     motive.append(f"rutare `{a.get('tip')}`: agenți noi {', '.join(sorted(noi))}")
+                if scoase := curent - nou:   # un lanț mai scurt: criticii pot ajunge același model cu builderul, mai puține rezerve
+                    motive.append(f"rutare `{a.get('tip')}`: agenți scoși din lanț {', '.join(sorted(scoase))}")
         return motive
 
     def rezolva_meta_asteptata(self):
@@ -4700,7 +4714,7 @@ class Rulare:
 
 
 def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False):
-    if not permite_dp and (msg := refuz_date_personale(sarcina, "auto")):
+    if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()

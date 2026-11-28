@@ -123,7 +123,9 @@ def genActiune (plan : List Nod) : G Actiune := do
 
 /-- Configurația unui caz: lanțurile `agenti.yaml` din test sunt `[0, 1, 2]`; brief-ul cu codul 9 conține date
 personale, în afară de cazul când rularea are `permite_date_personale`. -/
-def cfgPara (permite : Bool) : Cfg := { lanes := fun _ => [0, 1, 2], rf := fun b => !permite && b == 9 }
+def lantCfg : Nat → List Nat := fun t => if t < 8 then [0, 1, 2] else []
+
+def cfgPara (permite : Bool) : Cfg := { lanes := lantCfg, rf := fun b => !permite && b == 9 }
 
 def lantStd : List (List Nat) := (List.range 8).map fun _ => [0, 1, 2]
 
@@ -167,7 +169,14 @@ def margini : List Caz := [
   mk [.sterge 2],                                                      -- sterge: liber
   mk [.rutare 1 [3, 4]],                                               -- agenți din afara planului: cere
   mk [.rutare 1 [1, 2]],                                               -- agenți din plan: liber
-  mk [.rutare 1 []],                                                   -- ordine gol: cfg
+  mk [.rutare 1 []],                                                   -- ordine gol: cfg (= lanțul curent): liber
+  mk [.rutare 1 [0]],                                                  -- scoate agenți din lanț: cere
+  mk [.rutare 1 [2, 1, 0]],                                            -- reordonare: liber
+  mk [.rutare 1 [0, 1, 2, 3]],                                         -- adaugă un agent neautorizat: cere (noi)
+  mk [.rutare 1 [1, 3]],                                               -- scoate și adaugă
+  { mk [.rutare 3 []] with lant := (List.range 8).map fun _ => [0, 1] },   -- revenire la cfg: agentul 2 nou și neautorizat
+  { mk [.rutare 3 []] with lant := (List.range 8).map fun _ => [0, 1, 2, 5] },   -- cfg nu include lanțul curent: scoate
+  { mk [.rutare 6 [0, 1]] with lant := (List.range 8).map fun _ => [0, 1, 2] },
   mk [.rutare 8 [1]],                                                  -- tip de rutare invalid
   mk [.imparte 1 [{ id := 3 }] {}],                                    -- imparte cu noduri noi
   mk [.reia 1 { brief := some 3 }] [{ nX with escaladare := some false }, nY],   -- brief nou pe escaladare:false: liber
@@ -298,13 +307,14 @@ def motivJson : Motiv → String
   | .doarScos x => jstr s!"doar:{x}"
   | .escaladareRepornita x => jstr s!"esc:{x}"
   | .depScoase x => jstr s!"dep:{x}"
+  | .rutareScoase t l => jstr s!"rutarescos:{t}:{String.intercalate "," (l.map toString)}"
   | .stergeNod x => jstr s!"sterge:{x}"
   | .sablonDirect r => jstr s!"sablon:{min r 4}"
   | .rutare t l => jstr s!"rutare:{t}:{String.intercalate "," (l.map toString)}"
 
 def motivForma : Motiv → String
   | .nodNou _ => "nod" | .camp _ c => "camp" ++ campNume c | .agentiNoi _ _ => "agenti" | .criticScazut _ => "critic"
-  | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep" | .stergeNod _ => "sterge" | .sablonDirect _ => "sablon"
+  | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep" | .rutareScoase _ _ => "rutarescos" | .stergeNod _ => "sterge" | .sablonDirect _ => "sablon"
   | .rutare _ _ => "rutare"
 
 def lantFn (l : List (List Nat)) : Nat → List Nat := fun t => l.getD t []
@@ -312,7 +322,7 @@ def lantFn (l : List (List Nat)) : Nat → List Nat := fun t => l.getD t []
 /-- JSON-ul cazului și semnătura lui (forma acțiunilor + verdictul modelului). -/
 def cazRez (c : Caz) : String × String :=
   let S : Stare := { noduri := c.plan, lant := lantFn c.lant }
-  let P : PlanAutorizat := { noduri := c.plan, direct := c.direct, agentiExtra := c.extra, lanes := fun _ => [] }
+  let P : PlanAutorizat := { noduri := c.plan, direct := c.direct, agentiExtra := c.extra, cfgLanes := lantCfg, lanes := fun _ => [] }
   let motive := motiveCuGarda c.aprobareMeta (if c.planNone then none else some P) S.lant c.actiuni
   let ap := aplica (cfgPara c.permite) S c.actiuni
   let rez := match ap with
