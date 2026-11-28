@@ -747,3 +747,14 @@ Cele trei rulări oficiale (`bash ../_graf/verif/timp.sh 50`, fără procese pyt
 - **Contopirea `reguli_planner.md`:** `graf.py reguli` iese cu 2, pentru că fișierul e peste prag; o face Claude cu `/curata-reguli`, nu un nod de revizie.
 - **Banca de evaluare fără istoric:** `graf/bench/istoric.jsonl` nu e în git, deci într-un worktree `bench compara` iese cu 2 („fără date”) și poarta de regresie din `/livrare` nu are cu ce compara până la prima rulare `bench run` (consumă cotă, deci doar la cerere).
 - Din §5, rezolvate acum: jurnalul are evenimentele `tura` și `poarta` (cu durata) pentru builder și verificare; taguri neînchise (liniar din 0.2.25); izolarea e parțială (`rulare.izolare: auto`). Deschise: titlul markdown deasupra verdictului, dependențele PEP 723 nefixate, `reset` lipsă la grok, agy și opencode, sandbox doar pentru codex și agy.
+
+**v0.2.56 (29.11.2026): competențele, memoria și skill-urile construite de sistem.** Utilizatorul a cerut, după critica textului despre orchestratorul ideal, să nu mai fie subestimate autonomia, memoria, învățarea și descoperirea, ci încurajate prin acte concrete, iar sistemul să-și construiască singur skill-uri, validate înainte de promovare. Teza: competențele sunt persistente, agenții sunt efemeri; unitatea de evaluare devine skill-ul și contribuția lui la rezultat.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Memoria episodică în briefurile analiștilor și `graf.py memorie` | o rulare nouă pornea de la zero, deși aceleași cauze de eșec se repetau | `test_memoria_gaseste_rularea_asemanatoare_cu_cauzele_si_nota`, `test_analistii_primesc_memoria_episodica_iar_memorie_false_o_opreste` (pică fără cârlig) |
+| `## Problema reală` obligatorie în cerințe și în sinteză | analiza primea cererea ca dată; descoperirea problemei din spatele ei nu avea loc | `test_analiza_fara_problema_reala_e_respinsa` |
+| Criticul care respinge des fără dovadă coboară în lanț | metrica `calitate_critic` exista, dar nu schimba strategia | `test_criticul_care_respinge_des_fara_dovada_coboara_in_lant` (cu cazurile de prag ca control) |
+| Biblioteca: extragere, validare deterministă, promovare cu om, compunere, statistici pe skill | sistemul își extinde repertoriul fără să schimbe ponderile modelului, iar o eroare nu devine cunoștință permanentă | `test_ciclul_complet_al_unui_skill`, `test_candidatul_gresit_nu_trece_validarea_si_nu_se_promoveaza` (6 cazuri), `test_comenzile_din_linia_de_comanda` |
+
+Rămâne de demonstrat experimental: dacă un skill compus bate graful multi-agent pe aceeași sarcină (bancă cu ablația `skill:<nume>` și linia de bază cu un agent singur); extragerea scrie metoda determinist, din plan și retro, fără un agent care s-o rescrie mai bine.
