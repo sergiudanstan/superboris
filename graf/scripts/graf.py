@@ -211,6 +211,8 @@ def linie_tui(exe, args):
     exe = cale_exe(exe)
     if WINDOWS and " " in exe:
         exe = f'& "{exe}"'
+    elif not WINDOWS and re.search(r"\s", exe):
+        exe = shlex.quote(os.path.expanduser(exe))
     return " ".join([exe, *args])
 
 
@@ -446,7 +448,7 @@ def aprobat(text):
     și o etichetă de tip „Verdict:” din fața cuvântului nu schimbă verdictul."""
     for l in text.splitlines():
         l = re.sub(r"^[\s#>*_`\-]+|[\s*_`]+$", "", l)
-        l = re.sub(r"^(verdict|decizie|r[ăa]spuns)\s*[:\-–]\s*", "", l, flags=re.I).lstrip("*_` ")
+        l = re.sub(r"^(verdict|decizie|r[ăa]spuns)[\s*_`]*[:\-–—]\s*", "", l, flags=re.I).lstrip("*_` ")
         if l:
             return l.upper().startswith("APROBAT")
     return False
@@ -961,6 +963,8 @@ def noduri_din_lista(noduri):
     for k, n in enumerate(noduri or [], 1):
         if not isinstance(n, dict) or n.get("id") is None or isinstance(n["id"], (list, dict)) or str(n["id"]).strip() == "":
             raise ValueError(f"nodul de la poziția {k} nu are `id`")
+        if not isinstance(n["id"], str):  # `id: 7`: cheile stării de pe disc și jurnalul lucrează cu șiruri
+            raise ValueError(f"nodul de la poziția {k}: `id` trebuie să fie un șir, nu {type(n['id']).__name__}")
         if n["id"] in rez:
             raise ValueError(f"id duplicat {n['id']} la pozițiile {pozitii[n['id']]} și {k}")
         rez[n["id"]], pozitii[n["id"]] = n, k
@@ -972,13 +976,13 @@ def norm(p, dir_=None):
     `\\` → `/`, `~` expandat, calea absolută de sub `dir_` devine relativă (fără majuscule, inclusiv `C:/...`),
     fără `./` și `..`, totul cu `casefold()`. Calea literală scrisă cu `/` sau `\\` la sfârșit păstrează un `/` final
     (folder explicit); `.` și tiparele nu."""
-    s = str(p).strip().replace("\\", "/")
+    s = unicodedata.normalize("NFC", str(p)).strip().replace("\\", "/")
     folder = s.endswith("/")  # un folder scris cu `/` (sau `\\`) rămâne folder: `web/`, nu `web`
     if s.startswith("~"):
         s = os.path.expanduser(s).replace("\\", "/")
     s = posixpath.normpath(s).casefold() if s else "."
     if dir_ is not None:
-        d = posixpath.normpath(os.path.expanduser(str(dir_).replace("\\", "/")).replace("\\", "/")).casefold().rstrip("/")
+        d = posixpath.normpath(os.path.expanduser(unicodedata.normalize("NFC", str(dir_)).replace("\\", "/")).replace("\\", "/")).casefold().rstrip("/")
         # aliasuri ale aceluiași folder, în ambele sensuri: `/private/tmp/x` (macOS, după `resolve`) = `/tmp/x`;
         # `C:/u/p` = `/c/u/p` (Git Bash)
         prefixe = [d] + ([d[len("/private"):]] if d.startswith("/private/") else [f"/private{d}"] if d.startswith("/") else []) \
@@ -1300,7 +1304,7 @@ def hash_rand(rand):
 def randuri_jurnal(f):
     """Rândurile jurnalului, despărțite doar la \\n: `splitlines` ar rupe și la U+2028, pe care json.dumps îl lasă
     neescapat cu ensure_ascii=False. Pe Windows, scrierea în mod text pune \\r\\n; \\r se scoate."""
-    l = [r.rstrip("\r") for r in Path(f).read_bytes().decode("utf-8").split("\n")]
+    l = [r.rstrip("\r") for r in Path(f).read_bytes().decode("utf-8", errors="replace").split("\n")]
     return l[:-1] if l and l[-1] == "" else l
 
 
@@ -1916,25 +1920,34 @@ class Rulare:
         for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
         pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
-        ora = re.search(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
+        ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
         if ora and not sec:
             h, mi = int(ora[1]) % 12 if ora[3] else int(ora[1]), int(ora[2])
             h += 12 if (ora[3] or "").upper() == "PM" else 0
-            c = dt.datetime.now().replace(hour=h, minute=mi, second=0, microsecond=0)
-            pana = c if c > dt.datetime.now() else c + dt.timedelta(days=1)
-        zi = re.search(r"resets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?"
-                       r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b", " ".join(m), re.I)  # claude: „resets Nov 25 at 12pm”, „resets 3am”
+            try:  # o oră invalidă (24:00) nu se folosește
+                c = dt.datetime.now().replace(hour=h, minute=mi, second=0, microsecond=0)
+                pana = c if c > dt.datetime.now() else c + dt.timedelta(days=1)
+            except ValueError:
+                pass
+        zi = ([None] + list(re.finditer(r"resets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?"
+                       r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b", " ".join(m), re.I)))[-1]  # claude: „resets Nov 25 at 12pm”, „resets 3am”
         if zi and not sec and not ora:
             acum_ = dt.datetime.now()
             c = acum_.replace(hour=int(zi[3]) % 12 + (12 if zi[5].lower() == "pm" else 0), minute=int(zi[4] or 0),
                               second=0, microsecond=0)
             if zi[1]:
-                c = c.replace(month="janfebmaraprmayjunjulaugsepoctnovdec".index(zi[1].lower()) // 3 + 1, day=int(zi[2]))
-                pana = c if c > acum_ else c.replace(year=c.year + 1)
+                try:  # o dată abia trecută e un mesaj vechi pe ecran: rămâne termenul implicit; 29 februarie nu cade
+                    c = c.replace(month="janfebmaraprmayjunjulaugsepoctnovdec".index(zi[1].lower()) // 3 + 1, day=int(zi[2]))
+                    if c > acum_:
+                        pana = c
+                    elif acum_ - c > dt.timedelta(days=7):  # trecerea de an: „resets Jan 2”, văzut pe 30 decembrie
+                        pana = c.replace(year=c.year + 1)
+                except ValueError:
+                    pass
             else:
                 pana = c if c > acum_ else c + dt.timedelta(days=1)
-        abs_ = re.search(r"try again at\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
-                         r"\s+(\d{4}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)  # codex: „try again at Nov 29th, 2026 11:34 AM”
+        abs_ = ([None] + list(re.finditer(r"try again at\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?"
+                         r"\s+(\d{4}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([ap]m)?", urmat, re.I)))[-1]  # codex: „try again at Nov 29th, 2026 11:34 AM”
         if abs_ and not sec:
             h = int(abs_[4]) % 12 + (12 if (abs_[6] or "").lower() == "pm" else 0) if abs_[6] else int(abs_[4])
             try:  # o dată invalidă (30 februarie, ora 24) sau din trecut (mesaj vechi pe ecran) nu se folosește
@@ -2225,10 +2238,17 @@ class Rulare:
         f = Path("~/.codex/config.toml").expanduser()
         # pe Windows, codex scrie singur cheia cu litere mici, ca șir literal (['c:\users\…']): într-un șir cu
         # ghilimele duble, `\U` din cale ar fi o secvență de escape, iar config.toml n-ar mai putea fi citit
-        cheie = f"[projects.'{str(self.dir).lower()}']" if WINDOWS else f'[projects."{self.dir}"]'
+        # un șir literal nu poate conține `'`, iar unul cu ghilimele cere escape pentru `"` și `\`: json.dumps le escapează
+        # valid pentru TOML, iar o cale obișnuită dă aceeași cheie ca forma scrisă de codex
+        p = str(self.dir).lower() if WINDOWS else str(self.dir)
+        cheie = f"[projects.'{p}']" if WINDOWS and "'" not in p else f"[projects.{json.dumps(p, ensure_ascii=False)}]"
         with self.lock:
             try:
                 txt = f.read_bytes().decode("utf-8")  # în octeți: terminațiile de linie ale fișierului rămân cum sunt
+            except FileNotFoundError:
+                if not f.parent.is_dir():  # codex nu e instalat
+                    return
+                txt = ""  # codex instalat, încă fără config.toml: altfel ar întreba de încredere la pornire
             except Exception:
                 return
             if cheie in txt:
@@ -2618,7 +2638,7 @@ class Rulare:
     def text_brief(self, n):
         b = str(n.get("brief", ""))
         p = Path(os.path.expanduser(b.strip())) if len(b) < 300 and "\n" not in b.strip() else None
-        return citeste_text(p) if p and p.is_file() else b
+        return citeste_text(p) if p and os.path.isfile(p) else b  # `is_file` ridică ENAMETOOLONG pe Python ≤ 3.13
 
     def reguli(self, rol):
         s = "\n## Reguli de cost și securitate\n" + (SKILL / "templates" / "reguli_securitate.md").read_text(encoding="utf-8")
@@ -2691,11 +2711,13 @@ class Rulare:
                 "`Get-Content -Encoding UTF8`, iar livrabilele nu le scrii cu `>` sau `Out-File` (ies UTF-16).")
 
     def context_graf(self, nid):
-        dep = [d for d in self.noduri.get(nid, {}).get("depinde_de", [])]
-        jos = [i for i, n in self.noduri.items() if nid in n.get("depinde_de", [])]
+        with self.lock:  # nodurile se schimbă din alte fire (graf_nou, Meta): lucrez pe o copie
+            noduri = list(self.noduri.items())
+        dep = [d for d in dict(noduri).get(nid, {}).get("depinde_de", [])]
+        jos = [i for i, n in noduri if nid in n.get("depinde_de", [])]
         L = ["| nod | tip | ieșiri | depinde de |", "|---|---|---|---|"]
         L += [f"| {i}{' ←' if i == nid else ''} | {n.get('tip', 'mecanic')} | {', '.join(n.get('iesiri', []))} | "
-              f"{', '.join(n.get('depinde_de', []))} |" for i, n in self.noduri.items()]
+              f"{', '.join(n.get('depinde_de', []))} |" for i, n in noduri]
         rel = f"Nodul tău primește de la: {', '.join(dep) or '-'}; nodurile care depind de el: {', '.join(jos) or '-'}.\n\n"
         return (rel if nid else "") + "\n".join(L)
 
@@ -2734,7 +2756,11 @@ class Rulare:
 
     # ---------- dialog între agenți ----------
     def intreaba(self, nid, n, de_la, k):
-        q = citeste_text(self.gd / "intrebari" / f"{nid}.md")
+        fq = self.gd / "intrebari" / f"{nid}.md"
+        if not fq.is_file():  # INTREABA fără întrebare (scrisă în altă parte): builderul decide singur
+            self.log(nid, "intrebare_lipsa", de_la=de_la, fisier=cale(fq))
+            return None
+        q = citeste_text(fq)
         catre = (re.match(r"\s*CATRE:\s*(\S+)", q) or [None, "critic"])[1].strip().lower()
         if catre in self.cfg["agenti"]:
             n2, tip = {"agenti": [catre], "doar": True}, "mecanic"
@@ -2754,7 +2780,7 @@ class Rulare:
         with self.lock, open(self.gd / "log" / "dialog.md", "a", encoding="utf-8") as f:
             f.write(f"\n## {acum()} · {nid} · {de_la} → {s[0]}\n\n**Întrebare:**\n{q}\n\n**Răspuns:**\n{r}\n")
         self.log(nid, "dialog", de_la=de_la, catre=s[0])
-        return rasp
+        return rasp if rasp.exists() else None
 
     # ---------- critică încrucișată ----------
     @staticmethod
@@ -3089,7 +3115,7 @@ class Rulare:
             for k, n in enumerate(noi, 1):
                 if not isinstance(n, dict):
                     raise ValueError(f"elementul de la poziția {k} nu e un nod (mapare cu `id`, `brief`…), ci {n!r}")
-                if isinstance(n.get("id"), (list, dict)):
+                if n.get("id") is not None and not isinstance(n["id"], str):
                     raise ValueError(f"nodul de la poziția {k}: `id` trebuie să fie un șir, nu {type(n['id']).__name__}")
                 if "depinde_de" in n:  # None înseamnă lipsă: se completează cu nodul care a scris fragmentul
                     if n["depinde_de"] is None:
@@ -3208,7 +3234,10 @@ class Rulare:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                p.communicate()
+                try:  # un nepot ieșit din grup (`setsid`, `ssh -f`) ține pipe-ul deschis: nu e așteptat cât trăiește
+                    p.communicate(timeout=ASTEPTARE_DUPA_OPRIRE)
+                except subprocess.TimeoutExpired:
+                    p.poll()
             return False, (f"Comanda: `{cmd}` a depășit {timeout} s și a fost oprită. "
                            "Fă verificarea mai scurtă sau împarte lucrul.")
         finally:
@@ -3226,7 +3255,7 @@ class Rulare:
         start = dt.datetime.fromisoformat(start_iso).timestamp()
         gasite, d = [], self.dir_lucru(nid) if nid else self.dir
         for p in self.fisiere_din_dir(d):
-            if (p.is_file() and self.gd not in p.parents and not self.cache_sau_log(p, True, d)
+            if (p.is_file() and (d != self.dir or self.gd not in p.parents) and not self.cache_sau_log(p, True, d)
                     and p.stat().st_mtime >= start and p.stat().st_size < 2_000_000):
                 try:
                     octeti = p.read_bytes()
@@ -3422,7 +3451,14 @@ class Rulare:
                 return f"folderul rulării are {f}: în copie git ar lucra pe repo-ul real, iar dependențele ar lipsi"
         n = self.noduri[nid]
         text = f"{n.get('verificare') or ''}\n{n.get('brief') or ''}"
-        for forma in {cale(self.dir), str(self.dir)}:
+        forme = {cale(self.dir), str(self.dir)}
+        with contextlib.suppress(ValueError):  # `~/…`: aceeași cale, pe care shell-ul o expandează
+            forme.add("~/" + cale(self.dir.relative_to(Path.home().resolve())))
+        d = cale(self.dir)  # aliasurile aceluiași folder, ca în `norm`: `/private/tmp/x` = `/tmp/x`, `C:/u/p` = `/c/u/p`
+        forme.add(d[len("/private"):] if d.startswith("/private/") else f"/private{d}" if d.startswith("/") else d)
+        if re.match(r"[A-Za-z]:/", d):
+            forme.add(f"/{d[0]}{d[2:]}")
+        for forma in forme:
             if forma.lower() in text.lower():
                 return "verificarea sau brieful folosesc calea absolută a folderului rulării, nu căi relative"
         if not hasattr(self, "_marime_dir"):
@@ -3542,7 +3578,7 @@ class Rulare:
         copie, baza = {}, self.dir_instantaneu(n.get("id", "_")) / str(threading.get_ident())
         d = self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: acolo lucrează builderul
         shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
-        for g in n.get("protejat", []):
+        for g in lista(n.get("protejat")):  # un șir e un singur glob, nu o listă de litere
             if str(g).endswith(("/", "\\")) or (d / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
                 folder = True
@@ -4846,8 +4882,8 @@ class Rulare:
         L = ["```mermaid", "flowchart LR"]
         for i, n in self.noduri.items():
             tip = n.get("tip", "mecanic")
-            L.append(f"    {i}[\"{i}<br/>{tip} · {self.alege(n, tip, set())}\"]")
-            L += [f"    {d} --> {i}" for d in n.get("depinde_de", [])]
+            L.append(f"    nod_{i}[\"{i}<br/>{tip} · {self.alege(n, tip, set())}\"]")  # `end` e rezervat în flowchart
+            L += [f"    nod_{d} --> nod_{i}" for d in n.get("depinde_de", [])]
         L.append("```")
         return "\n".join(L)
 

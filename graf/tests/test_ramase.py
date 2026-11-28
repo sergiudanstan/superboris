@@ -1,8 +1,6 @@
 """Runda 2 (ce a rămas după paralelism): `restaureaza` și vecinii paraleli (R2), fragmentele de planner verificate
 înaintea aprobării (R3), `id` lipsă sau duplicat și folderul scris cu `/` (R4), scrierea în afara ieșirilor (R5).
 Căile de Windows se simulează cu șiruri (`out\\b.txt`), nu cu o mașină Windows."""
-import threading
-
 import pytest
 import yaml
 

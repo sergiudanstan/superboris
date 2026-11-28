@@ -38,7 +38,8 @@ def sh(*cmd, cwd=REPO):
 
 
 def fisiere_mari(repo=REPO, limita=LIMITA):
-    return [f for f in sh("git", "ls-files", cwd=repo).splitlines()
+    # -z: fără el git pune între ghilimele și escapează numele non-ASCII („arhivă.bin”), care nu mai sunt găsite
+    return [f for f in sh("git", "ls-files", "-z", cwd=repo).split("\0") if f
             if (Path(repo) / f).is_file() and (Path(repo) / f).stat().st_size > limita]
 
 
@@ -100,7 +101,7 @@ def probleme(pr, tinta):
     if sh("gh", "repo", "view", "--json", "visibility", "-q", ".visibility") != "PRIVATE":
         P.append("repo-ul nu e privat")
     P += [f"fișier peste 100 MB: {f}" for f in fisiere_mari()]
-    P += [f"secret în diff: {s}…" for s in secrete(sh("git", "diff", "origin/main...HEAD"))]
+    P += [f"secret în diff: {s}…" for s in secrete(sh("git", "diff", "--no-color", "--no-ext-diff", "origin/main...HEAD"))]
     v, veche = versiune((REPO / MANIFEST).read_text(encoding="utf-8")), versiune(sh("git", "show", f"origin/main:{MANIFEST}"))
     if ordine(v) <= ordine(veche):
         P.append(f"versiunea nu a crescut ({veche} → {v})")
@@ -110,7 +111,8 @@ def probleme(pr, tinta):
         P.append(f"PR-ul nu are o revizie independentă a acestui commit (comentariu care începe cu „{ANTET_REVIZIE}” "
                  f"și conține rândul „Revizuit: {cap}”)")
     P += [x for x in [instalata_curata(principal())] if x]
-    if tinta and not os.access(next(d for d in [tinta, *tinta.parents] if d.exists()), os.W_OK):
+    d = tinta and next(d for d in [tinta, *tinta.parents] if d.exists())
+    if tinta and not (d.is_dir() and os.access(d, os.W_OK)):   # un fișier cu numele folderului: mkdir ar pica după merge
         P.append(f"nu pot scrie arhiva în {tinta}")
     t = subprocess.run([sys.executable, "-B", "-m", "pytest"], cwd=REPO, capture_output=True, text=True, encoding="utf-8")
     print("teste:", (t.stdout.strip().splitlines() or ["fără ieșire"])[-1], flush=True)

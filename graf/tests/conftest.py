@@ -61,11 +61,43 @@ class Ceas:
             self.t += s
             if self.t - self.t0 > 6 * 3600:
                 raise RuntimeError("ceas virtual: 6 ore fără sfârșit (buclă infinită?)")
-        _time.sleep(0.0005)
+        _time.sleep(0.001 if threading.current_thread() is threading.main_thread() and s == 2 else 0.00003)
 
     def time(self):
         with self._l:
             return self.t
+
+
+_VERIFICA_ORIG = graf.Rulare.verifica
+
+
+def _verifica_rapid(self, n, cwd=None, timeout=None):
+    cmd = n.get("verificare")
+    if cmd == "true":
+        return True, "Comanda: `true` (exit 0)\n```\n\n```"
+    if cmd == "false":
+        return False, "Comanda: `false` (exit 1)\n```\n\n```"
+    m = isinstance(cmd, str) and re.fullmatch(r"test -([fs]) ([A-Za-z0-9_./-]+)", cmd)
+    if m and not graf.WINDOWS:
+        p = Path(cwd or self.dir_lucru(n.get("id", "_"))) / m[2]
+        ok = p.is_file() and (m[1] == "f" or p.stat().st_size > 0)
+        return ok, f"Comanda: `{cmd}` (exit {0 if ok else 1})\n```\n\n```"
+    if isinstance(cmd, str) and "verifica_analiza " in cmd and not graf.WINDOWS:
+        import shlex
+        tok = shlex.split(cmd)
+        if len(tok) in (4, 6) and tok[2] == "verifica_analiza":
+            f = Path(tok[3]).expanduser()
+            fel = tok[5] if len(tok) == 6 and tok[4] == "--lentila" else "sinteza"
+            if fel in graf.SECTIUNI_ANALIZA:
+                prob = graf.probleme_analiza(graf.citeste_text(f), fel) if f.is_file() else [f"fișierul nu există: {f}"]
+                if fel == "sinteza" and f.is_file():
+                    prob += graf.probleme_limitari(f)
+                if prob:
+                    out = "INVALID:\n" + "\n".join(f"- {x}" for x in prob)
+                    return False, f"Comanda: `{cmd}` (exit 1)\n```\n{out}\n```"
+                out = f"OK: raport de analiză valid ({fel})"
+                return True, f"Comanda: `{cmd}` (exit 0)\n```\n{out}\n```"
+    return _VERIFICA_ORIG(self, n, cwd=cwd, timeout=timeout)
 
 
 def fel_brief(nume):
@@ -421,6 +453,7 @@ def m(tmp_path, monkeypatch):
     monkeypatch.setattr(graf, "time", ceas)
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
         self, "descoperite", {"disponibile": {}, "invalide": [], "adaugate": []}))
+    monkeypatch.setattr(graf.Rulare, "verifica", _verifica_rapid)
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wT")
     monkeypatch.setenv("HERDR_ENV", "1")  # runner-ul pornește doar într-un panou herdr (skill-ul oficial)
     for cheie in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY",

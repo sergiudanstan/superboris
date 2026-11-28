@@ -3,8 +3,6 @@ iar nota de predare arată munca reală a agentului anterior. Găsit pe viu (24.
 a trimis două analize terminate la a doua iterație, iar nota de predare lista doar __pycache__ și analiza.out."""
 from pathlib import Path
 
-import graf
-
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 SECRET = "api_" + 'key = "' + "abcdefgh" + '12345678"'   # compus aici, ca fișierul de test să nu arate a secret
 

@@ -66,7 +66,7 @@ Procedura e cea din `/curata-reguli`: **inventarul cerințelor** (ce impune fiec
 
 ## Măsurarea
 
-- `INV stare [--json]`: lecții pe status, sesiuni, precizia pe marker (utile / false / nimic), efectul fiecărei escaladări (încălcările înainte și după, pe sesiuni) și **propunerile automate**: o lecție `invatare` când precizia unui marker scade sub 30% (cel puțin 5 retro-uri) sau o reparație când o escaladare are efect ≤ 0 după 10 sesiuni.
+- `INV stare [--json]`: lecții pe status, sesiuni, precizia pe marker (utile / false / nimic), efectul fiecărei escaladări (încălcările înainte și după, pe sesiuni) și **propunerile automate**: o lecție `invatare` când precizia unui marker scade sub 30% (cel puțin 5 retro-uri) sau o reparație când o escaladare are efect ≤ 0 după 5 sesiuni.
 - Propunerile automate le tratezi ca orice propunere: le spui utilizatorului, nu le aplici din oficiu.
 - `INV lectii [--json]`, `INV importa [--scrie]` (implicit doar raportează ce ar importa din `~/CLAUDE.md`, memoriile de tip feedback și `reguli_*.md`), `INV sesiune ID --cwd …` (folosit de hook-ul SessionStart).
 

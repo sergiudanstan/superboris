@@ -830,10 +830,6 @@ def importa(scrie=False, claude_md=None, memorie=None, reguli=None):
 
 # ---------------------------------------------------------------- starea și curățarea
 
-def _dupa(t, de_la):
-    return bool(t) and bool(de_la) and t >= de_la
-
-
 def _sesiuni_intre(ev, de_la, pana=None):
     return sum(1 for e in ev if e.get("ev") == "sesiune" and e.get("t", "") >= de_la
                and (pana is None or e.get("t", "") < pana))
@@ -985,8 +981,8 @@ def _arg_parser():
         return q
     sp("director")
     sp("lectii", ("--json", {"action": "store_true"}))
-    q = sp("potriveste", ("text", {}), ("--top", {"type": int, "default": 3}))
-    q = sp("adauga", ("--text", {"required": True}), ("--unde", {"required": True}),
+    sp("potriveste", ("text", {}), ("--top", {"type": int, "default": 3}))
+    sp("adauga", ("--text", {"required": True}), ("--unde", {"required": True}),
            ("--tip", {"required": True, "choices": TIPURI}), ("--sursa", {"required": True}),
            ("--nou", {"action": "store_true"}), ("--memorie", {}), ("--skill", {}), ("--claude-md", {}),
            ("--doar-registru", {"action": "store_true"}), ("--fisier", {}), ("--sesiune", {}))

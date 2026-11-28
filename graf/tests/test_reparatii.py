@@ -88,7 +88,7 @@ def test_e_status_nu_schimba_starea_de_pe_disc(m):
 # ---------- f. verificarea care depășește timpul e o respingere obișnuită ----------
 def test_f_verificarea_cu_timeout_e_respingere(m, monkeypatch):
     import time
-    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.3)
+    monkeypatch.setattr(graf, "TIMEOUT_VERIFICARE", 0.08)
     # „sleep 30; true”: shell-ul pornește sleep ca proces-copil, care ține deschis pipe-ul de ieșire
     m.scrie([dict(A, verificare="sleep 30; true", max_iter=2)])
     t0 = time.monotonic()

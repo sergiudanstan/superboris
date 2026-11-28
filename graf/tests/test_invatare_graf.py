@@ -4,7 +4,6 @@ import hashlib
 import sys
 
 import pytest
-import yaml
 
 import graf
 from conftest import GRAF
@@ -88,7 +87,7 @@ def test_regula_asemanatoare_din_registru_nu_se_dubleaza_si_numara_incalcare(m):
     id_ = I.adauga("Testele protejate nu scriu capturi sub globul protejat.", "superboris:builder", "rulare", "t",
                    skill=m.skill)
     inainte = fisier(m).read_text(encoding="utf-8")
-    R = rand_meta(m)
+    rand_meta(m)
     assert fisier(m).read_text(encoding="utf-8") == inainte
     assert I.lectii()[id_]["incalcari"] == 1 and len(I.lectii()) == 1
     assert not m.ev("dublura_evitata")
@@ -150,7 +149,7 @@ def test_doua_reguli_identice_in_paralel_se_scriu_o_singura_data(m, monkeypatch)
     m.scrie([A], max_reguli_meta=99)  # calea în care Meta are voie să scrie (implicit 0 de la v0.2.28)
     R = graf.Rulare(m.gfile)
     assert graf._invatare() is I            # modulul încărcat dinainte: aici se probează doar lacătul regulilor
-    bariera = threading.Barrier(2, timeout=1.0)
+    bariera = threading.Barrier(2, timeout=0.1)
     real = I.potriveste
 
     def potriveste(*a, **k):
@@ -200,8 +199,13 @@ def test_registru_corupt_regula_se_scrie_ca_azi(m, monkeypatch):
 
 
 def test_lacat_ocupat_regula_se_scrie_ca_azi(m):
-    with I.cu_lacat("fisiere"):                          # ocupat: așteaptă 2 s reale, apoi scrie fără registru
-        rand_meta(m)
+    with I.cu_lacat("fisiere"):                          # ocupat: așteaptă lacătul, apoi scrie fără registru
+        real = I.cu_lacat
+        try:
+            I.cu_lacat = lambda n, t=2.0: real(n, 0.05)
+            rand_meta(m)
+        finally:
+            I.cu_lacat = real
     assert f"- {REGULA} _(meta, " in fisier(m).read_text(encoding="utf-8")
     assert I.lectii() == {}
 

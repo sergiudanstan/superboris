@@ -26,7 +26,6 @@ Limite cunoscute:
 import ast
 import concurrent.futures
 import hashlib
-import importlib.util
 import json
 import os
 import random
@@ -300,6 +299,7 @@ def _coada(text, n=30):
 # curat înainte de aserțiuni. Proprietatea trece doar dacă ajunge la capăt și tipărește marcajul rulării, un token
 # generat de runner, dat prin mediu și scos din el înainte de orice import. Funcțiile `test_*` de la nivelul
 # modulului (stil pytest) se apelează aici. Un fișier fără funcții `test_*`, `assert`, `raise` sau `exit` e gol.
+# Un `test_*` decorat (`@given` din hypothesis) primește argumentele de la decorator: se cheamă fără ele.
 RULEAZA_PROP = ("import runpy, sys, random, importlib, os, ast, inspect\n"
                 "tok = os.environ.pop('GRAF_MARCAJ', '')\n"
                 "for x in ('hypothesis', 'z3'):\n"
@@ -316,14 +316,17 @@ RULEAZA_PROP = ("import runpy, sys, random, importlib, os, ast, inspect\n"
                 "and x.name.startswith('test_'):\n"
                 "        print(f'proprietate nesuportată: {x.name} (clasă Test* sau async test_*) nu s-ar rula; scrie funcții "
                 "test_* simple sau un bloc __main__'); sys.exit(3)\n"
-                "    if isinstance(x, ast.FunctionDef) and x.name.startswith('test_') and (len(x.args.posonlyargs) + "
-                "len(x.args.args) > len(x.args.defaults) or None in x.args.kw_defaults):\n"
+                "    if isinstance(x, ast.FunctionDef) and x.name.startswith('test_') and not x.decorator_list and ("
+                "len(x.args.posonlyargs) + len(x.args.args) > len(x.args.defaults) or None in x.args.kw_defaults):\n"
                 "        print(f'proprietate nesuportată: {x.name} cere parametri fără valoare implicită (fixturi pytest)'); "
                 "sys.exit(3)\n"
                 "g = runpy.run_path(f, run_name='__main__')\n"
                 "for k, v in list(g.items()):\n"
-                "    if k.startswith('Test') and inspect.isclass(v) or k.startswith('test_') and inspect.iscoroutinefunction(v):\n"
-                "        print(f'proprietate nesuportată: {k} (clasă Test* sau async test_*) nu s-ar rula'); sys.exit(3)\n"
+                "    if inspect.isclass(v) and (k.startswith('Test') or 'unittest' in sys.modules and issubclass(v, "
+                "sys.modules['unittest'].TestCase)) or k.startswith('test_') and (inspect.iscoroutinefunction(v) or "
+                "inspect.isgeneratorfunction(v) or inspect.isasyncgenfunction(v)):\n"
+                "        print(f'proprietate nesuportată: {k} (clasă Test* sau unittest.TestCase, test_* async sau generator) "
+                "nu s-ar rula'); sys.exit(3)\n"
                 "    if k.startswith('test_') and inspect.isfunction(v): v()\n"
                 "print(); print(tok)")
 
@@ -464,8 +467,10 @@ def mutatii_python(src):
     return [(loc[0].lineno, loc[3], _mutant_python(baza, loc, linii, sus)) for loc in _locuri(baza)]
 
 
-_JS = re.compile(r"""(?P<sir>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/)"""
-                 r"|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||\+\+|--|\+=|-=|=>|<|>|\+|-)"
+# un literal regex (`/a+b/`, după `(`, `=`, `,`, `return`…) e tot șir: un `+` din el nu e operator
+_JS = re.compile(r"""(?P<sir>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
+                 r"""|(?:(?<=[(,=:\[!&|?{};>])|(?<=\breturn))\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*)"""
+                 r"|(?P<op>===|!==|==|!=|>>>=|>>=|<<=|>>>|>>|<<|<=|>=|&&|\|\||\+\+|--|\+=|-=|=>|<|>|\+|-)"
                  r"|(?P<cuv>\b(?:true|false|return)\b)|(?P<nr>\b\d+(?:\.\d+)?\b)", re.S)
 _JS_SCHIMB = {"===": "!==", "!==": "===", "==": "!=", "!=": "==", "<=": "<", ">=": ">", "<": "<=", ">": ">=",
               "&&": "||", "||": "&&", "+": "-", "-": "+", "+=": "-=", "-=": "+=", "true": "false", "false": "true"}
@@ -669,4 +674,4 @@ def cli(cmd, a, g):
         return 1
     print(text_mutanti(r))
     print(json.dumps({k: r[k] for k in ("scor", "omorati", "total", "prag")}))
-    return 0 if r["scor"] >= r["prag"] else 1
+    return 0 if r["total"] and r["scor"] >= r["prag"] else 1   # niciun mutant rulat: nimic măsurat

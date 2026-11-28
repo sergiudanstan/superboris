@@ -553,6 +553,7 @@ def test_flagurile_care_schimba_comportamentul_se_muta():
 
 def test_proprietatile_nu_vad_secretele_din_mediul_utilizatorului(m, monkeypatch, capsys):
     fara_unelte(monkeypatch)
+    monkeypatch.setattr(vf(), "analiza_statica", lambda w, f, u: (True, "", []))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-SECRET123")
     monkeypatch.setenv("CEVA_TOKEN", "tok-SECRET456")
     monkeypatch.setenv("GH_ENTERPRISE_URL", "gh-SECRET789")

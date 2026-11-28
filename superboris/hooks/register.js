@@ -64,7 +64,7 @@ exports.potriviri = potriviri;
 // Activarea (contextul pentru Claude) o face hook-ul UserPromptSubmit din settings.json, superboris_hook.py,
 // cu același tipar; tests/test_hook.py verifică pe aceleași mesaje că cele două dau același răspuns.
 var CULORI = ['#ff5f5f', '#ff9f43', '#ffd93d', '#6bcb77', '#4d96ff', '#9b5de5', '#f15bb5'];
-var TIPAR = "(?<![A-Za-z0-9_/.~\\-`'\"„“”‘’«(\\[])superboris(?![A-Za-z0-9_\\-`'\"“”’»)\\]]|[./\\\\][A-Za-z0-9_])";
+var TIPAR = "(?<![A-Za-z0-9_/.~\\-`'\"„“”‘’«(\\[\\\\{‹])superboris(?![A-Za-z0-9_\\-`'\"“”’»)\\]}›]|[./\\\\][A-Za-z0-9_])";
 var COD = /```[\s\S]*?```|`[^`\n]*`/g;
 // Pozițiile [început, sfârșit) ale cuvântului magic care activează metoda.
 function potriviri(text) {

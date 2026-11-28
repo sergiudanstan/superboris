@@ -1,6 +1,5 @@
 """Paralelism în planuri: poarta deterministă (`probleme_paralelism`), măsura din retro (`concurenta`), evenimentul
 `forma` și interpretorul din comenzile generate. Căile de Windows se simulează cu șiruri (`C:\\...`), nu cu o mașină Windows."""
-import json
 import shlex
 import sys
 from pathlib import Path, PureWindowsPath

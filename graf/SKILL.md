@@ -123,7 +123,7 @@ flowchart LR
     M[Meta-Agent] -. adaptează graful / reasignează .-> G
     M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), vibe. E singurul lanț în care Claude-ul utilizatorului nu e ultimul, deci fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), vibe. Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
@@ -208,6 +208,6 @@ Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deter
 - Textul dat unui agent nu are voie să conțină mesaje de cotă: runner-ul îl curăță cu `curata()`, altfel apare o predare falsă. Din același motiv, un agent nu se pune să afișeze `stare_agenti.json`.
 - Nu se folosește `herdr agent prompt --wait --until idle`: opencode trece în `done`. Runner-ul așteaptă fișierul gata.
 - Fără flagurile de auto-aprobare, agenții stau `blocked` și sunt predați după 2 min.
-- Runner-ul folosește herdr CLI, nu spațiile din herdr.app. Workspace-ul e `rulare.workspace` din `graf.yaml`, altfel `HERDR_WORKSPACE_ID` al sesiunii, altfel `w16` (boris).
+- Runner-ul folosește herdr CLI, nu spațiile din herdr.app. Workspace-ul e `rulare.workspace` din `graf.yaml`, altfel `HERDR_WORKSPACE_ID` al sesiunii; fără niciunul, runner-ul refuză să pornească.
 - Pe Windows verificările rulează în Git Bash, iar agenții stau în panouri PowerShell: o comandă se probează în Bash-ul lui Claude Code (e Git Bash) sau cu `graf.py verifica <graf.yaml> <nod>`, care o rulează exact ca runner-ul. Briefurile le spun agenților același lucru.
 - `resume` înseamnă „aprob” doar după o oprire cu exit 3. După un eșec sau o întrerupere, un graf încă neaprobat se oprește din nou la aprobare.

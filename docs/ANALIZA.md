@@ -320,7 +320,7 @@ Markerii sunt slabi, nu puternici: un semnal de ritm intră în coadă și se pr
 - **Hook-urile învățării nu au rulat încă pe Windows**: lacătul portabil și căile sunt probate doar simulat; `$HOME` în comanda hook-ului presupune un shell de tip sh.
 - **agy pe Windows** pornește acum cu `agent start --kind agy`, care cheamă `agy` din PATH, nu `%LOCALAPPDATA%\agy\bin`. Nu a fost probat pe Windows.
 - **Sesiunile agy deschise de om prin aliasul `agy`** rămân invizibile pentru herdr (`agent list` nu le arată): wrapper-ul `agy_click.py` e procesul din prim-plan.
-- **Izolare cu `git worktree` pentru noduri paralele**: nefăcută, la decizia utilizatorului (26.11). Nodurile paralele împart directorul; din 0.2.15 `valideaza` respinge scrierile comune, iar din 0.2.17 runner-ul raportează criticilor scrierile în afara `iesiri`. Scrierile nedeclarate ale unui vecin rămân neocrotite.
+- **Izolare pentru noduri paralele**: nu cu `git worktree`, la decizia utilizatorului (26.11); din 0.2.27 există `rulare.izolare: auto` (opt-in, copii în `_graf/wt/<nod>/`), iar implicit rămâne `niciuna`. Fără ea, nodurile paralele împart directorul; din 0.2.15 `valideaza` respinge scrierile comune, iar din 0.2.17 runner-ul raportează criticilor scrierile în afara `iesiri`. Scrierile nedeclarate ale unui vecin rămân neocrotite.
 - **0.2.15 și 0.2.17 nu au rulat încă pe Windows real**: căile de Windows sunt simulate în teste; `os.walk` și `mtime` din raportul scrierilor (R5) sunt neprobate pe NTFS.
 - **Dependențele din antetul PEP 723 nu sunt fixate** (`pyyaml`, `pytest`, fără versiune și hash), iar CI nu are uv: căile prin uv se probează doar local.
 - **Fără uv**, comanda de rezervă din SKILL (`python3 -u …/graf.py`) folosește tot `python3` din PATH, care trebuie să aibă PyYAML. Pe Windows, uv nu a fost probat.
@@ -330,7 +330,7 @@ Markerii sunt slabi, nu puternici: un semnal de ritm intră în coadă și se pr
 - **grok, agy și opencode nu au comandă de golire a contextului**: în aceeași rulare, tabul lor de echipă își păstrează conversația de la un nod la altul. De la altă pornire, tabul e înlocuit (din 0.2.10+2).
 - **Tasta de oprire a lui agy** nu a fost probată pe viu.
 - **Taburile agenților din afara echipei** (Meta-Agentul, înlocuitorii, variantele de model) se deschid de fiecare dată din nou: 6–13 s la fiecare folosire.
-- **Jurnalul nu are evenimente de sfârșit pentru builder și verificare**: duratele pe agent se deduc din fișierele `gata`, deci `retro.md` nu le poate arăta.
+- ~~**Jurnalul nu are evenimente de sfârșit pentru builder și verificare**~~: rezolvat; `Rulare.executa` scrie evenimentul `tura` (agent, tip, `sec`, `rez`) la fiecare tură, iar `Rulare.nod` scrie `poarta` cu `durata`; retro-ul le folosește la „Ocupare”.
 - **Sandbox-ul acoperă doar codex și agy** (`rulare.sandbox`, din 0.2.10+5); e oprit implicit. qwen, gemini și grok au flag de sandbox, dar neprobat; claude, vibe și opencode nu au. Rețeaua rămâne deschisă. Nicio rulare întreagă cu sandbox nu a fost făcută încă pe viu: probate sunt doar flagurile, pe câte o comandă.
 - **Consolidarea regulilor învățate** o face tot un om sau Claude, după `/curata-reguli`; runner-ul doar arată ce e de făcut. Nu se știe automat care regulă „nu se mai reproduce”.
 - **`meta: mereu`** rămâne implicit. Retro-ul arată acum costul Meta-Agentului pe declanșator; decizia se ia după primele rulări cu analiză. Măsurat pe 26.11 din jurnalele reale: nodurile din aval așteaptă verdictul Meta 0,5–9 min pe muchie, ~22 min pe drumul critic la fanuc.
@@ -338,8 +338,7 @@ Markerii sunt slabi, nu puternici: un semnal de ritm intră în coadă și se pr
 - **Starea agenților** (`stare_agenti.json`) e comună tuturor rulărilor; din 0.2.25 se fuzionează sub zăvorul `graf/stare_agenti.json.lock`, deci două rulări simultane nu-și mai pierd marcajele de cotă și contorii. Zăvorul nu acoperă alte procese care scriu fișierul fără runner (o editare de mână, un script): scrierea lor poate fi suprascrisă sau poate suprascrie.
 - **Opțiunile din mesaj** („fără analiză”, „no approval”) se citesc oriunde apar în text, nu doar lângă cuvântul magic. Hook-ul spune din ce expresie a citit fiecare opțiune, iar Claude verifică dacă asta voia să spună.
 - **Hook-ul și modul de culori** dau același răspuns pe mesajele scrise de om care au fost testate; pe intrări exotice (blocuri de sistem tastate de mână, litere Unicode rare) pot diferi.
-- **Un mesaj cu zeci de mii de taguri de sistem neînchise** nu mai face hook-ul lent: din 0.2.25 scoaterea blocurilor e liniară (`citeste()` pe 20.000 de taguri neînchise: 0,064 s, față de 19,7 s înainte).
-- **Verdictul criticului**: `aprobat()` din `graf/scripts/graf.py` decide pe prima linie nevidă, deci un titlu markdown deasupra lui APROBAT (de exemplu „# Răspuns pentru `teste_runner`”) e citit ca MODIFICARI. În rularea `graf_optimizare`, pe 26.11.2026, asta a escaladat degeaba nodul `teste_runner` (o iterație în plus, 23:55:06 → 23:59:28). `test_k_verdict` cere azi ca textul dinaintea verdictului să însemne respingere, deci sărirea titlurilor markdown rămâne de hotărât într-o rundă următoare.
+- **Verdictul criticului**: `aprobat()` din `graf/scripts/graf.py` decide pe prima linie nevidă, deci un titlu markdown deasupra lui APROBAT (de exemplu „# Răspuns pentru `teste_runner`”) e citit ca MODIFICARI. În rularea `graf_optimizare`, pe 26.11.2026, asta a escaladat degeaba nodul `teste_runner` (o iterație în plus, 23:55:06 → 23:59:28). `test_k_verdict` cere azi ca textul dinaintea verdictului să însemne respingere, deci sărirea titlurilor markdown rămâne de hotărât într-o rundă următoare. Din 0.2.40 `aprobat()` citește însă ca aprobare și „Verdict — APROBAT” și „**Verdict**: APROBAT” (G4, G5); doar titlul de pe un rând separat rămâne deschis.
 
 ## 6. Cum se vede dacă analiza ajută
 
@@ -611,3 +610,140 @@ Apoi utilizatorul a cerut verificarea codului cu Lean. Trei sesiuni Claude au sc
 | `valideaza`: acoperirea cerințelor `R<n>`, linterul de non-vacuitate al verificării; „Evaluabilitate” în retro | o cerință fără nod sau o verificare care trece pe gol se văd înainte de rulare | `test_acoperire_cerinte.py`, `test_linter_verificare.py` |
 
 La îmbinare, `critici` primește și metrica (din această ramură) și garda obiecției repetate (PR #51): metrica numără verdictele primite, apoi o respingere fără critic disponibil iese ca înainte.
+
+**v0.2.55 (planificată ca 0.2.40, ramura `revizie-optimizare`, necomisă până la consolidarea din 29.11.2026; 28.11.2026): revizia independentă a codului, a documentației și a vitezei suitei.** Ramura `revizie-optimizare`, baza `b59dc61` (v0.2.39). Opt noduri au citit pe rând codul, fiecare funcție din `graf.py` (împărțit în zonele „pur”, „echipa” și „poarta”), `verificare.py`, `audit.py`, `bench.py`, `livrare.py`, `invatare.py`, hook-urile și documentația. Fiecare defect are un test `test_bug_*` care pică printr-o aserție pe baza `b59dc61` și trece după reparație; ce nu e defect (stil, preferințe, riscuri ipotetice) a rămas la observații. Funcțiile pe care le rescriu PR-urile deschise #50 și #51 (antetul lui `graf.py`, `ROLURI`, `auto`, `main`, `Rulare.run`, `nod`, `critici` și celelalte din zonele interzise) nu au fost atinse. Nicio constatare nu a trebuit amânată: nicio cauză nu stă în ele (`randuri_jurnal`, cauza lui G1 și E4, e în zona „pur”).
+
+### Constatările din toate rapoartele
+
+Prefixul id-ului arată raportul: `pur`, `echipa`, `poarta` (zonele din `graf.py`), `verif` (`verificare.py`, `audit.py`, `bench.py`, `livrare.py`), `inv` (`invatare.py`, hook-uri), `viteza`, `docs`. Toate sunt reparate, în afară de cele marcate altfel.
+
+| id | fișier:funcție | defect | test | stare |
+|---|---|---|---|---|
+| pur-G1 (= echipa-E4) | graf.py:randuri_jurnal | decodare UTF-8 strictă: un rând rupt în mijlocul unei diacritice dă `UnicodeDecodeError` la `resume`, `Rulare.log`, `graf.py lant` | `test_bug_jurnal_rupt_in_mijlocul_unui_caracter_utf8`, `test_bug_jurnal_rupt_in_mijlocul_unui_caracter` | reparat |
+| pur-G2 | graf.py:norm | NFC și NFD (același fișier pe APFS) se compară diferit: două noduri paralele pot scrie același fișier | `test_bug_poarta_nu_vede_acelasi_fisier_in_nfc_si_nfd` | reparat |
+| pur-G3 | graf.py:linie_tui | calea unui executabil cu spații, necitată pe POSIX: comanda se rupe în panou | `test_bug_agent_tui_intr_o_cale_cu_spatii_pe_posix` | reparat |
+| pur-G4 | graf.py:aprobat | „Verdict — APROBAT” (linie de dialog) citit ca MODIFICARI | `test_bug_verdict_cu_linie_de_dialog_e_aprobare` | reparat |
+| pur-G5 | graf.py:aprobat | „**Verdict**: APROBAT” (decorația închide eticheta) citit ca MODIFICARI | `test_bug_verdict_cu_eticheta_decorata_e_aprobare` | reparat |
+| echipa-E1 | graf.py:Rulare.marcheaza_epuizat | ora de reset luată din primul mesaj de cotă, nu din ultimul (ramurile `abs_`, `ora` Claude și Codex, `zi` cu și fără dată) | `test_bug_ora_de_reset_din_ultimul_mesaj_de_cota`, `test_bug_ora_de_reset_din_ultimul_mesaj_ora_claude`, `test_bug_ora_de_reset_din_ultimul_mesaj_ora_codex`, `test_bug_ora_de_reset_din_ultimul_mesaj_zi_fara_data`, `test_bug_ora_de_reset_din_ultimul_mesaj_zi_cu_data` | reparat |
+| echipa-E2 | graf.py:Rulare.marcheaza_epuizat | „resets at 24:00”: `replace(hour=24)` dă `ValueError`, nodul cade | `test_bug_ora_de_reset_24_00_nu_strica_nodul` | reparat |
+| echipa-E3 | graf.py:Rulare.incredere_codex | fără `~/.codex/config.toml`, folderul nu primește încredere și codex se oprește la „Trust this folder?” | `test_bug_codex_fara_config_toml_primeste_folderul_de_incredere` | reparat |
+| echipa-E5 | graf.py:Rulare.marcheaza_epuizat | o dată trecută în „resets Nov 28 at 8am” mută termenul cu un an: agentul ocolit un an (gravitate mare) | `test_bug_data_de_reset_trecuta_nu_ocoleste_agentul_un_an` | reparat |
+| echipa-E6 | graf.py:Rulare.incredere_codex | cheia TOML neescapată: o cale cu `'` sau `"` strică `~/.codex/config.toml` al utilizatorului (gravitate mare) | `test_bug_cale_cu_apostrof_sau_ghilimele_nu_strica_config_toml` | reparat |
+| poarta-P1 | graf.py:Rulare.scaneaza_secrete | scanerul sare toată copia unui nod izolat (`_graf/wt/`): un secret trece de poartă (gravitate mare) | `test_bug_secret_in_copia_nodului_izolat_e_gasit` | reparat |
+| poarta-P2 | graf.py:Rulare.fara_izolare | folderul rulării scris `~/…` nu e recunoscut: nodul e izolat și verificarea pică | `test_bug_verificarea_cu_folderul_rularii_scris_cu_tilda_nu_se_izoleaza` | reparat |
+| poarta-P3 | graf.py:Rulare.intreaba | `INTREABA` fără fișierul de întrebare: `FileNotFoundError`, nodul eșuat | `test_bug_intreaba_fara_fisierul_de_intrebare_nu_darama_nodul` | reparat |
+| poarta-P4 | graf.py:Rulare.intreaba | răspuns nescris: builderul primește calea unui fișier inexistent | `test_bug_raspuns_nescris_e_spus_builderului_ca_lipsa` | reparat |
+| poarta-P5 | graf.py:Rulare.fragment | `id: 7` numeric într-un fragment de planner: `retro` cade la final | `test_bug_id_numeric_in_fragment_nu_intra_ca_numar` | reparat |
+| poarta-P6 | graf.py:Rulare.context_graf | parcurge `self.noduri` fără zăvor: `RuntimeError` când alt fir adaugă noduri | `test_bug_context_graf_nu_cade_cand_alt_fir_adauga_noduri` | reparat |
+| poarta-P7 | graf.py:Rulare.instantaneu | `protejat` scris ca șir e parcurs literă cu literă | `test_bug_protejat_scris_ca_sir_ocroteste_doar_fisierul_numit` | reparat |
+| poarta-P8 | graf.py:noduri_din_lista | `id: 7` în `graf.yaml` trece de poartă și dărâmă `retro` | `test_bug_id_numeric_in_graf_yaml_nu_darama_rularea` | reparat |
+| poarta-P9 | graf.py:Rulare.verifica | după `killpg`, `communicate()` fără limită: un nepot ieșit din grup blochează firul | `test_bug_verificarea_oprita_nu_asteapta_un_nepot_iesit_din_grup` | reparat |
+| poarta-P10 | graf.py:Rulare.fara_izolare | aliasurile folderului rulării (`/private/tmp`, `C:/…` ↔ `/c/…`) nu sunt recunoscute | `test_bug_verificarea_cu_aliasul_folderului_rularii_nu_se_izoleaza` | reparat |
+| poarta-P11 | graf.py:Rulare.text_brief | brief de un rând cu un segment peste 255 de octeți: `OSError` din `is_file()` pe Python 3.10–3.13 | `test_bug_brief_lung_de_un_rand_nu_darama_nodul_pe_python_vechi` | reparat |
+| poarta-P12 | graf.py:Rulare.mermaid | nodul `end` strică diagrama (cuvânt rezervat în Mermaid) | `test_bug_nodul_end_nu_strica_diagrama_mermaid` | reparat |
+| verif-V1 | verificare.py:RULEAZA_PROP | un `test_*` generator trece pe gol | `test_bug_proprietate_generator_nu_trece_pe_gol` | reparat |
+| verif-V2 | verificare.py:RULEAZA_PROP | o clasă `unittest.TestCase` fără nume `Test*` nu se rulează și fișierul trece | `test_bug_proprietate_unittest_cu_alt_nume_nu_trece_pe_gol` | reparat |
+| verif-V3 | verificare.py:RULEAZA_PROP | stilul cu `@given` cerut de `brief_formal.md` e respins ca „cere parametri” (gravitate mare) | `test_bug_proprietate_cu_decorator_care_da_argumentele_se_ruleaza` | reparat |
+| verif-V4 | verificare.py:mutatii_js | operatorii din literale regex sunt mutați ca operatori de cod | `test_bug_mutatie_in_regex_js_nu_se_genereaza` | reparat |
+| verif-V5 | verificare.py:cli | `graf.py mutanti` iese cu 0 fără niciun mutant rulat | `test_bug_comanda_mutanti_fara_niciun_mutant_nu_iese_0` | reparat |
+| verif-V6 | verificare.py:mutatii_js | regex pe rând nou după `(`, `,` etc., și `>>`, `<<` rupte în `>`/`<` (reparația lui V4 era incompletă) | `test_bug_mutatii_js_nu_rup_regex_pe_rand_nou_nici_deplasari` | reparat |
+| verif-A1 | audit.py:construieste | poarta nu e legată de iterația aprobată: audit complet cu poarta trecută doar la iterația 1 | `test_bug_poarta_trebuie_sa_fie_a_iteratiei_aprobate` | reparat |
+| verif-A2 | audit.py:text_responsabilitate | licența npm din `node_modules` intră nescăpată în `responsabilitate.md` (injecție de rânduri) | `test_bug_licenta_din_node_modules_nu_injecteaza_randuri_in_responsabilitate` | reparat |
+| verif-B1 | bench.py:cheie_semver | `0.2.10+3` sortat sub `0.2.9`: `compara` ratează regresia | `test_bug_versiunile_cu_sufix_plus_se_ordoneaza_dupa_numere` | reparat |
+| verif-L1 | livrare.py:fisiere_mari | `git ls-files` escapează numele non-ASCII: garda de 100 MB ocolită | `test_bug_fisier_mare_cu_nume_cu_diacritice_e_gasit` | reparat |
+| verif-L2 | livrare.py:probleme | `--zip` care e un fișier existent: `mkdir` pică după merge, la fiecare reluare | `test_bug_arhiva_peste_un_fisier_existent_e_refuzata_inainte_de_merge` | reparat |
+| verif-L3 | livrare.py:probleme | `git diff` fără `--no-color --no-ext-diff`: un secret adăugat trece de gardă cu diff colorat sau extern | `test_bug_secret_in_diff_e_gasit_si_cu_diff_colorat_sau_extern` | reparat |
+| inv-I1 | hook_stop.py:_citat, norm | un surogat UTF-16 izolat într-un mesaj cu marker de corectură oprește hook-ul Stop pe toată sesiunea | `test_bug_surogat_izolat_opreste_hookul_stop` | reparat |
+| inv-I2 | superboris_hook.py:curata | `<cross-session-message` neînchis: filtrare pătratică (4 s la 200 KB) | `test_bug_cross_session_neinchis_e_patratic` | reparat |
+| inv-I3 | superboris_hook.py:_scoate_blocuri | `find(">")` repetat la fiecare deschidere fără `>`: pătratic | `test_bug_deschideri_fara_eticheta_patratice` | reparat |
+| inv-I4 | superboris_hook.py:TIPAR (și register.ts, register.js) | cuvântul activează într-o cale Windows sau între acolade, contrar SKILL.md | `test_bug_cale_windows_si_acolade_nu_activeaza` | reparat |
+| inv-R4 | invatare.py:_arg_parser, _dupa | `q` nefolosit (ruff F841) și funcția moartă `_dupa` | grep și `uvx ruff@0.8.4 check --select F`: exit 0 | reparat (igienă) |
+| verif-R4 | verificare.py (antet) | import nefolosit `importlib.util` (ruff F401) | `uvx ruff@0.8.4 check --select F`: exit 0 | reparat (igienă) |
+| viteza-V1…V5 | conftest.py:Ceas, m; test_lean.py; test_invatare_graf.py; test_install.py și alte patru fișiere de test | timp de așteptare și subprocese inutile în teste (V1–V4); 7 constatări ruff F401/F841 în teste (V5) | `bash ../_graf/verif/timp.sh 50` | reparat (viteza suitei, mai jos) |
+| docs-D1…D6 | CLAUDE.md, graf/SKILL.md, invatare/SKILL.md, superboris/SKILL.md | afirmații care nu mai corespund codului (exit-urile lui `reguli` și `bench compara`, `w16`, „singurul lanț fără Claude ultimul”, „10 sesiuni”, echipa implicită) | comenzile din tabelul de mai jos, `test_fara_spatiu_de_lucru_nu_se_alege_w16` | corectat |
+| — | zonele interzise din graf.py (#50/#51) | niciun defect găsit acolo | — | amânat #50/#51: nimic |
+
+În rapoarte au rămas fără reparație, la observații, doar riscuri și alegeri de design; cele mai importante: cu `_graf` chiar în folderul rulării scanerul de secrete rămâne oprit (decizie de design), `incredere_agy` și `incredere_codex` scriu un fișier comun cu temporar cu nume fix (fereastră mică), `livrare.py:incheie` șterge cu worktree-ul și fișierele ignorate din `.revizie/`, `audit.py:construieste` cere ultimul verdict pozitiv, nu toate (runner-ul cere toate), iar comentariul din antetul lui `graf.py` despre `ASTEPTARE_DUPA_OPRIRE` spune „pe Windows” deși acum se aplică și pe POSIX: rămâne de actualizat de #50/#51.
+
+### Citit, fără defect
+
+| fișier | ce s-a citit, fără defect |
+|---|---|
+| graf.py | `_Quota`, `herdr`, `cale_exe`, `oprire_invatare`, `zavor`, `sablon`, `probleme_analiza`, `_intersectie`, `suprapuse`, `hash_rand`, `verifica_lant`, `decizie_dependente`, `ocupare`, `lant_critic`, `reguli_propuse`; `Rulare.salveaza`, `aplica_delta`, `durata`, `descopera`, `alege_in_grup`, `porneste`, `formeaza_echipa`, `trimite`, `asteapta`, `executa`, `sablon`, `ref_analiza`, `reguli`, `scrie_brief`, `escaladeaza`, `aduce_inapoi`, `restaureaza`, `nod_sigur`, `regula_meta`, `critic_sistem`, `notifica`, `cere_aprobare`; funcțiile doar pentru Windows citite, nerulate pe Windows |
+| audit.py | `_md`, `hash_iesiri`, `text_audit`, `scrie_audit`, `ruleaza_auditorul`, `gdpr`, `_cnp_valid`, `semnaturi`, `_hmac_corect`, `construieste_responsabilitate`, `cli` (HMAC-ul semnăturilor și lanțul de hash-uri urmărite caz cu caz) |
+| verificare.py | `mediu_curat`, `unelte`, `analiza_statica`, `ingheata`, `restaureaza_inghetate`, `formal`, `mutatii_python`, `genereaza`, `mutanti`, `text_mutanti`, `dupa_poarta` |
+| bench.py | `metrici`, `poarta`, `ruleaza`, `run`, `rezumat`, `compara`, `main` |
+| invatare.py | `cu_lacat`, `scrie_atomic`, `evenimente`, `stare`, `curata`, `potriveste`, `_scrie_verificat`, `_scrie_global`, `adauga`, `retro`, `importa`, `main` |
+| hook_stop.py | `mesaj_uman`, `oprit`, `semnale_pana`, `linii_de_scanat`, `decide`, `ruleaza`, `main` |
+| hook_start.py | `curata_stari`, `_selecteaza`, `context`, `ruleaza`, `main` |
+| hook_prompt.py | `_text`, `ruleaza` (coada golită sub lacăt, fără predare dublă), `main` |
+| superboris_hook.py | `citeste`, `fara_diacritice`, `context`, `main`, `_inchidere`, `_granita`; `TIPAR` probat pe 47 de forme |
+| livrare.py | `sh`, `secrete`, `revizuit`, `ordine`, `principal`, `argumente`, `instalata_curata`, `incheie`, `main` |
+
+### R9: apelurile de proces și externe
+
+Niciun `shell=True`, `os.system`, `eval` sau `exec` în fișierele revizuite, în afară de `Rulare.verifica` (comanda de verificare din plan, prin design) și `hook_stop.py:89` (`exec_module` pe o cale fixă din repo). Toate celelalte apeluri primesc o listă de argumente.
+
+| fișier:linie | apel | listă / șir | date interpolate și sursa lor | risc de injecție |
+|---|---|---|---|---|
+| graf.py:herdr | `subprocess.run(["herdr", *a])` | listă | id-uri de tab și panou, căi, textul trimis în panou | nu |
+| graf.py:porneste_in_job, opreste_job | `Popen([bash, "-c", 'eval "$GRAF_VERIFICARE"'])`, `taskkill /F /T /PID` | listă | comanda planului prin mediu; pid întreg | nu de citare; comanda planului rulează prin design |
+| graf.py:Rulare.verifica | `Popen(cmd, shell=True, start_new_session=True)` | șir, prin shell | `verificare` din plan (utilizator, planner, Meta) | da, prin design (R9 din ANALIZA); nimic din afara planului |
+| graf.py:Rulare.descopera | `[agy, "models"]` | listă | calea agy din configurare | nu |
+| graf.py:linie_tui, pregatire_panou | `herdr pane run` cu șir în shell-ul panoului | șir | executabil și argumente din `agenti.yaml`, `$SHELL` | nu (configurare de încredere); calea cu spații rupea comanda (G3), nu injecta |
+| graf.py:Rulare.trimite, intreaba | `herdr agent prompt`, `pane send-text` | listă | textul runner-ului, fără text de agent | nu |
+| graf.py:Rulare.notifica, verifica_integrari, revizuieste_planul | `herdr notification show`, `integration status`, `tab close` | listă | constante, `rulare.nume`, id de tab | nu |
+| graf.py:incredere_agy, incredere_codex, regula_meta, nota_rulare | scrieri în `~/.gemini/…`, `~/.codex/config.toml`, `templates/reguli_<rol>.md` | căi | `self.dir`; rol validat | nu (cheia TOML e acum escapată, E6) |
+| verificare.py:286 (`_ruleaza`) | `subprocess.run(cmd, env=mediu_curat(env), stdin=DEVNULL)` | listă | punctul unic de pornire; mediu fără variabile cu secrete | nu |
+| verificare.py:67, 253, 265, 271, 354 | `python -I -c`, `py_compile`, `mypy`/`pyright`, `node --check`, `RULEAZA_PROP` | listă | căile ieșirilor și ale proprietăților | nu prin shell; un nume care începe cu `-` ar fi opțiune (observație) |
+| verificare.py:578 (`mutanti` → `R.verifica`) | comanda de verificare a nodului | șir, `shell=True` (în graf.py) | comanda din plan, în copia mutantului | prin design |
+| bench.py:59 (`poarta`) | `python -B <sarcina>/accept.py`, cwd = folderul rulării | listă | `sarcina` validată față de folderele din `graf/bench` | nu |
+| livrare.py:34 (`sh`) | `subprocess.run(cmd, …)` pentru toate comenzile git/gh | listă | — | nu (fără shell) |
+| livrare.py:42, 70, 86, 88, 94, 96, 99, 101, 162, 165, 166 | `git ls-files -z`, `rev-parse`, `status`, `branch`, `rev-list`, `gh repo view`, `fetch`, `gh pr view` | listă | argumente constante | nu |
+| livrare.py:104 | `git diff --no-color --no-ext-diff origin/main...HEAD` | listă | argumente constante | nu |
+| livrare.py:105, 108, 134–139, 144 | `git show <ref>:<manifest>`, `git tag -l v<v>`, `ls-remote`, `git tag v<v> <commit>`, `rev-parse`, `push`, `archive -o <z>` | listă | `v` din `plugin.json`, `commit` = oid de la GitHub, `z` din `--zip` | nu: `v<v>` începe cu `v`, `-o` primește calea ca valoare |
+| livrare.py:117 | `python -B -m pytest`, cwd = worktree | listă | niciuna | nu |
+| livrare.py:130, 179, 181 | `gh pr view <nr>`, `gh pr ready <nr>`, `gh pr merge <nr> --match-head-commit <sha>` | listă | `nr` întreg, `headRefOid` din JSON-ul lui `gh` | nu |
+| livrare.py:133 (`incheie`) | `git pull -q --ff-only`, cwd = copia instalată | listă | argumente constante | nu |
+| livrare.py:147–150 | `git worktree remove <REPO>`, `git branch -d <ramura>`, `git push origin --delete <ramura>` | listă | `REPO` = calea scriptului; ramura din `git branch --show-current` | nu |
+| hook_stop.py:89 | `spec.loader.exec_module(m)` | — | `superboris_hook.py` dintr-o cale fixă din `__file__` | nu |
+| invatare.py:74, 80 | `os.kill(pid, 0)` | — | pid validat `\d+` și `> 0` din fișierul de lacăt; sărit pe Windows | nu (semnalul 0 doar verifică) |
+
+Decizii cu impact de securitate (jurnal NIS2): P1, L1 și L3 închid ocoliri ale gărzilor de secrete și de fișiere mari; A2 închide o injecție de markdown în documentul de responsabilitate; E6 oprește corupția fișierului `~/.codex/config.toml` al utilizatorului; V1, V2 și V5 închid treceri „pe gol” ale porților automate. Nicio reparație nu adaugă apeluri externe, dependențe, chei sau date personale.
+
+### Nota B023 (ruff)
+
+Cele 6 constatări `B023` din `graf.py` sunt fals-pozitive: funcțiile `lambda` din buclele lui `Rulare.formeaza_echipa` și ale vecinilor ei se apelează în aceeași iterație, pe loc (prin `herdr` sau `zavor`), deci nu apucă să vadă o valoare schimbată a variabilei de buclă. Nu s-a schimbat nimic.
+
+### Comenzile din documentație (R3b)
+
+Verificate cu `bash ../_graf/verif/comenzi.sh` (rc=0; rezultatele sunt în `.revizie/comenzi.md`).
+
+| comandă | exit |
+|---|---|
+| `uv run --no-project --with pytest --with pyyaml python -B -m pytest -q graf/tests/test_viteza.py -k raport` | 0 |
+| `claude plugin validate superboris` | 0 |
+| `uv run --script graf/scripts/graf.py reguli` | 2 (documentat: un fișier de reguli e de consolidat) |
+| `python3 invatare/invatare.py stare` | 0 |
+| `python3 invatare/invatare.py lectii` | 0 |
+| `python3 invatare/invatare.py potriveste 'test de control'` | 0 |
+| `python3 invatare/invatare.py curata` | 0 |
+| `python3 invatare/invatare.py importa` | 0 |
+| `uv run --script graf/scripts/graf.py bench compara` | 2 (documentat: fără date, istoricul nu e în git) |
+| `python3 lean/genereaza.py --verifica` | 0 |
+| `cd lean && lake build` | 0 |
+
+### Identificatori negăsiți în cod (R3d)
+
+`python3 -I ../_graf/verif/ident.py` trece. Singurul identificator citat în documentație care lipsește din cod, pe drept, e `run_in_background` (`graf/SKILL.md`): parametrul uneltei Bash din Claude Code, cu care Claude pornește analiza în fundal; e o instrucțiune pentru Claude, nu un nume din codul repo-ului.
+
+### Durata suitei
+
+Cele trei rulări oficiale (`bash ../_graf/verif/timp.sh 50`, fără procese pytest străine): 40,0 s, 38,2 s și 36,6 s, **mediana 38,2 s** (ținta de 50 s e atinsă; `.revizie/timp.md`). Baza, pe mașina liniștită: 56,0 / 55,9 / 56,0 / 50,0 / 49,0 / 52,2 s, mediana ~53 s, deci câștigul e de ~15 s (~28%). Cel mai mare câștig vine din timpul virtual (V1, ~13 s: fără așteptarea fixă de 0,5 ms la fiecare sondaj și cu porțile triviale rezolvate în proces), apoi din Lean (V2, ~4,7 s: un singur `lake build` pe modul și fișiere `.lean` verificate în paralel), din așteptările reale ale lacătului și barierei (V3, ~2,5 s) și din `install.sh`, `agy models` și timeout-urile (V4, ~3,5 s). Suita rămâne întreagă: 1313 trecute (1218 la bază și 95 noi), 12 sărite și 1 xfail, ca la bază; nicio aserție ștearsă sau slăbită; `tests/test_invatare_hooks.py` păstrează timeout-ul real de 3 s. Cel mai lent test e acum `test_lean_compileaza_si_foloseste_doar_axiomele_nucleului` (3,5 s); timpul e împrăștiat și nu mai există un punct dominant fără dependențe noi.
+
+### Ce a rămas
+
+- **Amânate (#50/#51):** nimic. Împărțirea lui `graf.py` (peste 4.100 de linii, 17 funcții atinse acum) rămâne pentru după ce #50 și #51 intră în `main`, ca să nu lărgească conflictul.
+- **Contopirea `reguli_planner.md`:** `graf.py reguli` iese cu 2, pentru că fișierul e peste prag; o face Claude cu `/curata-reguli`, nu un nod de revizie.
+- **Banca de evaluare fără istoric:** `graf/bench/istoric.jsonl` nu e în git, deci într-un worktree `bench compara` iese cu 2 („fără date”) și poarta de regresie din `/livrare` nu are cu ce compara până la prima rulare `bench run` (consumă cotă, deci doar la cerere).
+- Din §5, rezolvate acum: jurnalul are evenimentele `tura` și `poarta` (cu durata) pentru builder și verificare; taguri neînchise (liniar din 0.2.25); izolarea e parțială (`rulare.izolare: auto`). Deschise: titlul markdown deasupra verdictului, dependențele PEP 723 nefixate, `reset` lipsă la grok, agy și opencode, sandbox doar pentru codex și agy.

@@ -6,6 +6,83 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.55] - 2026-11-29
+
+Branch `revizie-optimizare`, planned as 0.2.40; its work was never committed and reached `main` at the consolidation of 2026-11-29.
+
+Independent review of the 0.2.39 code, documentation and test suite (branch `revizie-optimizare`, base `b59dc61`).
+Every defect below has a `test_bug_*` that fails with an assertion on the base and passes now; the new tests live in
+`graf/tests/test_rev_graf_pur.py`, `test_rev_graf_echipa.py`, `test_rev_graf_poarta.py`, `test_rev_verificare.py` and
+`tests/test_rev_invatare.py`, `tests/test_rev_livrare.py` (95 new tests, none of the existing ones touched). Nothing was
+changed in the zones that PRs #50/#51 rewrite (`ROLURI`, `auto`, `main`, `Rulare.run`, `nod`, `critici`, …).
+
+### Fixed
+- `graf.py:randuri_jurnal` decoded the journal strictly: a line cut in the middle of an accented character made
+  `resume`, `Rulare.log` and `graf.py lant` raise `UnicodeDecodeError` instead of skipping the half-written line
+  (`test_bug_jurnal_rupt_in_mijlocul_unui_caracter_utf8`, `test_bug_jurnal_rupt_in_mijlocul_unui_caracter`).
+- `graf.py:norm` now compares NFC-normalised paths, so two parallel nodes writing the same file in NFC and NFD
+  (the same file on APFS) are caught (`test_bug_poarta_nu_vede_acelasi_fisier_in_nfc_si_nfd`).
+- `graf.py:linie_tui` quotes an executable path with spaces on POSIX (`test_bug_agent_tui_intr_o_cale_cu_spatii_pe_posix`).
+- `graf.py:aprobat` reads `Verdict — APROBAT` and `**Verdict**: APROBAT` as approval, as its docstring promises
+  (`test_bug_verdict_cu_linie_de_dialog_e_aprobare`, `test_bug_verdict_cu_eticheta_decorata_e_aprobare`).
+- `Rulare.marcheaza_epuizat` takes the reset time from the last quota message on screen (five tests,
+  `test_bug_ora_de_reset_din_ultimul_mesaj_*`), survives `resets at 24:00` (`test_bug_ora_de_reset_24_00_nu_strica_nodul`)
+  and no longer skips an agent for a year because of an old message (`test_bug_data_de_reset_trecuta_nu_ocoleste_agentul_un_an`).
+- `Rulare.incredere_codex` creates a missing `~/.codex/config.toml` (`test_bug_codex_fara_config_toml_primeste_folderul_de_incredere`)
+  and escapes the project key, so a path with `'` or `"` no longer corrupts the user's TOML
+  (`test_bug_cale_cu_apostrof_sau_ghilimele_nu_strica_config_toml`).
+- `Rulare.scaneaza_secrete` scans the copy of an isolated node (it skipped everything under `_graf/`, so a secret
+  written there reached the run folder) (`test_bug_secret_in_copia_nodului_izolat_e_gasit`).
+- `Rulare.fara_izolare` recognises the run folder written as `~/…` or through an alias such as `/private/tmp`
+  (`test_bug_verificarea_cu_folderul_rularii_scris_cu_tilda_nu_se_izoleaza`, `test_bug_verificarea_cu_aliasul_folderului_rularii_nu_se_izoleaza`).
+- `Rulare.intreaba` no longer fails the node when the question file is missing and no longer hands the builder a
+  non-existent answer file (`test_bug_intreaba_fara_fisierul_de_intrebare_nu_darama_nodul`, `test_bug_raspuns_nescris_e_spus_builderului_ca_lipsa`).
+- A numeric node `id` (`id: 7`) is refused in a planner fragment and in `graf.yaml` instead of crashing `retro` at the
+  end of the run (`test_bug_id_numeric_in_fragment_nu_intra_ca_numar`, `test_bug_id_numeric_in_graf_yaml_nu_darama_rularea`).
+- `Rulare.context_graf` copies the nodes under the lock (`test_bug_context_graf_nu_cade_cand_alt_fir_adauga_noduri`);
+  `Rulare.instantaneu` reads `protejat` written as a string as one glob (`test_bug_protejat_scris_ca_sir_ocroteste_doar_fisierul_numit`);
+  `Rulare.verifica` no longer waits for a grandchild that left the process group (`test_bug_verificarea_oprita_nu_asteapta_un_nepot_iesit_din_grup`);
+  `Rulare.text_brief` survives a long one-line brief on Python 3.10–3.13 (`test_bug_brief_lung_de_un_rand_nu_darama_nodul_pe_python_vechi`);
+  `Rulare.mermaid` no longer breaks on a node called `end` (`test_bug_nodul_end_nu_strica_diagrama_mermaid`).
+- `verificare.py`: a generator `test_*`, a `unittest.TestCase` not named `Test*`, and a `@given` property no longer pass
+  or fail wrongly (`test_bug_proprietate_generator_nu_trece_pe_gol`, `test_bug_proprietate_unittest_cu_alt_nume_nu_trece_pe_gol`,
+  `test_bug_proprietate_cu_decorator_care_da_argumentele_se_ruleaza`); JS mutants skip regex literals and shifts
+  (`test_bug_mutatie_in_regex_js_nu_se_genereaza`, `test_bug_mutatii_js_nu_rup_regex_pe_rand_nou_nici_deplasari`);
+  `graf.py mutanti` exits non-zero when no mutant ran (`test_bug_comanda_mutanti_fara_niciun_mutant_nu_iese_0`).
+- `audit.py`: the gate must be passed at the approved iteration (`test_bug_poarta_trebuie_sa_fie_a_iteratiei_aprobate`);
+  the npm licence is escaped in `responsabilitate.md` (`test_bug_licenta_din_node_modules_nu_injecteaza_randuri_in_responsabilitate`).
+- `bench.py:cheie_semver` orders `0.2.10+3` above `0.2.9` (`test_bug_versiunile_cu_sufix_plus_se_ordoneaza_dupa_numere`).
+- `livrare.py`: the large-file guard finds names with diacritics (`git ls-files -z`)
+  (`test_bug_fisier_mare_cu_nume_cu_diacritice_e_gasit`), refuses a `--zip` that is a file before the merge
+  (`test_bug_arhiva_peste_un_fisier_existent_e_refuzata_inainte_de_merge`), and the secret guard reads the diff with
+  `--no-color --no-ext-diff`, so a coloured or external diff no longer hides a key
+  (`test_bug_secret_in_diff_e_gasit_si_cu_diff_colorat_sau_extern`).
+- `hook_stop.py`: a lone UTF-16 surrogate in a human message no longer stops the Stop hook for the whole session
+  (`test_bug_surogat_izolat_opreste_hookul_stop`); `superboris_hook.py`: unclosed `<cross-session-message` and
+  `<system-reminder` tags are filtered in linear time (`test_bug_cross_session_neinchis_e_patratic`,
+  `test_bug_deschideri_fara_eticheta_patratice`), and the word no longer activates inside a Windows path or braces
+  (`test_bug_cale_windows_si_acolade_nu_activeaza`, same pattern in `hooks/register.ts` and `register.js`).
+
+### Changed
+- Cleaned: unused imports and variables (ruff F) in `verificare.py`, `invatare.py` and seven existing test files; the
+  dead function `invatare.py:_dupa` was removed.
+- `hook_prompt.py` and `hook_start.py` are now run as processes by the tests (coverage 66 → 97% and 76 → 90%);
+  `livrare.py` goes from 30% to over 70% with a fake git/gh (`tests/test_rev_livrare.py`).
+- Suite speed: median of three runs 53 s → 38 s (quiet machine). Virtual-time polling no longer sleeps 0.5 ms
+  per step, trivial gates in the `m` fixture run in-process, `lake build` runs once per test module and the `.lean`
+  files are checked in parallel, the lock and barrier waits in `test_invatare_graf.py` are short, `install.sh` tests
+  probe `uv` once. No assertion was removed or weakened; the real 3 s timeout test is untouched.
+
+### Documentation
+- `CLAUDE.md`: the full suite takes ~38 s (was “~10 s; ~50 s with Lean”); `graf.py reguli` exits 2 when a rules file
+  needs consolidation; `bench compara` exits 0/1/2.
+- `graf/SKILL.md`: without `rulare.workspace` and `HERDR_WORKSPACE_ID` the runner refuses to start (it never picks
+  `w16`); Claude is first in every chain since 27.11; `invatare/SKILL.md`: the repair proposal comes after 5
+  sessions, not 10; `superboris/SKILL.md`: the team defaults to `claude-sonnet` and `claude`, and the plan critics
+  follow `politica.critic_alt_model`.
+- `docs/ANALIZA.md`: new v0.2.40 section (findings table, R9 table of external calls, command table, suite times) and
+  §5 “Ce a rămas” brought up to date.
+
 ## [0.2.54] - 2026-11-29
 
 The `articole-orchestrare` branch (2026-11-28), which had no PR: the plan drawn from 30 papers on agent orchestration
@@ -230,6 +307,7 @@ From the external repository review (`REPOSITORY_REVIEW.md`, branch `codex/repos
 
 ### Changed
 - `reguli_planner.md` consolidated with `/curata-reguli` (8 rules, ~2300 → ~1500 tokens, so `graf.py reguli` exits 0 again): the namespace rule joined „Teste protejate”, the web part of „Teste de acceptare” became its own „Web” rule, wording and signatures shortened. Three requirements removed with their reason: the critic being another model than the builder (enforced by `Rulare.familii_critic` and the critic's `exclude`), the Windows/Git Bash note (injected into briefs by `pe_windows()`), and `aprobare: true` stopping only after plan review (the `graf/SKILL.md` template sets `revizie_plan: true` together with `aprobare: true`).
+
 
 ## [0.2.39] - 2026-11-27
 
