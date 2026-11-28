@@ -1,12 +1,12 @@
 # superboris
 
-> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs. Three analysts work in parallel, Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Claude models come first (Haiku, Sonnet, Opus); OpenAI codex, Gemini, Mistral and Qwen are fallbacks. Every node state change goes through a fixed transition table, the event log is a hash chain, and the retro measures how busy each agent was. Code nodes also get formal properties written by another agent and mutation testing, and a run exits 0 only with a complete decision audit. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
+> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs. Three analysts work in parallel, Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Claude models come first (Haiku, Sonnet, Opus); OpenAI codex, Gemini, Mistral and Qwen are fallbacks. Every node state change goes through a fixed transition table, the event log is a hash chain, and the retro measures how busy each agent was. Code nodes also get formal properties written by another agent and mutation testing, and a run exits 0 only with a complete decision audit. Governance is built in: every file and deliverable has an owner, and every decision is audited. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
 
 superboris transformă o sarcină scrisă pe un rând într-o rulare de agenți care lucrează **în paralel** acolo unde dependențele o permit și care nu declară „gata” pe cuvânt: fiecare bucată de lucru trece printr-o verificare care iese cu 0 sau nu, apoi printr-un critic care nu e modelul care a scris-o.
 
 **Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e în `superboris/.claude-plugin/plugin.json`, istoricul în [CHANGELOG.md](CHANGELOG.md), motivele fiecărei schimbări în [docs/ANALIZA.md](docs/ANALIZA.md).
 
-**Cuprins:** [Pe scurt](#pe-scurt) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul: noduri și opțiuni](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Învățare](#învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut înainte de folosire](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
+**Cuprins:** [Pe scurt](#pe-scurt) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul: noduri și opțiuni](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Învățare](#învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut înainte de folosire](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
 ## Pe scurt
 
@@ -69,6 +69,29 @@ flowchart TB
 3. **Revizia planului.** Doi critici judecă planul în paralel: fiecare cerință ajunge la un nod și la o verificare, fiecare nod își merită locul, paralelismul e real. Meta-Agentul aplică observațiile corecte. Apoi rularea se oprește pentru aprobarea ta (`superboris auto` nu se oprește).
 4. **Execuția.** Nodurile fără dependențe între ele rulează în taburi separate (implicit cel mult 6), iar un nod pornește imediat ce dependențele lui sunt aprobate; nu există o barieră pe nivel. Cu `meta: mereu` (implicit), după fiecare nod aprobat care are noduri în aval, acestea așteaptă întâi verdictul Meta-Agentului; `meta: la_probleme` îl cheamă doar la eșecuri și scurtează așteptarea. Pe fiecare nod rulează bucla: builderul lucrează, verificarea rulează, criticii judecă (mai mulți, în paralel, cu perspective diferite). La nodurile `cod` cu ieșiri Python sau JS, după verificare un alt agent decât builderul scrie proprietăți formale (`test_prop_*.py`), pe care runner-ul le rulează; la nodurile `teste_*` și `cod` cu teste, testele trebuie să omoare cel puțin 80% din mutanții codului (`mutanti`). Lucrarea respinsă trece la următorul model, mai puternic, din lanțul tipului, până la `max_iter`. Meta-Agentul poate adăuga, rescrie, reasigna sau șterge noduri pe parcurs.
 5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcina inițială. `_graf/retro.md` arată durata fiecărui nod, escaladările, predările, costul Meta-Agentului și ocuparea agenților. Runner-ul scrie auditul deciziilor (`audit.json`, `audit.md`) și documentul de responsabilitate, iar rularea iese cu 0 doar cu auditul complet. Rularea se încheie cu nota ta (`graf.py nota`) și, înainte de livrare, cu semnătura ta peste livrabile (`graf.py semneaza`).
+
+## Guvernanță
+
+Guvernanța superboris e **built-in**: nu e un strat pus peste agenți, ci e în runner, deterministă, și nu depinde de bunăvoința niciunui model. Are două părți, ownership și audit.
+
+**Ownership: fiecare lucru are un proprietar.**
+
+| Ce | Al cui e | Cum se impune |
+|---|---|---|
+| Fiecare fișier al rezultatului | al unui singur nod (`iesiri`) | `valideaza` refuză două noduri care pot rula deodată și scriu același fișier; scrierile în afara `iesiri` ajung la critici |
+| Testele de acceptare | ale nimănui dintre builderi (`protejat`) | fotografiate înaintea builderului; o atingere e restaurată și respinge iterația |
+| Starea unui nod | a runner-ului, nu a unui model | tabelul `TRANZITII`; orice altceva rămâne în jurnal ca `tranzitie_nepermisa` |
+| Planul și regulile | ale tale | oprirea pentru aprobarea planului (`aprobare_umana` în audit); Meta-Agentul propune reguli, care intră doar cu decizia ta (`max_reguli_meta: 0`) |
+| Livrabilul | al agentului și al modelului care l-au produs, apoi al tău la acceptare | `responsabilitate.md` (hash, agent, model, plată, cerințe acoperite) și semnătura ta cu HMAC (`graf.py semneaza`) |
+
+**Audit: fiecare decizie lasă o urmă verificabilă.**
+
+- Jurnalul `log/evenimente.jsonl` e un lanț de hash-uri; `graf.py lant` prinde un rând modificat, șters, inserat sau o coadă tăiată.
+- `_graf/audit.json` și `audit.md` înșiră, în ordine, rutarea cu motivul ei, fiecare verificare cu hash-urile ieșirilor, verdictele criticilor, diff-urile Meta-Agentului, aprobările tale și regulile aplicate. O rulare iese cu 0 doar cu auditul complet (`graf.py audit`).
+- Un agent auditor, altul decât builderii, citește auditul și semnalează anomaliile în retro.
+- Logica deterministă de sub garanții (tranzițiile, `cvorum`, lanțul jurnalului) e demonstrată în Lean 4.
+
+Detaliile și limitele (ancora jurnalului, cheia semnăturii) sunt la [Verificare și audit](#verificare-și-audit).
 
 ## Instalare
 
