@@ -32,6 +32,7 @@ import hmac
 import importlib.metadata
 import json
 import os
+import posixpath
 import re
 import secrets
 import sys
@@ -108,6 +109,24 @@ def hash_iesiri(R, n, radacina=None):
             rez[rel] = sha256(r / rel)
         except OSError:
             pass
+    return rez
+
+
+def iesiri_numite(R, n):
+    """Fișierele numite întreg în `iesiri` (nu foldere, nu tipare) pe care `hash_iesiri` le-ar vedea dacă ar exista:
+    nu cele din afara folderului rulării, din `_graf` (rapoartele analiștilor) sau din folderele de unelte, pe care
+    hash-ul le sare intenționat."""
+    rez = []
+    for x in _g(R).lista(n.get("iesiri")):
+        if x.endswith("/") or any(c in x for c in "*?[") or os.path.isabs(x):
+            continue
+        x = posixpath.normpath(x)
+        if x == ".." or x.startswith("../"):
+            continue
+        p = Path(R.dir, x)
+        if p == R.gd or R.gd in p.parents or any(parte in R.FARA_RAPORT for parte in Path(x).parts):
+            continue
+        rez.append(x)
     return rez
 
 
@@ -200,6 +219,8 @@ def construieste(R):
         if e["ev"] == "aprobat":
             aprobari[nid] = (k, len(istoric))
         istoric.append(e)
+    for r in R.stare.get("jurnal_rupt") or []:  # ancora nepotrivită găsită la o reluare (vezi Rulare.log)
+        probleme.append(f"jurnalul evenimentelor, la reluarea din {r.get('t')}: {r.get('mesaj')}")
     noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
         if nid.startswith("_") or s.get("status") != "aprobat":
@@ -218,6 +239,12 @@ def construieste(R):
         d["poarta"] = porti[-1].get("comanda") if porti else None
         if not porti or not porti[-1].get("ok"):
             lipsa.append("poartă trecută")
+        elif aprobare:  # aprobarea acoperă ce a verificat poarta: aceeași încercare, aceiași octeți (REPOSITORY_REVIEW.md #2)
+            p = porti[-1]
+            if "iter" in p and "iter" in ev[k] and p["iter"] != ev[k]["iter"]:
+                lipsa.append("poartă trecută la iterația aprobată")
+            if "iesiri" in p and "iesiri" in ev[k] and p["iesiri"] != ev[k]["iesiri"]:
+                lipsa.append("aceleași ieșiri la poartă și la aprobare")
         crit = [e for e in inainte if e["ev"] in ("critic_aprobat", "critic_0")]
         d["critic"] = ("critic: 0" if crit and crit[-1]["ev"] == "critic_0" else crit[-1].get("critic")) if crit else None
         if not crit:
@@ -226,6 +253,9 @@ def construieste(R):
             lipsa.append("critic aprobat la iterația aprobată")
         if aprobare and "iesiri" not in ev[k]:
             lipsa.append("hash-ul ieșirilor la aprobare")
+        elif aprobare:  # un fișier numit în `iesiri` (nu folder, nu tipar) trebuie să existe la aprobare (REPOSITORY_REVIEW.md #3)
+            lipsa += [f"ieșirea declarată `{x}` la aprobare (lipsă sau ilizibilă)"
+                      for x in iesiri_numite(R, R.noduri.get(nid, {})) if x not in (ev[k].get("iesiri") or {})]
         if aprobare:
             d["aprobat"] = ev[k]["t"]
             iesiri, vechi = ev[k].get("iesiri"), "iesiri" not in ev[k] and k < granita

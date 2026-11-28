@@ -510,3 +510,13 @@ Revizia a 5-a a PR #45 (preluat pe Mac la cererea utilizatorului), cu șase revi
 ## v0.2.46 — Indexarea evenimentelor pentru audit
 
 Auditul grupează evenimentele după nod într-o singură parcurgere și păstrează poziția ultimei aprobări. La verificarea unui nod citește doar istoricul acelui nod până la aprobare.
+
+**v0.2.48 (29.11.2026; 0.2.43 și 0.2.44 sunt ale PR-urilor #55 și #57, 0.2.46 a PR-ului #59, 0.2.47 a PR-ului #58): primele trei constatări din revizia externă a repo-ului.** Utilizatorul a primit de la Codex `REPOSITORY_REVIEW.md` (ramura `codex/repository-review`, commit `2235bf8`, făcut pe `main` la 1328071) și a cerut repararea constatărilor 1–3. Toate trei sunt găuri în dovezile auditului: o falsificare consecventă (lanțul refăcut) sau o reluare le acoperea.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| La prima scriere în jurnal a unei porniri, ancora din `stare.json` se verifică (`verifica_ancora`) înainte ca salvarea s-o înlocuiască; nepotrivirea rămâne în `stare.json` la `jurnal_rupt` și în jurnal, iar `graf.py lant` și auditul o raportează | reluarea refăcea ancora din jurnalul de pe disc, deci o coadă tăiată între porniri trecea apoi drept lanț întreg | `test_reluarea_nu_sterge_dovada_cozii_taiate` (pica: `lant` ieșea 0 după `resume`); control: `test_reluarea_dupa_o_oprire_bruscă_nu_e_jurnal_rupt` (rândurile scrise după ultima salvare nu sunt o tăiere) |
+| Auditul leagă aprobarea de poartă: ultima poartă trecută e a iterației aprobate și are aceleași hash-uri ale ieșirilor | aprobarea putea acoperi alți octeți decât cei verificați | `test_aprobarea_trebuie_sa_acopere_ce_a_verificat_poarta[iter, iesiri]` (pica: `complet: true`); control: `test_aprobarea_legata_de_poarta_trece_pe_jurnalul_nemodificat` |
+| Un fișier numit în `iesiri` și lipsă sau ilizibil la aprobare face auditul incomplet (`iesiri_numite`: nu foldere, nu tipare, nu în afara rulării, nu în `_graf` sau în folderele de unelte) | se hash-uiau doar fișierele găsite, deci un livrabil declarat și absent trecea | `test_iesirea_declarata_lipsa_la_aprobare_face_auditul_incomplet` (pica); control: `test_iesirile_prin_folder_sau_tipar_nu_cer_fisiere_anume`. Prima variantă cerea și rapoartele analiștilor din `_graf` și ieșirile din `../`: 31 de teste existente au picat, de unde excluderile |
+
+Rămâne deschis: constatările 4–8 ale reviziei (timeout-ul socotit mutant omorât, `livrare.py` fără verificarea bazei PR-ului, scrierea parțială a unei lecții, instalarea parțială la setări stricate, potrivirea cuvântului magic în TypeScript față de Python). Un fișier potrivit doar de un tipar și ilizibil la aprobare tot nu se vede.
