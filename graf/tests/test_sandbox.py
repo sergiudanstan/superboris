@@ -105,7 +105,9 @@ def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("codex", "agy", "grok")}, sandbox=cfg["sandbox"])
     m.scrie([A], sandbox=True)
     R = graf.Rulare(m.gfile, descopera=False)
-    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write", "-a", "never"]
+    # rețeaua închisă explicit: `-c` bate `network_access = true` din ~/.codex/config.toml (revizia externă, 27.11)
+    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write",
+                                     "-c", "sandbox_workspace_write.network_access=false", "-a", "never"]
     assert R.args_agent("agy")[-1] == "--sandbox" and "--dangerously-skip-permissions" in R.args_agent("agy")
     assert R.args_agent("grok") == ["--always-approve"]
 
