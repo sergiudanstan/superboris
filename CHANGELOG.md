@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.43] - 2026-11-28
+
+From the `freecad-mcp-securitate` run (2026-11-28), where these four defects cost iterations, an Opus escalation each and a crash at the end.
+
+### Fixed
+- A critic that writes only its GATA marker, with no verdict file, is replaced once by another agent (`critic_fara_verdict` in the log) instead of being read as MODIFICARI. Before, `agy~gpt-oss-120b-medium` did this and the node escalated, and could reach `max_iter`, for the critic's fault. Two critics in a row without a verdict still count as MODIFICARI.
+- An edit in `graf.yaml` now wins over a node that Meta added during the run (`adauga`, `imparte`), as it already did for yaml nodes Meta rewrote. Before, the Meta version silently kept running (the `escapare_a/b/c` dependencies in that run).
+- The retro no longer crashes on an agent whose `epuizat_pana` is `null` in `stare_agenti.json`; the run used to end with exit 1 after every node and the system critic had approved.
+
+### Added
+- `descoperire.exclude` in `agenti.yaml`: regex patterns for discovered models that never enter a chain. `gpt-oss` is excluded (decided by the user on 2026-11-28: as a critic it wrote GATA without a verdict and rejected tests that existed). `graf.py modele` lists them under `excluse`.
+
 ## [0.2.42] - 2026-11-28
 
 0.2.40 and 0.2.41 are reserved for the work on the `revizie-optimizare` branch; 0.2.36 and 0.2.37 for PRs #50 and #51.

@@ -96,3 +96,9 @@ rutare:
 # regula veche, criticul dintr-o altă familie de model.
 politica:
   critic_alt_model: true
+
+# Modele descoperite (agy models, cache-ul codex) care nu intră în lanțuri: tipare regex pe numele modelului,
+# fără majuscule. gpt-oss scos de utilizator pe 28.11.2026 („gpt e f slab”): ca critic a scris GATA fără verdict
+# și a respins teste care existau. `graf.py modele` arată ce s-a exclus.
+descoperire:
+  exclude: [gpt-oss]

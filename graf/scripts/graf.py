@@ -1196,6 +1196,8 @@ class Rulare:
                 continue  # nod din yaml rescris de Meta, apoi scos din graf.yaml: dispare și el
             if "_yaml" in n and n["_yaml"] != amprenta(y):
                 editate.append(n["id"])
+            elif "_yaml" not in n and y is not None and amprenta(y) != amprenta(n):
+                editate.append(n["id"])  # nod adăugat de Meta, apoi scris de mână în graf.yaml: editarea câștigă
             else:
                 extra.append(n)
         self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
@@ -1369,7 +1371,10 @@ class Rulare:
             m = model_din(c.get("args", []))
             if m and c["kind"] in disp and m not in disp[c["kind"]]:
                 self.invalid.add(a)
-        noi = []
+        # `descoperire.exclude` din agenti.yaml: tipare (regex, fără majuscule) pentru modelele care nu intră în
+        # lanțuri, chiar dacă unealta le oferă (agy gpt-oss: verdicte de critic greșite repetate, 28.11.2026)
+        excl = [re.compile(x, re.I) for x in lista((self.cfg.get("descoperire") or {}).get("exclude"))]
+        noi, excluse = [], []
         for kind, modele in disp.items():
             if kind == "claude":
                 continue
@@ -1384,6 +1389,9 @@ class Rulare:
                 args = [x for i, x in enumerate(baza["args"]) if x not in ("-m", "--model")
                         and (i == 0 or baza["args"][i - 1] not in ("-m", "--model"))]
                 nume = f"{kind}~{m}"
+                if any(x.search(m) for x in excl):
+                    excluse.append(nume)
+                    continue
                 tok = set(re.split(r"[-_.~\s]+", m.lower()))
                 forta = 0 if tok & {"low", "flash", "luna", "mini", "haiku", "lite", "nano"} else \
                     2 if tok & {"xhigh", "high", "astra", "opus", "pro", "max"} else 1
@@ -1400,7 +1408,7 @@ class Rulare:
                     lant.insert(poz, nume)  # Claude-ul userului rămâne la urmă
                 noi.append(nume)
         self.descoperite = {"disponibile": {k: sorted(v) for k, v in disp.items()},
-                            "invalide": sorted(self.invalid), "adaugate": noi}
+                            "invalide": sorted(self.invalid), "adaugate": noi, "excluse": sorted(excluse)}
         (SKILL / "modele_descoperite.json").write_text(json.dumps(self.descoperite, indent=1, ensure_ascii=False), encoding="utf-8")
 
     # ---------- alegerea agentului ----------
@@ -2368,12 +2376,18 @@ class Rulare:
         cai = []
 
         def critic(k, persp, bc, rc, gc):
-            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup,
-                              produs=[rc])
-            if not cs:
-                rez[k] = None
-                return
-            self.elibereaza(cs[2])
+            fara_verdict = set()
+            for _ in range(2):  # un critic care scrie doar GATA, fără verdict, e înlocuit o dată (agy gpt-oss, 28.11.2026)
+                cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi | fara_verdict,
+                                  fara_familii=familii, grup=grup, produs=[rc])
+                if not cs:
+                    rez[k] = None
+                    return
+                self.elibereaza(cs[2])
+                if rc.exists():
+                    break
+                self.log(nid, "critic_fara_verdict", critic=cs[0], perspectiva=persp, iter=it)
+                fara_verdict.add(cs[0])
             r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
             ok = aprobat(r)
             if self.familie(cs[0]) == self.familie(builder):  # `politica.critic_alt_model`: independență mai slabă
@@ -3684,7 +3698,7 @@ class Rulare:
                                                  if e["ev"] == "escaladare"] or ["- niciuna"])
         L += ["\n## Agenți marcați epuizați"] + [
             f"- {a}: până la {v['epuizat_pana']} — {v.get('mesaj', '')}" for a, v in self.sa.items()
-            if v.get("epuizat_pana", "") > acum()]
+            if (v.get("epuizat_pana") or "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
         # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează
