@@ -6,8 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.42] - 2026-11-28
+
+0.2.40 and 0.2.41 are reserved for the work on the `revizie-optimizare` branch; 0.2.36 and 0.2.37 for PRs #50 and #51.
+
 ### Added
-- A learned planner rule (`graf/templates/reguli_planner.md`, from the `fivebar_calcul` run of 2026-11-28): when several nodes write into one namespace (LaTeX macros, ids, shared keys), each producer's gate checks uniqueness across all generated files.
+- A learned planner rule (`graf/templates/reguli_planner.md`, from the `fivebar_calcul` run of 2026-11-28, PR #53): when several nodes write into one namespace (LaTeX macros, ids, shared keys), each producer's gate checks uniqueness across all generated files.
+
+### Changed
+- `reguli_planner.md` consolidated with `/curata-reguli` (8 rules, ~2300 → ~1500 tokens, so `graf.py reguli` exits 0 again): the namespace rule joined „Teste protejate”, the web part of „Teste de acceptare” became its own „Web” rule, wording and signatures shortened. Three requirements removed with their reason: the critic being another model than the builder (enforced by `Rulare.familii_critic` and the critic's `exclude`), the Windows/Git Bash note (injected into briefs by `pe_windows()`), and `aprobare: true` stopping only after plan review (the `graf/SKILL.md` template sets `revizie_plan: true` together with `aprobare: true`).
 
 ## [0.2.39] - 2026-11-27
 
