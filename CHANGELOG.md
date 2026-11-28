@@ -6,6 +6,72 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.52] - 2026-11-29
+
+PR #51, planned as 0.2.37.
+
+From the run logs, not from the papers: across the 25 main run logs (`_graf/log/evenimente.jsonl` in `~/Downloads`,
+1387 events on 27.11.2026; the 10 analysis logs under `_graf/analiza/log` left out), `verificare_picata` appears 4
+times and `critic_modificari` 64 times, so the loop that burns builders is at the critic. In three runs the same
+critic rejected the same thing two or three times in a row with the automated check passing, every rejection
+escalated to a new builder, and in the clearest case (Robot_FiveBar, node `cad`) Meta then found the work correct.
+0.2.36 belongs to the parallel branch `garzi-securitate`.
+
+### Added
+- Repeated-objection guard (`obiectie_repetata`), on nodes with a real `verificare` (not one that also passed on an
+  empty folder): when the same critic agent, on the same critic seat, rejects a second time in a row with the same
+  objection (Jaccard ≥ 0.40 over its anchors: backticked spans and file paths, checklist `R… DA` lines left out, at
+  least 3 anchors each), the runner asks a different critic for a second opinion (`a_doua_opinie`, brief and answer
+  in `<node>.opinie<k>.<nr>.md`, its own checklist) instead of escalating another builder. The judge is never one of
+  the node's rejected builders or a critic of the round, sees both rejections (the same files can carry a new
+  problem) and says on a line of its own, after the checklist, whether the objection is founded. Approved: that seat counts as approved.
+  Founded: the objection reaches the builder with both texts and never asks again. Unfounded but another problem:
+  the builder gets only the judge's finding. Two different critics saying the same thing, an objection that changed,
+  a failed verification in between, no other critic or no answer leave the loop as before. Events carry the
+  critic, the similarity, the verdict and `motiv`, never the critic's text. In memory only.
+
+### Changed
+- Cost: one critic call (2–7 min in the logs) when the guard fires, against a builder attempt (14–55 min) and, at
+  the end of the chain, a Meta step. Replayed over the 25 logs, it fires on exactly the three repeated objections
+  (similarity 0.50–0.60) and on none of the 16 other pairs in the logs (at most 0.31).
+- Tests: the fake herdr answers `<node>.opinie<k>.<nr>.md` briefs from `opinii` (default `APROBAT`, `None` writes
+  no answer), and `critici["<node>.critic<k>"]` scripts a single critic seat.
+
+### Fixed (independent review of PR #51: a fresh Claude subagent and agy on Gemini 4 Neon)
+- The anchor extractor took every backtick span first and filters by length afterwards (a two-letter `D4` paired
+  the wrong backticks and turned prose into anchors), looks for paths only outside spans (`build/prev/p01.png` also
+  gave `prev/p01.png`, so two paths passed the 3-anchor floor), keeps the rest of the verdict line, reads
+  upper-case extensions and file names before a full stop, and drops checklist `DA` lines in tables, numbered lists,
+  with a backticked id or in lower case.
+- The second opinion skips the node's rejected builders, uses its own checklist, gets the critic texts without
+  ``` lines (a cut open block swallowed the brief's rules), runs only on nodes with a real verification, is not
+  asked when another seat has no critic, asks once when no critic is available, reports a missing answer as
+  `fara_raspuns` instead of a confirmation, and an overruled objection that comes back asks again.
+- Second review round: the judge's label is read from its header only, an empty answer counts as `fara_raspuns`,
+  an exception in the judge leaves the loop as before, the judge gets only the two rejections (marked as data), and
+  code spans are read as in Markdown (empty and double-backtick spans, absolute paths, multi-dot file names).
+- Third review round: a security objection (NIS2, secrets, tokens, injection) never gets a second opinion, since the
+  critic brief makes it `MODIFICARI` regardless; the judge's label is any line that starts with it (after the
+  checklist, bold allowed); `APROBAT` with `OBIECȚIA: ÎNTEMEIATĂ` keeps the objection; a judge from the builder's
+  family is logged as `critic_aceeasi_familie`; the extractor reads the first 20 000 characters.
+- Fourth review round: the checklist filter had three adjacent `\s*` and backtracked cubically (1500 spaces took
+  4.4 s with the GIL held, enough to freeze the runner); lines are now stripped, cut at 300 characters and matched
+  by a prefix with bounded repeats (20 000 spaces: 3 ms). The security list covers the six categories of the critic
+  brief (`shell=True`, XSS, TLS, privileges, unpinned packages, data sent out, disabled checks), and `~~~` fences
+  are stripped too. A new problem on the same files can still reach the threshold; the judge sees both texts.
+- Fifth review round: a judge's `APROBAT` overrules the objection only with `OBIECȚIA: NEÎNTEMEIATĂ` (without the
+  label the objection stays), and a security objection that skips the second opinion is logged as
+  `obiectie_repetata` with `a_doua_opinie: false`.
+- Sixth review round: the security check (`obiectie_de_securitate`) reads the rejection without its checklist
+  lines, since the brief puts security questions there and almost every answer has an `R4 DA — no secrets` line
+  (which switched the guard off in practice), and its stems have word boundaries (`tokens.py`, `secrets.py` or
+  a test sandbox are not security).
+- Review by agy on the round-5 commit: the previous rejection counts for security too (a security objection
+  reworded without the keyword stays with the critic), a judge's own tab is closed when it fails after starting,
+  an `APROBAT` that is not accepted reaches the builder as the critic's objection alone (it was shown as a
+  confirmation), and the judge gets the rejections without checklist lines, so a long checklist no longer pushes
+  the objection past the 3000-character cut.
+
 ## [0.2.51] - 2026-11-29
 
 PR #57, planned as 0.2.44.
@@ -244,6 +310,7 @@ PRs #50 and #51.
 ### Changed
 - The dispatcher's decision for a waiting node is now one pure function, `decizie_dependente(deps, k)`, used both by the
   dispatcher and by `deblocheaza` (same behaviour, one place to model).
+
 
 ## [0.2.35] - 2026-11-27
 

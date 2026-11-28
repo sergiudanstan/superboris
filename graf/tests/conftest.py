@@ -78,7 +78,8 @@ def fel_brief(nume):
         return "sistem", "_sistem", 0
     if nume == "_audit.md":
         return "audit", "_audit", 0
-    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.formal\.(\d+)\.md", "formal"),
+    for tipar, fel in ((r"(.+)\.critic\d+\.(\d+)\.md", "critic"), (r"(.+)\.opinie\d+\.(\d+)\.md", "opinie"),
+                       (r"(.+)\.formal\.(\d+)\.md", "formal"),
                        (r"(.+)\.q(\d+)\.md", "raspuns"),
                        (r"(.+)\.(\d+)\.md", "builder")):
         m = re.fullmatch(tipar, nume)
@@ -96,7 +97,11 @@ class HerdrFals:
         self.taburi = {}      # tab_id -> {"label", "pane", "deschis"}
         self.panouri = {}     # pane_id -> {"agent", "text", "tab", "pornit"}
         self.prompturi = []   # (agent, fel, nod, numele briefului)
-        self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT
+        self.critici = {}     # nod (sau "_plan") -> listă de răspunsuri, consumate în ordine; apoi APROBAT;
+                              # cheia "<nod>.critic<k>" dă răspunsurile unui singur loc de critic (critici paraleli)
+        self.opinii = {}      # nod -> răspunsurile celei de-a doua opinii (obiecția repetată); apoi APROBAT cu
+                              # OBIECȚIA: NEÎNTEMEIATĂ;
+                              # None = agentul termină fără să scrie răspunsul
         self.plan = {}        # indexul criticului de plan (0, 1) -> răspunsul lui; are întâietate față de `critici`
         self.sistem = []      # răspunsurile criticului de sistem; apoi APROBAT
         self.audit = []       # răspunsurile auditorului; apoi FARA_ANOMALII
@@ -291,8 +296,9 @@ class HerdrFals:
             else:
                 # prima cale absolută dintre backtick-uri care trece prin raspunsuri/ sau meta/ (poate avea spații)
                 rasp = Path(re.search(r"`((?:[A-Za-z]:)?/[^`\n]*/(?:raspunsuri|meta)/[^`\n]+)`", brief)[1])
-                if not (fel == "critic" and agent in self.fara_verdict):
-                    rasp.write_text(self._raspuns(fel, nod, ctx), encoding=self.codare)
+                text = self._raspuns(fel, nod, ctx)
+                if text is not None and not (fel == "critic" and agent in self.fara_verdict):
+                    rasp.write_text(text, encoding=self.codare)
             gata.write_text(semn + "\n", encoding=self.codare)
             p["text"] += f"\n{semn} {nod}\n"
 
@@ -304,9 +310,16 @@ class HerdrFals:
     def _raspuns(self, fel, nod, ctx):
         if fel == "critic_plan" and ctx.nr in self.plan:
             return self.plan[ctx.nr]
+        loc = re.search(r"\.(critic\d+)\.", ctx.brief_path.name)
+        if fel == "critic" and loc and f"{nod}.{loc[1]}" in self.critici:
+            lista = self.critici[f"{nod}.{loc[1]}"]
+            return lista.pop(0) if lista else "APROBAT\n"
         if fel in ("critic", "critic_plan"):
             lista = self.critici.get(nod, [])
             return lista.pop(0) if lista else "APROBAT\n"
+        if fel == "opinie":
+            lista = self.opinii.get(nod, [])
+            return lista.pop(0) if lista else "APROBAT\nOBIECȚIA: NEÎNTEMEIATĂ\n"
         if fel == "sistem":
             return self.sistem.pop(0) if self.sistem else "APROBAT\n"
         if fel == "audit":
