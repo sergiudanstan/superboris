@@ -45,30 +45,28 @@ flowchart TB
     S(["superboris + sarcina"])
     S --> A1["Analist: cerințe"] & A2["Analist: tehnic"] & A3["Analist: risc"]
     S -.->|"sarcină mică: fără analiză"| PL
-    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>cvorum: cel puțin 2 din 3"]
-    SI --> PL["Claude scrie planul: graf.yaml<br/>cu regulile planner-ului"]
-    PL --> PV["Verificări probate: 0 pe corect, nenul pe greșit<br/>graf.py valideaza: fără fișiere comune în paralel"]
+    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>cvorum 2 din 3"]
+    SI --> PL["Claude scrie planul<br/>graf.yaml + reguli"]
+    PL --> PV["Verificări probate<br/>+ graf.py valideaza"]
     PV --> C1["Critic plan 1"] & C2["Critic plan 2"]
-    C1 & C2 --> MA["Meta-Agent aplică observațiile"] --> AP{"Aprobi planul?<br/>superboris auto: fără oprire"}
+    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?<br/>(nu la auto)"}
     AP --> NA & NB
 
     subgraph NA["nod A"]
-        BA["builder"] --> VA["verificare → formal → mutanți"] --> KA["critici în paralel"]
+        BA["builder<br/>fără cotă: alt agent"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici în paralel"]
         KA -.->|"respins: model mai puternic"| BA
-        BA -.->|"fără cotă: predare"| BA
     end
     subgraph NB["nod B, în paralel cu A"]
-        BB["builder"] --> VB["verificare → formal → mutanți"] --> KB["critici în paralel"]
+        BB["builder<br/>fără cotă: alt agent"] --> VB["verificare<br/>formal, mutanți"] --> KB["critici în paralel"]
         KB -.->|"respins: model mai puternic"| BB
-        BB -.->|"fără cotă: predare"| BB
     end
 
-    NA & NB --> MN["Meta-Agent: după nod aprobat (meta: mereu)<br/>sau eșuat (max_iter, eroare repetată)<br/>adaugă, reasignează, reprogramează, șterge"]
+    NA & NB --> MN["Meta-Agent<br/>după nod aprobat sau eșuat"]
     MN --> NC["nod C: depinde de A și B"]
     NC --> CS["Critic de sistem"]
-    CS -.->|"respins: graful rescris, reluare"| MN
-    CS --> AU["Audit + agent auditor + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + retro.md"])
-    R -.-> SG["nota ta și semnătura ta<br/>graf.py nota, graf.py semneaza"]
+    CS -.->|"respins: reluare"| MN
+    CS --> AU["Audit + auditor<br/>+ responsabilitate"] --> R(["Rezultat + retro.md<br/>exit 0 doar cu audit complet"])
+    R -.-> SG["nota și semnătura ta<br/>graf.py nota / semneaza"]
 ```
 
 1. **Analiza.** Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza` (implicit: cerințele pe Sonnet, partea tehnică pe Opus, riscurile pe codex). Sinteza, cu critic, scrie `_graf/analiza/ANALIZA.md`. Ea pornește și cu două lentile din trei (`cvorum`); lentila lipsă trebuie numită la „## Limitări”, altfel verificarea o respinge. La sarcinile mici analiza se sare; `cu analiză` / `fără analiză` decid explicit.
