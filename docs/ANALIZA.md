@@ -531,3 +531,20 @@ Rămâne deschis: rularea grafului pe bancă, dintr-un panou herdr, ca să exist
 | Un fișier numit în `iesiri` și lipsă sau ilizibil la aprobare face auditul incomplet (`iesiri_numite`: nu foldere, nu tipare, nu în afara rulării, nu în `_graf` sau în folderele de unelte) | se hash-uiau doar fișierele găsite, deci un livrabil declarat și absent trecea | `test_iesirea_declarata_lipsa_la_aprobare_face_auditul_incomplet` (pica); control: `test_iesirile_prin_folder_sau_tipar_nu_cer_fisiere_anume`. Prima variantă cerea și rapoartele analiștilor din `_graf` și ieșirile din `../`: 31 de teste existente au picat, de unde excluderile |
 
 Rămâne deschis: constatările 4–8 ale reviziei (timeout-ul socotit mutant omorât, `livrare.py` fără verificarea bazei PR-ului, scrierea parțială a unei lecții, instalarea parțială la setări stricate, potrivirea cuvântului magic în TypeScript față de Python). Un fișier potrivit doar de un tipar și ilizibil la aprobare tot nu se vede.
+
+**v0.2.50 (planificată ca 0.2.43, PR #55, intrată odată cu #57; 28.11.2026): patru defecte văzute pe viu în rularea `freecad-mcp-securitate`.** Cererea utilizatorului, după ce un critic slab a dat două verdicte greșite: „gpt e f slab, dacă vezi în mod repetat că un model e slab, preiei tu”.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| Criticul fără fișier de verdict e înlocuit o dată (`critic_fara_verdict`) | `agy~gpt-oss-120b-medium` a scris doar GATA; runner-ul a citit MODIFICARI și a escaladat la Opus un nod a cărui poartă trecuse | `test_criticul_fara_verdict_e_inlocuit` (pică fără reparație: exit 2), `test_criticul_fara_verdict_de_doua_ori_ramane_modificari` |
+| `descoperire.exclude` în `agenti.yaml`, cu `gpt-oss` exclus | după două verdicte greșite modelul nu trebuie să mai consume iterații; până acum excluderea se putea face doar de mână în `stare_agenti.json`, până la o oră | `test_modelul_exclus_nu_intra_in_lanturi` (pică fără reparație); pe viu, `graf.py modele` dă `excluse: ['agy~gpt-oss-120b-medium']` |
+| Editarea din `graf.yaml` câștigă și la nodurile adăugate de Meta | la `resume`, nodurile din `noduri_extra` fără amprentă `_yaml` treceau peste definiția scrisă de mână (dependențele lui `escapare_a/b/c` nu s-au aplicat) | `test_editarea_din_yaml_castiga_la_nodul_adaugat_de_meta` (pică fără reparație), `test_nodul_meta_ramane_cat_timp_lipseste_din_yaml` (controlul) |
+| Retro-ul tolerează `epuizat_pana: null` | `stare_agenti.json` real avea `null` la qwen, claude și claude-sonnet; comparația `None > str` dobora retro-ul și rularea ieșea cu 1 | `test_retro_trece_peste_epuizat_pana_null` (pică fără reparație cu TypeError) |
+
+**v0.2.51 (planificată ca 0.2.44, PR #57; 28.11.2026): Meta-Agentul în paralel.** Cererea utilizatorului: „să fie în paralel, nu în serie”, după nota 1 dată rulării `freecad-mcp-securitate` pentru lentoare.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `meta_lock` ține doar alocarea bugetului și aplicarea deciziei; tura agentului Meta rulează în afara lui; numele fișierelor din contorul `id_meta`, care doar crește | patru verificări de rutină de 10–27 min stăteau la coadă; `bridge` aștepta și verificările altor noduri | `test_doua_interventii_meta_lucreaza_in_acelasi_timp` și `test_avalul_lui_a_nu_asteapta_verificarea_lui_c` (ambele pică pe codul vechi), `test_avalul_asteapta_in_continuare_verificarea_nodului_lui` (controlul) |
+| Respins: pornirea nodurilor din aval fără verdictul Meta | Meta n-ar mai putea corecta nodul din aval înainte să pornească; în rularea freecad toate trei găsirile valoroase (reset TCP în macro, golul de acoperire al testului de injecție, coada socket-ului) au schimbat noduri din aval încă nepornite | încercat și scos: nouă teste existente care fixează acest contract picau |
+
