@@ -601,3 +601,13 @@ Apoi utilizatorul a cerut verificarea codului cu Lean. Trei sesiuni Claude au sc
 | IBAN: litere mici, 02–98, registrul SWIFT de lungimi | modelul arăta că `iban_valid` accepta litere mici pe care regexul nu le căuta; un hex ca `aa057164c7712f97b` trecea | `test_iban_cu_litere_mici_sau_mixte_e_prins`, `test_identificator_hex_in_litere_mici_nu_e_iban` (picau); 0 detectări false pe fișierele repo-ului |
 | Detector: normalizare Unicode, telefon cu `.`/`-`/`/`/paranteze, CNP grupat, email IDN | revizia 2: 14 forme de telefon, CNP-ul cu spații și domeniile IDN ocoleau garda | 27 de cazuri picau înainte; fals pozitivele vechi (date, SSH, hex, timestamp-uri) rămân refuzate |
 | Sandbox codex: rețeaua închisă explicit | vezi rândul de mai sus | revizia 2 a confirmat cheia și sintaxa `-c` după documentația oficială; proba pe viu rămâne de făcut |
+
+**v0.2.54 (29.11.2026): planul din literatură și primele lui puncte deterministe.** Ramura `articole-orchestrare` (28.11.2026, fără PR) a intrat în `main` la consolidarea tuturor ramurilor, cerută de utilizator. Planul e în `docs/PLAN_articole_2026-11-28.md`: niciun articol nu schimbă arhitectura, iar ce lipsește e măsurarea, nu mecanismul.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `bench run --repeta N`, prag de zgomot în `compara`, `bench ablatie` | o singură rulare pe sarcină nu deosebește o regresie de zgomot; ablația arată ce aduce fiecare strat | `test_bench_repeta.py`, `test_bench_ablatie.py` |
+| Metrica `calitate_critic` și secțiunea din retro | calitatea criticilor se măsoară înainte să schimbe rutarea | `test_calitate_critic.py` |
+| `valideaza`: acoperirea cerințelor `R<n>`, linterul de non-vacuitate al verificării; „Evaluabilitate” în retro | o cerință fără nod sau o verificare care trece pe gol se văd înainte de rulare | `test_acoperire_cerinte.py`, `test_linter_verificare.py` |
+
+La îmbinare, `critici` primește și metrica (din această ramură) și garda obiecției repetate (PR #51): metrica numără verdictele primite, apoi o respingere fără critic disponibil iese ca înainte.

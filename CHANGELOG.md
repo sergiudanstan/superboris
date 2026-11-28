@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.54] - 2026-11-29
+
+The `articole-orchestrare` branch (2026-11-28), which had no PR: the plan drawn from 30 papers on agent orchestration
+and the first deterministic items from it.
+
+### Added
+- `docs/PLAN_articole_2026-11-28.md` (what each paper brings, what is already in superboris, proposals P0–P2) and the
+  sources in `docs/REFERINTE.md` §6.
+- `graf.py bench run --repeta N` (each task N times, with a noise threshold in `compara`) and `graf.py bench ablatie`
+  (the same tasks with one component switched off: critic, formal, mutants, Meta, escalation).
+- The `calitate_critic` metric in `stare_agenti.json` (approvals, rejections, rejections without evidence, approvals
+  contradicted by another critic of the same iteration) and its section in `retro.md`; a metric, not a gate.
+- `valideaza`: coverage of the analysis requirements `R<n>` by nodes and a non-vacuity linter for `verificare`
+  commands; the retro gets an „Evaluabilitate” section (requirements covered by a deterministic check vs only a critic).
+
 ## [0.2.53] - 2026-11-29
 
 PR #50, planned as 0.2.36.
