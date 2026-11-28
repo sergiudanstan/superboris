@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A learned planner rule (`graf/templates/reguli_planner.md`, from the `fivebar_calcul` run of 2026-11-28): when several nodes write into one namespace (LaTeX macros, ids, shared keys), each producer's gate checks uniqueness across all generated files.
+
 ## [0.2.39] - 2026-11-27
 
 Taken over from the Windows session at the user's request. Planned as 0.2.31, then 0.2.33, 0.2.35 and 0.2.36;
