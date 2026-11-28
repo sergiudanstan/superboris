@@ -106,7 +106,7 @@ Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `
 |---|---|
 | **Analiză** | trei analiști în paralel pe familii diferite, sinteză cu critic, forma rapoartelor verificată determinist. |
 | **Prompts** | briefuri generate din `templates/`. Fiecare agent își vede locul în graf și, dacă există, analiza. |
-| **Agents** | La fiecare pornire, modelele se descoperă cu `agy models`, din `~/.codex/models_cache.json` și din aliasurile claude. Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar. Vezi `graf.py modele`. |
+| **Agents** | La fiecare pornire, modelele se descoperă cu `agy models`, din `~/.codex/models_cache.json` și din aliasurile claude. Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar, iar cele potrivite de `descoperire.exclude` din `agenti.yaml` nu intră deloc (azi gpt-oss). Vezi `graf.py modele`. |
 | **Loops** | builder → `verificare` (exit 0) → critici încrucișați → aprobat. Dacă verificarea sau criticii resping lucrarea, aceasta trece automat la **următorul model, mai puternic**, din lanț, cu feedbackul primit și pornind de la fișierele existente. Criticul următor vede ce au cerut criticii dinainte. |
 | **Graphs** | Nodurile independente rulează în paralel, în taburi separate, cel mult `max_taburi`, în folderul rulării; cu `rulare.izolare: auto` (opt-in), fiecare în copia lui. Agenții își pun întrebări între ei prin runner (`CATRE: <rol/agent>`). |
 | **Agents That Build Agents** | Meta-Agentul adaptează graful și scrie reguli. Statisticile din `stare_agenti.json` coboară automat în lanț modelele respinse în peste 50% din cazuri pe un tip. La final, un critic de sistem judecă întregul rezultat. |
@@ -128,11 +128,13 @@ flowchart LR
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
   - `niciodata`: nu intervine.
+- **În paralel:** intervențiile lucrează deodată (lacătul ține doar bugetul și aplicarea deciziei, nu tura agentului). Nodurile din aval ale unui nod aprobat așteaptă doar verificarea nodului lor.
 - **Buget:** cel mult `max_meta` intervenții pe rulare (implicit 12). Verificările de rutină de după un nod aprobat pot folosi cel mult `max_meta − rezerva_meta` (implicit 3), ca eșecurile și criticul de sistem să aibă mereu buget. O intervenție la care n-a răspuns niciun agent nu se scade.
 - **Ce poate face:** scrie în `_graf/meta/<k>.yaml` acțiunile `reia`, `modifica`, `adauga`, `imparte`, `sterge` (pe noduri), `sablon` (regulă învățată pentru builder, critic, planner sau analist, scrisă în `templates/reguli_<rol>.md` și inclusă în toate briefurile viitoare) și `rutare` (reordonează modelele pe un tip; persistent, în `stare_agenti.json`, la `_rutare_meta`).
 - **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
 
 ## Verificarea încrucișată (gândire critică și sistemică)
+- Un critic care scrie doar marcajul GATA, fără verdict, e înlocuit o dată de alt agent (`critic_fara_verdict`); abia două la rând fără verdict contează ca MODIFICARI.
 - Criticul e întotdeauna **alt agent** decât builderul. Cu `politica.critic_alt_model: true` din `agenti.yaml` (implicit din 27.11.2026, odată cu „Claude întâi”) poate fi din aceeași familie: Opus critică ce a scris Sonnet, iar jurnalul notează `critic_aceeasi_familie`, deci independența mai slabă se vede. Cu `false` revine regula veche: criticul e din altă familie de model, al doilea din a treia. Rezervele lanțului `critic` sunt codex, Gemini și qwen; grok și opencode nu mai sunt în lanțuri din 26.11.2026 (erau lenți).
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.

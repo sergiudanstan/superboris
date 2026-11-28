@@ -1176,6 +1176,8 @@ class Rulare:
         # 27.11.2026): implicit 0, deci toate așteaptă în _graf/reguli_propuse.md până la `graf.py reguli_propuse`
         self.max_reguli_meta = r.get("max_reguli_meta", 0)
         self.rezerva_meta = r.get("rezerva_meta", 3)    # intervenții păstrate pentru eșecuri și criticul de sistem
+        # doar alocarea bugetului și aplicarea deciziei: turele agenților Meta rulează în paralel (cerut de utilizator,
+        # 28.11.2026: „să fie în paralel, nu în serie”; patru verificări de rutină de 10–27 min stăteau la coadă)
         self.meta_lock = threading.Lock()
         self.max_taburi = r.get("max_taburi", 6)
         self.sem = threading.Semaphore(self.max_taburi)
@@ -1205,6 +1207,8 @@ class Rulare:
                 continue  # nod din yaml rescris de Meta, apoi scos din graf.yaml: dispare și el
             if "_yaml" in n and n["_yaml"] != amprenta(y):
                 editate.append(n["id"])
+            elif "_yaml" not in n and y is not None and amprenta(y) != amprenta(n):
+                editate.append(n["id"])  # nod adăugat de Meta, apoi scris de mână în graf.yaml: editarea câștigă
             else:
                 extra.append(n)
         self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
@@ -1388,7 +1392,10 @@ class Rulare:
             m = model_din(c.get("args", []))
             if m and c["kind"] in disp and m not in disp[c["kind"]]:
                 self.invalid.add(a)
-        noi = []
+        # `descoperire.exclude` din agenti.yaml: tipare (regex, fără majuscule) pentru modelele care nu intră în
+        # lanțuri, chiar dacă unealta le oferă (agy gpt-oss: verdicte de critic greșite repetate, 28.11.2026)
+        excl = [re.compile(x, re.I) for x in lista((self.cfg.get("descoperire") or {}).get("exclude"))]
+        noi, excluse = [], []
         for kind, modele in disp.items():
             if kind == "claude":
                 continue
@@ -1403,6 +1410,9 @@ class Rulare:
                 args = [x for i, x in enumerate(baza["args"]) if x not in ("-m", "--model")
                         and (i == 0 or baza["args"][i - 1] not in ("-m", "--model"))]
                 nume = f"{kind}~{m}"
+                if any(x.search(m) for x in excl):
+                    excluse.append(nume)
+                    continue
                 tok = set(re.split(r"[-_.~\s]+", m.lower()))
                 forta = 0 if tok & {"low", "flash", "luna", "mini", "haiku", "lite", "nano"} else \
                     2 if tok & {"xhigh", "high", "astra", "opus", "pro", "max"} else 1
@@ -1419,7 +1429,7 @@ class Rulare:
                     lant.insert(poz, nume)  # Claude-ul userului rămâne la urmă
                 noi.append(nume)
         self.descoperite = {"disponibile": {k: sorted(v) for k, v in disp.items()},
-                            "invalide": sorted(self.invalid), "adaugate": noi}
+                            "invalide": sorted(self.invalid), "adaugate": noi, "excluse": sorted(excluse)}
         (SKILL / "modele_descoperite.json").write_text(json.dumps(self.descoperite, indent=1, ensure_ascii=False), encoding="utf-8")
 
     # ---------- alegerea agentului ----------
@@ -2387,12 +2397,18 @@ class Rulare:
         cai = []
 
         def critic(k, persp, bc, rc, gc):
-            cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi, fara_familii=familii, grup=grup,
-                              produs=[rc])
-            if not cs:
-                rez[k] = None
-                return
-            self.elibereaza(cs[2])
+            fara_verdict = set()
+            for _ in range(2):  # un critic care scrie doar GATA, fără verdict, e înlocuit o dată (agy gpt-oss, 28.11.2026)
+                cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi | fara_verdict,
+                                  fara_familii=familii, grup=grup, produs=[rc])
+                if not cs:
+                    rez[k] = None
+                    return
+                self.elibereaza(cs[2])
+                if rc.exists():
+                    break
+                self.log(nid, "critic_fara_verdict", critic=cs[0], perspectiva=persp, iter=it)
+                fara_verdict.add(cs[0])
             r = citeste_text(rc) if rc.exists() else "MODIFICARI\n- criticul nu a scris răspunsul"
             ok = aprobat(r)
             if self.familie(cs[0]) == self.familie(builder):  # `politica.critic_alt_model`: independență mai slabă
@@ -3185,7 +3201,9 @@ class Rulare:
     def meta(self, declansator, nid, detalii):
         """Meta-Agentul (Opus 5.5 high) citește starea și decide dinamic: continuă, adaptează graful
         (reia / modifica / adauga / imparte / sterge noduri) sau îmbunătățește agenții (reguli în șabloane,
-        rutare). Întoarce True dacă a aplicat schimbări."""
+        rutare). Întoarce True dacă a aplicat schimbări.
+        Lacătul ține doar alocarea bugetului și aplicarea deciziei: turele agenților Meta rulează în paralel, deci
+        nodurile din aval ale unui nod aprobat așteaptă doar verificarea lui, nu și pe ale altor noduri."""
         with self.meta_lock:
             k = self.stare.get("n_meta", 0) + 1
             # verificările de rutină (după un nod aprobat) lasă `rezerva_meta` intervenții pentru eșecuri
@@ -3195,30 +3213,37 @@ class Rulare:
                 self.log(nid or "_meta", "meta_limita_atinsa", max=self.max_meta, declansator=declansator)
                 return False
             self.stare["n_meta"] = k
-            rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
-                                 self.gd / "briefs" / f"_meta.{k}.md")
-            rasp.unlink(missing_ok=True)
-            st = self.stare["noduri"]
-            stare = "\n".join(f"| {i} | {st[i]['status']} | {st[i]['iter']} | {' → '.join(st[i]['agenti'][-4:])} |"
-                              for i in self.noduri)
-            ev = (self.gd / "log" / "evenimente.jsonl")
-            ev = "\n".join(re.sub(r', "prev": "[0-9a-f]{64}"', "", l)  # hash-urile lanțului nu-i spun nimic Meta-Agentului
-                           for l in randuri_jurnal(ev)[-40:]) if ev.exists() else ""
-            noduri = self.plan_yaml()
-            agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
-                               for t in ROLURI if t != "meta")
-            scrie_pentru_agenti(brief, self.sablon(
-                "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
-                DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
-                DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
-                AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
-                ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
-            self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
-            s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
-            if not s:
-                self.stare["n_meta"] = k - 1  # niciun agent n-a răspuns: intervenția nu se scade din buget
-                return False
-            self.elibereaza(s[2])
+            # numele fișierelor vin dintr-un contor care doar crește: două intervenții paralele nu-și calcă fișierele,
+            # nici când una fără agent își dă înapoi unitatea de buget
+            idm = self.stare["id_meta"] = max(self.stare.get("id_meta", 0), k - 1) + 1
+            k = idm
+        rasp, gata, brief = (self.gd / "meta" / f"{k}.yaml", self.semn(f"_meta.{k}"),
+                             self.gd / "briefs" / f"_meta.{k}.md")
+        rasp.unlink(missing_ok=True)
+        st = self.stare["noduri"]
+        stare = "\n".join(f"| {i} | {st[i]['status']} | {st[i]['iter']} | {' → '.join(st[i]['agenti'][-4:])} |"
+                          for i in self.noduri)
+        ev = (self.gd / "log" / "evenimente.jsonl")
+        ev = "\n".join(re.sub(r', "prev": "[0-9a-f]{64}"', "", l)  # hash-urile lanțului nu-i spun nimic Meta-Agentului
+                       for l in randuri_jurnal(ev)[-40:]) if ev.exists() else ""
+        noduri = self.plan_yaml()
+        agenti = "\n".join(f"- {t}: {', '.join(a for a in self.lant({}, t) if self.disponibil(a))}"
+                           for t in ROLURI if t != "meta")
+        scrie_pentru_agenti(brief, self.sablon(
+            "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
+            DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
+            DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
+            AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
+            ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
+        self.log(nid or "_meta", "meta_start", declansator=declansator, k=k)
+        s = self.executa(f"_meta{k}", {}, "meta", brief, gata)
+        if not s:
+            with self.meta_lock:  # niciun agent n-a răspuns: intervenția nu se scade din buget
+                self.stare["n_meta"] = self.stare.get("n_meta", 1) - 1
+            return False
+        self.elibereaza(s[2])
+        with self.meta_lock:
+            noduri = self.plan_yaml()  # planul din clipa aplicării: altă intervenție paralelă l-a putut schimba
             try:
                 d = yaml.safe_load(citeste_text(rasp)) or {}
                 schimbat = self.aplica_meta(d.get("actiuni") or [], nid)
@@ -3703,7 +3728,7 @@ class Rulare:
                                                  if e["ev"] == "escaladare"] or ["- niciuna"])
         L += ["\n## Agenți marcați epuizați"] + [
             f"- {a}: până la {v['epuizat_pana']} — {v.get('mesaj', '')}" for a, v in self.sa.items()
-            if v.get("epuizat_pana", "") > acum()]
+            if (v.get("epuizat_pana") or "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
         # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează

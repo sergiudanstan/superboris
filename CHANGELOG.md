@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-11-29
+
+PR #57, planned as 0.2.44.
+
+### Changed
+- Meta-Agent interventions run in parallel. The Meta lock now covers only the budget allocation and the application of a decision, not the agent's turn: before, it held the whole turn, so the routine reviews after each approved node queued one behind another (four of 10–27 min each in the `freecad-mcp-securitate` run), and the downstream nodes of one node also waited for the reviews of unrelated nodes. A downstream node still waits for the review of its own node, so Meta can still correct it before it starts (the three findings that mattered in that run did exactly that). File names come from a counter that only grows (`id_meta`), so parallel interventions never share files.
+
+## [0.2.50] - 2026-11-29
+
+PR #55, planned as 0.2.43; it reached `main` inside PR #57, which was built on it.
+
+From the `freecad-mcp-securitate` run (2026-11-28), where these four defects cost iterations, an Opus escalation each and a crash at the end.
+
+### Fixed
+- A critic that writes only its GATA marker, with no verdict file, is replaced once by another agent (`critic_fara_verdict` in the log) instead of being read as MODIFICARI. Before, `agy~gpt-oss-120b-medium` did this and the node escalated, and could reach `max_iter`, for the critic's fault. Two critics in a row without a verdict still count as MODIFICARI.
+- An edit in `graf.yaml` now wins over a node that Meta added during the run (`adauga`, `imparte`), as it already did for yaml nodes Meta rewrote. Before, the Meta version silently kept running (the `escapare_a/b/c` dependencies in that run).
+- The retro no longer crashes on an agent whose `epuizat_pana` is `null` in `stare_agenti.json`; the run used to end with exit 1 after every node and the system critic had approved.
+
+### Added
+- `descoperire.exclude` in `agenti.yaml`: regex patterns for discovered models that never enter a chain. `gpt-oss` is excluded (decided by the user on 2026-11-28: as a critic it wrote GATA without a verdict and rejected tests that existed). `graf.py modele` lists them under `excluse`.
+
 ## [0.2.49] - 2026-11-29
 
 ### Changed
@@ -46,6 +67,7 @@ From the external repository review (`REPOSITORY_REVIEW.md`, branch `codex/repos
 
 ### Changed
 - Index journal events by node during audit generation to avoid repeated full-journal scans.
+
 
 ## [0.2.42] - 2026-11-28
 
