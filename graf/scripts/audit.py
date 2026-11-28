@@ -613,6 +613,21 @@ def construieste_responsabilitate(R, a=None):
                           "produs_de": {"agent": agent, "model": c.get("model") or agent,
                                         "furnizor": R.familie(agent) if agent in R.cfg["agenti"] else None,
                                         "plata": c.get("plata", "abonament")}})
+    # contribuții pe care jurnalul nu le vede (ex. Claude preia manual o iterație): _graf/contributii.json,
+    # [{"fisier", "agent", "motiv"}]; o intrare pe un fișier care nu e livrabil rămâne vizibilă, nu dispare
+    try:
+        contrib = json.loads((R.gd / "contributii.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        contrib = []
+    dupa_fisier = {x["fisier"]: x for x in livrabile}
+    for c in contrib:
+        ag = c["agent"]
+        if c["fisier"] in dupa_fisier:
+            d = R.cfg["agenti"].get(ag, {})
+            dupa_fisier[c["fisier"]].setdefault("contributii", []).append(
+                {"agent": ag, "model": d.get("model") or ag, "furnizor": R.familie(ag) if ag in R.cfg["agenti"] else None,
+                 "plata": d.get("plata", "abonament"), "motiv": c.get("motiv", "")})
+    contrib_orfane = [c for c in contrib if c["fisier"] not in dupa_fisier]
     texte = {x["fisier"]: _text(R.dir / x["fisier"]) for x in livrabile}
     secrete = sorted(rel for rel, t in texte.items() if t and R.SECRET.search(t))
     date = [d for rel, t in texte.items() if t for d in gdpr(t, rel)]
@@ -642,6 +657,7 @@ def construieste_responsabilitate(R, a=None):
         ultima = {**ultima, "valabila": not motive, "neacoperite": diferite, "motive": motive}
     return {"rulare": R.nume, "generat": g.acum(), "audit_complet": a["complet"], "livrabile": livrabile,
             "dependente": dependente(R, list(acum_h)), "secrete": secrete, "gdpr": date,
+            "contributii_orfane": contrib_orfane,
             "declaratie_ai": DECLARATIE, "semnatura": ultima, "semnaturi": len(sem), "eroare_semnaturi": eroare}
 
 
@@ -654,6 +670,13 @@ def text_responsabilitate(r):
         L.append(f"| {_md(x['fisier'])}{' (aprobat înainte de audit)' if x.get('vechi') else ''} | `{x['sha256'][:16]}` | "
                  f"{_md(p['agent'])} | {_md(p['model'])} | {_md(p['furnizor'])} | {_md(p['plata'])} | "
                  f"{_md(', '.join(x['cerinte'])) or '(nedeclarate)'} |")
+    cu = [x for x in r["livrabile"] if x.get("contributii")]
+    if cu or r.get("contributii_orfane"):
+        L += ["", "### Contribuții în afara buclei (`contributii.json`)"]
+        L += [f"- `{_md(x['fisier'])}`: {_md(c['agent'])} ({_md(c['model'])}, {_md(c['furnizor'])}, {_md(c['plata'])}), "
+              f"{_md(c['motiv'])}" for x in cu for c in x["contributii"]]
+        L += [f"- **`{_md(c['fisier'])}` nu e livrabil**: intrarea ({_md(c['agent'])}, {_md(c.get('motiv', ''))}) "
+              "nu se atașează nicăieri" for c in r.get("contributii_orfane", [])]
     L += ["", "### Dovezi"]
     for x in r["livrabile"]:
         L += [f"- `{_md(x['fisier'])}` (nodul `{_md(x['nod'])}`):"] + [f"  - {_md(d)}" for d in x["dovezi"] or ["(niciuna)"]]
