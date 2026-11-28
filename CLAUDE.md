@@ -13,6 +13,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 1 = regresie); `bench run` rulează agenți reali, deci cotă, doar la cerere
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 - Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`
+- Lean (modelele gărzilor, `graf/lean`, Lean core fără Mathlib): `cd graf/lean && lake build`; vectorii se regenerează cu `lake exe vectori_date > vectori/date.json` (la fel `vectori_meta`, `vectori_graf`); reconstruirea și compararea vectorilor în suită: `SUPERBORIS_LEAN=1` în fața comenzii de teste
 
 ## Capcane
 
@@ -24,6 +25,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Rulările altor sesiuni (`_graf/` din alte foldere) se citesc, nu se ating.
 - `graf/stare_agenti.json`, `graf/echipe.json` și `graf/modele_descoperite.json` sunt stare de rulare, nu se comit.
 - Fără credite API și fără plăți: agenții merg doar pe abonamente (excepția e în README, la „Politică”).
+- O schimbare în `date_personale`/`iban_valid`/CNP, `actiuni_peste_plan`/`aplica_meta`, `verifica_graf` (verificarea obligatorie) sau `atribuire_nesigura`/`scrieri_in_afara` se face și în modelul Lean (`graf/lean/Superboris/`), cu vectorii regenerați: testele `graf/tests/test_lean_*.py` pică la orice divergență. Teoremele sunt despre model; legătura cu codul e doar testul diferențial.
 
 ## Lecții
 

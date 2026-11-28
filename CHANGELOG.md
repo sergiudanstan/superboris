@@ -6,6 +6,77 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.53] - 2026-11-29
+
+PR #50, planned as 0.2.36.
+
+Four guards from an external review of the method (security, privacy, human control), on top of 0.2.35
+(`orchestrare-adaptiva`, #48). The open branch `verificare-automata` (#45) also claims 0.2.35 and needs a new number.
+
+### Added
+- `rulare.verificare_obligatorie` (default false): every work node (`mecanic`, `cod`, `continut`) needs `verificare`
+  or a non-empty `fara_verificare: "<reason>"`; checked by `valideaza` (graph and planner fragments), at start and on
+  nodes added or rewritten by the Meta-Agent. Reasons go to the log and to `retro.md`.
+- `rulare.iesiri_stricte` (default false): a write outside `iesiri` rejects the node without a critic, always in an
+  isolated copy and in the shared folder only when no unrelated node ran there in the node's time window; otherwise
+  it is reported to the critics as before, with `scriere_in_afara_nerespinsa` and the reason.
+- `rulare.aprobare_meta` (default: on when graph approval is on, so off under `auto`): Meta-Agent changes beyond the
+  approved plan (new nodes, agents outside the plan, changed `iesiri`/`protejat`/`verificare`) stop the run with
+  exit 3; `resume` approves, the new `graf.py respinge_meta <graf.yaml> ["reason"]` rejects and feeds the refusal
+  back to the Meta-Agent. `retro.md` always lists the differences from the approved plan, also under `auto`.
+- Personal-data check next to the secret check: `analiza`, `run`, `resume` and `auto` refuse to start when the task
+  or context contain a Romanian CNP with a valid check digit, a valid IBAN (mod-97), an email or a Romanian phone
+  number; the message names the type with a masked value. Bypass: `rulare.permite_date_personale: true`
+  (`auto --permite-date-personale`).
+- Sandbox: codex starts with `-c sandbox_workspace_write.network_access=false`, which overrides `network_access = true`
+  in `~/.codex/config.toml` (the cause of the open network seen on 24.11). Official key; not yet probed live with the
+  agent (codex quota was exhausted). agy's sandbox has no network by default, but `command(...)` rules in the user's
+  `permissions.allow` run outside it (documented, the user's settings are not touched).
+
+### Fixed (independent review of PR #50)
+- Personal-data guard: dates and times (`03.12.2026 10:00`) and digits glued to other digits are no longer phone
+  numbers; SSH-style `user@host:path`, version-like domains and `git@host` are no longer emails; the CNP also checks
+  birth date and county (01-48, 51, 52), cutting timestamp false positives from ~10% to ~0.2%;
+  `permite_date_personale` must be a boolean; node briefs are scanned at run start, `intrari` files are not.
+- Meta-Agent approval: planner nodes join the authorised plan (and the retro baseline) once the human approves the
+  graph, so ordinary Meta repairs on them no longer stop the run; the guard also covers a changed `tip`, a lowered
+  `critic`, new or changed `fara_verificare`, dropped `doar`, re-enabled `escaladare` and changed `cvorum`; an
+  approved change that fails to apply goes back to the Meta-Agent and into `retro.md`; `aprobare_meta` must be a
+  boolean.
+- `verificare_obligatorie`: an exempt type (`planner`, `analiza`, `judecata`, `critic`, `meta`) is exempt only while
+  its `iesiri` are inside `_graf`, closing the `tip: judecata` bypass.
+- `iesiri_stricte`: files written by the node's own `verificare` command, or by the empty-output check of 0.2.35, are
+  not the builder's; the rejection message asks to delete only new files and to restore existing ones
+  (`git checkout -- <f>` in a git folder), and a tracked file identical to HEAD no longer counts; the `izolat` mark
+  is cleared when a node restarts in the shared folder.
+- Merge with 0.2.35: files written by the empty-output check before the builder no longer count as the builder's
+  under `iesiri_stricte`.
+
+### Added (formal verification)
+- `graf/lean/`: Lean 4 models (core only, no Mathlib) of `verificare_obligatorie`, `iesiri_stricte`, the Meta
+  approval guard and the CNP/IBAN detector, with theorems proved without `sorry`/`admit`/custom axioms
+  (non-escalation of Meta changes over any sequence of interventions, no wrong-node rejection in the shared folder,
+  verification artefacts never blamed on the builder, IBAN single-digit and adjacent-transposition detection, exact
+  CNP check-digit blind spots, CNP false-positive density ≈ 0.18 %). Generators write test vectors to
+  `graf/lean/vectori/` (≤ 250 KB each); `graf/tests/test_lean_{date,meta,graf}.py` require `graf.py` to give the
+  model's verdict on every case, offline; `graf/tests/test_lean_garzi.py` rejects holes and, with `SUPERBORIS_LEAN=1`,
+  rebuilds the project and compares the committed vectors.
+
+### Fixed (found by the Lean models and the second independent review of PR #50)
+- `iesiri_stricte`: `final` left over when a node restarts (a running node looked finished); `start` kept to the
+  second (a file written just before the node started was blamed on it); artefacts of a failed verification; the
+  20-file cap applied before the git filter; a stray file committed by the builder passed as „restored” (now compared
+  with the commit at node start); a builder file rewritten by the verification command passed as an artefact.
+- Meta guard: authorised agents are a set that only grows (an approval no longer drops agents and raises false
+  alarms); removing a `depinde_de` entry needs approval; `escaladare` needs approval only when the action re-enables
+  it; `aplica_meta` is atomic (`[reia b, sterge b]` used to leave the graph half-applied and hang the run), and
+  `null` where a list is expected is a clear `ValueError`; briefs added during the run (planner fragments, Meta
+  `adauga`/`imparte`/`reia`/`modifica`) are scanned for personal data.
+- Personal-data guard: IBAN in lower or mixed case is detected; check digits 02–98 and the per-country length from
+  the SWIFT IBAN Registry (Release 99, via Wikipedia, cross-checked with schwifty) are required, so hex identifiers no
+  longer match; text is normalised before matching (Unicode spaces and digits, invisible characters), phone numbers
+  with `.`/`-`/`/`, brackets or `(0)` and grouped CNPs are caught, email accepts IDN domains.
+
 ## [0.2.52] - 2026-11-29
 
 PR #51, planned as 0.2.37.
