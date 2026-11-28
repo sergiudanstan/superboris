@@ -53,7 +53,7 @@ Numele skill-ului rămâne. Metoda se sprijină pe ce a spus el despre bucle și
 | Criticul vede istoria, nu doar ultima variantă | criticul primește cererile criticilor dinainte | — |
 | Un nod își merită locul | regulă pentru Claude și pentru criticii planului | nu e verificată automat |
 | Fiecare greșeală devine regulă; ce nu se folosește se taie | Meta-Agentul scrie reguli în `templates/reguli_*.md`; retro-ul avertizează peste 10 reguli; regulile sunt în git | consolidarea o face Claude de mână |
-| Plafonează costul; pornește simplu | `max_iter`, `max_meta` cu rezervă pentru eșecuri, costul Meta în retro, analiză proporțională | fără plafon de tokeni pe rulare |
+| Plafonează costul; pornește simplu | `max_iter`, `max_meta` cu rezervă pentru eșecuri, costul Meta în retro, analiză proporțională, `max_apeluri` și `max_minute_agent` (v0.2.44) | tokenii agenților pe abonament nu se văd, deci plafonul e pe apeluri și minute |
 | Agenți în paralel, fiecare în copia lui de lucru | noduri paralele în taburi separate | izolare cu `git worktree` pe nod |
 | Bucle care rulează singure pe un interval | o rulare e un graf cu sfârșit; urmărirea o face Claude | bucle permanente de tip `/loop … /babysit` peste rulări |
 
@@ -64,3 +64,22 @@ Citite: [OfficeChai](https://officechai.com/ai/i-now-just-write-loops-to-prompt-
 Din fragmente de căutare, nedeschise: [răspunsul lui Cherny pe X](https://x.com/bcherny/status/2083782540570279992) și postările virale la care răspunde.
 
 Necitite (acces automat refuzat): [Towards Data Science, „Graph Engineering for AI Agents”](https://towardsdatascience.com/graph-engineering-for-ai-agents-from-prompts-and-loops-to-workflows/) · [The New Stack, „loop engineering”](https://thenewstack.io/loop-engineering/).
+
+## 6. Literatura despre orchestrarea agenților (28.11.2026)
+
+30 de articole din 2026–2027 (15 ScienceDirect, 15 MDPI), citite pentru v0.2.44. Planul, verdictele de soliditate și ce s-a luat din fiecare: [PLAN_articole_2026-11-28.md](PLAN_articole_2026-11-28.md) (fișele pe articol: `~/Downloads/superboris_articole_2026-11-28/fise/`, în afara repo-ului). **Cum a fost verificat:** cele 15 MDPI și 7 ScienceDirect în acces deschis au fost citite integral (CIE fără §3.3–3.5); 8 ScienceDirect fără acces instituțional doar din rezumat, iar nicio schimbare nu se sprijină doar pe ele.
+
+Ce a intrat în v0.2.44 și de unde:
+
+| Schimbare | Sursa principală |
+|---|---|
+| acoperirea cerințelor în `valideaza`, evaluabilitatea în retro | SafeMachine (Adv. Eng. Informatics, 2027, S147403462601013X); Zhang et al., ISPRS IJGI 15(10) 447 |
+| linterul de verificări care trec mereu | IDCA, Informatics 13(12) 206; GEOSANTE BOT, MAKE 8(11) 393 |
+| `feedback_ignorat` | Agentic EEG + MCP, Sensors 26(20) 6472 |
+| cauza eșecului pe nod | IDCA; Hierarchical MAS for IoT, IoT 7(4) 101 |
+| `bench --repeta`, pragul de zgomot | ED-triage-agent (IJMI, 2026, S1386505626003928); compliance-driven agentic RAG (IJIM DI, 2026, S266709682600073X) |
+| `bench ablatie` | PublicAgent (Digital Eng., 2026, S2950550X26000488); ARGUS, Computers 15(10) 680 |
+| calitatea criticilor ca metrică | IJIM DI (judecătorii LLM variază de la 0,34 la 0,98 pe aceeași metrică); MARS, Future Internet 18(8) 409 |
+| bugetul pe apeluri și minute de agent | CARE (Comput. Hum. Behav. Rep., 2026, S2451958826003271); survey Future Internet 18(6) 326 |
+
+Ce confirmă literatura din ce exista deja: verificarea executabilă ca adevăr (PoCForge, ARGUS), arbitrul determinist în locul încrederii raportate de model (IJIM: erorile au încredere peste 0,8), analiza proporțională (GEOSANTE și IJIM: orchestrarea pierde la întrebările simple). Ce nu se ia: protocoale MCP/A2A între agenți, RAG și grafuri de cunoștințe, supervizor LLM pentru rutare, praguri de încredere, scoruri compuse.
