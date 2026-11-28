@@ -18,8 +18,10 @@
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
   graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
-  graf.py bench run [--sarcina X] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
+  graf.py bench run [--sarcina X] [--repeta N] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
+  graf.py bench ablatie [--componenta C] [--repeta N] [--completa]       aceleași sarcini cu câte o componentă oprită
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
+  graf.py bench compara --ablatie [--versiune V]            raport pe componentă față de varianta completă
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
   graf.py formal <graf.yaml> <nod>    proprietățile formale ale nodului și analiza statică (exit 0 / 1)
@@ -442,6 +444,21 @@ def aprobat(text):
         if l:
             return l.upper().startswith("APROBAT")
     return False
+
+
+DOVADA = re.compile(
+    r"\b[\w\-]+(?:/[\w\-.]+)+\b"                                                   # cale cu director: src/util/x.js
+    r"|\b[\w\-]+\.(?:py|js|ts|md|html|css|json|ya?ml|txt|sh|c|h|cpp|rs|go|tex|lean|csv|toml|sql|xml)\b"  # nume de fișier
+    r"|\blini(?:a|ile|i)\s+\d+|\bline\s+\d+|:\d+\b"                                # „linia 12”, „fișier:12”
+    r"|```|`[^`\n]{3,}`", re.I)                                                        # bloc de cod sau comandă între backticks
+
+
+def are_dovada(text, iesiri=()):
+    """Observațiile unui critic care cere modificări citează ceva verificabil: un fișier, o linie, o comandă sau un
+    bloc de cod, ori numele unei ieșiri a nodului? Euristică pe regex, folosită doar la metrica `calitate_critic`.
+    Prima linie (verdictul) nu se numără."""
+    corp = text.split("\n", 1)[1] if "\n" in text else ""
+    return bool(DOVADA.search(corp) or any(Path(i).name and Path(i).name in corp for i in iesiri or ()))
 
 
 def curata(text):
@@ -1351,6 +1368,10 @@ class Rulare:
             l = v.setdefault("durate", {}).setdefault(d[2], [])
             l.append(d[3])
             del l[:-8]
+        elif fel == "calitate":  # calitatea criticului: metrică, nu intră în penalizare și nu schimbă rutarea
+            c = v.setdefault("calitate_critic", dict.fromkeys(
+                ("aprobari", "aprobari_infirmate", "respingeri", "respingeri_fara_dovada"), 0))
+            c[d[2]] = c.get(d[2], 0) + 1
         elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
             v["epuizat_pana"], v["mesaj"] = d[2], d[3]
 
@@ -2485,6 +2506,7 @@ class Rulare:
                 f.join()
             if erori:
                 raise erori[min(erori)]
+        self.noteaza_calitatea(rez, n.get("iesiri", []))
         obs = []
         for k in sorted(rez):
             if rez[k] is None:
@@ -2493,6 +2515,32 @@ class Rulare:
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
+
+    def noteaza_calitatea(self, rez, iesiri):
+        """Metrica `calitate_critic` din `stare_agenti.json` (nu o poartă): aprobări, respingeri, respingeri fără dovadă
+        și aprobări infirmate. Aprobare infirmată = criticul a aprobat, dar alt critic al aceleiași iterații a respins.
+        Nu sunt numărate (neclare): aprobarea urmată doar de respingerea criticului de sistem sau de un nod din aval."""
+        verdicte = [v for v in rez.values() if v is not None]
+        respins = any(not ok for _, _, ok, _ in verdicte)
+        for agent, _, ok, r in verdicte:
+            if ok:
+                self.noteaza("calitate", agent, "aprobari")
+                if respins:
+                    self.noteaza("calitate", agent, "aprobari_infirmate")
+            else:
+                self.noteaza("calitate", agent, "respingeri")
+                if not are_dovada(r, iesiri):
+                    self.noteaza("calitate", agent, "respingeri_fara_dovada")
+
+    def retro_calitate_critici(self):
+        """Secțiunea „Calitatea criticilor” din retro: cumulat pe agent, din `stare_agenti.json` (toate rulările)."""
+        L = ["\n## Calitatea criticilor (cumulat, metrică; nu schimbă rutarea)"]
+        for a, v in sorted(self.sa.items()):
+            c = v.get("calitate_critic") if isinstance(v, dict) else None
+            if c:
+                L.append(f"- {a}: {c.get('aprobari', 0)} aprobări ({c.get('aprobari_infirmate', 0)} infirmate de alt critic), "
+                         f"{c.get('respingeri', 0)} respingeri ({c.get('respingeri_fara_dovada', 0)} fără dovadă)")
+        return L if len(L) > 1 else L + ["- niciun critic măsurat încă"]
 
     # ---------- Loops: escaladare de calitate ----------
     def escaladeaza(self, nid, n, ses, respinsi):
@@ -3774,6 +3822,7 @@ class Rulare:
             if v.get("epuizat_pana", "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
             f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
+        L += self.retro_calitate_critici()
         # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează
         randuri, de_facut = raport_reguli()
         if de_facut:

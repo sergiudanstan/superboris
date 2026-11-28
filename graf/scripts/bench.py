@@ -2,11 +2,23 @@
 de acceptare independentă de verificarea nodului. Fiecare rulare lasă un rând în `graf/bench/istoric.jsonl`;
 `compara` pune ultima versiune lângă cea anterioară și iese cu 1 la regresie.
 
-  graf.py bench run [--sarcina X] [--dir D] [--istoric F]   rulează sarcinile (toate sau X) cu agenți reali: consumă cotă
+  graf.py bench run [--sarcina X] [--repeta N] [--dir D] [--istoric F]   rulează sarcinile (toate sau X), fiecare de N ori
+                                                                         (implicit 1), cu agenți reali: consumă cotă
+  graf.py bench ablatie [--sarcina X] [--componenta C] [--repeta N] [--completa] [--dir D] [--istoric F]
+                                                            aceleași sarcini cu câte o componentă oprită (rânduri cu `ablatie: C`)
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  exit 0 fără regresie, 1 la regresie, 2 fără date
+  graf.py bench compara --ablatie [--versiune V] [--istoric F]  raport pe componentă față de varianta completă (exit 0, 2 fără date)
+
+Pragul de zgomot (agenții nu sunt deterministi, deci o singură rulare nu dovedește o regresie):
+  acceptare: regresie doar dacă rata nouă < 0,5 ȘI scăderea ratei > 1/n_min (n_min = rulările părții mai mici). O rulare
+    căzută din n e deci zgomot, nu regresie. Cu n_min = 1 nu se poate măsura zgomotul: rămâne regula veche (trecea, pică).
+    Fisher exact ar fi mai riguros, dar cu n de 1–5 nu declară niciodată nimic; pragul de mai sus e simplu și conservator.
+  timp: regresie doar dacă mediana nouă > 1,5 × cea veche ȘI, când ambele părți au n >= 3, cuartila inferioară a celei noi
+    depășește cuartila superioară a celei vechi (intervalele interquartile nu se suprapun). Cu n < 3: regula veche + „n mic”.
 
 `--istoric F` înlocuiește `graf/bench/istoric.jsonl`: un worktree și copia instalată pot scrie în același istoric.
 """
+import copy
 import datetime as dt
 import json
 import os
@@ -20,7 +32,9 @@ import yaml
 BENCH = Path(__file__).resolve().parent.parent / "bench"
 ISTORIC = BENCH / "istoric.jsonl"
 PLUGIN = Path(__file__).resolve().parents[2] / "superboris" / ".claude-plugin" / "plugin.json"
-PRAG_TIMP = 1.5   # timpul median pe sarcină cu peste 50% mai mare e regresie
+PRAG_TIMP = 1.5   # timpul median pe sarcină cu peste 50% mai mare (și în afara zgomotului, vezi mai jos) e regresie
+# componentele opribile la `bench ablatie`: fiecare se oprește prin opțiunile existente din graf.yaml, nu prin cod nou în runner
+COMPONENTE = ("critic", "formal", "mutanti", "escaladare", "meta")
 
 
 def versiune():
@@ -62,8 +76,32 @@ def poarta(sarcina, dir_):
     return r.returncode == 0, (r.stdout + r.stderr).strip()
 
 
-def ruleaza(graf, sarcina, baza):
-    """O rulare nouă a sarcinii, în procesul curent (ca `graf.py run`), apoi poarta; întoarce rândul de istoric."""
+def aplica_ablatie(g, componenta):
+    """Copia lui `g` cu `componenta` oprită prin opțiunile existente, sau None pentru o componentă necunoscută.
+    critic: `critic: 0` pe fiecare nod și `critic_final: false` (nu există o opțiune pe rulare); formal, mutanti: `rulare.formal`
+    și `rulare.mutanti: false`; escaladare: `escaladare: false` pe fiecare nod; meta: `rulare.meta: niciodata`."""
+    if componenta not in COMPONENTE:
+        return None
+    g = copy.deepcopy(g)
+    r = g.setdefault("rulare", {})
+    if componenta in ("formal", "mutanti"):
+        r[componenta] = False
+    elif componenta == "meta":
+        r["meta"] = "niciodata"
+    else:
+        for n in g.get("noduri") or []:
+            if componenta == "critic":
+                n["critic"] = 0
+            else:
+                n["escaladare"] = False
+        if componenta == "critic":
+            r["critic_final"] = False
+    return g
+
+
+def ruleaza(graf, sarcina, baza, ablatie=None):
+    """O rulare nouă a sarcinii, în procesul curent (ca `graf.py run`), apoi poarta; întoarce rândul de istoric.
+    `ablatie`: componenta oprită (vezi `aplica_ablatie`); rândul primește câmpul `ablatie`."""
     acum = dt.datetime.now()
     d = baza / f"{sarcina}-{acum:%Y%m%d-%H%M%S}"
     k = 1
@@ -72,6 +110,8 @@ def ruleaza(graf, sarcina, baza):
         d = baza / f"{sarcina}-{acum:%Y%m%d-%H%M%S}-{k}"
     (d / "_graf").mkdir(parents=True)
     g = yaml.safe_load((BENCH / sarcina / "graf.yaml").read_text(encoding="utf-8"))
+    if ablatie and ablatie != "completa":
+        g = aplica_ablatie(g, ablatie)
     g["rulare"]["dir"] = str(d)
     gfile = d / "_graf" / "graf.yaml"
     gfile.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -88,54 +128,168 @@ def ruleaza(graf, sarcina, baza):
     ok, out = poarta(sarcina, d)
     print(f"bench: {sarcina}: runner {cod}, poarta {'TRECE' if ok else 'PICĂ'}" + (f"\n{out}" if out else ""), flush=True)
     return {"t": dt.datetime.now().isoformat(timespec="seconds"), "versiune": versiune(), "sarcina": sarcina,
-            "accept": ok, "cod": cod, **metrici(d), "dir": str(d)}
+            "accept": ok, "cod": cod, **metrici(d), "dir": str(d), **({"ablatie": ablatie} if ablatie else {})}
 
 
-def run(graf, sarcina=None, dir_=None, istoric=None):
-    istoric = istoric or ISTORIC
-    if os.environ.get("HERDR_ENV") != "1":
-        return "bench: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1)"
+def sarcini_bancii(sarcina):
     sarcini = sorted(p.name for p in BENCH.iterdir() if (p / "graf.yaml").is_file() and (p / "accept.py").is_file())
     if sarcina:
         if sarcina not in sarcini:
-            return f"bench: sarcină necunoscută {sarcina!r} (sarcini: {', '.join(sarcini) or '-'})"
+            return None, f"bench: sarcină necunoscută {sarcina!r} (sarcini: {', '.join(sarcini) or '-'})"
         sarcini = [sarcina]
+    return sarcini, None
+
+
+def executa(graf, sarcini, dir_, istoric, repeta, variante, ruleaza_fn):
+    """Fiecare sarcină × fiecare variantă (None = completă) de `repeta` ori; un rând în istoric după fiecare rulare."""
+    ruleaza_fn = ruleaza_fn or ruleaza
     baza = Path(dir_).expanduser() if dir_ else Path.home() / "Downloads" / "_bench" / f"v{versiune()}"
     toate = True
     for s in sarcini:
-        r = ruleaza(graf, s, baza)
-        istoric.parent.mkdir(parents=True, exist_ok=True)
-        with open(istoric, "a", encoding="utf-8") as f:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        toate = toate and r["accept"]
+        for v in variante:
+            for _ in range(repeta):
+                r = ruleaza_fn(graf, s, baza, ablatie=v) if v else ruleaza_fn(graf, s, baza)
+                istoric.parent.mkdir(parents=True, exist_ok=True)
+                with open(istoric, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                toate = toate and r["accept"]
     return 0 if toate else 1
+
+
+def run(graf, sarcina=None, dir_=None, istoric=None, repeta=1, ruleaza_fn=None):
+    istoric = istoric or ISTORIC
+    if os.environ.get("HERDR_ENV") != "1":
+        return "bench: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1)"
+    sarcini, eroare = sarcini_bancii(sarcina)
+    return eroare or executa(graf, sarcini, dir_, istoric, repeta, [None], ruleaza_fn)
+
+
+def ablatie(graf, sarcina=None, dir_=None, istoric=None, repeta=1, componenta=None, completa=False, ruleaza_fn=None):
+    """Aceleași sarcini cu câte o componentă oprită pe rând (rânduri cu `ablatie: <componenta>`); `completa` rulează și
+    varianta completă (`ablatie: completa`), ca bază de comparație cu aceleași condiții."""
+    istoric = istoric or ISTORIC
+    if componenta and componenta not in COMPONENTE:
+        return f"bench: componentă necunoscută {componenta!r} (componente: {', '.join(COMPONENTE)})"
+    if os.environ.get("HERDR_ENV") != "1":
+        return "bench: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1)"
+    sarcini, eroare = sarcini_bancii(sarcina)
+    if eroare:
+        return eroare
+    variante = ([componenta] if componenta else list(COMPONENTE)) + (["completa"] if completa else [])
+    return executa(graf, sarcini, dir_, istoric, repeta, variante, ruleaza_fn)
 
 
 def cheie_semver(v):
     return tuple(int(x) if x.isdigit() else -1 for x in v.split("."))
 
 
+def cuartile(x):
+    """(Q1, Q3) cu metoda inclusivă, sau None sub 3 valori."""
+    if len(x) < 3:
+        return None
+    q = statistics.quantiles(x, n=4, method="inclusive")
+    return q[0], q[2]
+
+
 def rezumat(randuri):
-    """Pe sarcină: trece (cel puțin jumătate din rulări acceptate), timpul median, iterațiile mediane pe rulare."""
+    """Pe sarcină: trece (cel puțin jumătate din rulări acceptate), timpul median și cuartilele lui, iterațiile mediane."""
     pe = {}
     for r in randuri:
         pe.setdefault(r["sarcina"], []).append(r)
     rez = {}
     for s, l in pe.items():
         minute = [r["minute"] for r in l if r.get("minute") is not None]
-        rez[s] = {"n": len(l), "trece": sum(bool(r.get("accept")) for r in l) * 2 >= len(l),
-                  "minute": statistics.median(minute) if minute else None,
+        ok = sum(bool(r.get("accept")) for r in l)
+        rez[s] = {"n": len(l), "ok": ok, "trece": ok * 2 >= len(l),
+                  "minute": statistics.median(minute) if minute else None, "n_minute": len(minute),
+                  "q": cuartile(minute),
                   "iter": statistics.median(sum((r.get("iteratii") or {}).values()) for r in l),
                   "predari": statistics.median(r.get("predari", 0) for r in l)}
     return rez
 
 
+def acceptare_scade(x, y):
+    """Scăderea ratei de acceptare de la `x` la `y` (rezumate) depășește zgomotul?
+    Regula: rata nouă < 0,5 ȘI scăderea ratei > 1/n_min, cu n_min = rulările părții mai mici. Astfel o rulare căzută din
+    n >= 2 nu e regresie, iar o scădere care lasă rata peste jumătate nu e nici ea. Cu n_min = 1 zgomotul nu se poate
+    măsura și rămâne regula veche: trecea (majoritatea rulărilor) și acum pică."""
+    n_min = min(x["n"], y["n"])
+    if n_min < 2:
+        return x["trece"] and not y["trece"]
+    ra, rb = x["ok"] / x["n"], y["ok"] / y["n"]
+    return rb < 0.5 and ra - rb > 1 / n_min
+
+
+def acceptare_creste(x, y):
+    """Oglinda lui `acceptare_scade`, pentru raportul de ablație."""
+    n_min = min(x["n"], y["n"])
+    if n_min < 2:
+        return y["trece"] and not x["trece"]
+    ra, rb = x["ok"] / x["n"], y["ok"] / y["n"]
+    return ra < 0.5 and rb - ra > 1 / n_min
+
+
+def timp_regreseaza(x, y):
+    """(regresie, nota) pentru timp: mediana nouă peste PRAG_TIMP × cea veche ȘI, cu n >= 3 pe ambele părți, cuartila
+    inferioară nouă peste cea superioară veche. Cu n < 3: doar pragul de mediană, cu nota „n mic”."""
+    if not x["minute"] or y["minute"] is None or y["minute"] <= PRAG_TIMP * x["minute"]:
+        return False, ""
+    if x["q"] and y["q"]:
+        return y["q"][0] > x["q"][1], ""
+    return True, "n mic"
+
+
+def analiza(randuri_veche, randuri_noua, veche="veche", noua="nouă"):
+    """(linii de raport, regresii) pentru două seturi de rânduri; `compara` îl folosește, iar aceeași intrare în ambele
+    părți nu dă regresie (controlul nul)."""
+    a, b = rezumat(randuri_veche), rezumat(randuri_noua)
+    comune = sorted(set(a) & set(b))
+
+    def fmt(x):
+        return "-" if x is None else f"{x:g}"
+
+    def timp(x):
+        iqr = f" (IQR {fmt(x['q'][1] - x['q'][0])})" if x["q"] else ""
+        return fmt(x["minute"]) + iqr
+
+    regresii, n_mic = [], []
+    L = [f"bench: {noua} față de {veche}", "",
+         "| sarcina | acceptare | minute (mediana, IQR) | iterații | predări | rulări (n) |", "|---|---|---|---|---|---|"]
+    for s in comune:
+        x, y = a[s], b[s]
+        if acceptare_scade(x, y):
+            regresii.append(f"{s}: acceptare {x['ok']}/{x['n']} → {y['ok']}/{y['n']}"
+                            + (" (trecea, acum pică)" if x["n"] == 1 or y["n"] == 1 else ""))
+        reg, nota = timp_regreseaza(x, y)
+        if reg:
+            regresii.append(f"{s}: timpul median {fmt(x['minute'])} → {fmt(y['minute'])} min (peste +50%)")
+        if nota:
+            n_mic.append(s)
+        L.append(f"| {s} | {'trece' if x['trece'] else 'pică'} ({x['ok']}/{x['n']}) → {'trece' if y['trece'] else 'pică'} ({y['ok']}/{y['n']}) | "
+                 f"{timp(x)} → {timp(y)} | {fmt(x['iter'])} → {fmt(y['iter'])} | "
+                 f"{fmt(x['predari'])} → {fmt(y['predari'])} | {x['n']} / {y['n']} |")
+    it_a, it_b = sum(a[s]["iter"] for s in comune), sum(b[s]["iter"] for s in comune)
+    if it_b > it_a + max(1, 0.25 * it_a):  # o iterație în plus e zgomotul obișnuit al agenților
+        regresii.append(f"iterații în total: {fmt(it_a)} → {fmt(it_b)}")
+    L.append(f"\nIterații în total: {fmt(it_a)} → {fmt(it_b)}")
+    for s in sorted(set(a) ^ set(b)):
+        L.append(f"- {s}: rulată doar în {veche if s in a else noua}, nu intră în comparație")
+    if n_mic:
+        L.append(f"- n mic (sub 3 rulări pe una din părți) la timp: {', '.join(n_mic)}; pragul de mediană singur, fără cuartile")
+    L += ([f"\nREGRESIE ({len(regresii)}):"] + [f"- {r}" for r in regresii]) if regresii else ["\nFără regresie."]
+    return L, regresii, comune
+
+
+def citeste_istoric(istoric):
+    try:
+        return [json.loads(l) for l in istoric.read_text(encoding="utf-8").splitlines() if l.strip()]
+    except OSError:
+        return []
+
+
 def compara(fata_de=None, istoric=None):
     istoric = istoric or ISTORIC
-    try:
-        randuri = [json.loads(l) for l in istoric.read_text(encoding="utf-8").splitlines() if l.strip()]
-    except OSError:
-        randuri = []
+    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie")]  # ablațiile au raportul lor
     versiuni = sorted({r["versiune"] for r in randuri}, key=cheie_semver)
     if not versiuni:
         print(f"bench compara: fără date ({istoric})")
@@ -145,37 +299,59 @@ def compara(fata_de=None, istoric=None):
     if veche is None or veche == noua or veche not in versiuni:
         print(f"bench compara: n-am cu ce compara {noua} (versiuni în istoric: {', '.join(versiuni)})")
         return 2
-    a = rezumat([r for r in randuri if r["versiune"] == veche])
-    b = rezumat([r for r in randuri if r["versiune"] == noua])
-    comune = sorted(set(a) & set(b))
+    L, regresii, comune = analiza([r for r in randuri if r["versiune"] == veche],
+                                  [r for r in randuri if r["versiune"] == noua], veche, noua)
     if not comune:
         print(f"bench compara: {veche} și {noua} nu au nicio sarcină comună")
+        return 2
+    print("\n".join(L))
+    return 1 if regresii else 0
+
+
+def compara_ablatii(versiune_=None, istoric=None):
+    """Raport pe componentă față de varianta completă (rândurile fără `ablatie` sau cu `ablatie: completa`) din aceeași
+    versiune: acceptare, minute, iterații. „Schimbă rezultatul” = acceptarea iese din zgomot (vezi `acceptare_scade`)
+    sau timpul regresează după `timp_regreseaza`, în oricare sens. Doar informativ: iese cu 0, sau cu 2 fără date."""
+    istoric = istoric or ISTORIC
+    randuri = citeste_istoric(istoric)
+    cu = [r for r in randuri if r.get("ablatie") and r["ablatie"] != "completa"]
+    if not cu:
+        print(f"bench compara --ablatie: nicio rulare cu ablație în {istoric}")
+        return 2
+    v = versiune_ or sorted({r["versiune"] for r in cu}, key=cheie_semver)[-1]
+    baza = [r for r in randuri if r["versiune"] == v and r.get("ablatie") in (None, "completa")]
+    if not baza:
+        print(f"bench compara --ablatie: {v} n-are varianta completă (`bench run` sau `bench ablatie --completa`)")
         return 2
 
     def fmt(x):
         return "-" if x is None else f"{x:g}"
 
-    regresii = []
-    L = [f"bench: {noua} față de {veche}", "",
-         "| sarcina | acceptare | minute (mediana) | iterații | predări | rulări |", "|---|---|---|---|---|---|"]
-    for s in comune:
-        x, y = a[s], b[s]
-        if x["trece"] and not y["trece"]:
-            regresii.append(f"{s}: trecea, acum pică")
-        if x["minute"] and y["minute"] is not None and y["minute"] > PRAG_TIMP * x["minute"]:
-            regresii.append(f"{s}: timpul median {fmt(x['minute'])} → {fmt(y['minute'])} min (peste +50%)")
-        L.append(f"| {s} | {'trece' if x['trece'] else 'pică'} → {'trece' if y['trece'] else 'pică'} | "
-                 f"{fmt(x['minute'])} → {fmt(y['minute'])} | {fmt(x['iter'])} → {fmt(y['iter'])} | "
-                 f"{fmt(x['predari'])} → {fmt(y['predari'])} | {x['n']} / {y['n']} |")
-    it_a, it_b = sum(a[s]["iter"] for s in comune), sum(b[s]["iter"] for s in comune)
-    if it_b > it_a + max(1, 0.25 * it_a):  # o iterație în plus e zgomotul obișnuit al agenților
-        regresii.append(f"iterații în total: {fmt(it_a)} → {fmt(it_b)}")
-    L.append(f"\nIterații în total: {fmt(it_a)} → {fmt(it_b)}")
-    for s in sorted(set(a) ^ set(b)):
-        L.append(f"- {s}: rulată doar în {veche if s in a else noua}, nu intră în comparație")
-    L += ([f"\nREGRESIE ({len(regresii)}):"] + [f"- {r}" for r in regresii]) if regresii else ["\nFără regresie."]
+    a = rezumat(baza)
+    L = [f"bench: ablații în {v}, față de varianta completă", "",
+         "| componenta oprită | sarcina | acceptare | minute (mediana) | iterații | rulări (n) | efect |", "|---|---|---|---|---|---|---|"]
+    schimba = {}
+    for comp in COMPONENTE:
+        b = rezumat([r for r in cu if r["versiune"] == v and r["ablatie"] == comp])
+        for s in sorted(set(a) & set(b)):
+            x, y = a[s], b[s]
+            efect = []
+            if acceptare_scade(x, y):
+                efect.append("acceptarea scade")
+            if acceptare_creste(x, y):
+                efect.append("acceptarea crește")
+            if timp_regreseaza(x, y)[0]:
+                efect.append("mai lent")
+            if timp_regreseaza(y, x)[0]:
+                efect.append("mai rapid")
+            if efect:
+                schimba.setdefault(comp, []).extend(f"{s}: {e}" for e in efect)
+            L.append(f"| {comp} | {s} | {x['ok']}/{x['n']} → {y['ok']}/{y['n']} | {fmt(x['minute'])} → {fmt(y['minute'])} | "
+                     f"{fmt(x['iter'])} → {fmt(y['iter'])} | {x['n']} / {y['n']} | {'; '.join(efect) or '-'} |")
+    L.append("\nSchimbă rezultatul:")
+    L += [f"- {c}: {'; '.join(e)}" for c, e in schimba.items()] or ["- nicio componentă, în afara zgomotului"]
     print("\n".join(L))
-    return 1 if regresii else 0
+    return 0
 
 
 def main(a, graf=None):
@@ -193,12 +369,29 @@ def main(a, graf=None):
 
     istoric = opt("--istoric")
     istoric = Path(istoric).expanduser() if istoric else ISTORIC
-    if cmd == "run":
-        sarcina, dir_ = opt("--sarcina"), opt("--dir")
-        if not rest:
-            return run(graf, sarcina, dir_, istoric)
+    if cmd in ("run", "ablatie"):
+        sarcina, dir_, repeta = opt("--sarcina"), opt("--dir"), opt("--repeta")
+        try:
+            repeta = int(repeta) if repeta is not None else 1
+        except ValueError:
+            repeta = 0
+        if repeta < 1:
+            return "bench: --repeta cere un număr întreg >= 1"
+        if cmd == "run":
+            if not rest:
+                return run(graf, sarcina, dir_, istoric, repeta)
+        else:
+            componenta = opt("--componenta")
+            completa = "--completa" in rest
+            if completa:
+                rest.remove("--completa")
+            if not rest:
+                return ablatie(graf, sarcina, dir_, istoric, repeta, componenta, completa)
     elif cmd == "compara":
-        fata_de = opt("--fata-de")
+        fata_de, versiune_ = opt("--fata-de"), opt("--versiune")
+        abl = "--ablatie" in rest
+        if abl:
+            rest.remove("--ablatie")
         if not rest:
-            return compara(fata_de, istoric)
+            return compara_ablatii(versiune_, istoric) if abl else compara(fata_de, istoric)
     return __doc__
