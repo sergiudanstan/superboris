@@ -11,7 +11,7 @@ Un **skill** e unitatea persistentă de cunoaștere procedurală a sistemului, i
 tuplul:
 
 ```
-S = ⟨N, V, D, M, G, C, E, P, σ⟩
+S = ⟨N, V, D, M, G, C, Σ, E, P, σ⟩
 ```
 
 | Componentă | Nume | Tip / constrângere | Unde stă |
@@ -22,6 +22,7 @@ S = ⟨N, V, D, M, G, C, E, P, σ⟩
 | M | metodă | markdown: când se folosește, metoda, cerințe, lecții, exemplu | `SKILL.md` corp |
 | G | graf-șablon | graf de noduri fără `agenti`/`doar`; fiecare nod cu `verificare` sau `fara_verificare` | `graf.yaml` |
 | C | contract de fișiere | `{intrari: [...], iesiri: [...]}`, derivat din G (§3) | frontmatter `contract`, registru |
+| Σ | scheme de conținut | `{fișier: {tip, chei?}}` pentru fișierele de graniță; `tip ∈ {text, json, yaml, binar}` (§3) | frontmatter `scheme`, registru |
 | E | evidență | livrabilele rulării de origine (≤ 2 MB, fără legături simbolice) | `exemplu/` |
 | P | proveniență | `{rulare, dir (cu ~), final, jurnal (ancora hash)}`; la promovare `promovat_de`, `cand` | frontmatter `provenienta`, registru `istoric` |
 | σ | semnătură | HMAC-SHA256 peste hash-ul conținutului (injectiv, cu bitul de execuție); cheia în afara rulării | `.semnatura` (doar la candidat, nu în bibliotecă) |
@@ -36,7 +37,7 @@ transferabil: aceleași competențe pot fi mutate între mașini și modele făr
 Un skill care numește un model e respins static (A5). Aceasta e condiția necesară pentru teza COS: valoarea stă în `S`,
 nu în modelul folosit.
 
-## 3. Contractul de fișiere (C)
+## 3. Contractul de fișiere și de conținut (C, Σ)
 
 Contractul e interfața skill-ului, derivată determinist din graf — funcție pură `contract_graf`, fără disc:
 
@@ -57,17 +58,33 @@ respinge candidatul. Prinde drift-ul dintre interfața declarată și execuție 
 contractului.
 
 **De ce:** contractul face skill-ul compozabil fără să-i citească metoda. Două skill-uri se pot lega prin interfețe
-(`iesiri` ale unuia = `intrari` ale celuilalt), iar sistemul poate verifica compatibilitatea înainte de rulare. E pasul
-de la „șablon de graf” la „competență cu interfață” — echivalentul funcțional al `input.schema.json` / `output.schema.json`
-din COS, **la nivel de fișier**. Contractul de conținut (tipuri, scheme) e o problemă deschisă (§9).
+(`iesiri` ale unuia = `intrari` ale celuilalt), iar sistemul poate verifica compatibilitatea înainte de rulare (§6).
+
+### Scheme de conținut (Σ)
+
+Peste interfața de fișiere, skill-ul declară opțional `scheme`: pentru fiecare fișier de graniță, un descriptor
+`{tip, chei?}`:
+
+- `tip ∈ {text, json, yaml, binar}` — detectat determinist din octeți (`_tip_continut`): json dacă se parsează ca JSON,
+  yaml dacă dă un mapping/o listă, text dacă e utf-8, altfel binar.
+- `chei` — pentru un mapping json/yaml, cheile de nivel superior (sortate).
+
+La extragere, schemele ieșirilor literale se **inferă din `exemplu/`** (doveada rulării de origine). Validarea impune
+(A14): cheile schemei sunt fișiere de graniță, `tip` e valid, iar fiecare ieșire declarată satisface schema pe exemplu
+(non-vacu: un exemplu text cu scheme `json` pică). Schemele fac compatibilitatea interfețelor verificabilă la compunere
+(§6): consumatorul cere un tip și chei, producătorul trebuie să le garanteze.
+
+E echivalentul funcțional al `input.schema.json` / `output.schema.json` din COS, **la nivel de tip + chei de nivel
+superior**. Constrângeri de conținut mai profunde (scheme pe câmpuri, tipuri, intervale) rămân deschise (§9).
 
 Exemplu: nodurile `a` (`iesiri [a.txt]`, `intrari [date.csv]`) și `b` (`iesiri [b.txt]`, `intrari [a.txt]`) dau
-`C = {intrari: [date.csv], iesiri: [a.txt, b.txt]}`.
+`C = {intrari: [date.csv], iesiri: [a.txt, b.txt]}`; dacă `a.txt` e un mapping json cu cheile `x, y`,
+`Σ = {a.txt: {tip: json, chei: [x, y]}}`.
 
 ## 4. Criterii de acceptare
 
 Un candidat intră în bibliotecă doar dacă trece toate porțile deterministe (listă goală = valid). Fiecare poartă e
-non-vacuă: trece pe un exemplu corect și pică pe unul greșit plauzibil. Porțile statice (A1–A9) se evaluează întâi;
+non-vacuă: trece pe un exemplu corect și pică pe unul greșit plauzibil. Porțile statice (A1–A9, A14) se evaluează întâi;
 un candidat respins static nu-și rulează comenzile (A10–A12) — codul venit din afară nu rulează înainte de a fi citit
 și semnat.
 
@@ -86,6 +103,7 @@ un candidat respins static nu-și rulează comenzile (A10–A12) — codul venit
 | A11 | fiecare verificare trece pe `exemplu/` | `valideaza` | `…` (verificare care pică) |
 | A12 | măcar o verificare pică pe folder gol (non-vacuitate) | `valideaza` | `…` (verificare vidă) |
 | A13 | promovarea cere un om (`cine`), nu din agent al runner-ului | `promoveaza` | `test_un_agent_pornit_de_runner_nu_poate_promova` |
+| A14 | `scheme` (dacă există): chei = fișiere de graniță, `tip` valid, ieșirile satisfac schema pe exemplu | `valideaza` | `test_schema_care_nu_se_potriveste_cu_exemplul_e_respins`, `test_schema_pentru_un_fisier_care_nu_e_granita_e_respins` |
 
 ## 5. Ciclul de viață și Skill Readiness Level
 
@@ -114,15 +132,25 @@ dependențele interne rescrise, `rulare.competente` = lista. Invarianți impuse:
 - fără hash în registru sau `hash ≠ sha_folder(folder)` → refuz (apără de editări după promovare);
 - două skill-uri care scriu același fișier → `graf.py valideaza` respinge (coliziune de `iesiri`).
 
-**Limită actuală:** compunerea alătură subgrafurile; legăturile între skill-uri (`iesiri` ale unuia → `intrari` ale
-altuia) nu se derivă încă automat din contracte. Contractul (§3) e baza pentru această derivare — următorul increment.
+**Dependențe din contracte:** un nod al unui skill consumator care citește (`intrari`) un fișier produs de alt skill
+(`iesiri`, potrivit cu `norm`/`suprapuse` din `graf.py`) primește automat o muchie `depinde_de` către nodul producător.
+Legătura dintre skill-uri se derivă din interfețe, nu se scrie de mână în plan. Ciclurile și coliziunile rezultate sunt
+prinse de `graf.py valideaza` pe graful compus.
+
+**Compatibilitatea interfețelor (C1):** când ambele skill-uri declară scheme pentru fișierul comun, compunerea cere
+`_compatibile`: același `tip`, iar `chei` cerute de consumator ⊆ `chei` garantate de producător. O interfață incompatibilă
+(text produs vs json cerut, chei lipsă) → refuz cu mesaj. Teste: `test_compunerea_derive_dependenta_din_contracte`,
+`test_compunerea_refuza_interfete_incompatibile`, `test_compunerea_accepta_interfete_compatibile_cu_chei_superset`.
+
+**Limite:** schemele se potrivesc pe nume declarate; pentru globuri, inferarea și compatibilitatea de conținut nu se
+aplică (lipsește descriptorul). Constrângeri de conținut profunde și compatibilitate la nivel de glob — deschise (§9).
 
 ## 7. Registrul
 
 `biblioteca/biblioteca.json`:
 
 ```
-{ N: { versiune, descriere, stare, contract,
+{ N: { versiune, descriere, stare, contract, scheme,
        statistici: {folosiri, reusite, esuate, minute, notate, ultima},
        istoric: [{versiune, sha256, promovat_de, cand, provenienta}] } }
 ```
@@ -134,8 +162,8 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 
 | COS (țintă) | superboris (acum) | Lipsă / direcție |
 |---|---|---|
-| `manifest.yaml` (identitate, versiune, dependențe) | frontmatter `SKILL.md` + registru | contractul adaugă interfața; dependențele explicite între skill-uri lipsă |
-| `input.schema.json` / `output.schema.json` | `contract {intrari, iesiri}` (nivel fișier) | contractul de conținut (tipuri, scheme) nu există |
+| `manifest.yaml` (identitate, versiune, dependențe) | frontmatter `SKILL.md` + registru | interfața e declarată; dependențele între skill-uri se derivă din contracte la compunere |
+| `input.schema.json` / `output.schema.json` | `contract {intrari, iesiri}` + `scheme {tip, chei}` | constrângeri de conținut profunde (câmpuri, tipuri, intervale) lipsă |
 | `tools/` `scripts/` | noduri cu `verificare` (comenzi) | nu există pachete de instrumente dedicate per-skill |
 | `tests/` benchmark-uri | `exemplu/` + verificări + banca | generalizarea (SRL 5) nedemonstrată sistematic |
 | `policies.yaml` | guvernanța din runner (globală) | politici per-skill lipsă |
@@ -144,12 +172,13 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 
 ## 9. Probleme deschise (următoarele incrementuri)
 
-1. **Contract de conținut:** scheme ale fișierelor (tipuri, constrângeri), nu doar nume — echivalentul real al
-   `input/output.schema.json`.
-2. **Compunere din contracte:** derivarea automată a dependențelor între skill-uri și verificarea compatibilității
-   interfețelor înainte de rulare.
-3. **Mecanismul de învățare** (a doua problemă de cercetare COS): cum se consolidează experiența în skill-uri noi
-   (gap detector, synthesizer, consolidator) și cum se măsoară generalizarea (SRL 5).
+1. **Contract de conținut aprofundat:** scheme pe câmpuri (tipuri, intervale, constrângeri), nu doar `tip` + chei de
+   nivel superior; compatibilitate la nivel de glob. (Baza — `tip` + `chei` — e implementată, §3.)
+2. **Compunere din contracte — rafinare:** derivarea dependențelor și compatibilitatea `tip`/`chei` sunt implementate
+   (§6); lipsesc potrivirea conținutului pe globuri și reconstrucția interfețelor la versiuni noi ale skill-urilor.
+3. **Mecanismul de învățare** (a doua problemă de cercetare COS): memoria ca infrastructură centrală
+   ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)) — cum se consolidează experiența în skill-uri noi
+   (gap detector, synthesizer, consolidator), memoria negativă și metamemoria, și cum se măsoară generalizarea (SRL 5).
 4. **Criterii de acceptare operaționale** (a treia problemă): praguri de retragere / regresie, politici per-skill,
    bugete de siguranță (SRL 6–7).
 5. **Detector de lacune:** identificarea automată a competențelor lipsă (roadmap v0.4).

@@ -237,6 +237,60 @@ def contract_graf(gr):
     return {"intrari": intrari, "iesiri": iesiri}
 
 
+TIPURI = ("text", "json", "yaml", "binar")
+
+
+def _tip_continut(b):
+    """Tipul determinist al unui fișier din octeții lui: json, yaml (mapping/listă), text utf-8, altfel binar.
+    Întoarce (tip, cheile de nivel superior sortate pentru un mapping json/yaml, altfel None)."""
+    try:
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:
+        return "binar", None
+    try:
+        v = json.loads(t)
+        return "json", (sorted(v) if isinstance(v, dict) else None)
+    except ValueError:
+        pass
+    try:
+        v = yaml.safe_load(t)
+    except yaml.YAMLError:
+        return "text", None
+    if isinstance(v, dict):
+        return "yaml", sorted(v)
+    return ("yaml", None) if isinstance(v, list) else ("text", None)
+
+
+def _schema_pe_exemplu(desc, p):
+    """De ce nu satisface exemplul `p` descriptorul `desc` (șir gol = satisface). Determinist, fără comenzi."""
+    tip, chei = _tip_continut(Path(p).read_bytes())
+    if desc.get("tip") != tip:
+        return f"exemplul e `{tip}`, scheme declară `{desc.get('tip')}`"
+    if desc.get("chei") and (tip not in ("json", "yaml") or not set(desc["chei"]) <= set(chei or [])):
+        return "cheile declarate lipsesc din exemplu"
+    return ""
+
+
+def _compatibile(cere, produce):
+    """Interfața cerută de consumator e garantată de producător: același tip, iar cheile cerute ⊆ cheile garantate."""
+    if cere.get("tip") != produce.get("tip"):
+        return False
+    chei = cere.get("chei") or []
+    return not chei or set(chei) <= set(produce.get("chei") or [])
+
+
+def _modul_graf(g=None):
+    """Modulul graf (norm/suprapuse pentru potrivirea fișierelor), fără import circular: graf importă competente."""
+    if g is not None and hasattr(g, "suprapuse"):
+        return g
+    for nume in ("graf", "__main__"):
+        m = sys.modules.get(nume)
+        if m is not None and hasattr(m, "suprapuse") and hasattr(m, "norm"):
+            return m
+    import graf
+    return graf
+
+
 def potrivite(sarcina, k=3):
     """Skill-urile validate din bibliotecă cele mai potrivite pentru `sarcina` (după descriere)."""
     rez = []
@@ -330,8 +384,16 @@ def extrage(R, nume):
                        + (f"\n   - verificare: `{n['verificare']}`" if n.get("verificare") else "")
                        + (f"\n   - depinde de: {', '.join(n['depinde_de'])}" if n.get("depinde_de") else "")
                        for k, n in enumerate(g["noduri"], 1))
+    scheme = {}
+    for f in contract_graf(g)["iesiri"]:                              # conținutul ieșirilor literale, din exemplu
+        if any(c in f for c in "*?"):
+            continue
+        p = d / "exemplu" / f
+        if p.is_file():
+            tip, chei = _tip_continut(p.read_bytes())
+            scheme[f] = {"tip": tip, **({"chei": chei} if chei else {})}
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
-          "contract": contract_graf(g),
+          "contract": contract_graf(g), "scheme": scheme,
           "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir), "final": R.stare.get("final"),
                           "jurnal": R.stare.get("jurnal", {}).get("h")}}
     corp = [f"# {nume}", "", "Skill construit de superboris dintr-o rulare reușită. Metoda e independentă de model: "
@@ -456,6 +518,22 @@ def valideaza(d, g, ruleaza_comenzi=False):
     elif contract != contract_graf(gr):
         P.append(f"`contract` din frontmatter nu corespunde grafului (declarat {contract!r}, derivat "
                  f"{contract_graf(gr)!r}); regenerează-l din `graf.yaml` (`competente.contract_graf`)")
+    scheme = fm.get("scheme")
+    if scheme is not None:
+        if not isinstance(scheme, dict):
+            P.append("`scheme` trebuie să fie un obiect (fișier → {tip, chei})")
+        else:
+            granita = set(contract_graf(gr)["intrari"]) | set(contract_graf(gr)["iesiri"])
+            for f, desc in scheme.items():
+                if f not in granita:
+                    P.append(f"`scheme`: `{f}` nu e fișier de graniță (intrari/iesiri)")
+                if not isinstance(desc, dict) or desc.get("tip") not in TIPURI:
+                    P.append(f"`scheme`: `{f}` fără `tip` valid ({', '.join(TIPURI)})")
+            for f in contract_graf(gr)["iesiri"]:                     # ieșirile declarate satisfac schema pe exemplu
+                desc = scheme.get(f)
+                if isinstance(desc, dict) and (d / "exemplu" / f).is_file():
+                    if msg := _schema_pe_exemplu(desc, d / "exemplu" / f):
+                        P.append(f"`scheme`: `{f}` — {msg}")
     for f in sorted(x for x in d.rglob("*") if x.is_file()):
         try:
             text = f.read_text(encoding="utf-8")
@@ -552,20 +630,24 @@ def _promoveaza(cand, cine):
     cand_info = {"versiune": versiune, "sha256": sha_folder(dest), "promovat_de": str(cine).strip(),
                  "cand": dt.datetime.now().isoformat(timespec="seconds"), "provenienta": fm.get("provenienta")}
     reg[nume] = {"versiune": versiune, "descriere": fm.get("description", ""), "stare": "validat",
-                 "contract": fm.get("contract"),
+                 "contract": fm.get("contract"), "scheme": fm.get("scheme") or {},
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
     scrie_registru(reg)
     return reg[nume]
 
 
-def compune(nume_lista, dir_):
+def compune(nume_lista, dir_, g=None):
     """Graful unei rulări noi compuse din skill-uri validate: nodurile fiecăruia, cu id-ul prefixat `<skill>__<id>`
     și dependențele rescrise. Fișierele rămân cum le-a declarat fiecare skill; `graf.py valideaza` prinde două skill-uri
-    care scriu același fișier."""
+    care scriu același fișier. Dependențele între skill-uri se derivă din contracte: un nod care citește (`intrari`) un
+    fișier produs de alt skill (`iesiri`) primește o muchie către nodul producător. Când ambele skill-uri declară scheme
+    pentru fișierul comun, interfețele trebuie să fie compatibile (același tip, cheile cerute ⊆ cele garantate)."""
     reg, noduri, sarcini = registru(), [], []
     if not nume_lista:
         raise ValueError("din_competente cere cel puțin un skill")
+    gm = _modul_graf(g)
+    noduri_pe_skill, scheme_pe_skill = {}, {}
     for nume in nume_lista:
         if nume not in reg or not (biblioteca() / nume / "graf.yaml").is_file():
             raise ValueError(f"skill necunoscut sau nevalidat: {nume!r} (vezi `graf.py biblioteca`)")
@@ -576,15 +658,35 @@ def compune(nume_lista, dir_):
         if sha_folder(biblioteca() / nume) != ist["sha256"]:
             raise ValueError(f"skill-ul {nume!r} a fost modificat după promovare (hash diferit de cel din registru); "
                              "o versiune nouă intră doar prin `graf.py promoveaza`")
+        scheme_pe_skill[nume] = reg[nume].get("scheme") or {}
         pref = nume.replace("-", "_") + "__"
+        noduri_pe_skill[nume] = []
         for n in gr.get("noduri") or []:
             x = {k: v for k, v in n.items() if k not in CAMPURI_AGENT}
             x["id"] = pref + str(n["id"])
             if x.get("depinde_de"):  # ca `lista` din graf.py: un șir e un singur nod, nu o listă de litere
                 d = x["depinde_de"]
                 x["depinde_de"] = [pref + str(i) for i in ([d] if isinstance(d, str) else d)]
+            noduri_pe_skill[nume].append(x)
             noduri.append(x)
         sarcini.append(str((gr.get("rulare") or {}).get("sarcina") or nume))
+    for consumator, nodes_c in noduri_pe_skill.items():               # muchii între skill-uri, din contracte
+        for x in nodes_c:
+            for f in _lista(x.get("intrari")):
+                fn = gm.norm(f)
+                for producator, nodes_p in noduri_pe_skill.items():
+                    if producator == consumator:
+                        continue
+                    for y in nodes_p:
+                        for pf in _lista(y.get("iesiri")):
+                            if not gm.suprapuse(fn, gm.norm(pf)):
+                                continue
+                            sc, sp = scheme_pe_skill[consumator].get(f), scheme_pe_skill[producator].get(pf)
+                            if sc and sp and not _compatibile(sc, sp):
+                                raise ValueError(f"interfețe incompatibile la `{f}`: {consumator} cere {sc}, "
+                                                 f"{producator} produce {sp}")
+                            if y["id"] not in (x.get("depinde_de") or []):
+                                x.setdefault("depinde_de", []).append(y["id"])
     return {"rulare": {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
                        "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}, "noduri": noduri}
 

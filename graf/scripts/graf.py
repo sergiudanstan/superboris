@@ -5239,7 +5239,7 @@ def main(a):
         sys.exit(0)
     if cmd == "din_competente" and len(a) >= 3:
         try:
-            g = competente.compune(a[2:], a[1])
+            g = competente.compune(a[2:], a[1], g=sys.modules[__name__])
         except ValueError as e:
             sys.exit(f"din_competente: {e}")
         f = Path(a[1]).expanduser() / "_graf" / "graf.yaml"
