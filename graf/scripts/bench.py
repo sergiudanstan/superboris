@@ -7,6 +7,10 @@ de acceptare independentă de verificarea nodului. Fiecare rulare lasă un rând
   graf.py bench ablatie [--sarcina X] [--componenta C] [--repeta N] [--completa] [--dir D] [--istoric F]
                                                             aceleași sarcini cu câte o componentă oprită (rânduri cu `ablatie: C`)
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  exit 0 fără regresie, 1 la regresie, 2 fără date
+  graf.py bench cos [--sarcina X] [--repeta N] [--memorie M] [--dir D] [--istoric F]
+                                                            experimentul MVP (COS §9): aceeași sarcină prin `auto`, în trei brațe
+                                                            (fara_memorie / biblioteca / cos), rânduri cu `brat`; memoria vine din
+                                                            M (`M/rulari`, `M/biblioteca`), separată de evaluare
   graf.py bench compara --ablatie [--versiune V] [--istoric F]  raport pe componentă față de varianta completă (exit 0, 2 fără date)
 
 Pragul de zgomot (agenții nu sunt deterministi, deci o singură rulare nu dovedește o regresie):
@@ -130,6 +134,59 @@ def ruleaza(graf, sarcina, baza, ablatie=None):
     print(f"bench: {sarcina}: runner {cod}, poarta {'TRECE' if ok else 'PICĂ'}" + (f"\n{out}" if out else ""), flush=True)
     return {"t": dt.datetime.now().isoformat(timespec="seconds"), "versiune": versiune(), "sarcina": sarcina,
             "accept": ok, "cod": cod, **metrici(d), "dir": str(d), **({"ablatie": ablatie} if ablatie else {})}
+
+
+BRATE = {"fara_memorie": False, "biblioteca": "biblioteca", "cos": True}  # brațul → `memorie` din `graf.auto`
+
+
+def ruleaza_cos(graf, sarcina, baza, brat, memorie_dir):
+    """O rulare a experimentului MVP: sarcina băncii (rulare.sarcina + SPEC.md) dată lui `auto`, plannerul primind
+    memoria după braț. Memoria (rulări + bibliotecă) vine din `memorie_dir`, nu din ~/Downloads: experiențele de
+    învățare sunt separate de evaluare, iar rularea însăși nu scrie în ea (`memorie: false` pe brațele fără memorie;
+    pe `cos`, rulările evaluării stau sub `baza`, în afara rădăcinilor memoriei)."""
+    acum = dt.datetime.now()
+    d = baza / f"{sarcina}-{brat}-{acum:%Y%m%d-%H%M%S}"
+    g = yaml.safe_load((BENCH / sarcina / "graf.yaml").read_text(encoding="utf-8"))
+    spec = BENCH / sarcina / "SPEC.md"
+    text = str(g["rulare"]["sarcina"]).strip() + (f"\n\nSpecificația:\n\n{spec.read_text(encoding='utf-8')}" if spec.is_file() else "")
+    vechi = {k: os.environ.get(k) for k in ("SUPERBORIS_RULARI", "SUPERBORIS_BIBLIOTECA")}
+    if memorie_dir:
+        os.environ["SUPERBORIS_RULARI"] = str(Path(memorie_dir) / "rulari")
+        os.environ["SUPERBORIS_BIBLIOTECA"] = str(Path(memorie_dir) / "biblioteca")
+    print(f"bench cos: {sarcina} / {brat} în {d}", flush=True)
+    try:
+        cod = graf.auto(text, str(d), fara_aprobare=True, memorie=BRATE[brat])
+    except SystemExit as e:
+        cod = 0 if e.code is None else e.code if isinstance(e.code, int) else 1
+    except Exception as e:
+        print(f"bench cos: {sarcina}/{brat}: runner-ul a căzut: {e!r}", file=sys.stderr)
+        cod = 1
+    finally:
+        for k, v in vechi.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    ok, out = poarta(sarcina, d)
+    print(f"bench cos: {sarcina}/{brat}: runner {cod}, poarta {'TRECE' if ok else 'PICĂ'}", flush=True)
+    return {"t": dt.datetime.now().isoformat(timespec="seconds"), "versiune": versiune(), "sarcina": sarcina,
+            "brat": brat, "accept": ok, "cod": cod, **metrici(d), "dir": str(d)}
+
+
+def cos(graf, sarcina, dir_, istoric, repeta=1, memorie_dir=None):
+    """Experimentul MVP: fiecare sarcină, în fiecare braț, de `repeta` ori; câte un rând de istoric pe rulare."""
+    sarcini, err = sarcini_bancii(sarcina)
+    if err:
+        return err
+    baza = Path(dir_).expanduser() if dir_ else Path.home() / "Downloads" / "bench_cos"
+    istoric.parent.mkdir(parents=True, exist_ok=True)
+    for s in sarcini:
+        for _ in range(repeta):
+            for brat in BRATE:
+                rand = ruleaza_cos(graf, s, baza, brat, memorie_dir)
+                with open(istoric, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(rand, ensure_ascii=False) + "\n")
+    return 0
 
 
 def sarcini_bancii(sarcina):
@@ -388,6 +445,16 @@ def main(a, graf=None):
                 rest.remove("--completa")
             if not rest:
                 return ablatie(graf, sarcina, dir_, istoric, repeta, componenta, completa)
+    elif cmd == "cos":
+        sarcina, dir_, repeta, mem = opt("--sarcina"), opt("--dir"), opt("--repeta"), opt("--memorie")
+        try:
+            repeta = int(repeta) if repeta is not None else 1
+        except ValueError:
+            repeta = 0
+        if repeta < 1:
+            return "bench: --repeta cere un număr întreg >= 1"
+        if not rest:
+            return cos(graf, sarcina, dir_, istoric, repeta, mem)
     elif cmd == "compara":
         fata_de, versiune_ = opt("--fata-de"), opt("--versiune")
         abl = "--ablatie" in rest

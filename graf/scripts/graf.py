@@ -22,6 +22,8 @@
   graf.py bench run [--sarcina X] [--repeta N] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
   graf.py bench ablatie [--componenta C] [--repeta N] [--completa]       aceleași sarcini cu câte o componentă oprită
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
+  graf.py bench cos [--sarcina X] [--repeta N] [--memorie M] [--dir D] [--istoric F]   experimentul MVP: aceeași sarcină prin
+                                 `auto`, cu plannerul fără memorie / doar cu skill-urile / cu toată memoria (din M)
   graf.py bench compara --ablatie [--versiune V]            raport pe componentă față de varianta completă
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
@@ -4983,7 +4985,23 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False):
+def brief_planner(sarcina, memorie=True):
+    """Brieful plannerului din `auto`. `memorie`: True = tot ce știe sistemul (metamemorie, rulări, memorie negativă,
+    skill-uri: `context_competente`); "biblioteca" = doar skill-urile validate potrivite (braț static în `bench cos`);
+    False = nimic. O eroare în memorie nu oprește plannerul."""
+    experienta = ""
+    try:
+        if memorie == "biblioteca":
+            experienta = competente.text_potrivite(competente.potrivite(sarcina))
+        elif memorie:
+            experienta = competente.context_competente(sarcina, g=sys.modules[__name__])
+    except Exception as e:
+        print(f"auto: memoria omisă ({e!r})", file=sys.stderr)
+    return (f"Sarcina utilizatorului:\n\n{sarcina}\n\n" + (experienta.strip() + "\n\n" if experienta.strip() else "")
+            + "Construiește graful de lucru pentru ea.")
+
+
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False, memorie=True):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
@@ -4992,10 +5010,11 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {}),
-                    **({"permite_date_personale": True} if permite_dp else {})},
+                    **({"permite_date_personale": True} if permite_dp else {}),
+                    **({} if memorie is True else {"memorie": False})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
-                     "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
+                     "brief": brief_planner(sarcina, memorie)}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = Rulare(gd / "graf.yaml")
     R.stare["sarcina"] = sarcina
