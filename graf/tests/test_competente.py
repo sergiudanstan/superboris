@@ -76,9 +76,10 @@ def test_analiza_fara_problema_reala_e_respinsa(fel):
 
 # ---------- criticii care învață din calitatea lor ----------
 @pytest.mark.parametrize("calitate,coboara", [
-    ({"respingeri": 6, "respingeri_fara_dovada": 4}, True),               # 4/6 fără dovadă: coboară
-    ({"respingeri": 6, "respingeri_fara_dovada": 3}, False),              # exact jumătate: rămâne
-    ({"respingeri": 4, "respingeri_fara_dovada": 4}, False),              # prea puține măsurători
+    ({"recente": [0, 0, 0, 0, 1, 1]}, True),                              # 4/6 fără dovadă în fereastră: coboară
+    ({"recente": [0, 0, 0, 1, 1, 1]}, False),                             # exact jumătate: rămâne
+    ({"recente": [0, 0, 0, 0]}, False),                                   # prea puține măsurători
+    ({"respingeri": 40, "respingeri_fara_dovada": 39, "recente": [1] * 6}, False),   # s-a îndreptat: trecutul nu contează
 ])
 def test_criticul_care_respinge_des_fara_dovada_coboara_in_lant(m, calitate, coboara):
     m.scrie([A])
@@ -275,5 +276,54 @@ def test_criticul_cu_istoric_recent_e_judecat_si_dupa_calitate(m):
     m.scrie([A])
     R = graf.Rulare(m.gfile, descopera=False)
     primul = R.lant(A, "critic")[0]
-    R.sa = {primul: {"recente": {"critic": [1, 1, 1]}, "calitate_critic": {"respingeri": 6, "respingeri_fara_dovada": 5}}}
+    R.sa = {primul: {"recente": {"critic": [1, 1, 1]}, "calitate_critic": {"recente": [0, 0, 0, 0, 0, 1]}}}
     assert R.penalizare(primul, "critic") == 1
+    assert R.penalizare(primul, "rapid") == 0                            # metrica e a rolului de critic, nu a lanțului rapid
+
+
+def test_fereastra_calitatii_tine_ultimele_10_respingeri_si_se_indreapta(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, descopera=False)
+    for _ in range(6):                                                   # 6 respingeri fără dovadă: coboară
+        R.noteaza("calitate", "slab", "respingeri")
+        R.noteaza("calitate", "slab", "respingeri_fara_dovada")
+    c = R.sa["slab"]["calitate_critic"]
+    assert c["recente"] == [0] * 6 and (c["respingeri"], c["respingeri_fara_dovada"]) == (6, 6)
+    assert R.penalizare("slab", "critic") == 1
+    for _ in range(8):                                                   # 8 cu dovadă: fereastra le scoate pe cele vechi
+        R.noteaza("calitate", "slab", "respingeri")
+    assert c["recente"] == [0, 0] + [1] * 8 and R.penalizare("slab", "critic") == 0
+
+
+# ---------- a doua revizie independentă a PR #61 ----------
+def test_un_agent_pornit_de_runner_nu_poate_promova(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    monkeypatch.setenv("INVATARE_OPRIT", "1")                            # mediul agenților porniți de graf.py
+    with pytest.raises(ValueError, match="agent pornit de runner"):
+        competente.promoveaza(cand, "agent-singur", graf)
+    assert competente.registru() == {}
+    monkeypatch.delenv("INVATARE_OPRIT")                                 # control: din sesiunea omului merge
+    assert competente.promoveaza(cand, "Dan", graf)["versiune"] == 1
+
+
+def test_fisierele_sistemului_de_operare_nu_strica_hashul_bibliotecii(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    (bib / "biblioteca" / "scrie-a" / ".DS_Store").write_bytes(b"\x00\x01Finder")
+    assert [n["id"] for n in competente.compune(["scrie-a"], bib / "x")["noduri"]] == ["scrie_a__a"]
+    (bib / "biblioteca" / "scrie-a" / "SKILL.md").write_text("editat", encoding="utf-8")   # control: o editare reală
+    with pytest.raises(ValueError, match="modificat după promovare"):
+        competente.compune(["scrie-a"], bib / "x")
+
+
+def test_candidatul_nu_poarta_calea_absoluta_si_nu_copiaza_legaturi(m, bib, tmp_path, monkeypatch):
+    import os
+    secret = tmp_path / "privat.txt"
+    secret.write_text("doar al meu\n", encoding="utf-8")
+    R = rulare_reusita(m)
+    os.symlink(secret, m.dir / "a.txt.lnk")
+    R.noduri["a"]["iesiri"] = ["a.txt", "a.txt.lnk"]
+    monkeypatch.setenv("HOME", str(m.dir.parent))                        # rularea stă „acasă”, ca ~/Downloads/<nume>
+    cand = competente.extrage(R, "scrie-a")
+    assert not (cand / "exemplu" / "a.txt.lnk").exists() and (cand / "exemplu" / "a.txt").is_file()
+    prov = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))["provenienta"]
+    assert prov["dir"] == "~/" + m.dir.name and str(m.dir.parent) not in (cand / "SKILL.md").read_text(encoding="utf-8")

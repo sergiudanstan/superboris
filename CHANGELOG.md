@@ -31,6 +31,10 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
   `rulare.tab_inactiv` seconds (default 600; 0 disables), logging `tab_inactiv_inchis`.
 
 ### Fixed (independent review of PR #61)
+- Second round: the critic penalty reads a sliding window of the last 10 rejections (a critic that improves leaves
+  the penalty) and applies to the critic role only; promotion is refused from an agent started by the runner
+  (`INVATARE_OPRIT=1`); OS files (`.DS_Store`, `Thumbs.db`, `__pycache__`) no longer break the library hash; the
+  candidate records the run folder with `~` and skips symlinked outputs.
 - Episodic memory goes through the secret and personal-data guard before reaching external models; an episode that
   fails is omitted and the omission is stated. Fields from old runs are reduced to one line (no new section can be
   opened), and a broken old run (non-UTF-8 retro, a list as state, non-dict nodes) is skipped instead of stopping

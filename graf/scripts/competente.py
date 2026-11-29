@@ -275,7 +275,8 @@ def extrage(R, nume):
     (d / "exemplu").mkdir(parents=True)
     g = sablon_graf(R, nume)
     (d / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    fisiere = sorted({rel for n in g["noduri"] for rel in R.fisiere_iesiri(R.dir, R_lista(R, n.get("iesiri")))})
+    fisiere = sorted({rel for n in g["noduri"] for rel in R.fisiere_iesiri(R.dir, R_lista(R, n.get("iesiri")))
+                      if not (R.dir / rel).is_symlink()})  # o legătură poate duce la un fișier privat din afara rulării
     marime = sum((R.dir / rel).stat().st_size for rel in fisiere)
     if marime > LIMITA_EXEMPLU:  # un exemplu trunchiat ar pica validarea fără să spună de ce
         shutil.rmtree(d, ignore_errors=True)
@@ -295,7 +296,7 @@ def extrage(R, nume):
                        + (f"\n   - depinde de: {', '.join(n['depinde_de'])}" if n.get("depinde_de") else "")
                        for k, n in enumerate(g["noduri"], 1))
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
-          "provenienta": {"rulare": R.nume, "dir": str(R.dir), "final": R.stare.get("final"),
+          "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir), "final": R.stare.get("final"),
                           "jurnal": R.stare.get("jurnal", {}).get("h")}}
     corp = [f"# {nume}", "", "Skill construit de superboris dintr-o rulare reușită. Metoda e independentă de model: "
             "rutarea alege agenții la rulare.", "", "## Când se folosește", sarcina or "(sarcina rulării lipsea)", "",
@@ -312,6 +313,12 @@ def extrage(R, nume):
     (d / "SKILL.md").write_text("---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False) + "---\n\n"
                                 + "\n".join(corp) + "\n", encoding="utf-8")
     return d
+
+
+def fara_acasa(p):
+    """Calea cu `~` în locul folderului de acasă: biblioteca e în git, iar numele utilizatorului nu are ce căuta acolo."""
+    acasa, p = os.path.expanduser("~"), str(p)
+    return "~" + p[len(acasa):] if acasa not in ("", "~") and (p == acasa or p.startswith(acasa + os.sep)) else p
 
 
 def R_lista(R, v):
@@ -388,9 +395,13 @@ def valideaza(d, g):
     return P
 
 
+FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"}  # scrise de sistem (Finder, Explorer, Python)
+
+
 def sha_folder(d):
     h = hashlib.sha256()
-    for f in sorted(x for x in Path(d).rglob("*") if x.is_file()):
+    for f in sorted(x for x in Path(d).rglob("*") if x.is_file() and not FARA_HASH & set(x.relative_to(d).parts)
+                    and x.suffix != ".pyc"):
         h.update(str(f.relative_to(d)).encode() + b"\0" + f.read_bytes() + b"\0")
     return h.hexdigest()
 
@@ -399,6 +410,8 @@ def promoveaza(cand, cine, g):
     """Copiază candidatul validat în bibliotecă, cu versiunea următoare, și îl trece în registru. Doar un om
     promovează (`cine`); un candidat cu probleme e refuzat cu lista lor."""
     cand = Path(cand)
+    if os.environ.get("INVATARE_OPRIT") == "1":  # mediul pe care graf.py îl pune agenților pe care îi pornește
+        raise ValueError("promovarea nu se face dintr-un agent pornit de runner: o aprobă omul, din sesiunea lui")
     if not str(cine or "").strip():
         raise ValueError("promovarea cere numele celui care o aprobă")
     P = valideaza(cand, g)

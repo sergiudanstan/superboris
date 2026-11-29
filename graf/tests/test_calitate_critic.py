@@ -1,4 +1,5 @@
-"""Calitatea criticilor (P1.3): o metrică în `stare_agenti.json` și în retro, nu o poartă: nu schimbă rutarea."""
+"""Calitatea criticilor (P1.3): o metrică în `stare_agenti.json` și în retro, nu o poartă. Din v0.2.56, fereastra
+ultimelor 10 respingeri coboară în lanț criticul care respinge des fără dovadă (vezi test_competente.py)."""
 import json
 
 import graf
