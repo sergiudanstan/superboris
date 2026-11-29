@@ -240,6 +240,9 @@ def test_compunerea_accepta_depinde_de_ca_sir_si_refuza_skillul_editat(m, bib):
                           "iesiri": ["b.txt"], "verificare": "test -f b.txt"})
     (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
     (cand / "exemplu" / "b.txt").write_text("b\n", encoding="utf-8")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)                     # contractul urmărește graful extins
+    _rescrie_frontmatter(cand, fm)
     competente.semneaza(cand)
     competente.promoveaza(cand, "Dan", graf)
     g = competente.compune(["scrie-a"], bib / "x")
@@ -512,3 +515,373 @@ def test_hashul_semnaturii_e_injectiv_si_vede_bitul_de_executie(m, bib):
     h2 = competente._hash_tot(d)
     os.chmod(d / "b", 0o755)
     assert competente._hash_tot(d) != h2
+
+
+# ---------- formalizarea skill-urilor: contractul de fișiere (direcția COS) ----------
+def test_contractul_e_derivat_determinist_din_graf():
+    gr = {"noduri": [
+        {"id": "a", "iesiri": ["a.txt"], "intrari": ["date.csv"]},
+        {"id": "b", "iesiri": ["b.txt", "a.txt"], "intrari": ["a.txt", "extern.json"], "depinde_de": ["a"]},
+    ]}
+    # a.txt e produs în interior: nu e intrare externă; date.csv și extern.json vin din afară
+    assert competente.contract_graf(gr) == {"intrari": ["date.csv", "extern.json"], "iesiri": ["a.txt", "b.txt"]}
+    assert competente.contract_graf({"noduri": [{"id": "x", "iesiri": "z.txt", "intrari": "y.txt"}]}) == \
+        {"intrari": ["y.txt"], "iesiri": ["z.txt"]}                      # șir = un singur fișier, ca `lista`
+    assert competente.contract_graf({"noduri": []}) == {"intrari": [], "iesiri": []}
+    assert competente.contract_graf(gr) == competente.contract_graf(gr)  # funcție pură: același graf, același contract
+
+
+def _rescrie_frontmatter(cand, fm):
+    sk = cand / "SKILL.md"
+    corp = sk.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    sk.write_text("---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False) + "---\n" + corp, encoding="utf-8")
+
+
+def test_extragerea_declara_contractul_in_frontmatter(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    gr = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
+    assert fm["contract"] == competente.contract_graf(gr) == {"intrari": [], "iesiri": ["a.txt"]}
+
+
+def test_candidatul_fara_contract_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm.pop("contract")
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("contract" in p for p in competente.valideaza(cand, graf))
+    with pytest.raises(ValueError, match="nu e valid"):
+        competente.promoveaza(cand, "Dan", graf)
+
+
+def test_contractul_care_nu_mai_corespunde_grafului_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    sab = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
+    sab["noduri"].append({"id": "b", "tip": "mecanic", "brief": "scrie b.txt", "iesiri": ["b.txt"],
+                          "verificare": "test -f b.txt"})
+    (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
+    (cand / "exemplu" / "b.txt").write_text("b\n", encoding="utf-8")
+    competente.semneaza(cand)
+    assert any("contract" in p for p in competente.valideaza(cand, graf))   # declarția a rămas în urma grafului
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)                          # control: contractul regenerat trece
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert competente.valideaza(cand, graf) == []
+
+
+def test_promovarea_inregistreaza_contractul_in_registru(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    assert competente.registru()["scrie-a"]["contract"] == {"intrari": [], "iesiri": ["a.txt"]}
+
+
+# ---------- contractul de conținut (scheme) și compunerea din contracte ----------
+def test_tip_continut_detecteaza_determinist():
+    assert competente._tip_continut(b'{"x": 1, "y": 2}', "r.json") == ("json", ["x", "y"])
+    assert competente._tip_continut(b"a: 1\nb: 2\n", "c.yaml") == ("yaml", ["a", "b"])
+    assert competente._tip_continut(b"ok\n", "n.txt") == ("text", None)
+    assert competente._tip_continut(b"\xff\xfe\x00", "x.bin") == ("binar", None)
+
+
+def test_tipul_continutului_nu_ghiceste_structura_in_text_si_nu_cade_pe_chei_mixte():
+    # revizia PR #64: un .md care începe cu „Titlu: x” era yaml; „2024” era json; cheile int+str ridicau TypeError
+    assert competente._tip_continut(b"Titlu: x\n\ntext", "raport.md") == ("text", None)
+    assert competente._tip_continut(b"2024", "an.json") == ("text", None)
+    assert competente._tip_continut(b"1: a\nb: c\n", "m.yaml") == ("yaml", ["1", "b"])
+
+
+def test_extragerea_infera_schema_din_exemplu(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    assert fm["scheme"] == {"a.txt": {"tip": "text"}}                 # builderul fals scrie „ok\n”
+
+
+def test_schema_care_nu_se_potriveste_cu_exemplul_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["scheme"] = {"a.txt": {"tip": "json"}}                         # exemplul e text, nu json
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("scheme" in p for p in competente.valideaza(cand, graf))
+    fm["scheme"] = {"a.txt": {"tip": "text"}}                         # control: schema corectă trece
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert competente.valideaza(cand, graf) == []
+
+
+def test_schema_pentru_un_fisier_care_nu_e_granita_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["scheme"] = {"a.txt": {"tip": "text"}, "intern.txt": {"tip": "text"}}
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("graniță" in p for p in competente.valideaza(cand, graf))
+
+
+def test_promovarea_inregistreaza_schema_in_registru(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    assert competente.registru()["scrie-a"]["scheme"] == {"a.txt": {"tip": "text"}}
+
+
+def _candidat_cu_graf(m, nume, noduri, scheme, exemplu):
+    import shutil
+    cand = competente.extrage(rulare_reusita(m), nume)
+    sab = {"rulare": {"nume": nume, "dir": ".", "sarcina": nume}, "noduri": noduri}
+    (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    ex = cand / "exemplu"
+    shutil.rmtree(ex)
+    ex.mkdir()
+    for f, content in exemplu.items():
+        (ex / f).write_text(content, encoding="utf-8")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)
+    fm["scheme"] = scheme
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    return cand
+
+
+B = {"id": "b", "tip": "mecanic", "brief": "scrie b.txt din a.txt", "intrari": ["a.txt"],
+     "iesiri": ["b.txt"], "verificare": "test -f b.txt"}
+
+
+def test_compunerea_derive_dependenta_din_contracte(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "text"}}, {"a.txt": "ok\n"}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {}, {"b.txt": "ok\n"}), "Dan", graf)
+    g = competente.compune(["scrie-a", "citeste-a"], bib / "x")
+    nod = {n["id"]: n for n in g["noduri"]}
+    assert "scrie_a__a" in nod["citeste_a__b"]["depinde_de"]          # muchie derivată din contract, nu din plan
+
+
+def test_compunerea_refuza_interfete_incompatibile(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "text"}}, {"a.txt": "ok\n"}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {"a.txt": {"tip": "json"}}, {"b.txt": "ok\n"}), "Dan", graf)
+    with pytest.raises(ValueError, match="incompatibile"):
+        competente.compune(["scrie-a", "citeste-a"], bib / "x")
+
+
+def test_compunerea_accepta_interfete_compatibile_cu_chei_superset(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "json", "chei": ["x", "y"]}},
+                                            {"a.txt": '{"x": 1, "y": 2}'}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {"a.txt": {"tip": "json", "chei": ["x"]}},
+                                            {"b.txt": "ok\n"}), "Dan", graf)
+    g = competente.compune(["scrie-a", "citeste-a"], bib / "x")
+    nod = {n["id"]: n for n in g["noduri"]}
+    assert "scrie_a__a" in nod["citeste_a__b"]["depinde_de"]
+
+
+# ---------- mecanismul de învățare: memorie negativă structurată + consolidare ----------
+def _rulare_falsa(sarcina, noduri_stare, noduri_plan, final="reusita", nume="r", dir_="/tmp/r"):
+    import types
+    return types.SimpleNamespace(stare={"sarcina": sarcina, "noduri": noduri_stare, "final": final,
+                                        "jurnal": {"h": "abc"}},
+                                 noduri=noduri_plan, nume=nume, dir=dir_)
+
+
+def test_reflectie_separa_metodele_reusite_de_cele_esuate():
+    R = _rulare_falsa("Scrie a.txt și b.txt",
+                      {"a": {"status": "aprobat"}, "b": {"status": "esuat", "cauza": "fișier lipsă"}},
+                      {"a": {"brief": "scrie a.txt", "verificare": "test -f a.txt"},
+                       "b": {"brief": "scrie b.txt", "verificare": "test -f b.txt"}}, final="esec")
+    ref = competente.reflectie(R)
+    assert ref["pozitive"] == [{"id": "a", "metoda": "scrie a.txt", "verificare": "test -f a.txt"}]
+    assert ref["negative"] == [{"id": "b", "metoda": "scrie b.txt", "cauza": "fișier lipsă"}]
+    assert ref["provenienta"]["jurnal"] == "abc"
+
+
+def test_invata_pe_esec_scrie_memorie_negativa(m, bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "agent indisponibil"}},
+                      {"a": {"brief": "scrie a.txt"}}, final="esec")
+    rez = competente.invata(R, graf)
+    assert rez["tip"] == "negativa" and rez["inregistrari"] == 1
+    neg = competente.negative("Scrie a.txt")
+    assert neg and neg[0][1]["negative"][0]["cauza"] == "agent indisponibil"
+    assert "memorie negativă" in competente.text_negative(neg, graf)
+
+
+def test_invata_pe_reusita_noua_propune_candidat(m, bib):
+    from pathlib import Path
+    rez = competente.invata(rulare_reusita(m), graf)
+    assert rez["tip"] == "consolidare"
+    cand = Path(rez["candidat"])
+    assert (cand / "SKILL.md").is_file()
+    assert competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))["stare"] == "candidat"
+
+
+def test_invata_pe_reusita_acoperita_reutiliza_skillul(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    rez = competente.invata(rulare_reusita(m), graf)
+    assert rez["tip"] == "reutilizare" and rez["skill"] == "scrie-a"
+
+
+def test_invata_pe_reusita_neeligibila_spune_motive(m, bib):
+    R = rulare_reusita(m)
+    (R.gd / "audit.json").write_text(json.dumps({"complet": False}), encoding="utf-8")
+    rez = competente.invata(R, graf)
+    assert rez["tip"] == "consolidare_neeligibila" and rez["motive"]
+
+
+def test_memoria_negativa_ajunge_la_analisti(m, bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "agent indisponibil"}},
+                      {"a": {"brief": "scrie a.txt"}}, final="esec")
+    competente.invata(R, graf)
+    assert "memorie negativă" in competente.context_competente("Scrie a.txt", g=graf)
+
+
+def test_negative_sare_randurile_stricate(bib):
+    competente.negative_fisier().write_text(
+        "nu e json\n" + json.dumps({"sarcina": "Scrie a.txt", "negative": [{"id": "a", "cauza": "x"}]}) + "\n",
+        encoding="utf-8")
+    assert len(competente.negative("Scrie a.txt")) == 1
+
+
+def test_invata_din_linia_de_comanda(m, bib):
+    rulare_reusita(m)
+    assert m.cli("invata", m.gfile) == 0
+    assert competente.negative_fisier().exists() is False                 # reușită nouă: consolidare, nu memorie negativă
+
+
+# ---------- învățarea automată la finalul rulării ----------
+def test_rularea_esuata_invata_singura_la_final(m, bib):
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut")
+    assert m.run() == 2
+    neg = competente.negative("Scrie fișierul a.txt cu un salut")
+    assert neg and neg[0][1]["negative"][0]["id"] == "a"                 # fără `graf.py invata` explicit
+    ev = graf.evenimente_jurnal(m.gd / "log" / "evenimente.jsonl")
+    assert [e["tip"] for e in ev if e["ev"] == "invatare"] == ["negativa"]
+    assert "## Învățare" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+def test_rularea_reusita_doar_propune_skillul_la_final(m, bib):
+    rulare_reusita(m)
+    ev = graf.evenimente_jurnal(m.gd / "log" / "evenimente.jsonl")
+    assert [e["tip"] for e in ev if e["ev"] == "invatare"] == ["consolidare_propusa"]
+    assert not (m.gd / "competente").exists()                            # candidatul îl scrie doar omul, la cerere
+    assert "graf.py invata" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+def test_memorie_false_nu_scrie_memoria_negativa(m, bib):
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut", memorie=False)
+    assert m.run() == 2
+    assert not competente.negative_fisier().exists()
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut")   # control
+    assert m.run() == 2
+    assert competente.negative_fisier().exists()
+
+
+def test_memoria_negativa_se_scrie_o_singura_data_pe_rulare(bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "x"}}, {"a": {"brief": "scrie a.txt"}}, final="t1")
+    assert competente.invata(R, graf)["inregistrari"] == 1
+    assert competente.invata(R, graf)["inregistrari"] == 0              # același final: un `resume` pe rularea încheiată
+    R.stare["final"] = "t2"                                              # control: o rulare nouă se notează
+    assert competente.invata(R, graf)["inregistrari"] == 1
+    assert len(competente.negative_fisier().read_text(encoding="utf-8").splitlines()) == 2
+
+
+# ---------- metamemoria și detectorul de lacune ----------
+def test_metamemoria_deosebeste_lacuna_de_experienta_neconsolidata(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "esuat", "cauza": "max_iter"}})
+    mm = competente.metamemorie(SARCINA)
+    assert mm["stare"] == "lacuna" and mm["invata"] and mm["incredere"] == 0
+    rulare_veche(bib, "e2", SARCINA + " din octombrie", {"a": {"status": "aprobat"}})
+    mm = competente.metamemorie(SARCINA)
+    assert mm["stare"] == "neconsolidat" and not mm["invata"] and mm["incredere"] == 0.5
+    assert competente.metamemorie("ceva cu totul diferit despre muzică")["experienta"] is False
+
+
+def test_metamemoria_vede_skillul_care_pica_des(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    sarcina = "Scrie fișierul a.txt cu un salut"
+    assert competente.metamemorie(sarcina)["stare"] == "acoperit"
+    reg = competente.registru()
+    reg["scrie-a"]["statistici"].update(folosiri=4, reusite=1, esuate=3)
+    competente.scrie_registru(reg)
+    mm = competente.metamemorie(sarcina)
+    assert mm["stare"] == "fragil" and mm["invata"] and mm["skill"] == "scrie-a"
+
+
+def test_analistii_primesc_metamemoria(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "esuat", "cauza": "max_iter"}})
+    t = competente.context_competente(SARCINA, g=graf)
+    assert "Metamemorie" in t and "**lacuna**" in t
+    assert competente.context_competente("ceva cu totul diferit despre muzică", g=graf) == ""   # control
+
+
+def test_detectorul_de_lacune_gaseste_nevoile_recurente_fara_skill(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "aprobat"}})
+    rulare_veche(bib, "e2", SARCINA + " din octombrie", {"a": {"status": "esuat", "cauza": "max_iter"}})
+    rulare_veche(bib, "p1", "Un cablaj imprimat cu doi senzori și un microcontroler", {"a": {"status": "esuat"}})
+    rulare_veche(bib, "p2", "Un cablaj imprimat cu doi senzori și un microcontroler STM32", {"a": {"status": "blocat",
+                                                                                                    "cauza": "lipsa"}})
+    rulare_veche(bib, "unic", "O animație cu un robot SCARA", {"a": {"status": "aprobat"}})   # o dată: nu e recurentă
+    L = competente.lacune()
+    assert [(x["tip"], len(x["rulari"])) for x in L] == [("consolidare", 2), ("competenta_lipsa", 2)]
+    assert "graf.py invata" in L[0]["propunere"] and "e1" in L[0]["propunere"]
+    assert "lipsa" in L[1]["cauze"]
+
+
+def test_detectorul_de_lacune_tace_cand_un_skill_acopera_nevoia(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    rulare_veche(bib, "s1", "Scrie fișierul a.txt cu un salut", {"a": {"status": "aprobat"}})
+    rulare_veche(bib, "s2", "Scrie fișierul a.txt cu un salut prietenos", {"a": {"status": "aprobat"}})
+    assert competente.lacune() == []
+    assert m.cli("lacune") == 0 and m.cli("lacune", "Scrie fișierul a.txt") == 0
+
+
+# ---------- generalizarea măsurată (SRL 5) ----------
+def test_noutatea_deosebeste_sarcina_noua_de_cea_de_origine():
+    assert competente.noutate("Scrie fișierul a.txt cu un salut", ["Scrie fișierul a.txt cu un salut"]) == 0
+    assert competente.noutate("Raport energetic lunar din facturi", ["Scrie fișierul a.txt cu un salut"]) == 1
+    assert competente.noutate("", ["x"]) == 0
+
+
+def test_srl5_cere_reusite_pe_sarcini_noi_si_coboara_la_regresie(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    R = rulare_reusita(m)
+    R.competente = ["scrie-a"]
+    for k in range(3):                                                   # aceeași sarcină: nu dovedește generalizarea
+        R.stare["final"] = f"2099-01-01T00:00:0{k}"
+        competente.noteaza_rulare(R, True)
+    x = competente.registru()["scrie-a"]
+    assert x["statistici"]["folosiri"] == 3 and x["statistici"].get("noi_folosiri", 0) == 0 and competente.srl(x) == 4
+    R.stare["sarcina"] = "Generează salutul pentru clientul nou, în limba engleză, ca text"
+    for k in range(2):
+        R.stare["final"] = f"2099-02-01T00:00:0{k}"
+        competente.noteaza_rulare(R, True)
+    x = competente.registru()["scrie-a"]
+    assert (x["statistici"]["noi_reusite"], competente.srl(x)) == (2, 5)
+    assert "| 5 |" in competente.text_biblioteca()
+    R.stare["final"] = "2099-03-01T00:00:00"                             # o regresie pe o sarcină nouă: înapoi la 4
+    competente.noteaza_rulare(R, False)
+    assert competente.srl(competente.registru()["scrie-a"]) == 4
+
+
+# ---------- revizia PR #64 ----------
+def test_rularea_cu_noduri_aprobate_dar_respinsa_la_final_e_esec(m, bib):
+    R = rulare_reusita(m)
+    rez = competente.invata(R, graf, automat=True, aprobata=False)
+    assert rez["tip"] == "negativa" and rez["inregistrari"] == 1
+    assert competente.negative(R.stare["sarcina"])[0][1]["negative"][0]["id"] == "_rulare"
+    assert competente.invata(R, graf, automat=True, aprobata=True)["tip"] == "consolidare_propusa"   # control
+
+
+def test_memoria_negativa_nu_scrie_secrete_pe_disc(bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "token " + "sk-ant-" + "a" * 40}},
+                      {"a": {"brief": "scrie a.txt"}}, final="t1")
+    assert competente.invata(R, graf)["inregistrari"] == 0
+    assert not competente.negative_fisier().exists()
+
+
+def test_negative_sare_randurile_cu_camp_stricat(bib):
+    competente.negative_fisier().parent.mkdir(parents=True, exist_ok=True)
+    competente.negative_fisier().write_text(json.dumps({"sarcina": "Scrie a.txt", "negative": "oops"}) + "\n"
+                                            + json.dumps({"sarcina": "Scrie a.txt", "negative": [1]}) + "\n",
+                                            encoding="utf-8")
+    assert competente.negative("Scrie a.txt") == []
+    assert isinstance(competente.context_competente("Scrie a.txt", g=graf), str)
+
+
+def test_ciclu_detectat():
+    assert competente._ciclu([{"id": "a", "depinde_de": ["b"]}, {"id": "b", "depinde_de": ["a"]}]) == ["a", "b", "a"]
+    assert competente._ciclu([{"id": "a"}, {"id": "b", "depinde_de": ["a"]}]) is None
