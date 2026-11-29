@@ -155,6 +155,21 @@ def test_destinatia_tarzie_blocata_nu_lasa_legaturi_partiale(tmp_path):
     assert not any(legatura(skills / s) for s in ("graf", "superboris"))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="proba folosește o legătură simbolică POSIX")
+def test_reverifica_tinta_daca_apare_dupa_inceperea_instalarii(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    mkdir = bin_ / "mkdir"
+    mkdir.write_text(
+        '#!/bin/sh\nset -e\ncommand -p mkdir "$@"\nln -s /alta-instalare "$HOME/.claude/skills/graf"\n',
+        encoding="utf-8",
+    )
+    mkdir.chmod(0o755)
+    r = instaleaza(tmp_path, f"{bin_}{os.pathsep}{_PATH_RAPID}")
+    assert r.returncode != 0 and "spre altceva" in r.stderr
+    assert not legatura(tmp_path / ".claude" / "skills" / "superboris")
+
+
 def test_settings_care_nu_e_json_opreste_instalarea_inainte_de_orice_schimbare(tmp_path):
     c = tmp_path / ".claude"
     c.mkdir()

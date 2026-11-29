@@ -61,8 +61,8 @@ if os.path.exists(f):
                  "Nu am schimbat nimic. Repară fișierul sau adaugă hook-ul de mână, apoi rulează din nou.")
 PY
 
-for s in graf superboris invatare; do
-        tinta="$CLAUDE/skills/$s"
+verifica_tinta() {
+        local s="$1" tinta="$CLAUDE/skills/$1"
         if [ -L "$tinta" ]; then
                 if [ "$(readlink "$tinta")" != "$REPO/$s" ]; then
                         echo "refuz:  $tinta e o legătură spre altceva ($(readlink "$tinta")). Mut-o și rulează din nou." >&2
@@ -72,11 +72,15 @@ for s in graf superboris invatare; do
                 echo "refuz:  $tinta există și nu e o legătură. Mută-l (de exemplu în $tinta.vechi) și rulează din nou." >&2
                 exit 1
         fi
+}
+for s in graf superboris invatare; do
+        verifica_tinta "$s"
 done
 
 mkdir -p "$CLAUDE/skills"
 for s in graf superboris invatare; do
         tinta="$CLAUDE/skills/$s"
+        verifica_tinta "$s"
         if [ -L "$tinta" ]; then
                 echo "ok:     $tinta"
         else
