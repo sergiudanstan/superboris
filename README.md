@@ -81,7 +81,7 @@ flowchart TB
 
 ## Competențe: memorie și bibliotecă de skill-uri
 
-Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md).
+Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md).
 
 | Pas | Comandă | Ce garantează |
 |---|---|---|
@@ -91,6 +91,7 @@ Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura 
 | Promovarea | `graf.py promoveaza <candidat> "<cine>"` | doar un candidat valid, cu numele celui care aprobă, înregistrat în registru; refuzată dintr-un agent pornit de runner (`INVATARE_OPRIT=1`); că aprobă un om ține de procedură, nu de cod; versiunea crește, proveniența (rularea, ancora jurnalului, hash-ul folderului) intră în `biblioteca/biblioteca.json` |
 | Compunerea | `graf.py din_competente <dir> <nume>...` | o rulare nouă din skill-uri validate, cu id-uri `<skill>__<nod>`; un skill modificat după promovare (hash diferit) sau fără hash în registru e refuzat (apără de editări accidentale: hash-ul stă în același repo); un `biblioteca.json` stricat oprește promovarea și compunerea în loc să fie suprascris; `valideaza` prinde două skill-uri care scriu același fișier; dependențele între skill-uri se derivă din contracte, iar interfețele incompatibile (`scheme`) sunt refuzate |
 | Măsurarea | automat la finalul rulării compuse; `graf.py biblioteca` | fiecare skill folosit primește folosirea, reușita sau eșecul și minutele, o singură dată pe rulare și sub zăvor între procese: unitatea de evaluare e skill-ul |
+| Învățare | `graf.py invata <graf.yaml>` | dintr-o rulare încheiată: memorie negativă structurată la eșec (ajunge la analiști), propunere de skill la reușită nouă, reutilizare când un skill acoperă deja sarcina; promovarea rămâne a omului |
 
 Biblioteca stă în repo, versionată în git (`biblioteca.json` apare la prima promovare; căile din casa ta se scriu cu `~`, legăturile simbolice nu intră în exemplu): e patrimoniul sistemului. Memoria episodică citește rulările din toate proiectele de sub `~/Downloads`: garda oprește secretele și datele personale, nu și numele de clienți sau detaliile comerciale, care pot ajunge în briefurile altui proiect. Pentru proiecte care nu trebuie să se vadă între ele, `memorie: false` sau o rădăcină proprie (`SUPERBORIS_RULARI`). Nu se editează de mână; un skill nou intră doar prin `promoveaza`, după validare. Extragerea scrie metoda determinist, din plan, analiză și retro.
 
