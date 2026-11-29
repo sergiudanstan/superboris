@@ -66,15 +66,160 @@ exports.potriviri = potriviri;
 var CULORI = ['#ff5f5f', '#ff9f43', '#ffd93d', '#6bcb77', '#4d96ff', '#9b5de5', '#f15bb5'];
 var TIPAR = "(?<![A-Za-z0-9_/.~\\-`'\"„“”‘’«(\\[\\\\{‹])superboris(?![A-Za-z0-9_\\-`'\"“”’»)\\]}›]|[./\\\\][A-Za-z0-9_])";
 var COD = /```[\s\S]*?```|`[^`\n]*`/g;
+// aceeași ordine ca superboris_hook.curata; local-command- înainte de command-
+var DESCHIDERE = /<(task-notif[iİı]cat[iİı]on|agent-message|cross-sess[iİı]on-message|system-rem[iİı]nder|pasted_content|local-command-[a-zİı-]+|command-[a-zİı-]+)/giu;
+var FAMILIE = /^(?:local-command-|command-)/i;
+var CUVANT = /[\p{L}\p{N}_]/u;
+var inchideri = new Map();
+function granita(a, b) {
+    return CUVANT.test(a) !== CUVANT.test(b === undefined ? '' : b);
+}
+function spatii(p, s, e) {
+    if (e <= s)
+        return p;
+    var pana = Math.min(e, p.length);
+    return p.slice(0, s) + ' '.repeat(pana - s) + p.slice(pana);
+}
+// Python re.I folosește litere mici simple pentru backreferințe, nu plierea Unicode integrală.
+function minuscul(nume) {
+    return nume.toLowerCase().replace(/i\u0307/gu, 'i');
+}
+
+function cautaInchidere(p, nume, deLa) {
+    var cheie = minuscul(nume);
+    var re = inchideri.get(cheie);
+    if (!re) {
+        var limita = (CUVANT.test(cheie.slice(-1)) ? '(?!' : '(?=') + CUVANT.source + ')';
+        re = new RegExp('</(' + cheie.replace(/[iı]/g, '[iİı]') + ')' + limita + '[^>]*>', 'giu');
+        inchideri.set(cheie, re);
+    }
+    re.lastIndex = deLa;
+    var m;
+    while ((m = re.exec(p)) !== null) {
+        if (minuscul(m[1]) === cheie)
+            return [m.index, m.index + m[0].length];
+        re.lastIndex = m.index + 1;
+    }
+    return null;
+}
+// Scanare liniară, echivalentul lui _scoate_blocuri. Blocul devine spații de aceeași lungime.
+function scoateBlocuri(p) {
+    var re = new RegExp(DESCHIDERE.source, DESCHIDERE.flags);
+    var blocuri = [];
+    var memo = new Map();
+    var scurte = new Map();
+    var scanat = 0;
+    var gt = -1;
+    var m;
+    while ((m = re.exec(p)) !== null) {
+        if (m.index < scanat) {
+            re.lastIndex = scanat;
+            continue;
+        }
+        var nume = m[1];
+        var q = m.index + m[0].length;
+        var candidati = [];
+        var urmator = p.codePointAt(q);
+        if (granita(nume[nume.length - 1], urmator === undefined ? undefined : String.fromCodePoint(urmator)))
+            candidati.push(nume);
+        var fam = FAMILIE.exec(nume);
+        if (fam) {
+            var scurt = scurte.get(nume);
+            if (!scurt) {
+                scurt = [];
+                for (var i = nume.length - 1; i > fam[0].length; i--) {
+                    if (granita(nume[i - 1], nume[i]))
+                        scurt.push(nume.slice(0, i));
+                }
+                scurte.set(nume, scurt);
+            }
+            for (var _s = 0; _s < scurt.length; _s++)
+                candidati.push(scurt[_s]);
+        }
+        if (!candidati.length)
+            continue;
+        if (gt < q) {
+            gt = p.indexOf('>', q);
+            if (gt < 0)
+                break;
+        }
+        var dupa = gt + 1;
+        var inchis = false;
+        for (var _c = 0; _c < candidati.length; _c++) {
+            var n = candidati[_c];
+            var stare = memo.get(n);
+            if (!stare) {
+                stare = { start: null, end: null, epuizat: false };
+                memo.set(n, stare);
+            }
+            if (stare.start === null || stare.start < dupa) {
+                if (stare.epuizat)
+                    continue;
+                var inch = cautaInchidere(p, n, dupa);
+                if (!inch) {
+                    stare.epuizat = true;
+                    continue;
+                }
+                stare.start = inch[0];
+                stare.end = inch[1];
+            }
+            blocuri.push([m.index, stare.end]);
+            scanat = stare.end;
+            re.lastIndex = scanat;
+            inchis = true;
+            break;
+        }
+        if (!inchis)
+            re.lastIndex = q;
+    }
+    var bucati = [];
+    var ultim = 0;
+    for (var _b = 0; _b < blocuri.length; _b++) {
+        var s = blocuri[_b][0], e = blocuri[_b][1];
+        bucati.push(p.slice(ultim, s), ' '.repeat(e - s));
+        ultim = e;
+    }
+    bucati.push(p.slice(ultim));
+    return bucati.join('');
+}
+function curata(p) {
+    p = scoateBlocuri(p);
+    var notific = /<(?:task-notif[iİı]cat[iİı]on|agent-message)(?![\p{L}\p{N}_])/iu.exec(p);
+    if (notific)
+        p = spatii(p, notific.index, p.length);
+    COD.lastIndex = 0;
+    p = p.replace(COD, function (m) { return ' '.repeat(m.length); });
+    var cross = /<cross-sess[iİı]on-message[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/giu;
+    var poz = 0;
+    while (poz <= p.length) {
+        cross.lastIndex = poz;
+        var m = cross.exec(p);
+        if (!m)
+            return p;
+        var deLa = m.index + m[0].length;
+        var capat = p.indexOf('>', deLa);
+        var sfarsit = capat >= 0 ? capat : p.length;
+        if (/(?<![\p{L}\p{N}_])from=/iu.test(p.slice(deLa, sfarsit)))
+            return spatii(p, m.index, p.length);
+        if (capat < 0)
+            return p;
+        poz = capat;
+    }
+    return p;
+}
 // Pozițiile [început, sfârșit) ale cuvântului magic care activează metoda.
 function potriviri(text) {
-    var _a;
-    var curat = text.replace(COD, function (m) { return ' '.repeat(m.length); });
+    if (text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]'))
+        return [];
+    var curat = curata(text);
     var gasite = [];
-    for (var _i = 0, _b = curat.matchAll(new RegExp(TIPAR, 'gi')); _i < _b.length; _i++) {
-        var m = _b[_i];
-        var s = (_a = m.index) !== null && _a !== void 0 ? _a : 0;
-        gasite.push([s, s + m[0].length]);
+    // matchAll e un iterator: bucla veche pe .length nu vedea nicio potrivire
+    var re = new RegExp(TIPAR, 'gi');
+    var m;
+    while ((m = re.exec(curat)) !== null) {
+        gasite.push([m.index, m.index + m[0].length]);
+        if (m[0].length === 0)
+            re.lastIndex++;
     }
     return gasite;
 }
