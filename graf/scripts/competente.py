@@ -206,12 +206,17 @@ def registru():
     return r
 
 
-def scrie_registru(r):
-    biblioteca().mkdir(parents=True, exist_ok=True)
-    f = biblioteca() / "biblioteca.json"
+def _scrie_json(f, x):
     tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(r, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    tmp.write_text(json.dumps(x, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     os.replace(tmp, f)
+
+
+def scrie_registru(r):
+    """Scrie registrul și, din el, indexul L1 (`capabilitati.json`): indexul nu se poate desincroniza de registru."""
+    biblioteca().mkdir(parents=True, exist_ok=True)
+    _scrie_json(biblioteca() / "biblioteca.json", r)
+    _scrie_json(biblioteca() / "capabilitati.json", capabilitati(r))
 
 
 def nume_valid(n):
@@ -324,7 +329,8 @@ def text_potrivite(pot):
         return ""
     L = ["\n## Competențe validate din bibliotecă",
          "Skill-uri construite din rulări reușite și promovate de un om. Un plan le poate compune "
-         "(`graf.py din_competente <dir> <nume>...`) în loc să refacă metoda de la zero."]
+         "(`graf.py din_competente <dir> <nume>...`) în loc să refacă metoda de la zero. Indexul tuturor, cu contractele "
+         f"de fișiere: `{biblioteca() / 'capabilitati.json'}`; un SKILL.md se citește doar pentru skill-ul ales."]
     for sim, nume, x in pot:
         s = x.get("statistici") or {}
         L.append(f"- `{nume}` v{x.get('versiune')} (asemănare {sim:.2f}): {x.get('descriere', '')[:200]} — "
@@ -786,6 +792,48 @@ def text_biblioteca():
                  f"{s.get('esuate', 0)} | {s.get('noi_reusite', 0)}/{s.get('noi_folosiri', 0)} | {s.get('minute', 0)} | "
                  f"{ist.get('promovat_de', '-')} |")
     return "\n".join(L)
+
+
+# ---------- încărcarea progresivă: indexul L1 și „Tokens to Understand” (docs/COS_Limbaje_si_Reprezentare_Cognitiva.md) ----------
+def capabilitati(reg):
+    """Indexul L1: ce poate face biblioteca (nume, descriere, contract, SRL, folosiri), fără să citești vreun SKILL.md.
+    Funcție pură a registrului; L2 e manifestul (`manifest`), iar proveniența și istoricul rămân doar în registru."""
+    return {"sursa": "generat din biblioteca.json de competente.scrie_registru; nu se editează de mână",
+            "skilluri": [{"nume": n, "versiune": x.get("versiune"), "descriere": x.get("descriere", ""),
+                          "contract": x.get("contract"), "srl": srl(x),
+                          "folosiri": (x.get("statistici") or {}).get("folosiri", 0),
+                          "reusite": (x.get("statistici") or {}).get("reusite", 0),
+                          "manifest": f"{n}/SKILL.md"} for n, x in sorted(reg.items())]}
+
+
+def tokeni(text):
+    """Estimare: un token ≈ 4 caractere. Euristică fixă (fără tokenizerul vreunui model, fără API), bună pentru
+    comparații între niveluri, nu pentru costuri absolute."""
+    return (len(text) + 3) // 4
+
+
+def lizibilitate(reg=None):
+    """„Tokens to Understand” pe niveluri, pentru fiecare skill: L1 = intrarea lui din index, L2 = SKILL.md
+    (manifestul), L3 = tot textul folderului (manifest, graf.yaml, exemplu/; binarele nu se citesc ca text)."""
+    reg = registru() if reg is None else reg
+    idx, rand = capabilitati(reg), []
+    for e in idx["skilluri"]:
+        d = biblioteca() / e["nume"]
+        l3 = sum(tokeni(f.read_bytes().decode("utf-8")) for f in sorted(d.rglob("*"))
+                 if f.is_file() and _tip_continut(f.read_bytes())[0] != "binar")
+        rand.append((e["nume"], tokeni(json.dumps(e, ensure_ascii=False)), tokeni(_text(d / "SKILL.md")), l3))
+    return {"index": tokeni(json.dumps(idx, indent=1, ensure_ascii=False, sort_keys=True)), "skilluri": rand}
+
+
+def text_lizibilitate(L):
+    if not L["skilluri"]:
+        return f"lizibilitate: biblioteca goală ({biblioteca()}), nimic de măsurat"
+    t3 = sum(r[3] for r in L["skilluri"])
+    return "\n".join(["Tokens to Understand (estimare: caractere/4)", "",
+                      "| skill | L1 index | L2 manifest | L3 tot folderul |", "|---|---|---|---|",
+                      *(f"| {n} | {l1} | {l2} | {l3} |" for n, l1, l2, l3 in L["skilluri"]), "",
+                      f"reducere: indexul L1 întreg are {L['index']} tokeni, față de {t3} pentru citirea tuturor "
+                      f"skill-urilor (×{t3 / max(L['index'], 1):.1f})"])
 
 
 # ---------- învățare: memorie negativă structurată + consolidare (direcția COS) ----------
