@@ -251,30 +251,33 @@ def contract_graf(gr):
 TIPURI = ("text", "json", "yaml", "binar")
 
 
-def _tip_continut(b):
-    """Tipul determinist al unui fișier din octeții lui: json, yaml (mapping/listă), text utf-8, altfel binar.
-    Întoarce (tip, cheile de nivel superior sortate pentru un mapping json/yaml, altfel None)."""
+def _tip_continut(b, nume=""):
+    """Tipul determinist al unui fișier: binar dacă nu e utf-8; json cu rădăcina obiect sau listă; yaml doar pentru
+    `.yaml`/`.yml`, tot cu rădăcina obiect sau listă; altfel text (un `.md` care începe cu `Titlu: x` rămâne text).
+    Întoarce (tip, cheile de nivel superior sortate ca text pentru un obiect, altfel None)."""
     try:
         t = b.decode("utf-8")
     except UnicodeDecodeError:
         return "binar", None
-    try:
+    tip, v = "json", None
+    try:  # JSON e neambiguu cu rădăcina obiect sau listă, oricare ar fi extensia
         v = json.loads(t)
-        return "json", (sorted(v) if isinstance(v, dict) else None)
     except ValueError:
         pass
-    try:
-        v = yaml.safe_load(t)
-    except yaml.YAMLError:
+    if not isinstance(v, (dict, list)) and Path(str(nume)).suffix.lower() in (".yaml", ".yml"):
+        tip = "yaml"  # YAML citește aproape orice text: doar după extensie
+        try:
+            v = yaml.safe_load(t)
+        except yaml.YAMLError:
+            v = None
+    if not isinstance(v, (dict, list)):
         return "text", None
-    if isinstance(v, dict):
-        return "yaml", sorted(v)
-    return ("yaml", None) if isinstance(v, list) else ("text", None)
+    return tip, (sorted(map(str, v)) if isinstance(v, dict) else None)
 
 
 def _schema_pe_exemplu(desc, p):
     """De ce nu satisface exemplul `p` descriptorul `desc` (șir gol = satisface). Determinist, fără comenzi."""
-    tip, chei = _tip_continut(Path(p).read_bytes())
+    tip, chei = _tip_continut(Path(p).read_bytes(), p)
     if desc.get("tip") != tip:
         return f"exemplul e `{tip}`, scheme declară `{desc.get('tip')}`"
     if desc.get("chei") and (tip not in ("json", "yaml") or not set(desc["chei"]) <= set(chei or [])):
@@ -403,7 +406,7 @@ def extrage(R, nume):
             continue
         p = d / "exemplu" / f
         if p.is_file():
-            tip, chei = _tip_continut(p.read_bytes())
+            tip, chei = _tip_continut(p.read_bytes(), p)
             scheme[f] = {"tip": tip, **({"chei": chei} if chei else {})}
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
           "contract": contract_graf(g), "scheme": scheme,
@@ -684,9 +687,12 @@ def compune(nume_lista, dir_, g=None):
             noduri.append(x)
         sarcini.append(str((gr.get("rulare") or {}).get("sarcina") or nume))
     for consumator, nodes_c in noduri_pe_skill.items():               # muchii între skill-uri, din contracte
+        proprii = [gm.norm(pf) for y in nodes_c for pf in _lista(y.get("iesiri"))]
         for x in nodes_c:
             for f in _lista(x.get("intrari")):
                 fn = gm.norm(f)
+                if any(gm.suprapuse(fn, pf) for pf in proprii):  # skill-ul și-l produce singur: nu depinde de altul
+                    continue
                 for producator, nodes_p in noduri_pe_skill.items():
                     if producator == consumator:
                         continue
@@ -700,8 +706,31 @@ def compune(nume_lista, dir_, g=None):
                                                  f"{producator} produce {sp}")
                             if y["id"] not in (x.get("depinde_de") or []):
                                 x.setdefault("depinde_de", []).append(y["id"])
+    if ciclu := _ciclu(noduri):
+        raise ValueError("contractele skill-urilor fac un ciclu de dependențe: " + " → ".join(ciclu))
     return {"rulare": {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
                        "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}, "noduri": noduri}
+
+
+def _ciclu(noduri):
+    """Un ciclu în `depinde_de` (lista id-urilor, primul repetat la capăt) sau None."""
+    dep = {n["id"]: list(n.get("depinde_de") or []) for n in noduri}
+    stare = {}
+
+    def dfs(i, drum):
+        stare[i] = 1
+        for j in dep.get(i, []):
+            if stare.get(j) == 1:
+                return drum[drum.index(j):] + [j]
+            if j in dep and not stare.get(j) and (c := dfs(j, drum + [j])):
+                return c
+        stare[i] = 2
+        return None
+
+    for i in dep:
+        if not stare.get(i) and (c := dfs(i, [i])):
+            return c
+    return None
 
 
 def noteaza_rulare(R, aprobata):
@@ -785,10 +814,13 @@ def negative_fisier():
     return biblioteca().parent / "negative.jsonl"
 
 
-def noteaza_negativa(ref):
+def noteaza_negativa(ref, g=None):
     """Ce metodă a eșuat, în ce condiții și de ce, cu proveniență. Fapte din stare, nu interpretare: memoria se
-    guvernează la fel de riguros ca execuția (altfel o halucinație temporară devine eroare permanentă)."""
+    guvernează la fel de riguros ca execuția (altfel o halucinație temporară devine eroare permanentă). Cu modulul
+    graf (`g`), o înregistrare cu secrete sau date personale nu se scrie deloc (garda e și la citire)."""
     if not ref.get("negative"):
+        return 0
+    if g is not None and g.refuz_date_personale(json.dumps(ref, ensure_ascii=False), "memorie", "memoria negativă"):
         return 0
     cheie = f"{(ref.get('provenienta') or {}).get('dir')}|{ref.get('final')}"  # un `resume` nu o mai scrie o dată
     with _zavor():
@@ -812,7 +844,8 @@ def negative(sarcina, k=3):
             x = json.loads(l)
         except ValueError:
             continue
-        if isinstance(x, dict) and x.get("negative"):
+        if (isinstance(x, dict) and isinstance(x.get("negative"), list) and x["negative"]
+                and all(isinstance(n, dict) for n in x["negative"])):
             sim = asemanare(sarcina, x.get("sarcina") or "")
             if sim >= PRAG_ASEMANARE:
                 rez.append((sim, x))
@@ -850,15 +883,20 @@ def nume_din_sarcina(sarcina):
     return nume if nume_valid(nume) else "skill-" + hashlib.sha256(str(sarcina).encode("utf-8")).hexdigest()[:8]
 
 
-def invata(R, g, automat=False):
+def invata(R, g, automat=False, aprobata=None):
     """Învață determinist dintr-o rulare încheiată: un eșec cu metode invalidate devine memorie negativă structurată;
     o reușită nouă și eligibilă propune un skill candidat (consolidare); o reușită acoperită deja de un skill întărește
     reutilizarea, nu duplicarea. Promovarea rămâne a omului. Întoarce înregistrarea de învățare.
     `automat=True` (runner-ul, la finalul fiecărei rulări): memoria negativă se scrie, dar consolidarea doar se
-    propune (`consolidare_propusa`, cu numele și comanda): candidatul îl scrie un `graf.py invata` cerut de om."""
+    propune (`consolidare_propusa`, cu numele și comanda): candidatul îl scrie un `graf.py invata` cerut de om.
+    `aprobata` e rezultatul real al rulării (runner-ul îl dă după criticul de sistem și audit): o rulare cu toate
+    nodurile aprobate, dar respinsă la final, e un eșec, nu o reușită."""
     ref = reflectie(R)
-    if not reusita(R.stare):
-        return {"tip": "negativa", "inregistrari": noteaza_negativa(ref), "reflectie": ref}
+    if not reusita(R.stare) or aprobata is False:
+        if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
+            ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
+                                "cauza": "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea"}]
+        return {"tip": "negativa", "inregistrari": noteaza_negativa(ref, g), "reflectie": ref}
     acoperit = potrivite(R.stare.get("sarcina") or "", k=1)
     if acoperit:
         return {"tip": "reutilizare", "skill": acoperit[0][1], "reflectie": ref}
@@ -988,4 +1026,4 @@ def srl(x):
     care începe să pice pe sarcini noi coboară singur înapoi la 4."""
     s = x.get("statistici") or {}
     nr, nf = s.get("noi_reusite", 0), s.get("noi_folosiri", 0)
-    return 5 if nr >= MIN_SRL5 and nr / nf >= PRAG_SRL5 else 4
+    return 5 if nf and nr >= MIN_SRL5 and nr / nf >= PRAG_SRL5 else 4

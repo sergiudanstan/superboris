@@ -578,10 +578,17 @@ def test_promovarea_inregistreaza_contractul_in_registru(m, bib):
 
 # ---------- contractul de conținut (scheme) și compunerea din contracte ----------
 def test_tip_continut_detecteaza_determinist():
-    assert competente._tip_continut(b'{"x": 1, "y": 2}') == ("json", ["x", "y"])
-    assert competente._tip_continut(b"a: 1\nb: 2\n") == ("yaml", ["a", "b"])
-    assert competente._tip_continut(b"ok\n") == ("text", None)
-    assert competente._tip_continut(b"\xff\xfe\x00") == ("binar", None)
+    assert competente._tip_continut(b'{"x": 1, "y": 2}', "r.json") == ("json", ["x", "y"])
+    assert competente._tip_continut(b"a: 1\nb: 2\n", "c.yaml") == ("yaml", ["a", "b"])
+    assert competente._tip_continut(b"ok\n", "n.txt") == ("text", None)
+    assert competente._tip_continut(b"\xff\xfe\x00", "x.bin") == ("binar", None)
+
+
+def test_tipul_continutului_nu_ghiceste_structura_in_text_si_nu_cade_pe_chei_mixte():
+    # revizia PR #64: un .md care începe cu „Titlu: x” era yaml; „2024” era json; cheile int+str ridicau TypeError
+    assert competente._tip_continut(b"Titlu: x\n\ntext", "raport.md") == ("text", None)
+    assert competente._tip_continut(b"2024", "an.json") == ("text", None)
+    assert competente._tip_continut(b"1: a\nb: c\n", "m.yaml") == ("yaml", ["1", "b"])
 
 
 def test_extragerea_infera_schema_din_exemplu(m, bib):
@@ -848,3 +855,33 @@ def test_srl5_cere_reusite_pe_sarcini_noi_si_coboara_la_regresie(m, bib):
     R.stare["final"] = "2099-03-01T00:00:00"                             # o regresie pe o sarcină nouă: înapoi la 4
     competente.noteaza_rulare(R, False)
     assert competente.srl(competente.registru()["scrie-a"]) == 4
+
+
+# ---------- revizia PR #64 ----------
+def test_rularea_cu_noduri_aprobate_dar_respinsa_la_final_e_esec(m, bib):
+    R = rulare_reusita(m)
+    rez = competente.invata(R, graf, automat=True, aprobata=False)
+    assert rez["tip"] == "negativa" and rez["inregistrari"] == 1
+    assert competente.negative(R.stare["sarcina"])[0][1]["negative"][0]["id"] == "_rulare"
+    assert competente.invata(R, graf, automat=True, aprobata=True)["tip"] == "consolidare_propusa"   # control
+
+
+def test_memoria_negativa_nu_scrie_secrete_pe_disc(bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "token " + "sk-ant-" + "a" * 40}},
+                      {"a": {"brief": "scrie a.txt"}}, final="t1")
+    assert competente.invata(R, graf)["inregistrari"] == 0
+    assert not competente.negative_fisier().exists()
+
+
+def test_negative_sare_randurile_cu_camp_stricat(bib):
+    competente.negative_fisier().parent.mkdir(parents=True, exist_ok=True)
+    competente.negative_fisier().write_text(json.dumps({"sarcina": "Scrie a.txt", "negative": "oops"}) + "\n"
+                                            + json.dumps({"sarcina": "Scrie a.txt", "negative": [1]}) + "\n",
+                                            encoding="utf-8")
+    assert competente.negative("Scrie a.txt") == []
+    assert isinstance(competente.context_competente("Scrie a.txt", g=graf), str)
+
+
+def test_ciclu_detectat():
+    assert competente._ciclu([{"id": "a", "depinde_de": ["b"]}, {"id": "b", "depinde_de": ["a"]}]) == ["a", "b", "a"]
+    assert competente._ciclu([{"id": "a"}, {"id": "b", "depinde_de": ["a"]}]) is None
