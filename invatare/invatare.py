@@ -429,15 +429,17 @@ def _scrie_verificat(cale, calculeaza, verifica, scrieri=None):
         if nou is not None:
             if (_citeste(cale) if cale.exists() else None) != vechi:
                 continue
-            if ultima_scriere is None:
+            if ultima_scriere is None or vechi != ultima_scriere:
                 original = vechi
             scrie_atomic(cale, nou)
             ultima_scriere = nou
             if scrieri is not None:
-                scrieri[cale] = (scrieri.get(cale, (vechi, None))[0], nou)
+                precedent = scrieri.get(cale)
+                baza = precedent[0] if precedent is not None and vechi == precedent[1] else vechi
+                scrieri[cale] = (baza, nou)
         if verifica(_citeste(cale)):
             return
-    if ultima_scriere is not None and original is not None and _citeste(cale) == ultima_scriere:
+    if scrieri is None and ultima_scriere is not None and original is not None and _citeste(cale) == ultima_scriere:
         scrie_atomic(cale, original)  # nu lăsăm în fișierul utilizatorului un rând pe care registrul nu îl cunoaște
     raise OSError(f"scrierea în {cale} nu s-a putut verifica")
 
@@ -589,10 +591,12 @@ def corectura_nefolosita(sesiune, ore=CORECTURA_ORE, ev=None):
 
 
 def _restaureaza(scrieri):
+    # O editare externă poate păstra legătura din MEMORY.md către lecție. Păstrăm ambele pentru reîncercare.
+    if any(cale.is_symlink() or not cale.is_file() or cale.read_bytes() != scris.encode("utf-8")
+           for cale, (_, scris) in scrieri.items()):
+        return
     for cale in reversed(scrieri):
-        original, scris = scrieri[cale]
-        if cale.is_symlink() or not cale.is_file() or cale.read_bytes() != scris.encode("utf-8"):
-            continue
+        original, _ = scrieri[cale]
         if original is None:
             cale.unlink()
         else:

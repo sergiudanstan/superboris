@@ -67,7 +67,7 @@ var CULORI = ['#ff5f5f', '#ff9f43', '#ffd93d', '#6bcb77', '#4d96ff', '#9b5de5', 
 var TIPAR = "(?<![A-Za-z0-9_/.~\\-`'\"„“”‘’«(\\[\\\\{‹])superboris(?![A-Za-z0-9_\\-`'\"“”’»)\\]}›]|[./\\\\][A-Za-z0-9_])";
 var COD = /```[\s\S]*?```|`[^`\n]*`/g;
 // aceeași ordine ca superboris_hook.curata; local-command- înainte de command-
-var DESCHIDERE = /<(task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+)/gi;
+var DESCHIDERE = /<(task-notif[iİı]cat[iİı]on|agent-message|cross-sess[iİı]on-message|system-rem[iİı]nder|pasted_content|local-command-[a-zİı-]+|command-[a-zİı-]+)/giu;
 var FAMILIE = /^(?:local-command-|command-)/i;
 var CUVANT = /[\p{L}\p{N}_]/u;
 var inchideri = new Map();
@@ -80,21 +80,31 @@ function spatii(p, s, e) {
     var pana = Math.min(e, p.length);
     return p.slice(0, s) + ' '.repeat(pana - s) + p.slice(pana);
 }
+// Python re.I folosește litere mici simple pentru backreferințe, nu plierea Unicode integrală.
+function minuscul(nume) {
+    return nume.toLowerCase().replace(/i\u0307/gu, 'i');
+}
+
 function cautaInchidere(p, nume, deLa) {
-    var cheie = nume.toLowerCase();
+    var cheie = minuscul(nume);
     var re = inchideri.get(cheie);
     if (!re) {
         var limita = (CUVANT.test(cheie.slice(-1)) ? '(?!' : '(?=') + CUVANT.source + ')';
-        re = new RegExp('</' + cheie + limita + '[^>]*>', 'giu');
+        re = new RegExp('</(' + cheie.replace(/[iı]/g, '[iİı]') + ')' + limita + '[^>]*>', 'giu');
         inchideri.set(cheie, re);
     }
     re.lastIndex = deLa;
-    var m = re.exec(p);
-    return m && m.index !== undefined ? [m.index, m.index + m[0].length] : null;
+    var m;
+    while ((m = re.exec(p)) !== null) {
+        if (minuscul(m[1]) === cheie)
+            return [m.index, m.index + m[0].length];
+        re.lastIndex = m.index + 1;
+    }
+    return null;
 }
 // Scanare liniară, echivalentul lui _scoate_blocuri. Blocul devine spații de aceeași lungime.
 function scoateBlocuri(p) {
-    var re = new RegExp(DESCHIDERE.source, 'gi');
+    var re = new RegExp(DESCHIDERE.source, DESCHIDERE.flags);
     var blocuri = [];
     var memo = new Map();
     var scurte = new Map();
@@ -174,12 +184,12 @@ function scoateBlocuri(p) {
 }
 function curata(p) {
     p = scoateBlocuri(p);
-    var notific = /<(?:task-notification|agent-message)(?![\p{L}\p{N}_])/iu.exec(p);
+    var notific = /<(?:task-notif[iİı]cat[iİı]on|agent-message)(?![\p{L}\p{N}_])/iu.exec(p);
     if (notific)
         p = spatii(p, notific.index, p.length);
     COD.lastIndex = 0;
     p = p.replace(COD, function (m) { return ' '.repeat(m.length); });
-    var cross = /<cross-session-message[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/gi;
+    var cross = /<cross-sess[iİı]on-message[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/giu;
     var poz = 0;
     while (poz <= p.length) {
         cross.lastIndex = poz;
