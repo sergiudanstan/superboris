@@ -766,3 +766,5 @@ A treia rundă a găsit că validarea executa comenzile candidatului înainte de
 În același PR, la cererea utilizatorului: agentul extern deja fără tokeni lasă sarcina lui Claude (`test_preluare_claude.py`, testele „fără tokeni dinainte”), iar taburile de echipă care stau degeaba peste `tab_inactiv` secunde se închid (`test_taburi_inactive.py`).
 
 Rămâne de demonstrat experimental: dacă un skill compus bate graful multi-agent pe aceeași sarcină (bancă cu ablația `skill:<nume>` și linia de bază cu un agent singur); extragerea scrie metoda determinist, din plan și retro, fără un agent care s-o rescrie mai bine.
+
+**v0.2.57 (29.11.2026): diagrama rulării adusă la 0.2.56.** Utilizatorul a întrebat dacă diagrama din README are ultimele noutăți. Avea memoria episodică, „Problema reală” și biblioteca, dar caseta builderului spunea încă „fără cotă: alt agent”, deși din 0.2.56 preia Claude, iar taburile inactive și criticii care coboară în lanț lipseau. Diagrama și pasul 4 le arată acum; diagrama a fost desenată cu Mermaid 10.9.1 înainte de commit. Nicio schimbare de cod.

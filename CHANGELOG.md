@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.57] - 2026-11-29
+
+### Changed
+- README: the run diagram and step 4 now show what 0.2.56 added but the diagram still missed: an external agent out
+  of tokens is taken over by Claude, an idle team tab is closed after `tab_inactiv` seconds, and agents rejected
+  often or critics rejecting without evidence move down their chains for the next run. Documentation only.
+
 ## [0.2.56] - 2026-11-29
 
 Competences are persistent, agents are ephemeral (asked by the user on 2026-11-29: autonomy, memory, learning and
