@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `docs/Cognitive_Operating_System.md`: the vision the repo will develop towards — a self-extending, skill-centric
+  cognitive infrastructure that keeps evolving even with an unchanged model (model-agnostic, skill-centric,
+  self-extending, evidence-driven, governed autonomy). The next research problems, named by the user: skill
+  formalization, the learning mechanism, and the acceptance criteria for a new skill. A reference architecture,
+  not a claim of scientific novelty; no code change.
+
 ## [0.2.57] - 2026-11-29
 
 ### Changed
