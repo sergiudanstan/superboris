@@ -17,11 +17,24 @@ setul de evaluare.
 
 ## Rezultate
 
-(completat după rulare)
+Rularea de învățare `plan_py`, consemnată ca v0.2.58 în `invatare.jsonl`, a ieșit cu 0 și a trecut poarta
+independentă. Am rulat din nou poarta pe o copie a livrabilelor și pe un folder gol: codurile de ieșire au fost
+0, respectiv 1. Skill-ul promovat în biblioteca izolată se validează și generează un graf valid cu două noduri.
+
+Evaluarea `tva_py` este consemnată ca v0.2.59 în `istoric.jsonl`, cu `critic_plan=1` în fiecare braț:
+
+| Braț | Minute | Cod runner | Acceptare | Unde s-a oprit |
+|---|---:|---:|---|---|
+| `fara_memorie` | 19,78 | 2 | eșuată | Niciun planner disponibil după încercările de preluare |
+| `biblioteca` | 15,77 | 2 | eșuată | Niciun planner disponibil după încercările de preluare |
+| `cos` | 74,63 | 2 | eșuată | A lipsit al doilea verdict de corectitudine cerut la revizia planului |
+
+Evaluarea a măsurat opriri la planificare. Registrul izolat a rămas cu zero folosiri ale skill-ului promovat.
+O probă de reutilizare cap-coadă cere cel puțin o rulare de evaluare care execută graful și trece poarta independentă.
 
 ## Limite
 
-- n = 1 pe braț: experimentul arată că bucla merge cap-coadă (învățare → skill promovat → memorie la planner →
-  rezultat judecat de o poartă independentă), nu că memoria ajută statistic. `--repeta N` dă mai multe rulări.
+- n = 1 pe braț. Reluarea cere o echipă de planificare și revizie disponibilă în toate brațele, cu aceeași
+  configurație. `--repeta N` adaugă repetări după ce brațele ajung la execuție.
 - Sarcinile băncii sunt mici: linia de bază din 28.11 (un agent singur) a trecut `tva_py` 3 din 3, deci poarta probabil
   nu separă brațele; diferențele se văd mai degrabă în timp, iterații și agenți.
