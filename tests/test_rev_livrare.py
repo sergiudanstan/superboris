@@ -23,11 +23,11 @@ class Fals:
 
     def __init__(self, wt, inst):
         self.wt, self.inst, self.trimise = wt, inst, []
-        pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefOid": SHA,
+        pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefOid": SHA, "baseRefName": "main",
               "comments": [{"body": f"## Revizie independentă\n\nRevizuit: {SHA}\n"}]}
         self.r = {
             "git branch --show-current": "rev", "inst:git branch --show-current": "main",
-            "gh pr view --json number,state,isDraft,comments,headRefOid": json.dumps(pr),
+            "gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName": json.dumps(pr),
             "git rev-parse HEAD": SHA, "git rev-list --count HEAD..origin/main": "0",
             "gh repo view --json visibility -q .visibility": "PRIVATE",
             "git diff --no-color --no-ext-diff origin/main...HEAD": "+++ b/x.py\n+x = 1",
@@ -69,8 +69,8 @@ def iesire(a):
 
 
 def pr(fals, **x):
-    p = json.loads(fals.r["gh pr view --json number,state,isDraft,comments,headRefOid"])
-    fals.r["gh pr view --json number,state,isDraft,comments,headRefOid"] = json.dumps({**p, **x})
+    p = json.loads(fals.r["gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName"])
+    fals.r["gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName"] = json.dumps({**p, **x})
 
 
 # ---------- defectele ----------
@@ -85,7 +85,7 @@ def test_bug_fisier_mare_cu_nume_cu_diacritice_e_gasit(tmp_path):
 
 def test_bug_arhiva_peste_un_fisier_existent_e_refuzata_inainte_de_merge(f, tmp_path):
     (tmp_path / "ocupat").write_text("nu e folder")
-    p = livrare.probleme(json.loads(f.r["gh pr view --json number,state,isDraft,comments,headRefOid"]),
+    p = livrare.probleme(json.loads(f.r["gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName"]),
                          tmp_path / "ocupat")
     assert any("nu pot scrie arhiva" in x for x in p), p       # înainte: trecea, iar mkdir pica după merge
 
@@ -116,7 +116,7 @@ def diff_real(f, tmp_path, monkeypatch):
     def run(cmd, cwd=None, **kw):
         return subprocess.run(cmd, cwd=g, **kw) if tuple(cmd[:2]) == ("git", "diff") else f(cmd, cwd, **kw)
     monkeypatch.setattr(livrare, "subprocess", types.SimpleNamespace(run=run))
-    return lambda: livrare.probleme(json.loads(f.r["gh pr view --json number,state,isDraft,comments,headRefOid"]),
+    return lambda: livrare.probleme(json.loads(f.r["gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName"]),
                                     None)
 
 
@@ -191,7 +191,7 @@ def test_copia_instalata_cu_commituri_neurcate_sau_chiar_ea_e_refuzata(f):
 def test_de_pe_main_sau_fara_ramura_nu_se_livreaza(f, ramura):
     f.r["git branch --show-current"] = ramura
     assert "nu de pe main" in iesire([])
-    assert "gh pr view --json number,state,isDraft,comments,headRefOid" not in f.trimise
+    assert "gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName" not in f.trimise
 
 
 def test_fara_remote_se_opreste_la_fetch_cu_mesajul_lui_git(f):
@@ -203,6 +203,12 @@ def test_fara_remote_se_opreste_la_fetch_cu_mesajul_lui_git(f):
 def test_un_pr_inchis_nu_se_livreaza(f):
     pr(f, state="CLOSED")
     assert "nu e deschis (CLOSED)" in iesire([])
+
+
+def test_un_pr_cu_alta_baza_nu_se_imbina(f):
+    pr(f, baseRefName="develop")
+    assert "nu main" in iesire([])
+    assert not [c for c in f.trimise if c.startswith("gh pr merge")]
 
 
 def test_argumentele_gresite_si_ajutorul(f, capsys):

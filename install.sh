@@ -43,9 +43,15 @@ if os.path.exists(f):
         d = json.load(open(f))
         assert isinstance(d, dict) and isinstance(d.get("hooks") or {}, dict)
         for ev in ("UserPromptSubmit", "Stop", "SessionStart"):
-            assert isinstance((d.get("hooks") or {}).get(ev) or [], list)
+            lst = (d.get("hooks") or {}).get(ev) or []
+            assert isinstance(lst, list)
+            for g in lst:
+                assert isinstance(g, dict)
+                hooks = g.get("hooks", [])
+                assert isinstance(hooks, list) and all(isinstance(h, dict) for h in hooks)
     except (ValueError, AssertionError):
-        sys.exit(f"refuz:  {f} nu e JSON simplu sau are altă formă decât cea așteptată (comentarii?). "
+        sys.exit(f"refuz:  {f} nu e JSON simplu sau are altă formă decât cea așteptată "
+                 "(un element de hook care nu e obiect, sau comentarii?). "
                  "Nu am schimbat nimic. Repară fișierul sau adaugă hook-ul de mână, apoi rulează din nou.")
 PY
 

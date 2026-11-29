@@ -66,15 +66,143 @@ exports.potriviri = potriviri;
 var CULORI = ['#ff5f5f', '#ff9f43', '#ffd93d', '#6bcb77', '#4d96ff', '#9b5de5', '#f15bb5'];
 var TIPAR = "(?<![A-Za-z0-9_/.~\\-`'\"„“”‘’«(\\[\\\\{‹])superboris(?![A-Za-z0-9_\\-`'\"“”’»)\\]}›]|[./\\\\][A-Za-z0-9_])";
 var COD = /```[\s\S]*?```|`[^`\n]*`/g;
+// aceeași ordine ca superboris_hook.curata; local-command- înainte de command-
+var DESCHIDERE = /<(task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+)/gi;
+var FAMILIE = /^(?:local-command-|command-)/i;
+var inchideri = new Map();
+function granita(a, b) {
+    var cuvant = function (c) { return c !== undefined && /[A-Za-z0-9_]/.test(c); };
+    return cuvant(a) !== cuvant(b);
+}
+function spatii(p, s, e) {
+    if (e <= s)
+        return p;
+    var pana = Math.min(e, p.length);
+    return p.slice(0, s) + ' '.repeat(pana - s) + p.slice(pana);
+}
+function cautaInchidere(p, nume, deLa) {
+    var cheie = nume.toLowerCase();
+    var re = inchideri.get(cheie);
+    if (!re) {
+        re = new RegExp("</(" + cheie.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ")\\b[^>]*>", 'gi');
+        inchideri.set(cheie, re);
+    }
+    re.lastIndex = deLa;
+    var m = re.exec(p);
+    return m && m.index !== undefined ? [m.index, m.index + m[0].length] : null;
+}
+// Scanare liniară, echivalentul lui _scoate_blocuri. Blocul devine spații de aceeași lungime.
+function scoateBlocuri(p) {
+    var re = new RegExp(DESCHIDERE.source, 'gi');
+    var blocuri = [];
+    var memo = new Map();
+    var scurte = new Map();
+    var scanat = 0;
+    var gt = -1;
+    var m;
+    while ((m = re.exec(p)) !== null) {
+        if (m.index < scanat) {
+            re.lastIndex = scanat;
+            continue;
+        }
+        var nume = m[1];
+        var q = m.index + m[0].length;
+        var candidati = [];
+        if (granita(nume[nume.length - 1], q < p.length ? p[q] : undefined))
+            candidati.push(nume);
+        var fam = FAMILIE.exec(nume);
+        if (fam) {
+            var scurt = scurte.get(nume);
+            if (!scurt) {
+                scurt = [];
+                for (var i = nume.length - 1; i > fam[0].length; i--) {
+                    if (granita(nume[i - 1], nume[i]))
+                        scurt.push(nume.slice(0, i));
+                }
+                scurte.set(nume, scurt);
+            }
+            for (var _s = 0; _s < scurt.length; _s++)
+                candidati.push(scurt[_s]);
+        }
+        if (!candidati.length)
+            continue;
+        if (gt < q) {
+            gt = p.indexOf('>', q);
+            if (gt < 0)
+                break;
+        }
+        var dupa = gt + 1;
+        var inchis = false;
+        for (var _c = 0; _c < candidati.length; _c++) {
+            var n = candidati[_c];
+            var stare = memo.get(n);
+            if (!stare) {
+                stare = { start: null, end: null, epuizat: false };
+                memo.set(n, stare);
+            }
+            if (stare.start === null || stare.start < dupa) {
+                if (stare.epuizat)
+                    continue;
+                var inch = cautaInchidere(p, n, dupa);
+                if (!inch) {
+                    stare.epuizat = true;
+                    continue;
+                }
+                stare.start = inch[0];
+                stare.end = inch[1];
+            }
+            blocuri.push([m.index, stare.end]);
+            scanat = stare.end;
+            re.lastIndex = scanat;
+            inchis = true;
+            break;
+        }
+        if (!inchis)
+            re.lastIndex = q;
+    }
+    var out = p;
+    for (var _b = blocuri.length - 1; _b >= 0; _b--)
+        out = spatii(out, blocuri[_b][0], blocuri[_b][1]);
+    return out;
+}
+function curata(p) {
+    p = scoateBlocuri(p);
+    var notific = /<(?:task-notification|agent-message)\b[\s\S]*/i.exec(p);
+    if (notific)
+        p = spatii(p, notific.index, p.length);
+    COD.lastIndex = 0;
+    p = p.replace(COD, function (m) { return ' '.repeat(m.length); });
+    var cross = /<cross-session-message\s/gi;
+    var poz = 0;
+    while (poz <= p.length) {
+        cross.lastIndex = poz;
+        var m = cross.exec(p);
+        if (!m)
+            return p;
+        var deLa = m.index + m[0].length;
+        var capat = p.indexOf('>', deLa);
+        var sfarsit = capat >= 0 ? capat : p.length;
+        if (/\bfrom=/i.test(p.slice(deLa, sfarsit)))
+            return spatii(p, m.index, p.length);
+        if (capat < 0)
+            return p;
+        poz = capat;
+    }
+    return p;
+}
 // Pozițiile [început, sfârșit) ale cuvântului magic care activează metoda.
 function potriviri(text) {
-    var _a;
-    var curat = text.replace(COD, function (m) { return ' '.repeat(m.length); });
+    if (text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]'))
+        return [];
+    var curat = curata(text);
     var gasite = [];
-    for (var _i = 0, _b = curat.matchAll(new RegExp(TIPAR, 'gi')); _i < _b.length; _i++) {
-        var m = _b[_i];
-        var s = (_a = m.index) !== null && _a !== void 0 ? _a : 0;
-        gasite.push([s, s + m[0].length]);
+    // matchAll e un iterator: bucla veche pe .length nu vedea nicio potrivire
+    var re = new RegExp(TIPAR, 'gi');
+    var m;
+    while ((m = re.exec(curat)) !== null) {
+        gasite.push([m.index, m.index + m[0].length]);
+        if (m[0].length === 0)
+            re.lastIndex++;
     }
     return gasite;
 }
