@@ -33,6 +33,7 @@
   graf.py lant <graf.yaml>       lanțul de hash-uri din log/evenimente.jsonl e întreg (exit 0) sau rupt (exit 1)
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
+  graf.py invata <graf.yaml>             învață din rularea încheiată: memorie negativă la eșec, propunere de skill la reușită nouă
   graf.py valideaza_competenta <candidat> [--ruleaza-comenzi]  validarea candidatului (exit 0 / 1); comenzile lui
                                  rulează doar pentru un candidat semnat de `competenta` aici sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
@@ -5226,6 +5227,15 @@ def main(a):
         print(f"candidat: {d}" + ("\nvalid: se poate promova cu `graf.py promoveaza`" if not P else
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
         sys.exit(0 if not P else 1)
+    if cmd == "invata" and len(a) == 2:
+        try:
+            rez = competente.invata(Rulare(a[1], resume=True, descopera=False, reia=False), sys.modules[__name__])
+        except ValueError as e:
+            sys.exit(f"invata: {e}")
+        extra = {"reutilizare": f" — skill `{rez.get('skill')}`", "consolidare": f" — candidat {rez.get('candidat')}",
+                 "negativa": f" — {rez.get('inregistrari', 0)} înregistrări negative"}.get(rez["tip"], "")
+        print(f"învățare: {rez['tip']}{extra}" + (("\nmotive:\n- " + "\n- ".join(rez["motive"])) if rez.get("motive") else ""))
+        sys.exit(0)
     if cmd == "valideaza_competenta" and len(a) in (2, 3) and a[2:] in ([], ["--ruleaza-comenzi"]):
         P = competente.valideaza(a[1], sys.modules[__name__], ruleaza_comenzi=a[2:] == ["--ruleaza-comenzi"])
         print("valid" if not P else "invalid:\n- " + "\n- ".join(P))

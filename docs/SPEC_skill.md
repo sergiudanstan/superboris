@@ -177,8 +177,10 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 2. **Compunere din contracte — rafinare:** derivarea dependențelor și compatibilitatea `tip`/`chei` sunt implementate
    (§6); lipsesc potrivirea conținutului pe globuri și reconstrucția interfețelor la versiuni noi ale skill-urilor.
 3. **Mecanismul de învățare** (a doua problemă de cercetare COS): memoria ca infrastructură centrală
-   ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)) — cum se consolidează experiența în skill-uri noi
-   (gap detector, synthesizer, consolidator), memoria negativă și metamemoria, și cum se măsoară generalizarea (SRL 5).
+   ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)). Primul increment e implementat
+   ([SPEC_invatare.md](SPEC_invatare.md)): reflecție structurată, memorie negativă guvernată și consolidare/reutilizare
+   deterministă (`invata`). Rămân: abstractizarea principiilor, metamemoria (detectorul de lacune), generalizarea
+   măsurată (SRL 5), uitarea/corecția.
 4. **Criterii de acceptare operaționale** (a treia problemă): praguri de retragere / regresie, politici per-skill,
    bugete de siguranță (SRL 6–7).
 5. **Detector de lacune:** identificarea automată a competențelor lipsă (roadmap v0.4).

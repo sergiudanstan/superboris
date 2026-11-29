@@ -27,6 +27,11 @@ All notable changes to this project are documented here. The format follows
   that turns problem-solving into cumulative competence (episodic/procedural/negative memory, metamemory, the
   consolidation loop, governed forgetting/correction). Reference for the second research problem (the learning
   mechanism); no code change.
+- Learning mechanism, first bounded increment (second COS research problem): `competente.invata` learns
+  deterministically from a finished run — structured reflection, governed negative memory (`negative.jsonl`, surfaced
+  to analysts alongside episodic memory), and a consolidation/reuse decision (a novel successful run proposes a skill
+  candidate; one already covered by a skill reinforces reuse). New CLI `graf.py invata <graf.yaml>`. Promotion stays
+  human; the candidate passes the same acceptance gates. Spec in `docs/SPEC_invatare.md`; eight new tests fail without it.
 
 ## [0.2.57] - 2026-11-29
 

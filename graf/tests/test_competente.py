@@ -662,3 +662,74 @@ def test_compunerea_accepta_interfete_compatibile_cu_chei_superset(m, bib):
     g = competente.compune(["scrie-a", "citeste-a"], bib / "x")
     nod = {n["id"]: n for n in g["noduri"]}
     assert "scrie_a__a" in nod["citeste_a__b"]["depinde_de"]
+
+
+# ---------- mecanismul de învățare: memorie negativă structurată + consolidare ----------
+def _rulare_falsa(sarcina, noduri_stare, noduri_plan, final="reusita", nume="r", dir_="/tmp/r"):
+    import types
+    return types.SimpleNamespace(stare={"sarcina": sarcina, "noduri": noduri_stare, "final": final,
+                                        "jurnal": {"h": "abc"}},
+                                 noduri=noduri_plan, nume=nume, dir=dir_)
+
+
+def test_reflectie_separa_metodele_reusite_de_cele_esuate():
+    R = _rulare_falsa("Scrie a.txt și b.txt",
+                      {"a": {"status": "aprobat"}, "b": {"status": "esuat", "cauza": "fișier lipsă"}},
+                      {"a": {"brief": "scrie a.txt", "verificare": "test -f a.txt"},
+                       "b": {"brief": "scrie b.txt", "verificare": "test -f b.txt"}}, final="esec")
+    ref = competente.reflectie(R)
+    assert ref["pozitive"] == [{"id": "a", "metoda": "scrie a.txt", "verificare": "test -f a.txt"}]
+    assert ref["negative"] == [{"id": "b", "metoda": "scrie b.txt", "cauza": "fișier lipsă"}]
+    assert ref["provenienta"]["jurnal"] == "abc"
+
+
+def test_invata_pe_esec_scrie_memorie_negativa(m, bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "agent indisponibil"}},
+                      {"a": {"brief": "scrie a.txt"}}, final="esec")
+    rez = competente.invata(R, graf)
+    assert rez["tip"] == "negativa" and rez["inregistrari"] == 1
+    neg = competente.negative("Scrie a.txt")
+    assert neg and neg[0][1]["negative"][0]["cauza"] == "agent indisponibil"
+    assert "memorie negativă" in competente.text_negative(neg, graf)
+
+
+def test_invata_pe_reusita_noua_propune_candidat(m, bib):
+    from pathlib import Path
+    rez = competente.invata(rulare_reusita(m), graf)
+    assert rez["tip"] == "consolidare"
+    cand = Path(rez["candidat"])
+    assert (cand / "SKILL.md").is_file()
+    assert competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))["stare"] == "candidat"
+
+
+def test_invata_pe_reusita_acoperita_reutiliza_skillul(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    rez = competente.invata(rulare_reusita(m), graf)
+    assert rez["tip"] == "reutilizare" and rez["skill"] == "scrie-a"
+
+
+def test_invata_pe_reusita_neeligibila_spune_motive(m, bib):
+    R = rulare_reusita(m)
+    (R.gd / "audit.json").write_text(json.dumps({"complet": False}), encoding="utf-8")
+    rez = competente.invata(R, graf)
+    assert rez["tip"] == "consolidare_neeligibila" and rez["motive"]
+
+
+def test_memoria_negativa_ajunge_la_analisti(m, bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "agent indisponibil"}},
+                      {"a": {"brief": "scrie a.txt"}}, final="esec")
+    competente.invata(R, graf)
+    assert "memorie negativă" in competente.context_competente("Scrie a.txt", g=graf)
+
+
+def test_negative_sare_randurile_stricate(bib):
+    competente.negative_fisier().write_text(
+        "nu e json\n" + json.dumps({"sarcina": "Scrie a.txt", "negative": [{"id": "a", "cauza": "x"}]}) + "\n",
+        encoding="utf-8")
+    assert len(competente.negative("Scrie a.txt")) == 1
+
+
+def test_invata_din_linia_de_comanda(m, bib):
+    rulare_reusita(m)
+    assert m.cli("invata", m.gfile) == 0
+    assert competente.negative_fisier().exists() is False                 # reușită nouă: consolidare, nu memorie negativă
