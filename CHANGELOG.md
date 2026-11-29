@@ -31,6 +31,12 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
   `rulare.tab_inactiv` seconds (default 600; 0 disables), logging `tab_inactiv_inchis`.
 
 ### Fixed (independent review of PR #61)
+- Third round: validation runs the static checks first and stops there; the candidate's check commands run only when
+  they pass, only for a candidate extracted from a run (or with `--ruleaza-comenzi`) and never from an agent started
+  by the runner; an unreadable `biblioteca.json` (e.g. a merge conflict) raises instead of being overwritten with one
+  skill; `din_competente` refuses a skill without a hash in the registry; approvals enter the critic window, so a
+  demoted critic can recover; a broken notes file no longer stops the analysis; promotion keeps the old version
+  until the new one is in place.
 - Second round: the critic penalty reads a sliding window of the last 10 rejections (a critic that improves leaves
   the penalty) and applies to the critic role only; promotion is refused from an agent started by the runner
   (`INVATARE_OPRIT=1`); OS files (`.DS_Store`, `Thumbs.db`, `__pycache__`) no longer break the library hash; the

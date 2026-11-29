@@ -33,7 +33,8 @@
   graf.py lant <graf.yaml>       lanțul de hash-uri din log/evenimente.jsonl e întreg (exit 0) sau rupt (exit 1)
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
-  graf.py valideaza_competenta <candidat>  validarea deterministă a candidatului (exit 0 / 1)
+  graf.py valideaza_competenta <candidat> [--ruleaza-comenzi]  validarea candidatului (exit 0 / 1); comenzile lui
+                                 rulează doar pentru candidați din rulări proprii sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
   graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
   graf.py biblioteca             skill-urile validate și statisticile lor
@@ -773,9 +774,13 @@ def graf_analiza(gfile):
     r = (yaml.safe_load(citeste_text(gfile)) or {}).get("rulare") or {}
     sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
     # memoria episodică și biblioteca: analiștii pornesc de la ce s-a învățat, nu de la zero (`memorie: false` oprește)
-    experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
-                                           g=sys.modules[__name__]) \
-        if r.get("memorie", True) and sarcina else ""
+    experienta = ""
+    if r.get("memorie", True) and sarcina:
+        try:  # memoria e un ajutor: o eroare în ea nu oprește analiza
+            experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
+                                                       g=sys.modules[__name__])
+        except Exception as e:
+            print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
         sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
     if Rulare.SECRET.search(sarcina + "\n" + context):
@@ -1305,7 +1310,7 @@ def concurenta(evenimente, ids):
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
-PRAG_CRITIC_FARA_DOVADA = (5, 0.5)  # în fereastra ultimelor 10 respingeri: cel puțin 5, peste jumătate fără dovadă
+PRAG_CRITIC_FARA_DOVADA = (5, 0.5)  # în fereastra ultimelor 10 verdicte: cel puțin 5, peste jumătate fără temei
 REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0, "feedback_ignorat": 0}
 
 
@@ -1673,11 +1678,13 @@ class Rulare:
             c = v.setdefault("calitate_critic", dict.fromkeys(
                 ("aprobari", "aprobari_infirmate", "respingeri", "respingeri_fara_dovada"), 0))
             c[d[2]] = c.get(d[2], 0) + 1
-            w = c.setdefault("recente", [])  # 1 = respingere cu dovadă, 0 = fără; din ea (nu din cumulat) vine penalizarea
-            if d[2] == "respingeri":
+            # 1 = verdict cu temei (respingere cu dovadă, aprobare neinfirmată), 0 = fără; din ea vine penalizarea: un critic
+            # coborât în lanț iese din ea și prin aprobările lui, nu doar prin respingeri
+            w = c.setdefault("recente", [])
+            if d[2] in ("respingeri", "aprobari"):
                 w.append(1)
-            elif d[2] == "respingeri_fara_dovada" and w:
-                w[-1] = 0  # `noteaza_calitatea` scrie întâi respingerea, apoi lipsa dovezii
+            elif d[2] in ("respingeri_fara_dovada", "aprobari_infirmate") and w:
+                w[-1] = 0  # `noteaza_calitatea` scrie întâi verdictul, apoi lipsa dovezii sau infirmarea
             del w[:-10]
         elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
             v["epuizat_pana"], v["mesaj"] = d[2], d[3]
@@ -5215,13 +5222,13 @@ def main(a):
         print(f"candidat: {d}" + ("\nvalid: se poate promova cu `graf.py promoveaza`" if not P else
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
         sys.exit(0 if not P else 1)
-    if cmd == "valideaza_competenta" and len(a) == 2:
-        P = competente.valideaza(a[1], sys.modules[__name__])
+    if cmd == "valideaza_competenta" and len(a) in (2, 3) and a[2:] in ([], ["--ruleaza-comenzi"]):
+        P = competente.valideaza(a[1], sys.modules[__name__], ruleaza_comenzi=a[2:] == ["--ruleaza-comenzi"])
         print("valid" if not P else "invalid:\n- " + "\n- ".join(P))
         sys.exit(0 if not P else 1)
-    if cmd == "promoveaza" and len(a) == 3:
+    if cmd == "promoveaza" and len(a) in (3, 4) and a[3:] in ([], ["--ruleaza-comenzi"]):
         try:
-            x = competente.promoveaza(a[1], a[2], sys.modules[__name__])
+            x = competente.promoveaza(a[1], a[2], sys.modules[__name__], ruleaza_comenzi=a[3:] == ["--ruleaza-comenzi"])
         except ValueError as e:
             sys.exit(f"promoveaza: {e}")
         print(f"promovat: {Path(a[1]).name} v{x['versiune']} în {competente.biblioteca()}")

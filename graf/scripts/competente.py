@@ -114,7 +114,7 @@ def episoade(sarcina, exclude=None, k=3, radacini=None, note=None):
     `stare.json`, `retro.md` și notele: o rulare a altei sesiuni se citește, nu se atinge."""
     exclude = Path(exclude).resolve() if exclude else None
     note_pe_dir = {}
-    for l in (Path(note).read_text(encoding="utf-8").splitlines() if note and Path(note).exists() else []):
+    for l in (_text(note).splitlines() if note else []):  # un fișier de note stricat nu oprește memoria
         try:
             x = json.loads(l)
             note_pe_dir[str(Path(x["dir"]).resolve())] = x
@@ -179,7 +179,19 @@ def text_episoade(eps, g):
 
 # ---------- biblioteca ----------
 def registru():
-    return _json(biblioteca() / "biblioteca.json", {})
+    """Registrul bibliotecii. Un fișier care există, dar nu se citește (de exemplu cu un conflict de merge), ridică
+    eroare: tratat ca gol, următoarea promovare l-ar suprascrie și ar pierde în tăcere celelalte skill-uri."""
+    f = biblioteca() / "biblioteca.json"
+    if not f.exists():
+        return {}
+    try:
+        r = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{f.name} nu se poate citi ({e}); repară-l (de exemplu un conflict de merge) înainte să "
+                         "promovezi sau să compui") from None
+    if not isinstance(r, dict):
+        raise ValueError(f"{f.name} nu se poate citi: nu e un obiect JSON")
+    return r
 
 
 def scrie_registru(r):
@@ -208,7 +220,11 @@ def frontmatter(text):
 def potrivite(sarcina, k=3):
     """Skill-urile validate din bibliotecă cele mai potrivite pentru `sarcina` (după descriere)."""
     rez = []
-    for nume, x in registru().items():
+    try:  # un registru stricat nu oprește analiza: doar nu propune skill-uri
+        reg = registru()
+    except ValueError:
+        return []
+    for nume, x in reg.items():
         sim = asemanare(sarcina, f"{nume.replace('-', ' ')} {x.get('descriere', '')}")
         if sim >= PRAG_ASEMANARE:
             rez.append((sim, nume, x))
@@ -338,9 +354,13 @@ def _ruleaza(cmd, cwd):
         return None
 
 
-def valideaza(d, g):
+def valideaza(d, g, ruleaza_comenzi=False):
     """Problemele candidatului `d` (listă goală = valid). `g` e modulul graf (scanarea de secrete și date personale,
-    `valideaza` pe graf). Deterministă: nicio judecată de model."""
+    `valideaza` pe graf). Deterministă: nicio judecată de model.
+    Verificările statice vin întâi; comenzile de `verificare` ale candidatului (cod, cu drepturile utilizatorului) se
+    rulează doar dacă cele statice au trecut și doar pentru un candidat extras dintr-o rulare (`<rulare>/_graf/
+    competente/<nume>`, ale cărui comenzi le-a rulat deja runner-ul) sau cu `ruleaza_comenzi=True`, după ce omul a
+    citit `graf.yaml`; niciodată dintr-un agent pornit de runner."""
     d, P = Path(d), []
     sk = d / "SKILL.md"
     if not sk.is_file():
@@ -372,6 +392,8 @@ def valideaza(d, g):
             continue
         if msg := g.refuz_date_personale(text, "competenta", f"`{f.relative_to(d)}`"):
             P.append(msg.splitlines()[0])
+    if P:  # un candidat respins static nu-și rulează comenzile
+        return P
     if noduri:
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
@@ -382,7 +404,17 @@ def valideaza(d, g):
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             if p.returncode != 0:
                 P.append("`graf.py valideaza` respinge șablonul: " + (p.stdout + p.stderr).strip().splitlines()[-1][:300])
+        if P:
+            return P
         v = verificari(d)
+        dintr_o_rulare = d.parent.name == "competente" and d.parent.parent.name == "_graf" \
+            and (d.parent.parent / "stare.json").is_file()
+        if v and os.environ.get("INVATARE_OPRIT") == "1":
+            return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
+        if v and not dintr_o_rulare and not ruleaza_comenzi:
+            return P + ["candidatul nu vine dintr-o rulare (`<rulare>/_graf/competente/<nume>`): comenzile lui de "
+                        "verificare nu se rulează fără acord; citește `graf.yaml`, apoi `graf.py valideaza_competenta "
+                        "<candidat> --ruleaza-comenzi`"]
         if v and (d / "exemplu").is_dir():
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
                 shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
@@ -406,7 +438,7 @@ def sha_folder(d):
     return h.hexdigest()
 
 
-def promoveaza(cand, cine, g):
+def promoveaza(cand, cine, g, ruleaza_comenzi=False):
     """Copiază candidatul validat în bibliotecă, cu versiunea următoare, și îl trece în registru. Doar un om
     promovează (`cine`); un candidat cu probleme e refuzat cu lista lor."""
     cand = Path(cand)
@@ -414,7 +446,7 @@ def promoveaza(cand, cine, g):
         raise ValueError("promovarea nu se face dintr-un agent pornit de runner: o aprobă omul, din sesiunea lui")
     if not str(cine or "").strip():
         raise ValueError("promovarea cere numele celui care o aprobă")
-    P = valideaza(cand, g)
+    P = valideaza(cand, g, ruleaza_comenzi)
     if P:
         raise ValueError("candidatul nu e valid:\n- " + "\n- ".join(P))
     with _zavor():
@@ -435,8 +467,18 @@ def _promoveaza(cand, cine):
     fm.update(versiune=versiune, stare="validat")
     sk.write_text("---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False) + "---\n"
                   + text.split("\n---\n", 1)[1], encoding="utf-8")
-    shutil.rmtree(dest, ignore_errors=True)
-    tmp.rename(dest)
+    vechi_dir = biblioteca() / f".{nume}.vechi"  # versiunea veche stă deoparte până când cea nouă e pe loc
+    shutil.rmtree(vechi_dir, ignore_errors=True)
+    if dest.exists():
+        os.rename(dest, vechi_dir)
+    try:
+        os.replace(tmp, dest)
+    except BaseException:
+        if not dest.exists() and vechi_dir.exists():
+            os.rename(vechi_dir, dest)
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(vechi_dir, ignore_errors=True)
     cand_info = {"versiune": versiune, "sha256": sha_folder(dest), "promovat_de": str(cine).strip(),
                  "cand": dt.datetime.now().isoformat(timespec="seconds"), "provenienta": fm.get("provenienta")}
     reg[nume] = {"versiune": versiune, "descriere": fm.get("description", ""), "stare": "validat",
@@ -458,7 +500,9 @@ def compune(nume_lista, dir_):
             raise ValueError(f"skill necunoscut sau nevalidat: {nume!r} (vezi `graf.py biblioteca`)")
         gr = yaml.safe_load((biblioteca() / nume / "graf.yaml").read_text(encoding="utf-8")) or {}
         ist = (reg[nume].get("istoric") or [{}])[-1]
-        if ist.get("sha256") and sha_folder(biblioteca() / nume) != ist["sha256"]:
+        if not ist.get("sha256"):
+            raise ValueError(f"skill-ul {nume!r} e fără hash în registru: nu se poate verifica, deci nu se compune")
+        if sha_folder(biblioteca() / nume) != ist["sha256"]:
             raise ValueError(f"skill-ul {nume!r} a fost modificat după promovare (hash diferit de cel din registru); "
                              "o versiune nouă intră doar prin `graf.py promoveaza`")
         pref = nume.replace("-", "_") + "__"
@@ -508,7 +552,10 @@ def _noteaza(R, aprobata):
 
 
 def text_biblioteca():
-    reg = registru()
+    try:
+        reg = registru()
+    except ValueError as e:
+        return f"biblioteca: {e}"
     if not reg:
         return f"biblioteca: goală ({biblioteca()})"
     L = [f"biblioteca: {len(reg)} skill-uri validate în {biblioteca()}", "",

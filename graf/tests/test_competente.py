@@ -327,3 +327,88 @@ def test_candidatul_nu_poarta_calea_absoluta_si_nu_copiaza_legaturi(m, bib, tmp_
     assert not (cand / "exemplu" / "a.txt.lnk").exists() and (cand / "exemplu" / "a.txt").is_file()
     prov = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))["provenienta"]
     assert prov["dir"] == "~/" + m.dir.name and str(m.dir.parent) not in (cand / "SKILL.md").read_text(encoding="utf-8")
+
+
+# ---------- a treia revizie independentă a PR #61 ----------
+def _marcaj(bib):
+    return bib / "MARCAJ"
+
+
+def test_candidatul_respins_static_nu_isi_ruleaza_comenzile(m, bib):
+    cand = _candidat_stricat(m, lambda c, s: s["noduri"][0].update(
+        agenti=["claude"], verificare=f"touch {_marcaj(bib)}; test -f a.txt"))
+    P = competente.valideaza(cand, graf)
+    assert any("leagă skill-ul" in p for p in P) and not _marcaj(bib).exists()
+
+
+def test_candidatul_din_afara_unei_rulari_nu_isi_ruleaza_comenzile_fara_acord(m, bib):
+    import shutil
+    cand = _candidat_stricat(m, lambda c, s: s["noduri"][0].update(verificare=f"touch {_marcaj(bib)}; test -f a.txt"))
+    strain = bib / "primit" / "scrie-a"
+    shutil.copytree(cand, strain)                                        # un candidat copiat de altundeva
+    P = competente.valideaza(strain, graf)
+    assert any("nu vine dintr-o rulare" in p for p in P) and not _marcaj(bib).exists()
+    assert competente.valideaza(strain, graf, ruleaza_comenzi=True) == [] and _marcaj(bib).exists()   # cu acordul omului
+
+
+def test_un_agent_pornit_de_runner_nu_ruleaza_comenzile_candidatului(m, bib, monkeypatch):
+    cand = _candidat_stricat(m, lambda c, s: s["noduri"][0].update(verificare=f"touch {_marcaj(bib)}; test -f a.txt"))
+    monkeypatch.setenv("INVATARE_OPRIT", "1")
+    assert any("agent pornit de runner" in p for p in competente.valideaza(cand, graf)) and not _marcaj(bib).exists()
+
+
+def test_registrul_stricat_nu_se_suprascrie_in_tacere(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    f = bib / "biblioteca" / "biblioteca.json"
+    f.write_text("<<<<<<< HEAD\n" + f.read_text(encoding="utf-8") + "=======\n{}\n>>>>>>> alta\n", encoding="utf-8")
+    vechi = f.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="biblioteca.json nu se poate citi"):
+        competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a-bis"), "Dan", graf)
+    assert f.read_text(encoding="utf-8") == vechi                         # nimic pierdut
+
+
+def test_compunerea_refuza_skillul_fara_hash_in_registru(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    reg = competente.registru()
+    reg["scrie-a"]["istoric"][-1].pop("sha256")
+    competente.scrie_registru(reg)
+    with pytest.raises(ValueError, match="fără hash"):
+        competente.compune(["scrie-a"], bib / "x")
+
+
+def test_aprobarile_intra_in_fereastra_criticului(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, descopera=False)
+    for _ in range(6):
+        R.noteaza("calitate", "slab", "respingeri")
+        R.noteaza("calitate", "slab", "respingeri_fara_dovada")
+    assert R.penalizare("slab", "critic") == 1
+    for _ in range(6):                                                   # aprobări neinfirmate: verdicte cu temei
+        R.noteaza("calitate", "slab", "aprobari")
+    assert R.penalizare("slab", "critic") == 0
+    R.noteaza("calitate", "slab", "aprobari")
+    R.noteaza("calitate", "slab", "aprobari_infirmate")                  # aprobarea infirmată de alt critic contează rău
+    assert R.sa["slab"]["calitate_critic"]["recente"][-1] == 0
+
+
+def test_notele_stricate_nu_opresc_memoria(bib):
+    rulare_veche(bib, "energie", SARCINA, {"a": {"status": "aprobat"}})
+    note = bib / "note.jsonl"
+    note.write_bytes(b"\xff\xfe nu e utf-8\n")
+    assert [g.parent.name for _, g, _ in competente.episoade(SARCINA, note=note)] == ["energie"]
+
+
+def test_promovarea_intrerupta_lasa_versiunea_veche_pe_loc(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    competente.promoveaza(cand, "Dan", graf)
+    dest = bib / "biblioteca" / "scrie-a"
+    reale = competente.os.replace
+
+    def pica(a, b):
+        if str(b) == str(dest):
+            raise KeyboardInterrupt("oprit între pași")
+        return reale(a, b)
+    monkeypatch.setattr(competente.os, "replace", pica)
+    with pytest.raises(KeyboardInterrupt):
+        competente.promoveaza(cand, "Ana", graf)
+    assert (dest / "SKILL.md").is_file() and competente.registru()["scrie-a"]["versiune"] == 1
