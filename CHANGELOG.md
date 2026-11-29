@@ -38,6 +38,8 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
 - Last-commit review: the candidate signature covers every file the checks can see (`.pyc`, `__pycache__`, `.DS_Store`
   included; only the root `.semnatura` is left out) and stays out of the library; `competenta` says when the signing
   key is missing or broken; the old two-step quality deltas are gone (one `verdict` delta per verdict).
+- The signature hash is length-prefixed and covers the executable bit; a key that cannot be created leaves the
+  candidate unsigned with a message instead of a traceback, and checking a signature never creates a key.
 - Third round: validation runs the static checks first and stops there; the candidate's check commands run only when
   they pass, only for a candidate extracted from a run (or with `--ruleaza-comenzi`) and never from an agent started
   by the runner; an unreadable `biblioteca.json` (e.g. a merge conflict) raises instead of being overwritten with one
