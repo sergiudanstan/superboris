@@ -376,6 +376,10 @@ def formal(R, n):
 
 
 # ---------- 2. mutanți ----------
+class MesajTimeoutVerificare(str):
+    """Mesaj de verificare întreruptă la expirarea timpului."""
+
+
 _SCHIMB = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
            ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.And: ast.Or, ast.Or: ast.And}
 _SIMBOL = {ast.Add: "+", ast.Sub: "-", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==",
@@ -575,30 +579,58 @@ def mutanti(R, n, cfg=None, durata=None):
                     (copie / rel).write_text(src, encoding="utf-8")
             except (shutil.Error, OSError):
                 return None   # nerulat: nu intră nici la omorâți, nici la supraviețuitori
-            ok, _ = R.verifica(n, cwd=copie, timeout=timeout)
+            ok, mesaj = R.verifica(n, cwd=copie, timeout=timeout)
+            if isinstance(mesaj, MesajTimeoutVerificare):
+                return "timeout"   # nu e omorât: testele n-au apucat să pice
             return not ok   # omorât: testele au picat pe mutant
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    if lista and unul(None) is True:  # proba: verificarea trebuie să treacă pe copia nemutată (o copie eșuată nu e proba)
-        return {"scor": 1.0, "omorati": 0, "total": 0, "nerulati": 0, "prag": cfg["prag"], "supravietuitori": [],
-                "fisiere": fisiere, "sarit": "verificarea pică (sau nu rulează) pe copia nemutată a folderului: "
-                                         "depinde de ceva ce copia nu are (.git, căi absolute, fișiere din afară)"}
+    def rezultat(omorati, timeouturi, nerulati, total, ucisi, sarit=None, nemasurat=None):
+        return {"scor": round(ucisi / total, 4) if total else None, "omorati": ucisi, "total": total,
+                "nerulati": nerulati, "timeouturi": timeouturi, "prag": cfg["prag"], "supravietuitori": [
+                    {"fisier": f, "linie": l, "mutatie": d}
+                    for (f, l, d, _), o in zip(lista, omorati, strict=False) if o is False],
+                "fisiere": fisiere, "sarit": sarit, "nemasurat": nemasurat}
+
+    if lista:
+        proba = unul(None)   # proba: verificarea trebuie să treacă pe copia nemutată
+        if proba == "timeout":
+            return rezultat([], 1, 0, 0, 0, nemasurat="verificarea a depășit timpul pe copia nemutată; "
+                            "mutanții nu au fost măsurați")
+        if proba is None:
+            return rezultat([], 0, 0, 0, 0, nemasurat="copia nemutată nu a putut fi pregătită")
+        if proba is True:   # o copie eșuată nu e proba: picatul nu se numără ca 100% omorâți
+            return rezultat([], 0, 0, 0, 0, sarit="verificarea pică (sau nu rulează) pe copia nemutată a folderului: "
+                            "depinde de ceva ce copia nu are (.git, căi absolute, fișiere din afară)")
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 2))) as ex:
         omorati = list(ex.map(unul, lista))
-    supr = [{"fisier": f, "linie": l, "mutatie": d} for (f, l, d, _), o in zip(lista, omorati) if o is False]
+    timeouturi = sum(o == "timeout" for o in omorati)
     nerulati = sum(o is None for o in omorati)
-    total, ucisi = len(lista) - nerulati, sum(o is True for o in omorati)
-    return {"scor": round(ucisi / total, 4) if total else 1.0, "omorati": ucisi, "total": total,
-            "nerulati": nerulati, "prag": cfg["prag"], "supravietuitori": supr, "fisiere": fisiere}
+    total, ucisi = len(lista) - nerulati - timeouturi, sum(o is True for o in omorati)
+    nemasurat = None
+    if lista and not total:
+        parti = []
+        if timeouturi:
+            parti.append(f"{timeouturi} au depășit timpul")
+        if nerulati:
+            parti.append(f"{nerulati} copii eșuate")
+        nemasurat = (", ".join(parti) or "niciun mutant") + "; nimic măsurat"
+    return rezultat(omorati, timeouturi, nerulati, total, ucisi, nemasurat=nemasurat)
 
 
 def text_mutanti(r):
     if not r["total"]:
+        if r.get("timeouturi"):
+            return (f"Mutanți: niciunul măsurat ({r['timeouturi']} au depășit timpul; "
+                    "un timeout nu e un mutant omorât).")
         if r.get("nerulati"):
             return f"Mutanți: niciunul rulat ({r['nerulati']} copii eșuate: alt nod scria în folder)."
+        if r.get("nemasurat"):
+            return f"Mutanți: nemăsurați ({r['nemasurat']})."
         return f"Mutanți: niciunul generat din {', '.join(r['fisiere']) or '(niciun fișier de cod)'}."
     L = [f"Mutanți: {r['omorati']} omorâți din {r['total']} mutanți ({r['scor']:.0%}; prag {r['prag']:.0%})."
+         + (f" {r['timeouturi']} au depășit timpul (nu intră la omorâți)." if r.get("timeouturi") else "")
          + (f" {r['nerulati']} nerulați (copia a eșuat: alt nod scria în folder)." if r.get("nerulati") else "")]
     if r["supravietuitori"]:
         L.append("Mutanți supraviețuitori (testele trec și pe codul schimbat):")
@@ -632,13 +664,18 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
             R.log(nid, "mutanti_sariti", motiv=r["sarit"])
             texte.append(f"Mutanți: săriți ({r['sarit']}).")
             return True, "\n\n".join(texte)
+        if r.get("nemasurat"):  # timeout sau copii eșuate pe toți: nu e un scor, deci nu trece
+            R.log(nid, "mutanti_nemasurati", motiv=r["nemasurat"], timeouturi=r.get("timeouturi", 0),
+                  nerulati=r.get("nerulati", 0))
+            texte.append(text_mutanti(r))
+            return False, "## Mutanții nu au fost măsurați\n" + "\n\n".join(texte)
         if not r["total"]:  # nimic de mutat: se spune în jurnal, nu trece drept „100%”
             R.log(nid, "mutanti_fara_cod", fisiere=r["fisiere"], nerulati=r["nerulati"])
             texte.append(text_mutanti(r))
             return True, "\n\n".join(texte)
         sub = r["scor"] < cfg["prag"]
         R.log(nid, "mutanti_sub_prag" if sub else "mutanti_trecut",
-              **{k: v for k, v in r.items() if k != "fisiere"})
+              **{k: v for k, v in r.items() if k not in ("fisiere",) and v is not None})
         if sub:
             return False, ("## Testele sunt prea slabe: mutanții supraviețuiesc\n" + text_mutanti(r) +
                            "\nAdaugă teste care pică pe fiecare mutant de mai sus; nu schimba codul ca să-l ocolești.")
@@ -671,6 +708,9 @@ def cli(cmd, a, g):
     r = mutanti(R, n, cfg, time.monotonic() - t0)
     if r.get("sarit"):
         print(f"Mutanți: săriți ({r['sarit']}).")
+        return 1
+    if r.get("nemasurat"):
+        print(f"Mutanți: nemăsurați ({r['nemasurat']}).")
         return 1
     print(text_mutanti(r))
     print(json.dumps({k: r[k] for k in ("scor", "omorati", "total", "prag")}))

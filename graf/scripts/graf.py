@@ -3303,8 +3303,9 @@ class Rulare:
                     p.communicate(timeout=ASTEPTARE_DUPA_OPRIRE)
                 except subprocess.TimeoutExpired:
                     p.poll()
-            return False, (f"Comanda: `{cmd}` a depășit {timeout} s și a fost oprită. "
-                           "Fă verificarea mai scurtă sau împarte lucrul.")
+            return False, verificare.MesajTimeoutVerificare(
+                f"Comanda: `{cmd}` a depășit {timeout} s și a fost oprită. "
+                "Fă verificarea mai scurtă sau împarte lucrul.")
         finally:
             if job:
                 win32()[0].CloseHandle(job)

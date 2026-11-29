@@ -8,12 +8,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.60] - 2026-11-29
 
-### Fixed
-- Recognize the Claude five-hour quota banner and record quota exhaustion in both turn and handoff events.
-- Clarify the planner's two-reviewer minimum in the COS benchmark help.
-
-## [0.2.59] - 2026-11-29
-
 ### Added
 - Negative-memory correction: a later success with the same method appends a correction record (append-only, never a
   deletion) and `negative()` stops returning the corrected methods; lessons are weighted by age (half at 90 days).
@@ -32,6 +26,25 @@ All notable changes to this project are documented here. The format follows
 - Extraction copies into the example the context the nodes read or protect (gates, configuration), and validation runs
   each node's check in the state of that node's moment (without files produced only by later nodes): on a real run every
   check failed on the example before.
+- Recognize the Claude five-hour quota banner and record quota exhaustion in both turn and handoff events.
+- Clarify the planner's two-reviewer minimum in the COS benchmark help.
+
+## [0.2.59] - 2026-11-29
+
+### Fixed
+- Mutation gate: a verification timeout is not a killed mutant. A layer that measured nothing (the clean copy
+  timed out, every mutant timed out, or every copy failed) does not pass. A clean copy whose check really fails
+  still skips the mutants. No code to mutate stays a logged pass.
+- Release refuses a pull request whose base is not `main`, before the merge and before tagging an already-merged
+  pull request.
+- `invatare.adauga` rolls the lesson file back when the registry append fails, so a lesson is not left active on
+  disk with zero registry events. A retry after that failure writes the lesson once.
+- `install.sh` rejects a hook entry that is not an object (and a `hooks` value that is not a list) before it
+  creates any skill symlink.
+- The rainbow matcher (`hooks/register.ts` and the compiled `hooks/register.js`) ignores the same system blocks as
+  `superboris_hook.citeste` (pasted content, task notifications, agent and cross-session messages). Blanks keep
+  their length, so match positions stay valid in the original text. The compiled loop reads `matchAll` as an
+  iterator, so it no longer drops every match. CI installs Node on the test job, so the parity test is not skipped.
 
 ## [0.2.58] - 2026-11-29
 

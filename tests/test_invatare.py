@@ -1104,6 +1104,15 @@ def test_procesele_simultane_nu_folosesc_aceeasi_corectura_de_doua_ori(tmp_path)
     assert len(re.findall(r"<!-- (L\d+) -->", f.read_text(encoding="utf-8"))) == 2
 
 
+def test_registrul_esuat_retrage_lectia_din_claude_md(cm, monkeypatch):
+    """Aceeași regulă pe destinația globală: rândul nu rămâne în CLAUDE.md dacă registrul nu l-a primit."""
+    inainte = cm.read_bytes()
+    monkeypatch.setattr(I, "scrie_eveniment", lambda ev: (_ for _ in ()).throw(TimeoutError("registru")))
+    with pytest.raises(TimeoutError):
+        I.adauga("Lecție care nu trebuie să rămână activă.", "global", "corectura", "t", claude_md=cm)
+    assert cm.read_bytes() == inainte and I.evenimente() == []
+
+
 def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypatch):
     """Revizia PR #31, runda 2: fișierul memoriei scris, evenimentul nu (lacătul registrului ocupat); reîncercarea are
     același id, dar lua alt slug: al doilea fișier, al doilea rând în MEMORY.md, iar primul rămânea în afara registrului."""
@@ -1113,6 +1122,9 @@ def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypa
     monkeypatch.setattr(I, "scrie_eveniment", lambda ev: (_ for _ in ()).throw(TimeoutError("registru")))
     with pytest.raises(TimeoutError):
         I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
+    assert I.evenimente() == []
+    assert sorted(p.name for p in memorie.glob("*.md")) == ["MEMORY.md", "binar.md"]
+    assert "registrul era ocupat" not in (memorie / "MEMORY.md").read_text(encoding="utf-8")
     monkeypatch.setattr(I, "scrie_eveniment", real)
     id = I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
     noi = sorted(p.name for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md"))
@@ -1121,6 +1133,115 @@ def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypa
     assert I.lectii()[id]["fisier"] == str(memorie / noi[0])
     I.adauga("Altă lecție, cu text diferit, despre altceva.", "memorie", "greseala", "t", memorie=memorie)
     assert len([p for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md")]) == 2   # lecție nouă
+
+
+def test_registrul_esuat_retrage_doar_scrierile_lectiei(memorie, tmp_path, monkeypatch):
+    index = memorie / "MEMORY.md"
+    tinta = tmp_path / "index.md"
+    index.rename(tinta)
+    try:
+        index.symlink_to(tinta)
+    except OSError:
+        pytest.skip("legăturile simbolice cer privilegii pe această mașină")
+    inainte = tinta.read_bytes()
+    alta = memorie / "alta.md"
+    alta.write_text("inițial", encoding="utf-8")
+
+    def esec(ev):
+        alta.write_text("editat între timp", encoding="utf-8")
+        (memorie / "nou.md").write_text("adăugat între timp", encoding="utf-8")
+        raise TimeoutError("registru")
+
+    monkeypatch.setattr(I, "scrie_eveniment", esec)
+    with pytest.raises(TimeoutError):
+        I.adauga("O lecție care trebuie retrasă.", "memorie", "greseala", "t", memorie=memorie)
+    assert index.is_symlink()
+    assert (tinta.read_bytes(), alta.read_text(encoding="utf-8"),
+            sorted(p.name for p in memorie.glob("*.md"))) == (
+                inainte, "editat între timp", ["MEMORY.md", "alta.md", "nou.md"])
+
+
+def test_restaurarea_pastreaza_editarea_dinaintea_scrierii(memorie, monkeypatch):
+    index = (memorie / "MEMORY.md").resolve()
+    citeste = I._citeste
+    editat = False
+
+    def citeste_cu_editare(cale):
+        nonlocal editat
+        text = citeste(cale)
+        if cale == index and not editat:
+            editat = True
+            index.write_text(text + "Editare externă\n", encoding="utf-8")
+        return text
+
+    def refuza(ev):
+        raise TimeoutError("registru ocupat")
+
+    monkeypatch.setattr(I, "_citeste", citeste_cu_editare)
+    monkeypatch.setattr(I, "scrie_eveniment", refuza)
+    with pytest.raises(TimeoutError):
+        I.adauga("Lecție de retras după eșec.", "memorie", "greseala", "t", memorie=memorie)
+    assert index.read_text(encoding="utf-8").endswith("Editare externă\n")
+
+
+def test_registrul_necitibil_dupa_append_pastreaza_lectia(memorie, monkeypatch):
+    scrie = I.scrie_eveniment
+    citeste = Path.read_bytes
+    eroare = False
+
+    def scrie_cu_esec(ev):
+        nonlocal eroare
+        scrie(ev)
+        eroare = True
+        raise TimeoutError("după append")
+
+    def citeste_registrul(cale):
+        if eroare and cale == I._registru():
+            raise PermissionError("registru temporar necitibil")
+        return citeste(cale)
+
+    monkeypatch.setattr(I, "scrie_eveniment", scrie_cu_esec)
+    monkeypatch.setattr(Path, "read_bytes", citeste_registrul)
+    with pytest.raises(TimeoutError):
+        I.adauga("O lecție deja în registru.", "memorie", "greseala", "t", memorie=memorie)
+    eroare = False
+    ev, = I.evenimente()
+    assert Path(ev["fisier"]).is_file()
+    assert Path(ev["fisier"]).name in (memorie / "MEMORY.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("dupa_verificare", [False, True])
+def test_restaurarea_dupa_editarea_indexului_pastreaza_consistenta(memorie, monkeypatch, dupa_verificare):
+    index = (memorie / "MEMORY.md").resolve()
+    initial = index.read_text(encoding="utf-8")
+    editat = initial + "Editare externă\n"
+    scrie_atomic, scrie_eveniment = I.scrie_atomic, I.scrie_eveniment
+    efectuat = False
+
+    def scrie(cale, text):
+        nonlocal efectuat
+        scrie_atomic(cale, text)
+        if cale == index and not efectuat and not dupa_verificare:
+            efectuat = True
+            index.write_text(editat, encoding="utf-8")
+
+    def esec(ev):
+        if dupa_verificare:
+            index.write_text(index.read_text(encoding="utf-8") + "Editare externă\n", encoding="utf-8")
+        raise TimeoutError("registru")
+
+    monkeypatch.setattr(I, "scrie_atomic", scrie)
+    monkeypatch.setattr(I, "scrie_eveniment", esec)
+    lectie = "Lecție de retras după editarea fișierului."
+    with pytest.raises(TimeoutError):
+        I.adauga(lectie, "memorie", "greseala", "t", memorie=memorie)
+    assert "Editare externă" in index.read_text(encoding="utf-8")
+    if not dupa_verificare:
+        assert index.read_text(encoding="utf-8") == editat
+    monkeypatch.setattr(I, "scrie_eveniment", scrie_eveniment)
+    I.adauga(lectie, "memorie", "greseala", "t", memorie=memorie)
+    assert len(list(memorie.glob("*.md"))) == 2
+    assert index.read_text(encoding="utf-8").count(lectie) == 1
 
 
 def test_efectul_nu_se_afiseaza_ca_cifra_fara_destule_sesiuni(cm, monkeypatch):
