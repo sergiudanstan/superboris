@@ -1674,14 +1674,22 @@ class Rulare:
             l = v.setdefault("durate", {}).setdefault(d[2], [])
             l.append(d[3])
             del l[:-8]
-        elif fel == "calitate":  # calitatea criticului: contoarele cumulate și fereastra ultimelor 10 respingeri
+        elif fel == "calitate":  # calitatea criticului: contoarele cumulate și fereastra ultimelor 10 verdicte
             c = v.setdefault("calitate_critic", dict.fromkeys(
                 ("aprobari", "aprobari_infirmate", "respingeri", "respingeri_fara_dovada"), 0))
-            c[d[2]] = c.get(d[2], 0) + 1
+            if d[2] != "verdict":
+                c[d[2]] = c.get(d[2], 0) + 1
             # 1 = verdict cu temei (respingere cu dovadă, aprobare neinfirmată), 0 = fără; din ea vine penalizarea: un critic
             # coborât în lanț iese din ea și prin aprobările lui, nu doar prin respingeri
             w = c.setdefault("recente", [])
-            if d[2] in ("respingeri", "aprobari"):
+            if d[2] == "verdict":  # un singur delta pe verdict: două noduri paralele ale aceluiași critic nu se încurcă
+                fel, cu_temei = d[3], bool(d[4])
+                c[fel] = c.get(fel, 0) + 1
+                if not cu_temei:
+                    lipsa = "respingeri_fara_dovada" if fel == "respingeri" else "aprobari_infirmate"
+                    c[lipsa] = c.get(lipsa, 0) + 1
+                w.append(1 if cu_temei else 0)
+            elif d[2] in ("respingeri", "aprobari"):
                 w.append(1)
             elif d[2] in ("respingeri_fara_dovada", "aprobari_infirmate") and w:
                 w[-1] = 0  # `noteaza_calitatea` scrie întâi verdictul, apoi lipsa dovezii sau infirmarea
@@ -3080,15 +3088,11 @@ class Rulare:
         Nu sunt numărate (neclare): aprobarea urmată doar de respingerea criticului de sistem sau de un nod din aval."""
         verdicte = [v for v in rez.values() if v is not None]
         respins = any(not ok for _, _, ok, _ in verdicte)
-        for agent, _, ok, r in verdicte:
+        for agent, _, ok, r in verdicte:  # un delta pe verdict (fel, cu temei): atomic față de alte noduri paralele
             if ok:
-                self.noteaza("calitate", agent, "aprobari")
-                if respins:
-                    self.noteaza("calitate", agent, "aprobari_infirmate")
+                self.noteaza("calitate", agent, "verdict", "aprobari", not respins)
             else:
-                self.noteaza("calitate", agent, "respingeri")
-                if not are_dovada(r, iesiri):
-                    self.noteaza("calitate", agent, "respingeri_fara_dovada")
+                self.noteaza("calitate", agent, "verdict", "respingeri", are_dovada(r, iesiri))
 
     def retro_calitate_critici(self):
         """Secțiunea „Calitatea criticilor” din retro: cumulat pe agent, din `stare_agenti.json` (toate rulările)."""
@@ -4919,7 +4923,9 @@ class Rulare:
             f"- {a}: până la {v['epuizat_pana']} — {v.get('mesaj', '')}" for a, v in self.sa.items()
             if (v.get("epuizat_pana") or "") > acum()]
         L += ["\n## Coborâți automat în lanț (respinși > 50% pe tip)"] + [
-            f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)]
+            f"- {a} pe {t}" for a in self.sa for t in self.sa[a].get("stat", {}) if self.penalizare(a, t)] + [
+            f"- {a} pe critic (calitate)" for a in self.sa if isinstance(self.sa[a], dict)
+            and "critic" not in self.sa[a].get("stat", {}) and self.penalizare(a, "critic")]
         L += self.retro_calitate_critici()
         # regulile învățate intră în fiecare brief: când se înmulțesc ori se lungesc, se diluează
         randuri, de_facut = raport_reguli()

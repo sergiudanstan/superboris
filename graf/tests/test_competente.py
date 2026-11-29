@@ -13,6 +13,12 @@ A = {"id": "a", "tip": "mecanic", "brief": "scrie a.txt", "iesiri": ["a.txt"], "
 SARCINA = "Un raport de consum energetic lunar din facturile clientului, cu grafice pe luni"
 
 
+@pytest.fixture(autouse=True)
+def _cheie_semnatura(tmp_path, monkeypatch):
+    """Cheia cu care se semnează candidații stă în afara rulării; testele o țin într-un fișier temporar."""
+    monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(tmp_path / "cheie" / "semnatura.key"))
+
+
 @pytest.fixture
 def bib(tmp_path, monkeypatch):
     """Biblioteca și rădăcinile rulărilor în foldere temporare: testele nu ating repo-ul sau ~/Downloads."""
@@ -147,6 +153,7 @@ def _candidat_stricat(m, schimba):
     sab = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
     schimba(cand, sab)
     (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
+    competente.semneaza(cand)                                            # ca un candidat extras așa de sistem
     return cand
 
 
@@ -233,6 +240,7 @@ def test_compunerea_accepta_depinde_de_ca_sir_si_refuza_skillul_editat(m, bib):
                           "iesiri": ["b.txt"], "verificare": "test -f b.txt"})
     (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
     (cand / "exemplu" / "b.txt").write_text("b\n", encoding="utf-8")
+    competente.semneaza(cand)
     competente.promoveaza(cand, "Dan", graf)
     g = competente.compune(["scrie-a"], bib / "x")
     assert [n.get("depinde_de") for n in g["noduri"]] == [None, ["scrie_a__a"]]
@@ -345,9 +353,11 @@ def test_candidatul_din_afara_unei_rulari_nu_isi_ruleaza_comenzile_fara_acord(m,
     import shutil
     cand = _candidat_stricat(m, lambda c, s: s["noduri"][0].update(verificare=f"touch {_marcaj(bib)}; test -f a.txt"))
     strain = bib / "primit" / "scrie-a"
-    shutil.copytree(cand, strain)                                        # un candidat copiat de altundeva
+    shutil.copytree(cand, strain)                                        # un candidat primit și schimbat de altcineva
+    (strain / "graf.yaml").write_text((strain / "graf.yaml").read_text(encoding="utf-8") + "\n# altă mână\n",
+                                      encoding="utf-8")
     P = competente.valideaza(strain, graf)
-    assert any("nu vine dintr-o rulare" in p for p in P) and not _marcaj(bib).exists()
+    assert any("nu e semnat" in p for p in P) and not _marcaj(bib).exists()
     assert competente.valideaza(strain, graf, ruleaza_comenzi=True) == [] and _marcaj(bib).exists()   # cu acordul omului
 
 
@@ -412,3 +422,42 @@ def test_promovarea_intrerupta_lasa_versiunea_veche_pe_loc(m, bib, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         competente.promoveaza(cand, "Ana", graf)
     assert (dest / "SKILL.md").is_file() and competente.registru()["scrie-a"]["versiune"] == 1
+
+
+# ---------- a patra revizie independentă a PR #61 ----------
+def test_structura_de_rulare_falsificata_nu_ruleaza_comenzile(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fals = bib / "descarcat" / "_graf" / "competente" / "scrie-a"
+    import shutil
+    shutil.copytree(cand, fals)
+    (fals.parent.parent / "stare.json").write_text("{}", encoding="utf-8")         # pare o rulare
+    sab = yaml.safe_load((fals / "graf.yaml").read_text(encoding="utf-8"))
+    sab["noduri"][0]["verificare"] = f"touch {_marcaj(bib)}; test -f a.txt"
+    (fals / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
+    assert any("nu e semnat" in p for p in competente.valideaza(fals, graf)) and not _marcaj(bib).exists()
+    assert competente.valideaza(cand, graf) == []                       # control: candidatul semnat se validează
+
+
+def test_verdictele_intercalate_ale_aceluiasi_critic_nu_se_incurca(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, descopera=False)
+    R.noteaza("calitate", "slab", "verdict", "respingeri", False)        # nodul 1: respingere fără dovadă
+    R.noteaza("calitate", "slab", "verdict", "aprobari", True)           # nodul 2, în paralel: aprobare
+    c = R.sa["slab"]["calitate_critic"]
+    assert c["recente"] == [0, 1] and (c["respingeri"], c["respingeri_fara_dovada"], c["aprobari"]) == (1, 1, 1)
+
+
+def test_memoria_nu_trimite_calea_din_casa_utilizatorului(bib, monkeypatch):
+    rulare_veche(bib, "energie", SARCINA, {"a": {"status": "aprobat"}})
+    monkeypatch.setenv("HOME", str(bib))
+    t = competente.context_competente(SARCINA, g=graf)
+    assert "~/rulari/energie" in t and str(bib) not in t
+
+
+def test_retro_numeste_criticul_coborat_dupa_calitate(m):
+    m.scrie([A])
+    assert m.run() == 0
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    R.sa = {"slab": {"calitate_critic": {"recente": [0] * 6}}}
+    R.retro()
+    assert "- slab pe critic (calitate)" in (m.gd / "retro.md").read_text(encoding="utf-8")

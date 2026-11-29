@@ -31,6 +31,10 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
   `rulare.tab_inactiv` seconds (default 600; 0 disables), logging `tab_inactiv_inchis`.
 
 ### Fixed (independent review of PR #61)
+- Fourth round: trust to run a candidate's commands comes from an HMAC signature written by `competenta` with the
+  signing key outside the run (`.semnatura`), not from the path, which could be imitated; a critic verdict is one
+  atomic delta (two parallel nodes of the same critic no longer mix up the window); episodic memory writes paths
+  under the home folder with `~`; the retro lists a critic demoted for its quality.
 - Third round: validation runs the static checks first and stops there; the candidate's check commands run only when
   they pass, only for a candidate extracted from a run (or with `--ruleaza-comenzi`) and never from an agent started
   by the runner; an unreadable `biblioteca.json` (e.g. a merge conflict) raises instead of being overwritten with one

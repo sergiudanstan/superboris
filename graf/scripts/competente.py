@@ -15,6 +15,7 @@ Biblioteca stă în repo (`biblioteca/`, versionată în git): e patrimoniul sis
 import contextlib
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -160,7 +161,7 @@ def text_episoade(eps, g):
          "cauzele de eșec numite; o diferență de context poate face o lecție inaplicabilă."]
     omise = 0
     for sim, gd, e in eps:
-        B = [f"\n### `{_rand(gd.parent, 200)}` (asemănare {sim:.2f})", f"- Sarcina: {_rand(e['sarcina'])}",
+        B = [f"\n### `{_rand(fara_acasa(gd.parent), 200)}` (asemănare {sim:.2f})", f"- Sarcina: {_rand(e['sarcina'])}",
              f"- Rezultat: {e['aprobate']}/{e['noduri']} noduri aprobate" + ("" if e["final"] else ", rulare neîncheiată")]
         if e["esuate"]:
             B.append("- Eșuate, cu cauza: " + _rand(", ".join(f"`{i}` ({c})" for i, c in sorted(e["esuate"].items()))))
@@ -301,7 +302,6 @@ def extrage(R, nume):
     for rel in fisiere:
         (d / "exemplu" / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(R.dir / rel, d / "exemplu" / rel)
-    copiate = fisiere
     sarcina = str(R.stare.get("sarcina") or "").strip()
     analiza = (R.gd / "analiza" / "ANALIZA.md")
     cerinte = sectiune(analiza.read_text(encoding="utf-8"), "Cerințe") if analiza.exists() else ""
@@ -323,11 +323,12 @@ def extrage(R, nume):
     if lectii:
         corp += ["", "## Lecții din rularea de origine", *lectii]
     corp += ["", "## Exemplul", "`exemplu/` are livrabilele rulării de origine: verificările nodurilor trec pe ele "
-             "(validarea o arată din nou la fiecare promovare).", f"Fișiere: {', '.join(copiate) or '(niciunul)'}", "",
+             "(validarea o arată din nou la fiecare promovare).", f"Fișiere: {', '.join(fisiere) or '(niciunul)'}", "",
              "## Cum se folosește", f"`graf.py din_competente <dir> {nume}` scrie o rulare nouă din acest graf; se poate "
              "compune cu alte skill-uri validate."]
     (d / "SKILL.md").write_text("---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False) + "---\n\n"
                                 + "\n".join(corp) + "\n", encoding="utf-8")
+    semneaza(d)
     return d
 
 
@@ -335,6 +336,29 @@ def fara_acasa(p):
     """Calea cu `~` în locul folderului de acasă: biblioteca e în git, iar numele utilizatorului nu are ce căuta acolo."""
     acasa, p = os.path.expanduser("~"), str(p)
     return "~" + p[len(acasa):] if acasa not in ("", "~") and (p == acasa or p.startswith(acasa + os.sep)) else p
+
+
+def _semnatura(d):
+    """HMAC-ul conținutului candidatului cu cheia semnăturii (`audit._cheie`, în afara rulării, 0600). Fără cheie, None."""
+    import audit  # modulul soră din graf/scripts (importat deja de graf.py)
+    k = audit._cheie(creeaza=True)
+    return hmac.new(k, sha_folder(d).encode(), hashlib.sha256).hexdigest() if k else None
+
+
+def semneaza(d):
+    """Semnătura pe care o pune `extrage`: arată că acest candidat a fost scris de sistem, pe această mașină, și n-a
+    fost schimbat de atunci. Doar un candidat semnat își rulează comenzile la validare fără acordul explicit al omului."""
+    s = _semnatura(d)
+    if s:
+        (Path(d) / ".semnatura").write_text(s + "\n", encoding="utf-8")
+
+
+def semnat(d):
+    f, s = Path(d) / ".semnatura", _semnatura(d)
+    try:
+        return bool(s) and hmac.compare_digest(f.read_text(encoding="utf-8").strip(), s)
+    except OSError:
+        return False
 
 
 def R_lista(R, v):
@@ -358,8 +382,8 @@ def valideaza(d, g, ruleaza_comenzi=False):
     """Problemele candidatului `d` (listă goală = valid). `g` e modulul graf (scanarea de secrete și date personale,
     `valideaza` pe graf). Deterministă: nicio judecată de model.
     Verificările statice vin întâi; comenzile de `verificare` ale candidatului (cod, cu drepturile utilizatorului) se
-    rulează doar dacă cele statice au trecut și doar pentru un candidat extras dintr-o rulare (`<rulare>/_graf/
-    competente/<nume>`, ale cărui comenzi le-a rulat deja runner-ul) sau cu `ruleaza_comenzi=True`, după ce omul a
+    rulează doar dacă cele statice au trecut și doar pentru un candidat semnat de `extrage` pe această mașină și
+    neschimbat de atunci (ale cărui comenzi le-a rulat deja runner-ul) sau cu `ruleaza_comenzi=True`, după ce omul a
     citit `graf.yaml`; niciodată dintr-un agent pornit de runner."""
     d, P = Path(d), []
     sk = d / "SKILL.md"
@@ -407,14 +431,12 @@ def valideaza(d, g, ruleaza_comenzi=False):
         if P:
             return P
         v = verificari(d)
-        dintr_o_rulare = d.parent.name == "competente" and d.parent.parent.name == "_graf" \
-            and (d.parent.parent / "stare.json").is_file()
         if v and os.environ.get("INVATARE_OPRIT") == "1":
             return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
-        if v and not dintr_o_rulare and not ruleaza_comenzi:
-            return P + ["candidatul nu vine dintr-o rulare (`<rulare>/_graf/competente/<nume>`): comenzile lui de "
-                        "verificare nu se rulează fără acord; citește `graf.yaml`, apoi `graf.py valideaza_competenta "
-                        "<candidat> --ruleaza-comenzi`"]
+        if v and not semnat(d) and not ruleaza_comenzi:  # încrederea vine din semnătură, nu din cale (se poate imita)
+            return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, sau a fost "
+                        "schimbat după): comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, "
+                        "apoi `graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
         if v and (d / "exemplu").is_dir():
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
                 shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
@@ -427,7 +449,7 @@ def valideaza(d, g, ruleaza_comenzi=False):
     return P
 
 
-FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"}  # scrise de sistem (Finder, Explorer, Python)
+FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__", ".semnatura"}  # sistemul și semnătura candidatului
 
 
 def sha_folder(d):
