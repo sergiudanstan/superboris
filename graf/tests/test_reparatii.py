@@ -127,6 +127,18 @@ def test_g_mesaj_vechi_de_cota_nu_inseamna_epuizat(m):
     assert m.ev("predare", nod="a")[0]["motiv"] == "tacut"
 
 
+def test_g_limita_claude_de_cinci_ore(m):
+    m.fals.banner["slab"] = ("You've hit your 5-hour " + "limit · resets 1:20am (Europe/Bucharest)\n"
+                              "/upgrade or /usage-credits to finish what you’re working on.\n")
+    m.fals.tacuti = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("predare", nod="a")[0]["motiv"] == "epuizat"
+    stare = json.loads((m.skill / "stare_agenti.json").read_text(encoding="utf-8"))
+    assert stare["slab"]["epuizat_pana"].endswith("T01:20:00")
+    assert [e["rez"] for e in m.ev("tura", nod="a", agent="slab")] == ["epuizat"]
+
+
 # ---------- h. resume aprobă graful doar după o oprire pentru aprobare ----------
 def _planner(m):
     def scrie_plan(ctx):

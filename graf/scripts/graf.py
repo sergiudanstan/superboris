@@ -108,7 +108,7 @@ ASTEPTARE_DUPA_OPRIRE = 20  # secunde cât mai e așteptată, pe Windows, ieșir
 LENT_FACTOR = 3  # un agent e „mult mai lent” când îi ia de atâtea ori mai mult decât celui mai rapid coleg
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
-    r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session )?limit|limit (reached|exceeded)"
+    r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session |\d+-hour )?limit|limit (reached|exceeded)"
     r"|rate.?limited|resets? in \d+\s*(d|h|m|hours?|days?)"
     r"|used (up )?(today'?s|your|all) .{0,25}(messages|requests|credits)|(messages|credits|requests)\W{0,3}.{0,15}reset at"
     r"|authentication fail|api key.{0,30}(is )?invalid|invalid api key",
@@ -2619,6 +2619,9 @@ class Rulare:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
                     lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
                     a_lucrat=vazut)
+            pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
+            if pe_ecran:
+                rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
             self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez)
@@ -2640,9 +2643,6 @@ class Rulare:
                     doar_asteapta = True
                     continue
                 lant = "rapid"
-            pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
-            if pe_ecran:
-                rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
             if rez == "epuizat":
                 # un mesaj care era deja pe ecran poate fi și text al sarcinii (un test despre limite de rată):
                 # fără oră de reset în el, agentul e ocolit doar 30 de minute, nu 5 ore

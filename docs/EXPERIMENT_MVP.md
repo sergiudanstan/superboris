@@ -12,7 +12,7 @@ setul de evaluare.
 | Evaluare | sarcina băncii `tva_py` (alt modul, aceeași formă: întâi testele, apoi modulul), dată lui `graf.py auto` cu specificația ei; plannerul construiește graful, runner-ul îl execută; judecă poarta ascunsă `accept.py` |
 | Brațe | `fara_memorie`: plannerul nu primește nimic; `biblioteca`: doar skill-urile validate potrivite; `cos`: tot ce știe sistemul (metamemorie, rulări, memorie negativă, skill-uri) |
 | Separare | memoria vine din `experiment/mem` (`SUPERBORIS_RULARI`, `SUPERBORIS_BIBLIOTECA`), nu din `~/Downloads`; rulările evaluării stau în `experiment/evaluare`, în afara memoriei, deci nu se contaminează între brațe |
-| Comanda | `graf.py bench cos --sarcina tva_py --memorie <exp>/mem --dir <exp>/evaluare --istoric <exp>/istoric.jsonl` (`experiment/ruleaza_experiment.sh`) |
+| Comanda rulată | `graf.py bench cos --sarcina tva_py --memorie <exp>/mem --critic-plan 1 --dir <exp>/evaluare --istoric <exp>/istoric.jsonl` (`experiment/ruleaza_evaluare.sh`) |
 | Cod | copie înghețată a ramurii `cos/pasi-urmatori`, în `~/code/superboris-experiment` |
 
 ## Rezultate
@@ -21,16 +21,19 @@ Rularea de învățare `plan_py`, consemnată ca v0.2.58 în `invatare.jsonl`, a
 independentă. Am rulat din nou poarta pe o copie a livrabilelor și pe un folder gol: codurile de ieșire au fost
 0, respectiv 1. Skill-ul promovat în biblioteca izolată se validează și generează un graf valid cu două noduri.
 
-Evaluarea `tva_py` este consemnată ca v0.2.59 în `istoric.jsonl`, cu `critic_plan=1` în fiecare braț:
+Evaluarea `tva_py` este consemnată ca v0.2.59 în `istoric.jsonl`. Câmpul `critic_plan=1` consemnează argumentul
+cerut. Runner-ul aplică minimum doi critici pentru un nod `planner`.
 
 | Braț | Minute | Cod runner | Acceptare | Unde s-a oprit |
 |---|---:|---:|---|---|
 | `fara_memorie` | 19,78 | 2 | eșuată | Niciun planner disponibil după încercările de preluare |
 | `biblioteca` | 15,77 | 2 | eșuată | Niciun planner disponibil după încercările de preluare |
-| `cos` | 74,63 | 2 | eșuată | A lipsit al doilea verdict de corectitudine cerut la revizia planului |
+| `cos` | 74,63 | 2 | eșuată | Criticul de sistem a aprobat planul revizuit. A lipsit verdictul criticului de corectitudine |
 
-Evaluarea a măsurat opriri la planificare. Registrul izolat a rămas cu zero folosiri ale skill-ului promovat.
-O probă de reutilizare cap-coadă cere cel puțin o rulare de evaluare care execută graful și trece poarta independentă.
+Cele trei brațe s-au oprit la planificare. La reverificare, `accept.py` a ieșit cu 1 în fiecare director deoarece
+lipsea `tva.py`. Codul 0 al comenzii `bench cos` confirmă înregistrarea celor trei rezultate. Registrul izolat a
+rămas cu zero folosiri ale skill-ului promovat. Proba de reutilizare cere o evaluare care execută graful și trece
+poarta independentă.
 
 ## Limite
 

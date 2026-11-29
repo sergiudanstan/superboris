@@ -11,7 +11,7 @@ de acceptare independentă de verificarea nodului. Fiecare rulare lasă un rând
                                                             experimentul MVP (COS §9): aceeași sarcină prin `auto`, în trei brațe
                                                             (fara_memorie / biblioteca / cos), rânduri cu `brat`; memoria vine din
                                                             M (`M/rulari`, `M/biblioteca`), separată de evaluare; K = criticii
-                                                            nodului `plan` din `auto` (implicit 2; 1 când doar o familie are cotă)
+                                                            ceruți pentru nodul `plan` din `auto` (implicit 2, runner-ul cere minimum 2)
   graf.py bench compara --ablatie [--versiune V] [--istoric F]  raport pe componentă față de varianta completă (exit 0, 2 fără date)
 
 Pragul de zgomot (agenții nu sunt deterministi, deci o singură rulare nu dovedește o regresie):

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.60] - 2026-11-29
+
+### Fixed
+- Recognize the Claude five-hour quota banner and record quota exhaustion in both turn and handoff events.
+- Clarify the planner's two-reviewer minimum in the COS benchmark help.
+
 ## [0.2.59] - 2026-11-29
 
 ### Added

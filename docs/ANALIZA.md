@@ -836,3 +836,9 @@ Toate testele noi pică pe codul de dinainte (verificat punând înapoi `graf/sc
 
 **Experimentul: prima încercare a picat pe cotă.** Rularea de învățare din 15:52 a epuizat lanțurile: agenții Claude din taburi au fost marcați „tăcuți” de 14 ori, agy și qwen erau epuizați. La 20:21 o probă (`calc_py`) a trecut în 5 minute, cu fereastra de 5 ore a abonamentului nouă: cota fusese consumată, iar runner-ul o vede ca tăcere, nu ca lipsă de cotă (de reparat: detectarea limitei de 5 ore a Claude). Învățarea automată a scris totuși 2 lecții negative din rularea picată, prima dovadă pe viu a incrementului din PR #64; încercarea e păstrată în `experiment/incercarea_1_cota/`.
 
+**v0.2.60 (29.11.2026): detectarea limitei de cinci ore din Claude.** Runner-ul recunoaște mesajul cu limita de cinci ore,
+citește ora de reset și consemnează epuizarea atât la tură, cât și la predare. Testul cu Herdr simulat reproduce mesajul
+real și verifică predarea și ora salvată. În [evaluarea COS](EXPERIMENT_MVP.md), toate cele trei brațe s-au oprit la
+planificare, iar `accept.py` a confirmat lipsa livrabilului. Opțiunea `--critic-plan 1` a fost înregistrată ca
+valoare cerută. Revizia efectivă a planului cere minimum doi critici.
+
