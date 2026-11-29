@@ -12,6 +12,12 @@ All notable changes to this project are documented here. The format follows
   self-extending, evidence-driven, governed autonomy). The next research problems, named by the user: skill
   formalization, the learning mechanism, and the acceptance criteria for a new skill. A reference architecture,
   not a claim of scientific novelty; no code change.
+- Skill formalization (first COS research problem): a skill now declares a file `contract` (`intrari`/`iesiri`) in its
+  `SKILL.md` frontmatter, derived deterministically from its graph (`competente.contract_graf`: outputs are the union of
+  node `iesiri`, inputs are what no node produces internally). Validation rejects a missing or drifted contract (gate
+  A7) and promotion records it in the registry. Executable spec in `docs/SPEC_skill.md`: the skill tuple, model
+  independence, acceptance gates A1–A13 with their tests, an honest SRL mapping, composition, and the gap to the COS
+  skill-package. Five new tests fail without the gate; no Lean-model guard changed.
 
 ## [0.2.57] - 2026-11-29
 

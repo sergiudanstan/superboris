@@ -240,6 +240,9 @@ def test_compunerea_accepta_depinde_de_ca_sir_si_refuza_skillul_editat(m, bib):
                           "iesiri": ["b.txt"], "verificare": "test -f b.txt"})
     (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
     (cand / "exemplu" / "b.txt").write_text("b\n", encoding="utf-8")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)                     # contractul urmărește graful extins
+    _rescrie_frontmatter(cand, fm)
     competente.semneaza(cand)
     competente.promoveaza(cand, "Dan", graf)
     g = competente.compune(["scrie-a"], bib / "x")
@@ -512,3 +515,62 @@ def test_hashul_semnaturii_e_injectiv_si_vede_bitul_de_executie(m, bib):
     h2 = competente._hash_tot(d)
     os.chmod(d / "b", 0o755)
     assert competente._hash_tot(d) != h2
+
+
+# ---------- formalizarea skill-urilor: contractul de fișiere (direcția COS) ----------
+def test_contractul_e_derivat_determinist_din_graf():
+    gr = {"noduri": [
+        {"id": "a", "iesiri": ["a.txt"], "intrari": ["date.csv"]},
+        {"id": "b", "iesiri": ["b.txt", "a.txt"], "intrari": ["a.txt", "extern.json"], "depinde_de": ["a"]},
+    ]}
+    # a.txt e produs în interior: nu e intrare externă; date.csv și extern.json vin din afară
+    assert competente.contract_graf(gr) == {"intrari": ["date.csv", "extern.json"], "iesiri": ["a.txt", "b.txt"]}
+    assert competente.contract_graf({"noduri": [{"id": "x", "iesiri": "z.txt", "intrari": "y.txt"}]}) == \
+        {"intrari": ["y.txt"], "iesiri": ["z.txt"]}                      # șir = un singur fișier, ca `lista`
+    assert competente.contract_graf({"noduri": []}) == {"intrari": [], "iesiri": []}
+    assert competente.contract_graf(gr) == competente.contract_graf(gr)  # funcție pură: același graf, același contract
+
+
+def _rescrie_frontmatter(cand, fm):
+    sk = cand / "SKILL.md"
+    corp = sk.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    sk.write_text("---\n" + yaml.safe_dump(fm, allow_unicode=True, sort_keys=False) + "---\n" + corp, encoding="utf-8")
+
+
+def test_extragerea_declara_contractul_in_frontmatter(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    gr = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
+    assert fm["contract"] == competente.contract_graf(gr) == {"intrari": [], "iesiri": ["a.txt"]}
+
+
+def test_candidatul_fara_contract_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm.pop("contract")
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("contract" in p for p in competente.valideaza(cand, graf))
+    with pytest.raises(ValueError, match="nu e valid"):
+        competente.promoveaza(cand, "Dan", graf)
+
+
+def test_contractul_care_nu_mai_corespunde_grafului_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    sab = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
+    sab["noduri"].append({"id": "b", "tip": "mecanic", "brief": "scrie b.txt", "iesiri": ["b.txt"],
+                          "verificare": "test -f b.txt"})
+    (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
+    (cand / "exemplu" / "b.txt").write_text("b\n", encoding="utf-8")
+    competente.semneaza(cand)
+    assert any("contract" in p for p in competente.valideaza(cand, graf))   # declarția a rămas în urma grafului
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)                          # control: contractul regenerat trece
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert competente.valideaza(cand, graf) == []
+
+
+def test_promovarea_inregistreaza_contractul_in_registru(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    assert competente.registru()["scrie-a"]["contract"] == {"intrari": [], "iesiri": ["a.txt"]}

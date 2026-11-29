@@ -218,6 +218,25 @@ def frontmatter(text):
     return d if isinstance(d, dict) else None
 
 
+def _lista(x):
+    """Ca `lista` din graf.py: un câmp de nod ca listă de șiruri (listă, șir sau lipsă); tipurile ciudate nu aruncă."""
+    if x is None:
+        return []
+    x = list(x) if isinstance(x, (list, tuple, set, frozenset, dict)) else [x]
+    return [str(i).strip() for i in x if i is not None and str(i).strip()]
+
+
+def contract_graf(gr):
+    """Contractul de fișiere al unui skill, derivat determinist din șablonul lui (funcție pură, fără disc):
+    `iesiri` = uniunea `iesiri` ale nodurilor (ce scrie skill-ul); `intrari` = `intrari` ale nodurilor care nu sunt
+    produse de niciun nod al skillului (ce cere din afară: contextul rulării sau alt skill). Declarațiile se sortează
+    și se deduplică; globurile rămân ca în graf (potrivirea lor se face la compunere/rulare, nu aici)."""
+    noduri = [n for n in (gr.get("noduri") or []) if isinstance(n, dict)]
+    iesiri = sorted({f for n in noduri for f in _lista(n.get("iesiri"))})
+    intrari = sorted({f for n in noduri for f in _lista(n.get("intrari"))} - set(iesiri))
+    return {"intrari": intrari, "iesiri": iesiri}
+
+
 def potrivite(sarcina, k=3):
     """Skill-urile validate din bibliotecă cele mai potrivite pentru `sarcina` (după descriere)."""
     rez = []
@@ -312,6 +331,7 @@ def extrage(R, nume):
                        + (f"\n   - depinde de: {', '.join(n['depinde_de'])}" if n.get("depinde_de") else "")
                        for k, n in enumerate(g["noduri"], 1))
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
+          "contract": contract_graf(g),
           "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir), "final": R.stare.get("final"),
                           "jurnal": R.stare.get("jurnal", {}).get("h")}}
     corp = [f"# {nume}", "", "Skill construit de superboris dintr-o rulare reușită. Metoda e independentă de model: "
@@ -430,6 +450,12 @@ def valideaza(d, g, ruleaza_comenzi=False):
             P.append(f"`{n.get('id')}`: {', '.join(legate)} leagă skill-ul de un model; rutarea alege agenții la rulare")
         if not n.get("verificare") and not n.get("fara_verificare"):
             P.append(f"`{n.get('id')}`: fără `verificare` (sau `fara_verificare` cu motiv)")
+    contract = fm.get("contract")
+    if not isinstance(contract, dict) or set(contract) != {"intrari", "iesiri"}:
+        P.append("frontmatter fără `contract` valid ({intrari, iesiri}): skill-ul își declară interfața de fișiere")
+    elif contract != contract_graf(gr):
+        P.append(f"`contract` din frontmatter nu corespunde grafului (declarat {contract!r}, derivat "
+                 f"{contract_graf(gr)!r}); regenerează-l din `graf.yaml` (`competente.contract_graf`)")
     for f in sorted(x for x in d.rglob("*") if x.is_file()):
         try:
             text = f.read_text(encoding="utf-8")
@@ -526,6 +552,7 @@ def _promoveaza(cand, cine):
     cand_info = {"versiune": versiune, "sha256": sha_folder(dest), "promovat_de": str(cine).strip(),
                  "cand": dt.datetime.now().isoformat(timespec="seconds"), "provenienta": fm.get("provenienta")}
     reg[nume] = {"versiune": versiune, "descriere": fm.get("description", ""), "stare": "validat",
+                 "contract": fm.get("contract"),
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
     scrie_registru(reg)
