@@ -31,3 +31,6 @@ graf/bench/istoric.jsonl
 
 # Lean: artefactele lui lake
 lean/.lake/
+
+# zăvorul registrului bibliotecii (competente._zavor)
+biblioteca/.biblioteca.lock

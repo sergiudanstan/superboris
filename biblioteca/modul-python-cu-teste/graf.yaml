@@ -1,0 +1,95 @@
+rulare:
+  nume: modul-python-cu-teste
+  dir: .
+  sarcina: Un modul Python plan.py care planifică sarcini cu dependențe pe resurse
+    care lucrează pe rând.
+noduri:
+- id: teste_plan
+  tip: cod
+  brief: "Scrie test_plan.py cu unittest din biblioteca standard: teste de acceptare\
+    \ pentru plan.py (încă inexistent),\nscrise din specificația de mai jos. Acoperă\
+    \ fiecare regulă: ordinea validărilor și mesajele exacte, rangul, ordinea la egalitate,\
+    \ resursa eliberată, linia de comandă.\nNu scrie plan.py.\n\nSpecificația:\n\n\
+    Modulul `plan.py` (doar biblioteca standard) planifică sarcini cu dependențe pe\
+    \ resurse care lucrează pe rând.\n\nAPI:\n- `planifica(sarcini) -> list[dict]`;\n\
+    - linie de comandă: `python3 plan.py <intrare.json>` citește lista de sarcini\
+    \ și scrie pe stdout JSON-ul\n  `{\"plan\": <lista din planifica>, \"durata_totala\"\
+    : <cel mai mare sfârșit, 0 la lista goală>}` și iese cu 0.\n\nIntrarea e o listă\
+    \ de dicționare `{\"id\": str, \"durata\": int, \"depinde\": [id, ...], \"resursa\"\
+    : str}`.\n\nValidarea, în ordinea asta, fiecare la primul caz întâlnit în ordinea\
+    \ listei; ridică `ValueError` cu mesajul exact:\n1. `id duplicat: X`;\n2. `durata\
+    \ invalida: X` dacă `durata` nu e int strict pozitiv (`True`, `2.0` și `\"3\"\
+    ` sunt invalide);\n3. `dependenta necunoscuta: X -> Y` (Y e prima dependență necunoscută\
+    \ a lui X, în ordinea din `depinde`);\n4. `ciclu: A, B, C`: id-urile tuturor sarcinilor\
+    \ care nu pot porni niciodată (cele rămase după eliminarea topologică\n   repetată\
+    \ a sarcinilor fără dependențe rămase), sortate crescător, despărțite de `, `.\n\
+    În linia de comandă, la `ValueError`: mesajul pe stderr, nimic pe stdout, cod\
+    \ de ieșire 2.\n\nPlanificarea, în timp întreg, de la 0:\n- prioritatea unei sarcini\
+    \ e `rang = durata + max(rang al sarcinilor care depind direct de ea)`, sau `durata`\
+    \ dacă nu\n  depinde nimic de ea;\n- o sarcină e gata la momentul t dacă toate\
+    \ dependențele ei s-au terminat la cel mult t și nu a pornit încă;\n- o resursă\
+    \ rulează o singură sarcină odată; o resursă eliberată la t e liberă la t;\n-\
+    \ la fiecare moment t, sarcinile gata se iau în ordinea: rang descrescător, apoi\
+    \ durata descrescătoare, apoi id crescător;\n  fiecare pornește la t dacă resursa\
+    \ ei e liberă la t (o sarcină a cărei resursă e ocupată așteaptă, iar următoarele\n\
+    \  din ordine își încearcă resursa lor);\n- următorul moment considerat e cel\
+    \ mai mic sfârșit de sarcină mai mare decât t.\n\nIeșirea: câte un `{\"id\", \"\
+    start\", \"sfarsit\", \"resursa\"}` pe sarcină (`sfarsit = start + durata`), sortate\
+    \ după start,\napoi după id.\n"
+  iesiri:
+  - test_plan.py
+  verificare: python3 -m unittest -q test_plan 2>&1 | grep -q "No module named 'plan'"
+  critic: 1
+- id: plan
+  tip: cod
+  brief: "Scrie plan.py după specificația de mai jos, astfel încât test_plan.py să\
+    \ treacă. Nu modifica testele.\n\nSpecificația:\n\nModulul `plan.py` (doar biblioteca\
+    \ standard) planifică sarcini cu dependențe pe resurse care lucrează pe rând.\n\
+    \nAPI:\n- `planifica(sarcini) -> list[dict]`;\n- linie de comandă: `python3 plan.py\
+    \ <intrare.json>` citește lista de sarcini și scrie pe stdout JSON-ul\n  `{\"\
+    plan\": <lista din planifica>, \"durata_totala\": <cel mai mare sfârșit, 0 la\
+    \ lista goală>}` și iese cu 0.\n\nIntrarea e o listă de dicționare `{\"id\": str,\
+    \ \"durata\": int, \"depinde\": [id, ...], \"resursa\": str}`.\n\nValidarea, în\
+    \ ordinea asta, fiecare la primul caz întâlnit în ordinea listei; ridică `ValueError`\
+    \ cu mesajul exact:\n1. `id duplicat: X`;\n2. `durata invalida: X` dacă `durata`\
+    \ nu e int strict pozitiv (`True`, `2.0` și `\"3\"` sunt invalide);\n3. `dependenta\
+    \ necunoscuta: X -> Y` (Y e prima dependență necunoscută a lui X, în ordinea din\
+    \ `depinde`);\n4. `ciclu: A, B, C`: id-urile tuturor sarcinilor care nu pot porni\
+    \ niciodată (cele rămase după eliminarea topologică\n   repetată a sarcinilor\
+    \ fără dependențe rămase), sortate crescător, despărțite de `, `.\nÎn linia de\
+    \ comandă, la `ValueError`: mesajul pe stderr, nimic pe stdout, cod de ieșire\
+    \ 2.\n\nPlanificarea, în timp întreg, de la 0:\n- prioritatea unei sarcini e `rang\
+    \ = durata + max(rang al sarcinilor care depind direct de ea)`, sau `durata` dacă\
+    \ nu\n  depinde nimic de ea;\n- o sarcină e gata la momentul t dacă toate dependențele\
+    \ ei s-au terminat la cel mult t și nu a pornit încă;\n- o resursă rulează o singură\
+    \ sarcină odată; o resursă eliberată la t e liberă la t;\n- la fiecare moment\
+    \ t, sarcinile gata se iau în ordinea: rang descrescător, apoi durata descrescătoare,\
+    \ apoi id crescător;\n  fiecare pornește la t dacă resursa ei e liberă la t (o\
+    \ sarcină a cărei resursă e ocupată așteaptă, iar următoarele\n  din ordine își\
+    \ încearcă resursa lor);\n- următorul moment considerat e cel mai mic sfârșit\
+    \ de sarcină mai mare decât t.\n\nIeșirea: câte un `{\"id\", \"start\", \"sfarsit\"\
+    , \"resursa\"}` pe sarcină (`sfarsit = start + durata`), sortate după start,\n\
+    apoi după id.\n\nNotă pentru verificarea formală a acestui nod (convenția runner-ului,\
+    \ nu o cerință nouă pentru plan.py): în\n`test_prop_*.py`, runner-ul rulează blocul\
+    \ `__main__` și apoi apelează el însuși, fără argumente, fiecare funcție\n`test_*`\
+    \ de la nivelul modulului. O funcție `test_*` cu parametri fără valoare implicită\
+    \ (de exemplu `def test_x(rnd):`)\ne respinsă ca „proprietate nesuportată” înainte\
+    \ să ruleze ceva. Scrie funcțiile `test_*` fără parametri obligatorii:\ngeneratorul\
+    \ `random.Random(0)` se creează în funcție (sau ca valoare implicită), iar ajutătoarele\
+    \ care primesc argumente\nnu poartă prefixul `test_`. Înainte de GATA, rulează\
+    \ proprietățile cu comanda runner-ului din brieful formal (nu direct\ncu `python\
+    \ test_prop_*.py`) și confirmă exit 0 pe codul curent.\n\nPentru builder: `plan.py`\
+    \ existent trece `test_plan.py`; eșecul anterior a venit din forma fișierului\
+    \ de proprietăți,\nnu din cod. Schimbă `plan.py` doar dacă poarta sau proprietățile\
+    \ noi arată o abatere de la specificație.\n"
+  depinde_de:
+  - teste_plan
+  iesiri:
+  - plan.py
+  verificare: python3 -m unittest -q test_plan
+  critic: 1
+  protejat:
+  - test_plan.py
+  max_iter: 3
+  intrari:
+  - test_plan.py

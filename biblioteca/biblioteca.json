@@ -1,0 +1,46 @@
+{
+ "modul-python-cu-teste": {
+  "contract": {
+   "iesiri": [
+    "plan.py",
+    "test_plan.py"
+   ],
+   "intrari": []
+  },
+  "descriere": "Un modul Python plan.py care planifică sarcini cu dependențe pe resurse care lucrează pe rând.",
+  "istoric": [
+   {
+    "cand": "2026-11-29T20:48:52",
+    "promovat_de": "Dan Stan",
+    "provenienta": {
+     "dir": "~/Downloads/superboris_pasi_urmatori_2026-11-29/experiment/mem/rulari/plan_py-20261129-202852",
+     "final": "2026-11-29T20:43:45",
+     "jurnal": "8fd4a2c266d231cbec02dd56b616223eb8b4fb68ec674b1d7691d57951a6ef6d",
+     "rulare": "bench_plan_py"
+    },
+    "sha256": "315174009429d8a0f172d1ff03b6b69c82c0c22da69ff0f9d78f2e574394d101",
+    "versiune": 1
+   }
+  ],
+  "politica": {
+   "buget_minute": 30,
+   "risc": "mediu"
+  },
+  "scheme": {
+   "plan.py": {
+    "tip": "text"
+   },
+   "test_plan.py": {
+    "tip": "text"
+   }
+  },
+  "stare": "validat",
+  "statistici": {
+   "esuate": 0,
+   "folosiri": 0,
+   "minute": 0.0,
+   "reusite": 0
+  },
+  "versiune": 1
+ }
+}
