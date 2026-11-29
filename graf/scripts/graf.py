@@ -1481,7 +1481,8 @@ class Rulare:
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
         # analiza (`<_graf>/analiza/graf.yaml`, și reluată) nu sună: după ea, Claude continuă singur cu planul
-        self.notificari = not (self.gd.name == "analiza" and self.gd.parent.name == "_graf")
+        self.analiza = self.gd.name == "analiza" and self.gd.parent.name == "_graf"
+        self.notificari = not self.analiza
         g = yaml.safe_load(citeste_text(self.gfile))
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
@@ -4668,9 +4669,9 @@ class Rulare:
             competente.noteaza_rulare(self, toate)
         except Exception as e:
             self.log("_graf", "competente_nenotate", err=repr(e)[:300])
-        if self.memorie and self.notificari:  # analiza (`_graf/analiza/`) e consultativă: nu învață din ea
+        if self.memorie and not self.analiza:  # analiza (`_graf/analiza/`) e consultativă: nu învață din ea
             try:  # învățarea e un ajutor: o eroare în ea nu schimbă rezultatul rulării
-                rez = competente.invata(self, sys.modules[__name__], automat=True)
+                rez = competente.invata(self, sys.modules[__name__], automat=True, aprobata=toate)
                 self.log("_graf", "invatare", tip=rez["tip"],
                          **{k: rez[k] for k in ("skill", "nume", "inregistrari", "motive") if k in rez})
             except Exception as e:

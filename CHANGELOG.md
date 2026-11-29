@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.58] - 2026-11-29
+
 ### Added
 - `docs/Cognitive_Operating_System.md`: the vision the repo will develop towards — a self-extending, skill-centric
   cognitive infrastructure that keeps evolving even with an unchanged model (model-agnostic, skill-centric,
@@ -41,6 +43,16 @@ All notable changes to this project are documented here. The format follows
   tasks (lexical novelty against the skills' origin tasks) and SRL is computed (5 after ≥ 2 successes on new tasks at
   ≥ 80 %, back to 4 on regression); `graf.py biblioteca` shows it. `negative.jsonl` is git-ignored. Eleven new tests fail
   without it; the similarity measures are lexical proxies, not semantic.
+
+### Fixed (review of PR #64)
+- Learning uses the run's real outcome: a run with every node approved but rejected by the system critic or the audit
+  is recorded as a failure (`_rulare`), not proposed as a skill.
+- Content typing: YAML only for `.yaml`/`.yml`, JSON/YAML only with an object or list root (a markdown file starting
+  with `Titlu: x` stays text), keys sorted as text (mixed int/str keys no longer crash extraction or validation).
+- Composition: no cross-skill edge to a file the consumer's own skill produces; a dependency cycle is refused in
+  `compune` with the cycle named.
+- Negative memory: the secret/personal-data guard runs before writing; rows with a malformed `negative` field are skipped.
+- `srl` guards a missing `noi_folosiri`; the analysis-run flag has its own name (`Rulare.analiza`).
 
 ## [0.2.57] - 2026-11-29
 
