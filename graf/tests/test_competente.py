@@ -486,3 +486,29 @@ def test_semnatura_nu_intra_in_biblioteca(m, bib):
     competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
     assert not (bib / "biblioteca" / "scrie-a" / ".semnatura").exists()
     assert competente.compune(["scrie-a"], bib / "x")["noduri"]         # hash-ul bibliotecii rămâne valid fără ea
+
+
+# ---------- revizia commit-ului 204bae8 ----------
+def test_cheia_care_nu_se_poate_crea_nu_da_traceback(m, bib, monkeypatch, capsys):
+    blocat = bib / "fisier"
+    blocat.write_text("nu e folder", encoding="utf-8")
+    monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(blocat / "semnatura.key"))   # părintele e un fișier
+    rulare_reusita(m)
+    assert m.cli("competenta", m.gfile, "scrie-a") in (0, 1)              # nu un traceback
+    out = capsys.readouterr()
+    assert "cheia semnăturii" in out.out + out.err
+    assert competente.semnat(m.gd / "competente" / "scrie-a") is False
+
+
+def test_hashul_semnaturii_e_injectiv_si_vede_bitul_de_executie(m, bib):
+    import os
+    d = bib / "h"
+    d.mkdir()
+    (d / "a").write_bytes(b"X\0b\0Y")
+    h1 = competente._hash_tot(d)
+    (d / "a").write_bytes(b"X")
+    (d / "b").write_bytes(b"Y")
+    assert competente._hash_tot(d) != h1                                 # înainte: aceeași concatenare, același hash
+    h2 = competente._hash_tot(d)
+    os.chmod(d / "b", 0o755)
+    assert competente._hash_tot(d) != h2

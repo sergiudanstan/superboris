@@ -343,14 +343,20 @@ def _hash_tot(d):
     în afară de semnătura de la rădăcină."""
     h = hashlib.sha256()
     for f in sorted(x for x in Path(d).rglob("*") if x.is_file() and x.relative_to(d).parts != (".semnatura",)):
-        h.update(str(f.relative_to(d)).encode() + b"\0" + f.read_bytes() + b"\0")
+        nume, corp = str(f.relative_to(d)).encode(), f.read_bytes()  # lungimile în față: fără coliziuni la concatenare
+        exe = b"x" if f.stat().st_mode & 0o111 else b"-"            # un `chmod +x` după semnare o schimbă
+        h.update(b"%d:%s%d:%s%s" % (len(nume), nume, len(corp), corp, exe))
     return h.hexdigest()
 
 
-def _semnatura(d):
-    """HMAC-ul conținutului candidatului cu cheia semnăturii (`audit._cheie`, în afara rulării, 0600). Fără cheie, None."""
+def _semnatura(d, creeaza=False):
+    """HMAC-ul conținutului candidatului cu cheia semnăturii (`audit._cheie`, în afara rulării, 0600). Fără cheie (lipsă,
+    goală sau imposibil de creat), None: candidatul rămâne nesemnat, iar `competenta` o spune."""
     import audit  # modulul soră din graf/scripts (importat deja de graf.py)
-    k = audit._cheie(creeaza=True)
+    try:
+        k = audit._cheie(creeaza=creeaza)
+    except OSError:
+        return None
     return hmac.new(k, _hash_tot(d).encode(), hashlib.sha256).hexdigest() if k else None
 
 
@@ -362,7 +368,7 @@ def cale_cheie():
 def semneaza(d):
     """Semnătura pe care o pune `extrage`: arată că acest candidat a fost scris de sistem, pe această mașină, și n-a
     fost schimbat de atunci. Doar un candidat semnat își rulează comenzile la validare fără acordul explicit al omului."""
-    s = _semnatura(d)
+    s = _semnatura(d, creeaza=True)
     if s:
         (Path(d) / ".semnatura").write_text(s + "\n", encoding="utf-8")
     return bool(s)
@@ -449,9 +455,10 @@ def valideaza(d, g, ruleaza_comenzi=False):
         if v and os.environ.get("INVATARE_OPRIT") == "1":
             return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
         if v and not semnat(d) and not ruleaza_comenzi:  # încrederea vine din semnătură, nu din cale (se poate imita)
-            return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, sau a fost "
-                        "schimbat după): comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, "
-                        "apoi `graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
+            return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, a fost schimbat "
+                        "după, a apărut un fișier nou, de exemplu un `.DS_Store` de la Finder, sau cheia semnăturii lipsește): "
+                        "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
+                        "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
         if v and (d / "exemplu").is_dir():
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
                 shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
