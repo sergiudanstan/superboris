@@ -81,7 +81,7 @@ flowchart TB
 
 ## Competențe: memorie și bibliotecă de skill-uri
 
-Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md).
+Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md); limbajele, formatele și încărcarea progresivă (L0–L4), cu harta conceptelor pe cod, în [docs/COS_Limbaje_si_Reprezentare_Cognitiva.md](docs/COS_Limbaje_si_Reprezentare_Cognitiva.md).
 
 | Pas | Comandă | Ce garantează |
 |---|---|---|
@@ -92,6 +92,7 @@ Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura 
 | Compunerea | `graf.py din_competente <dir> <nume>...` | o rulare nouă din skill-uri validate, cu id-uri `<skill>__<nod>`; un skill modificat după promovare (hash diferit) sau fără hash în registru e refuzat (apără de editări accidentale: hash-ul stă în același repo); un `biblioteca.json` stricat oprește promovarea și compunerea în loc să fie suprascris; `valideaza` prinde două skill-uri care scriu același fișier; dependențele între skill-uri se derivă din contracte, iar interfețele incompatibile (`scheme`) sunt refuzate |
 | Măsurarea | automat la finalul rulării compuse; `graf.py biblioteca` | fiecare skill folosit primește folosirea, reușita sau eșecul și minutele, o singură dată pe rulare și sub zăvor între procese: unitatea de evaluare e skill-ul; folosirile pe sarcini noi dau SRL 5, calculat, nu declarat |
 | Învățare | automat la finalul rulării; `graf.py invata <graf.yaml>` | dintr-o rulare încheiată: memorie negativă structurată la eșec (ajunge la analiști, o dată pe rulare), propunere de skill la reușită nouă (automat doar propusă, candidatul îl scrie `invata` cerut de om), reutilizare când un skill acoperă deja sarcina; `memorie: false` oprește și scrierea; promovarea rămâne a omului |
+| Indexul L1 și lizibilitatea | automat la fiecare scriere a registrului; `graf.py capabilitati` | `biblioteca/capabilitati.json`: numele, descrierea, contractul de fișiere și SRL-ul fiecărui skill, generat din `biblioteca.json` (nu se editează de mână; un test prinde desincronizarea); comanda îl regenerează și estimează tokenii (caractere/4) pentru index, manifest și tot folderul skill-ului, plus reducerea față de citirea tuturor skill-urilor |
 | Metamemorie și lacune | automat în brief; `graf.py lacune ["<sarcina>"]` | ce știe sistemul despre sarcină (acoperit / fragil / neconsolidat / lacună, cu încredere) și nevoile recurente pe care nu le acoperă niciun skill; proxy lexical |
 
 Biblioteca stă în repo, versionată în git (`biblioteca.json` apare la prima promovare; căile din casa ta se scriu cu `~`, legăturile simbolice nu intră în exemplu): e patrimoniul sistemului. Memoria episodică citește rulările din toate proiectele de sub `~/Downloads`: garda oprește secretele și datele personale, nu și numele de clienți sau detaliile comerciale, care pot ajunge în briefurile altui proiect. Pentru proiecte care nu trebuie să se vadă între ele, `memorie: false` sau o rădăcină proprie (`SUPERBORIS_RULARI`). Nu se editează de mână; un skill nou intră doar prin `promoveaza`, după validare. Extragerea scrie metoda determinist, din plan, analiză și retro.
@@ -326,7 +327,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 | `nota <graf.yaml> <1-5> ["<fraza>"]` | nota ta pentru rulare |
 | `memorie "<sarcina>"` | rulările anterioare asemănătoare și skill-urile potrivite |
 | `competenta <graf.yaml> <nume>` / `valideaza_competenta <candidat> [--ruleaza-comenzi]` | extrage un skill candidat / îl validează |
-| `promoveaza <candidat> "<cine>"` / `din_competente <dir> <nume>...` / `biblioteca` | promovează în bibliotecă / compune o rulare nouă / skill-urile și statisticile lor |
+| `promoveaza <candidat> "<cine>"` / `din_competente <dir> <nume>...` / `biblioteca` / `capabilitati` | promovează în bibliotecă / compune o rulare nouă / skill-urile și statisticile lor / indexul L1 regenerat și tokenii pe niveluri |
 | `reguli_propuse <graf.yaml> [--accepta N] [--respinge M]` / `reguli` | regulile propuse de Meta / starea regulilor |
 | `modele` | modelele descoperite și locul lor în lanțuri |
 | `bench run` / `bench ablatie` / `bench compara` | banca de evaluare (`run` și `ablatie` consumă cotă) |
@@ -378,7 +379,7 @@ graf/templates/             briefurile, șabloanele analiștilor, regulile înv�
 graf/bench/                 sarcinile de referință și porțile lor
 graf/lean/                  modelele Lean ale gărzilor și vectorii testelor diferențiale
 graf/tests/                 rulări întregi pe herdr fals
-biblioteca/                 skill-urile validate și biblioteca.json
+biblioteca/                 skill-urile validate, biblioteca.json și indexul generat capabilitati.json
 superboris/                 SKILL.md, hook-ul, modul de culori
 invatare/                   invatare.py (registru, potrivire, CLI), SKILL.md, hook-urile
 tests/                      hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea, Lean

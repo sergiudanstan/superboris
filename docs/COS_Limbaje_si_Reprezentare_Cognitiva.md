@@ -251,7 +251,7 @@ Nu îl rescriem imediat. Adoptăm o strategie incrementală:
 | 8 | Migrăm în Rust doar componentele care justifică acest lucru |
 | 9 | Compilăm skill-urile repetitive unde este posibil |
 
-Codul sursă al orchestratorului existent nu a fost analizat, deci aceasta este o recomandare arhitecturală, nu o concluzie bazată pe profilarea implementării existente.
+Etapele 1–4 și 6 există deja în superboris, iar etapa 5 e acoperită de `graf.yaml` (vezi „Ce există deja în superboris”). Etapele 7–9 rămân recomandări: nicio profilare nu arată încă un blocaj care să ceară Rust sau compilare.
 
 ## 10. Ce optimizăm efectiv?
 
@@ -268,6 +268,29 @@ Propunem o metrică conceptuală: **Cognitive Readability** — lizibilitatea co
 | Model Portability | Capacitatea mai multor LLM-uri de a lucra cu sistemul |
 
 Aceste metrici ar putea fi evaluate experimental, folosind același model pe reprezentări diferite ale aceleiași arhitecturi.
+
+## Ce există deja în superboris
+
+Documentul a fost scris fără codul orchestratorului. Harta de mai jos pune fiecare concept lângă implementarea lui din repo; fiecare referință între backtick-uri e verificată de `tests/test_doc_cos.py`, deci harta pică odată cu codul pe care îl descrie.
+
+| Concept din document | În superboris | Stare |
+|---|---|---|
+| L0 System Manifest | `CLAUDE.md`, `README.md`, `graf/SKILL.md` | există, ca text, nu ca SYSTEM.yaml |
+| L1 Capability Index | `capabilitati()` generează indexul din registru la fiecare `scrie_registru()`; `graf.py capabilitati` îl regenerează | există de la această versiune |
+| L2 Skill Manifest (ACR) | frontmatter-ul `SKILL.md` din `biblioteca/`: `contract`, `scheme`, `provenienta`; specificația `docs/SPEC_skill.md` | există; manifestul e frontmatter, nu un manifest.yaml separat |
+| L3 Implementation | `graf.yaml` și exemplul skill-ului, rulate din nou de `valideaza()` | există |
+| L4 Evidence & Memory | `episoade()` (memoria episodică), `negative_fisier()` (memoria negativă), `invata()`, auditul `construieste()` | există |
+| CSL (workflow declarativ) | `graf.yaml`: noduri cu `intrari`, `iesiri`, `verificare`, `depinde_de`, verificat de `graf.py valideaza` | există; **decizie: `graf.yaml` este CSL-ul**, nu se inventează alt limbaj |
+| *verify* | `verificare` pe fiecare nod, criticii încrucișați, criticul de sistem | există |
+| *on_failure* | escaladarea la un model mai puternic și Meta-Agentul (`aplica_meta`) | există |
+| *on_success: consolidate* | `graf.py competenta`, `graf.py promoveaza`, `invata()` | există; promovarea o aprobă un om |
+| Cognitive IR (graf tipizat) | `compune()`: muchii derivate din contracte, interfețe verificate de `_compatibile()` | există |
+| Guvernanță, kernel | `TRANZITII` (stările nodurilor), modelele Lean din `graf/lean/`, `verificare_obligatorie` | există, în Python + Lean |
+| *permissions* | `protejat`, `sandbox`, `iesiri_stricte` | parțial: pe nod și pe rulare, nu în manifestul skill-ului |
+| Cognitive Readability | `lizibilitate()`: Tokens to Understand pe L1–L3, în `graf.py capabilitati` | primul indicator; ceilalți șase nu sunt măsurați |
+| Rust, WebAssembly, formate binare | — | nu: fără profilare care să le ceară |
+
+Ce rămâne deschis, în ordinea în care ar conta: permisiunile în manifestul skill-ului, restul indicatorilor de lizibilitate (măsurați pe bancă, cu același model pe reprezentări diferite) și un SYSTEM.yaml generat, doar dacă L0 în text se dovedește prea scump de citit.
 
 ## Recomandare pentru COS
 
