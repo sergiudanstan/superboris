@@ -449,6 +449,9 @@ def _biblioteca_temporara(tmp_path, monkeypatch):
     """Rulările întregi învață la final (`competente.invata`): memoria negativă se scrie lângă bibliotecă, deci
     biblioteca stă într-un folder temporar, nu în repo."""
     monkeypatch.setenv("SUPERBORIS_BIBLIOTECA", str(tmp_path / "biblioteca"))
+    monkeypatch.setenv("SUPERBORIS_DEPOZIT", str(tmp_path / "depozit"))  # binarele exemplelor, nu în ~/.superboris
+    import competente  # asemănarea pe sens se oprește în teste: deterministe, oricare ar fi pachetele instalate
+    monkeypatch.setattr(competente, "_model", lambda: None, raising=False)
 
 
 @pytest.fixture

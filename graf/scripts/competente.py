@@ -30,12 +30,61 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 CAMPURI_AGENT = ("agenti", "doar")   # un skill e independent de model
-LIMITA_EXEMPLU = 2_000_000          # octeți: livrabilele mari nu intră în bibliotecă
+LIMITA_EXEMPLU = 2_000_000          # octeți de text în exemplu: textul intră în git, deci rămâne mic
+LIMITA_BINARE = 100_000_000         # octeți binari în exemplu: stau în depozit, în afara git (`depozit()`)
+MANIFEST_BINARE = "exemplu.binare.json"
 PRAG_ASEMANARE = 0.15
 
 
 def biblioteca():
     return Path(os.environ.get("SUPERBORIS_BIBLIOTECA") or REPO / "biblioteca").expanduser()
+
+
+def depozit():
+    """Depozitul local al fișierelor binare din exemplele skill-urilor, adresate după sha256: biblioteca din git ține
+    doar manifestul (`exemplu.binare.json`), nu PDF-uri și imagini."""
+    return Path(os.environ.get("SUPERBORIS_DEPOZIT") or Path.home() / ".superboris" / "exemple").expanduser()
+
+
+def _binar(f):
+    try:
+        Path(f).read_bytes().decode("utf-8")
+        return False
+    except UnicodeDecodeError:
+        return True
+
+
+def _scoate_binare(d):
+    """Mută binarele din `d/exemplu` în depozit și scrie manifestul {cale: sha256}. Întoarce manifestul."""
+    man = {}
+    for f in sorted(x for x in (d / "exemplu").rglob("*") if x.is_file()) if (d / "exemplu").is_dir() else []:
+        if _binar(f):
+            b = f.read_bytes()
+            h = hashlib.sha256(b).hexdigest()
+            dst = depozit() / h
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dst.with_suffix(".tmp")
+                tmp.write_bytes(b)
+                os.replace(tmp, dst)
+            man[str(f.relative_to(d / "exemplu"))] = h
+            f.unlink()
+    if man:
+        (d / MANIFEST_BINARE).write_text(json.dumps(man, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return man
+
+
+def _pune_binare(d, dest):
+    """Pune înapoi în `dest` binarele din manifestul skill-ului `d`. Întoarce problemele (binar lipsă sau schimbat)."""
+    P = []
+    for rel, h in sorted(_json(Path(d) / MANIFEST_BINARE, {}).items()):
+        src = depozit() / str(h)
+        if not src.is_file() or hashlib.sha256(src.read_bytes()).hexdigest() != h:
+            P.append(f"binarul `{rel}` lipsește din depozit sau e schimbat ({depozit()})")
+            continue
+        (Path(dest) / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, Path(dest) / rel)
+    return P
 
 
 def radacini_rulari():
@@ -49,9 +98,55 @@ def cuvinte(t):
     return set(re.findall(r"[a-z0-9]{4,}", t))
 
 
-def asemanare(a, b):
+def asemanare_lexicala(a, b):
     a, b = cuvinte(a), cuvinte(b)
     return len(a & b) / len(a | b) if a and b else 0.0
+
+
+# Asemănarea pe sens: embeddings locale (fastembed, model multilingv, rulează pe mașină; nimic nu pleacă în afară).
+# Cosinusul se aduce pe scara lexicală: COS_0 → 0, COS_1 → 1. Calibrat pe cele 25 de sarcini reale din 29.11.2026:
+# rulările five-bar între ele au 0,66–0,82 (lexical 0,04–0,21), perechile fără legătură în jur de 0,26.
+MODEL_SENS = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+COS_0, COS_1 = 0.5, 0.95
+_MODEL, _VECTORI = [], {}
+
+
+def _model():
+    """Modelul de sens sau None (fastembed lipsă, modelul nu se poate descărca, offline): atunci rămâne lexicala."""
+    if not _MODEL:
+        try:
+            from fastembed import TextEmbedding
+            _MODEL.append(TextEmbedding(MODEL_SENS))
+        except Exception:
+            _MODEL.append(None)
+    return _MODEL[0]
+
+
+def _vector(text):
+    m, text = _model(), str(text)[:2000]
+    if m is None or not text.strip():
+        return None
+    if text not in _VECTORI:
+        try:
+            v = [float(x) for x in next(iter(m.embed([text])))]
+        except Exception:
+            return None
+        n = sum(x * x for x in v) ** 0.5
+        _VECTORI[text] = [x / n for x in v] if n else None
+    return _VECTORI[text]
+
+
+def asemanare_sens(a, b):
+    va, vb = _vector(a), _vector(b)
+    if va is None or vb is None:
+        return 0.0
+    return max(0.0, min(1.0, (sum(x * y for x, y in zip(va, vb)) - COS_0) / (COS_1 - COS_0)))
+
+
+def asemanare(a, b):
+    """Asemănarea a două texte, 0–1: maximul dintre cea lexicală (Jaccard pe cuvinte) și cea pe sens (dacă modelul
+    e disponibil). Pragurile (`PRAG_ASEMANARE`, `PRAG_GRUP`, `PRAG_NOUTATE`) sunt pe această scară."""
+    return max(asemanare_lexicala(a, b), asemanare_sens(a, b))
 
 
 def sectiune(text, titlu):
@@ -381,13 +476,17 @@ def extrage(R, nume):
     (d / "exemplu").mkdir(parents=True)
     g = sablon_graf(R, nume)
     (d / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    fisiere = sorted({rel for n in g["noduri"] for rel in R.fisiere_iesiri(R.dir, R_lista(R, n.get("iesiri")))
+    fisiere = sorted({rel for n in g["noduri"]  # ieșirile + contextul pe care îl citesc sau îl protejează nodurile
+                      for camp in ("iesiri", "intrari", "protejat")       # (porți, configurări): fără el, verificările
+                      for rel in R.fisiere_iesiri(R.dir, R_lista(R, n.get(camp)))  # nu pot rula pe exemplu
                       if not (R.dir / rel).is_symlink()})  # o legătură poate duce la un fișier privat din afara rulării
-    marime = sum((R.dir / rel).stat().st_size for rel in fisiere)
-    if marime > LIMITA_EXEMPLU:  # un exemplu trunchiat ar pica validarea fără să spună de ce
+    binare = {rel for rel in fisiere if _binar(R.dir / rel)}  # la promovare ies în depozit, în git rămâne manifestul
+    marime = sum((R.dir / rel).stat().st_size for rel in fisiere if rel not in binare)
+    marime_b = sum((R.dir / rel).stat().st_size for rel in binare)
+    if marime > LIMITA_EXEMPLU or marime_b > LIMITA_BINARE:  # un exemplu trunchiat ar pica validarea fără să spună de ce
         shutil.rmtree(d, ignore_errors=True)
-        raise ValueError(f"livrabilele rulării au {marime} octeți, peste limita exemplului ({LIMITA_EXEMPLU}); "
-                         "un skill cu exemplu incomplet nu s-ar putea valida")
+        raise ValueError(f"livrabilele rulării au {marime} octeți de text și {marime_b} binari, peste limitele exemplului "
+                         f"({LIMITA_EXEMPLU} text, {LIMITA_BINARE} binari); un skill cu exemplu incomplet nu s-ar putea valida")
     for rel in fisiere:
         (d / "exemplu" / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(R.dir / rel, d / "exemplu" / rel)
@@ -408,8 +507,13 @@ def extrage(R, nume):
         if p.is_file():
             tip, chei = _tip_continut(p.read_bytes(), p)
             scheme[f] = {"tip": tip, **({"chei": chei} if chei else {})}
+    try:
+        minute = (dt.datetime.fromisoformat(R.stare["final"]) - dt.datetime.fromisoformat(R.stare["start"])).total_seconds() / 60
+    except (KeyError, TypeError, ValueError):
+        minute = 0.0
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
           "contract": contract_graf(g), "scheme": scheme,
+          "politica": {"buget_minute": max(10, int(-(-2 * minute // 1))), "risc": "mediu"},
           "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir), "final": R.stare.get("final"),
                           "jurnal": R.stare.get("jurnal", {}).get("h")}}
     corp = [f"# {nume}", "", "Skill construit de superboris dintr-o rulare reușită. Metoda e independentă de model: "
@@ -550,6 +654,8 @@ def valideaza(d, g, ruleaza_comenzi=False):
                 if isinstance(desc, dict) and (d / "exemplu" / f).is_file():
                     if msg := _schema_pe_exemplu(desc, d / "exemplu" / f):
                         P.append(f"`scheme`: `{f}` — {msg}")
+    if "politica" in fm and (msg := _politica_gresita(fm["politica"])):
+        P.append(f"`politica`: {msg}")
     for f in sorted(x for x in d.rglob("*") if x.is_file()):
         try:
             text = f.read_text(encoding="utf-8")
@@ -579,9 +685,12 @@ def valideaza(d, g, ruleaza_comenzi=False):
                         "după, a apărut un fișier nou, de exemplu un `.DS_Store` de la Finder, sau cheia semnăturii lipsește): "
                         "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
                         "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
-        if v and (d / "exemplu").is_dir():
+        if v and ((d / "exemplu").is_dir() or (d / MANIFEST_BINARE).is_file()):
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
-                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
+                if (d / "exemplu").is_dir():
+                    shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
+                if lipsa := _pune_binare(d, tmp):  # binarele din depozit, după manifest
+                    return P + lipsa
                 for nid, cmd in v:
                     if _ruleaza(cmd, tmp) != 0:
                         P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
@@ -625,6 +734,7 @@ def _promoveaza(cand, cine):
     tmp = biblioteca() / f".{nume}.nou"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(cand, tmp, ignore=lambda folder, nume: [".semnatura"] if Path(folder) == cand else [])
+    _scoate_binare(tmp)  # binarele exemplului în depozit, în git doar manifestul
     sk = tmp / "SKILL.md"
     text = sk.read_text(encoding="utf-8")
     fm = frontmatter(text)
@@ -647,6 +757,7 @@ def _promoveaza(cand, cine):
                  "cand": dt.datetime.now().isoformat(timespec="seconds"), "provenienta": fm.get("provenienta")}
     reg[nume] = {"versiune": versiune, "descriere": fm.get("description", ""), "stare": "validat",
                  "contract": fm.get("contract"), "scheme": fm.get("scheme") or {},
+                 **({"politica": fm["politica"]} if fm.get("politica") else {}),
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
     scrie_registru(reg)
@@ -674,6 +785,10 @@ def compune(nume_lista, dir_, g=None):
         if sha_folder(biblioteca() / nume) != ist["sha256"]:
             raise ValueError(f"skill-ul {nume!r} a fost modificat după promovare (hash diferit de cel din registru); "
                              "o versiune nouă intră doar prin `graf.py promoveaza`")
+        if retras(reg[nume]):
+            raise ValueError(f"skill-ul {nume!r} e retras: versiunea {reg[nume].get('versiune')} a picat în "
+                             f"{_rata_versiune(reg[nume])[1] - _rata_versiune(reg[nume])[0]} din ultimele "
+                             f"{_rata_versiune(reg[nume])[1]} folosiri; o versiune nouă (`graf.py promoveaza`) îl readuce")
         scheme_pe_skill[nume] = reg[nume].get("scheme") or {}
         pref = nume.replace("-", "_") + "__"
         noduri_pe_skill[nume] = []
@@ -708,8 +823,14 @@ def compune(nume_lista, dir_, g=None):
                                 x.setdefault("depinde_de", []).append(y["id"])
     if ciclu := _ciclu(noduri):
         raise ValueError("contractele skill-urilor fac un ciclu de dependențe: " + " → ".join(ciclu))
-    return {"rulare": {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
-                       "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}, "noduri": noduri}
+    rulare = {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
+              "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}
+    pol = [reg[n].get("politica") for n in nume_lista]
+    if all(pol):  # politica skill-urilor, prin opțiunile runner-ului: bugetul de minute și aprobarea planului
+        rulare["max_minute_agent"] = sum(int(x["buget_minute"]) for x in pol)
+    if any((x or {}).get("risc") == "ridicat" for x in pol):
+        rulare["aprobare"] = True
+    return {"rulare": rulare, "noduri": noduri}
 
 
 def _ciclu(noduri):
@@ -765,6 +886,7 @@ def _noteaza(R, aprobata):
             s["noi_folosiri"] = s.get("noi_folosiri", 0) + 1
             s["noi_reusite"] = s.get("noi_reusite", 0) + bool(aprobata)
         s["ultima"] = {"rulare": R.nume, "aprobata": bool(aprobata), "final": R.stare.get("final")}
+        s["recente"] = ((s.get("recente") or []) + [{"v": reg[nume].get("versiune"), "ok": bool(aprobata)}])[-20:]
         schimbat = True
     if schimbat:
         scrie_registru(reg)
@@ -782,7 +904,7 @@ def text_biblioteca():
          "|---|---|---|---|---|---|---|---|---|"]
     for nume, x in sorted(reg.items()):
         s, ist = x.get("statistici") or {}, (x.get("istoric") or [{}])[-1]
-        L.append(f"| {nume} | {x.get('versiune')} | {srl(x)} | {s.get('folosiri', 0)} | {s.get('reusite', 0)} | "
+        L.append(f"| {nume} | {x.get('versiune')} | {'retras' if retras(x) else srl(x)} | {s.get('folosiri', 0)} | {s.get('reusite', 0)} | "
                  f"{s.get('esuate', 0)} | {s.get('noi_reusite', 0)}/{s.get('noi_folosiri', 0)} | {s.get('minute', 0)} | "
                  f"{ist.get('promovat_de', '-')} |")
     return "\n".join(L)
@@ -832,23 +954,74 @@ def noteaza_negativa(ref, g=None):
                 continue
         negative_fisier().parent.mkdir(parents=True, exist_ok=True)
         with open(negative_fisier(), "a", encoding="utf-8") as f:
-            f.write(json.dumps({**ref, "cheie": cheie}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({**ref, "cheie": cheie, "t": dt.datetime.now().isoformat(timespec="seconds")},
+                               ensure_ascii=False) + "\n")
     return len(ref["negative"])
 
 
-def negative(sarcina, k=3):
-    """Înregistrările negative cele mai asemănătoare cu `sarcina`; un rând stricat se sare, nu oprește memoria."""
-    rez = []
+PRAG_METODA = 0.5        # asemănarea peste care o metodă reușită e aceeași cu una eșuată
+ZILE_INJUMATATIRE = 90   # după atâtea zile, o lecție negativă cântărește jumătate
+
+
+def _randuri_negative():
     for l in _text(negative_fisier()).splitlines():
         try:
             x = json.loads(l)
         except ValueError:
             continue
-        if (isinstance(x, dict) and isinstance(x.get("negative"), list) and x["negative"]
-                and all(isinstance(n, dict) for n in x["negative"])):
-            sim = asemanare(sarcina, x.get("sarcina") or "")
-            if sim >= PRAG_ASEMANARE:
-                rez.append((sim, x))
+        if isinstance(x, dict):
+            yield x
+
+
+def corecteaza_negative(ref):
+    """O reușită corectează memoria negativă, nu o șterge: pentru fiecare lecție dintr-o sarcină asemănătoare
+    (≥ `PRAG_GRUP`) a cărei metodă eșuată seamănă cu o metodă care acum a reușit (≥ `PRAG_METODA`), adaugă un rând
+    de corecție append-only, cu proveniența reușitei. `negative()` nu mai întoarce metodele corectate. Întoarce câte
+    metode s-au corectat."""
+    if not ref.get("pozitive"):
+        return 0
+    with _zavor():
+        vechi = list(_randuri_negative())
+        deja = {(c.get("corectie"), i) for c in vechi if c.get("corectie") for i in c.get("noduri") or []}
+        noi = []
+        for x in vechi:
+            if not isinstance(x.get("negative"), list) or asemanare(ref.get("sarcina") or "", x.get("sarcina") or "") < PRAG_GRUP:
+                continue
+            ids = [n.get("id") for n in x["negative"] if isinstance(n, dict) and (x.get("cheie"), n.get("id")) not in deja
+                   and any(asemanare(n.get("metoda") or "", p.get("metoda") or "") >= PRAG_METODA for p in ref["pozitive"])]
+            if ids:
+                noi.append({"corectie": x.get("cheie"), "noduri": ids, "de": ref.get("provenienta"),
+                            "t": dt.datetime.now().isoformat(timespec="seconds")})
+        if noi:
+            with open(negative_fisier(), "a", encoding="utf-8") as f:
+                f.writelines(json.dumps(c, ensure_ascii=False) + "\n" for c in noi)
+    return sum(len(c["noduri"]) for c in noi)
+
+
+def _pondere_vechime(x, acum=None):
+    try:
+        zile = ((acum or dt.datetime.now()) - dt.datetime.fromisoformat(str(x.get("t")))).total_seconds() / 86400
+    except ValueError:
+        return 1.0
+    return 0.5 ** (max(zile, 0) / ZILE_INJUMATATIRE)
+
+
+def negative(sarcina, k=3):
+    """Înregistrările negative cele mai potrivite pentru `sarcina`, cu ponderea = asemănare × vechime (jumătate la
+    `ZILE_INJUMATATIRE` zile); metodele corectate de o reușită ulterioară nu mai apar, iar o lecție rămasă fără metode
+    se sare. Un rând stricat se sare, nu oprește memoria."""
+    randuri = list(_randuri_negative())
+    corectate = {(c.get("corectie"), i) for c in randuri if c.get("corectie") for i in c.get("noduri") or []}
+    rez = []
+    for x in randuri:
+        if not (isinstance(x.get("negative"), list) and x["negative"] and all(isinstance(n, dict) for n in x["negative"])):
+            continue
+        ramase = [n for n in x["negative"] if (x.get("cheie"), n.get("id")) not in corectate]
+        if not ramase:
+            continue
+        p = asemanare(sarcina, x.get("sarcina") or "") * _pondere_vechime(x)
+        if p >= PRAG_ASEMANARE:
+            rez.append((round(p, 4), {**x, "negative": ramase}))
     return sorted(rez, key=lambda t: -t[0])[:k]
 
 
@@ -862,7 +1035,8 @@ def text_negative(neg, g):
          "metodă în aceleași condiții, dar o diferență de context poate face o lecție inaplicabilă."]
     omise = 0
     for sim, x in neg:
-        B = [f"\n### `{_rand(fara_acasa((x.get('provenienta') or {}).get('dir', '?')), 200)}` (asemănare {sim:.2f})",
+        B = [f"\n### `{_rand(fara_acasa((x.get('provenienta') or {}).get('dir', '?')), 200)}` (pondere {sim:.2f}, "
+             f"asemănare × vechime)",
              f"- Sarcina: {_rand(x.get('sarcina', ''))}"]
         for n in x["negative"]:
             B.append(f"- `{n.get('id')}`: {_rand(n.get('metoda', ''))} — cauza: {_rand(n.get('cauza', ''))}")
@@ -892,6 +1066,8 @@ def invata(R, g, automat=False, aprobata=None):
     `aprobata` e rezultatul real al rulării (runner-ul îl dă după criticul de sistem și audit): o rulare cu toate
     nodurile aprobate, dar respinsă la final, e un eșec, nu o reușită."""
     ref = reflectie(R)
+    if reusita(R.stare) and aprobata is not False:
+        corecteaza_negative(ref)  # o reușită cu o metodă care a picat cândva corectează lecția, nu o șterge
     if not reusita(R.stare) or aprobata is False:
         if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
             ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
@@ -1014,16 +1190,59 @@ def sarcina_skill(nume):
 
 def noutate(sarcina, origini):
     """Fracția din cuvintele sarcinii care nu apar în nicio sarcină de origine: 0 = aceeași problemă (o rulare compusă
-    lăsată cu sarcina implicită), 1 = o problemă pe care skill-urile n-au văzut-o. Proxy lexical, nu semantic."""
+    lăsată cu sarcina implicită), 1 = o problemă pe care skill-urile n-au văzut-o. Cu modelul de sens, o parafrază a
+    sarcinii de origine nu contează ca nouă."""
     w = cuvinte(sarcina)
     vazute = set().union(*(cuvinte(o) for o in origini)) if origini else set()
-    return len(w - vazute) / len(w) if w else 0.0
+    lex = len(w - vazute) / len(w) if w else 0.0
+    return min([lex] + [1.0 - asemanare_sens(sarcina, o) for o in origini if o])  # pe sens: o parafrază nu e nouă
+
+
+MIN_RETRAGERE = 4     # folosiri ale versiunii curente după care se poate judeca retragerea (și SRL 7)
+PRAG_RETRAGERE = 0.5  # sub această rată de reușită a versiunii curente, skill-ul e retras
+RISCURI = ("scazut", "mediu", "ridicat")
+
+
+def _politica_gresita(pol):
+    """De ce nu e validă politica unui skill (șir gol = e validă): {buget_minute: întreg > 0, risc: scazut|mediu|ridicat}."""
+    if not isinstance(pol, dict) or set(pol) != {"buget_minute", "risc"}:
+        return "trebuie să fie {buget_minute, risc}"
+    if not isinstance(pol["buget_minute"], int) or isinstance(pol["buget_minute"], bool) or pol["buget_minute"] <= 0:
+        return "`buget_minute` trebuie să fie un întreg pozitiv"
+    if pol["risc"] not in RISCURI:
+        return f"`risc` trebuie să fie unul din {', '.join(RISCURI)}"
+    return ""
+
+
+def _rata_versiune(x, v=None):
+    """(reușite, folosiri) ale versiunii `v` (implicit cea curentă) în istoricul recent al skill-ului."""
+    v = x.get("versiune") if v is None else v
+    r = [e for e in ((x.get("statistici") or {}).get("recente") or []) if isinstance(e, dict) and e.get("v") == v]
+    return sum(bool(e.get("ok")) for e in r), len(r)
+
+
+def retras(x):
+    """Skill-ul e retras când versiunea lui curentă a picat des: cel puțin `MIN_RETRAGERE` folosiri recente, cu rata
+    de reușită sub `PRAG_RETRAGERE`. Calculat, nu declarat: o versiune nouă (`promoveaza`) pornește fără istoric, deci
+    readuce skill-ul. Un skill retras nu se compune."""
+    ok, n = _rata_versiune(x)
+    return n >= MIN_RETRAGERE and ok / n < PRAG_RETRAGERE
 
 
 def srl(x):
-    """Nivelul SRL calculat din registru, nu declarat: 4 (validat) pentru orice skill promovat; 5 (generalizat) după
-    cel puțin `MIN_SRL5` reușite pe sarcini noi, cu rata `PRAG_SRL5` pe ele. Calculat la fiecare citire, deci un skill
-    care începe să pice pe sarcini noi coboară singur înapoi la 4."""
+    """Nivelul SRL calculat din registru, nu declarat. 4 (validat): orice skill promovat. 5 (generalizat): cel puțin
+    `MIN_SRL5` reușite pe sarcini noi, cu rata `PRAG_SRL5` pe ele. 6 (production ready): 5 + o politică validă
+    (buget de minute, risc), media minutelor pe folosire în buget și nicio retragere. 7 (adaptiv): 6 + versiunea curentă
+    reușește mai des decât cea dinainte, fiecare cu cel puțin `MIN_RETRAGERE` folosiri recente. Calculat la fiecare
+    citire, deci un skill coboară singur când începe să pice."""
     s = x.get("statistici") or {}
     nr, nf = s.get("noi_reusite", 0), s.get("noi_folosiri", 0)
-    return 5 if nf and nr >= MIN_SRL5 and nr / nf >= PRAG_SRL5 else 4
+    if not (nf and nr >= MIN_SRL5 and nr / nf >= PRAG_SRL5):
+        return 4
+    pol = x.get("politica")
+    if (not pol or _politica_gresita(pol) or retras(x)
+            or not s.get("folosiri") or s.get("minute", 0) / s["folosiri"] > pol["buget_minute"]):
+        return 5
+    v = int(x.get("versiune") or 1)
+    (a, n), (b, m) = _rata_versiune(x, v), _rata_versiune(x, v - 1)
+    return 7 if v >= 2 and n >= MIN_RETRAGERE and m >= MIN_RETRAGERE and a / n > b / m else 6

@@ -885,3 +885,155 @@ def test_negative_sare_randurile_cu_camp_stricat(bib):
 def test_ciclu_detectat():
     assert competente._ciclu([{"id": "a", "depinde_de": ["b"]}, {"id": "b", "depinde_de": ["a"]}]) == ["a", "b", "a"]
     assert competente._ciclu([{"id": "a"}, {"id": "b", "depinde_de": ["a"]}]) is None
+
+
+# ---------- pasul 3: corecția memoriei negative ----------
+def test_reusita_ulterioara_marcheaza_lectia_negativa_depasita(m, bib):
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut")
+    assert m.run() == 2                                                  # eșec: lecția negativă se scrie singură
+    assert competente.negative("Scrie fișierul a.txt cu un salut")
+    rulare_reusita(m)                                                    # aceeași metodă reușește acum
+    assert competente.negative("Scrie fișierul a.txt cu un salut") == []
+    linii = [json.loads(l) for l in competente.negative_fisier().read_text(encoding="utf-8").splitlines()]
+    assert any(x.get("corectie") for x in linii) and any(x.get("negative") for x in linii)   # corectată, nu ștearsă
+
+
+def test_corectia_cere_aceeasi_metoda_nu_doar_aceeasi_sarcina(bib):
+    R = _rulare_falsa("Scrie a.txt din facturi", {"a": {"status": "esuat", "cauza": "x"}},
+                      {"a": {"brief": "descarcă facturile prin API-ul furnizorului"}}, final="t1")
+    competente.invata(R, graf)
+    alta = _rulare_falsa("Scrie a.txt din facturi", {"b": {"status": "aprobat"}},
+                         {"b": {"brief": "citește facturile din folderul local PDF"}}, final="t2")
+    assert competente.corecteaza_negative(competente.reflectie(alta)) == 0   # altă metodă: lecția rămâne
+    assert competente.negative("Scrie a.txt din facturi")
+
+
+def test_lectia_negativa_veche_conteaza_mai_putin(bib):
+    import datetime as dt
+    rec = {"sarcina": "Scrie a.txt din facturi", "negative": [{"id": "a", "metoda": "m", "cauza": "x"}]}
+    acum = dt.datetime.now()
+    competente.negative_fisier().parent.mkdir(parents=True, exist_ok=True)
+    competente.negative_fisier().write_text(
+        json.dumps({**rec, "cheie": "nou", "t": acum.isoformat()}) + "\n"
+        + json.dumps({**rec, "cheie": "vechi", "t": (acum - dt.timedelta(days=90)).isoformat()}) + "\n"
+        + json.dumps({**rec, "cheie": "f-vechi", "t": (acum - dt.timedelta(days=900)).isoformat()}) + "\n",
+        encoding="utf-8")
+    neg = competente.negative("Scrie a.txt din facturi", k=5)
+    assert [x["cheie"] for _, x in neg] == ["nou", "vechi"]               # 900 de zile: sub prag, nu mai apare
+    assert abs(neg[1][0] - neg[0][0] / 2) < 0.01                          # 90 de zile: jumătate
+
+
+# ---------- pasul 2: binarele exemplului în depozit ----------
+def test_binarele_exemplului_stau_in_depozit_nu_in_git(m, bib):
+    nod = {"id": "a", "tip": "mecanic", "brief": "scrie fig.png", "iesiri": ["fig.png"],
+           "verificare": "test -s fig.png"}
+    cand = _candidat_cu_graf(m, "figura", [nod], {}, {})
+    (cand / "exemplu" / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4)
+    competente.semneaza(cand)
+    competente.promoveaza(cand, "Dan", graf)
+    d = competente.biblioteca() / "figura"
+    assert not (d / "exemplu" / "fig.png").exists()                       # binarul nu intră în bibliotecă (git)
+    man = json.loads((d / competente.MANIFEST_BINARE).read_text(encoding="utf-8"))
+    assert (competente.depozit() / man["fig.png"]).is_file()
+    assert competente.valideaza(d, graf, ruleaza_comenzi=True) == []      # validarea îl pune înapoi din depozit
+    (competente.depozit() / man["fig.png"]).unlink()                      # control: fără depozit, validarea o spune
+    assert any("lipsește din depozit" in p for p in competente.valideaza(d, graf, ruleaza_comenzi=True))
+
+
+# ---------- pasul 6: criterii operaționale (retragere, politică, SRL 6–7) ----------
+def _skill_cu_istoric(m, recente=(), versiune=None, **stat):
+    if "scrie-a" not in competente.registru():
+        competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    reg = competente.registru()
+    x = reg["scrie-a"]
+    if versiune:
+        x["versiune"] = versiune
+    x["statistici"].update(recente=[{"v": v, "ok": ok} for v, ok in recente], **stat)
+    competente.scrie_registru(reg)
+    return competente.registru()["scrie-a"]
+
+
+def test_skillul_care_pica_des_e_retras_si_nu_se_compune(m, bib):
+    x = _skill_cu_istoric(m, [(1, False)] * 3 + [(1, True)])
+    assert competente.retras(x)
+    with pytest.raises(ValueError, match="retras"):
+        competente.compune(["scrie-a"], bib / "x")
+    assert "retras" in competente.text_biblioteca()
+    x = _skill_cu_istoric(m, [(1, False)] * 2 + [(1, True)])              # control: 3 folosiri, prea puține
+    assert not competente.retras(x) and competente.compune(["scrie-a"], bib / "x")
+
+
+def test_versiunea_noua_readuce_skillul_retras(m, bib):
+    _skill_cu_istoric(m, [(1, False)] * 4)
+    with pytest.raises(ValueError, match="retras"):
+        competente.compune(["scrie-a"], bib / "x")
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)   # v2, fără istoric
+    assert competente.registru()["scrie-a"]["versiune"] == 2
+    assert competente.compune(["scrie-a"], bib / "x")
+
+
+def test_politica_skillului_se_aplica_la_compunere(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    assert fm["politica"]["risc"] == "mediu" and fm["politica"]["buget_minute"] >= 10   # extrasă cu politică implicită
+    competente.promoveaza(cand, "Dan", graf)
+    g = competente.compune(["scrie-a"], bib / "x")
+    assert g["rulare"]["max_minute_agent"] == fm["politica"]["buget_minute"] and "aprobare" not in g["rulare"]
+    reg = competente.registru()
+    reg["scrie-a"]["politica"]["risc"] = "ridicat"
+    competente.scrie_registru(reg)
+    assert competente.compune(["scrie-a"], bib / "x")["rulare"]["aprobare"] is True
+    sk = cand / "SKILL.md"                                                 # o politică greșită nu trece validarea
+    sk.write_text(sk.read_text(encoding="utf-8").replace("risc: mediu", "risc: oricare"), encoding="utf-8")
+    assert any("politica" in p for p in competente.valideaza(cand, graf))
+
+
+def test_srl6_cere_politica_si_buget_respectat(m, bib):
+    x = _skill_cu_istoric(m, folosiri=3, reusite=3, minute=6.0, noi_folosiri=2, noi_reusite=2)
+    assert competente.srl(x) == 6
+    x = _skill_cu_istoric(m, folosiri=3, reusite=3, minute=3000.0, noi_folosiri=2, noi_reusite=2)
+    assert competente.srl(x) == 5                                          # peste buget: nu e production ready
+    reg = competente.registru()
+    reg["scrie-a"].pop("politica")
+    competente.scrie_registru(reg)
+    assert competente.srl(competente.registru()["scrie-a"]) == 5           # fără politică: nici atât
+
+
+def test_srl7_cere_o_versiune_mai_buna_decat_cea_veche(m, bib):
+    baza = dict(folosiri=8, reusite=6, minute=8.0, noi_folosiri=2, noi_reusite=2)
+    x = _skill_cu_istoric(m, [(1, True), (1, False), (1, True), (1, False)] + [(2, True)] * 4, versiune=2, **baza)
+    assert competente.srl(x) == 7
+    x = _skill_cu_istoric(m, [(1, True)] * 4 + [(2, True)] * 3 + [(2, False)], versiune=2, **baza)
+    assert competente.srl(x) == 6                                          # versiunea nouă nu e mai bună
+
+
+# ---------- pasul 4: asemănarea pe sens ----------
+def test_asemanarea_pe_sens_grupeaza_parafrazele(bib, monkeypatch):
+    a, b, c = ("Calculul cinematic al unui mecanism cu cinci bare", "Analiza mișcării pentru robotul paralel five-bar",
+               "O pagină web cu un formular de contact")
+    vec = {a: [1.0, 0.0], b: [0.95, 0.312], c: [0.0, 1.0]}               # a și b: același sens, cuvinte diferite
+    monkeypatch.setattr(competente, "_vector", lambda t: vec.get(str(t)[:2000]))
+    assert competente.asemanare_lexicala(a, b) < competente.PRAG_GRUP <= competente.asemanare(a, b)
+    assert competente.asemanare(a, c) < competente.PRAG_ASEMANARE         # control: alt sens
+    rulare_veche(bib, "fb1", a, {"x": {"status": "aprobat"}})
+    rulare_veche(bib, "fb2", b, {"x": {"status": "aprobat"}})
+    assert [len(x["rulari"]) for x in competente.lacune()] == [2]         # detectorul vede aceeași nevoie
+    assert competente.noutate(b, [a]) < competente.PRAG_NOUTATE           # o parafrază nu e o sarcină nouă
+
+
+def test_fara_model_de_sens_ramane_asemanarea_lexicala():
+    a, b = "Calculul cinematic al unui mecanism", "Analiza mișcării pentru robotul paralel"
+    assert competente._model() is None and competente.asemanare_sens(a, b) == 0.0
+    assert competente.asemanare(a, b) == competente.asemanare_lexicala(a, b)
+
+
+def test_exemplul_include_contextul_pe_care_il_folosesc_verificarile(m, bib):
+    # pe o rulare reală (memoriul five-bar), verificările rulau `porti/porti.py`, pe care nu-l produce niciun nod:
+    # exemplul avea doar ieșirile, deci nicio verificare nu putea trece pe el
+    (m.dir / "porti").mkdir(parents=True, exist_ok=True)
+    (m.dir / "porti" / "poarta.sh").write_text("test -s a.txt\n", encoding="utf-8")
+    m.scrie([{**A, "protejat": ["porti/"], "verificare": "sh porti/poarta.sh"}], sarcina="Scrie fișierul a.txt cu un salut")
+    assert m.run() == 0
+    cand = competente.extrage(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False), "scrie-a")
+    assert (cand / "exemplu" / "porti" / "poarta.sh").is_file()
+    assert competente.valideaza(cand, graf) == []
