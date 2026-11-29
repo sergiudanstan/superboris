@@ -292,6 +292,18 @@ Documentul a fost scris fără codul orchestratorului. Harta de mai jos pune fie
 
 Ce rămâne deschis, în ordinea în care ar conta: permisiunile în manifestul skill-ului, restul indicatorilor de lizibilitate (măsurați pe bancă, cu același model pe reprezentări diferite) și un SYSTEM.yaml generat, doar dacă L0 în text se dovedește prea scump de citit.
 
+## Probă pe un skill promovat
+
+Pe o copie a bibliotecii izolate din experimentul COS, comanda `graf.py capabilitati` a măsurat skill-ul
+`modul-python-cu-teste` la 78 de tokeni estimați în intrarea L1, 423 în manifest și 6.804 în folderul complet.
+Indexul întreg, cu metadatele sale, are 122 de tokeni estimați. Estimarea folosește caractere/4.
+
+Pentru sarcinile de bancă `plan_py` și `tva_py`, aceeași bibliotecă a selectat același skill înainte și după
+schimbare. Textul care prezintă competența în brief a crescut de la circa 111 la 150 de tokeni pe fiecare
+sarcină, inclusiv instrucțiunea și calea către index. Indexul reduce volumul de citit când este folosit
+drept catalog. Comparația briefurilor măsoară textul oferit agentului, iar citirea efectivă a fișierelor
+și consumul total de tokeni rămân de măsurat într-o rulare.
+
 ## Recomandare pentru COS
 
 | Tehnologie | Componentă | Rol |
