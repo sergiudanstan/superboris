@@ -100,10 +100,11 @@ un candidat respins static nu-și rulează comenzile (A10–A12) — codul venit
 | A8 | fără secrete / date personale în orice fișier | `valideaza` → `refuz_date_personale` | `…` (date personale) |
 | A9 | `graf.py valideaza` acceptă șablonul | `valideaza` (subproces) | `test_candidatul_gresit…` |
 | A10 | comenzile rulează doar pentru candidat semnat sau `--ruleaza-comenzi`; niciodată din agent al runner-ului | `valideaza`, `semnat` | `test_candidatul_din_afara_unei_rulari…`, `test_un_agent_pornit_de_runner_nu_ruleaza…` |
-| A11 | fiecare verificare trece pe `exemplu/` | `valideaza` | `…` (verificare care pică) |
+| A11 | fiecare verificare trece pe `exemplu/`, în starea din momentul nodului ei: fără fișierele produse doar de urmași (o verificare „testele pică fără implementare” trece fără implementare); exemplul are și contextul citit sau protejat de noduri; binarele vin din depozit | `valideaza`, `_fisiere_viitoare`, `_pune_binare` | `test_verificarea_ruleaza_pe_starea_din_momentul_nodului`, `test_exemplul_include_contextul_pe_care_il_folosesc_verificarile`, `test_binarele_exemplului_stau_in_depozit_nu_in_git` |
 | A12 | măcar o verificare pică pe folder gol (non-vacuitate) | `valideaza` | `…` (verificare vidă) |
 | A13 | promovarea cere un om (`cine`), nu din agent al runner-ului | `promoveaza` | `test_un_agent_pornit_de_runner_nu_poate_promova` |
 | A14 | `scheme` (dacă există): chei = fișiere de graniță, `tip` valid, ieșirile satisfac schema pe exemplu | `valideaza` | `test_schema_care_nu_se_potriveste_cu_exemplul_e_respins`, `test_schema_pentru_un_fisier_care_nu_e_granita_e_respins` |
+| A15 | `politica` (dacă există): exact `{buget_minute: întreg > 0, risc: scazut\|mediu\|ridicat}`; extragerea o scrie implicit (2 × durata rulării de origine, minimum 10; risc mediu) | `valideaza`, `_politica_gresita` | `test_politica_skillului_se_aplica_la_compunere` |
 
 ## 5. Ciclul de viață și Skill Readiness Level
 
@@ -117,11 +118,12 @@ Stări impuse de cod: `candidat` (extras) → `validat` (promovat de un om) → 
 | 3 Experimental | funcționează în test | verificările trec pe `exemplu/` |
 | 4 Validated | verificări independente | A1–A12 + criticul de sistem al rulării de origine |
 | 5 Generalized | probleme noi | `srl` calculat: ≥ 2 reușite pe sarcini noi (noutate lexicală ≥ 0,5), rata ≥ 0,8; proxy lexical, nu semantic (§6.4) |
-| 6 Production Ready | criterii operaționale | nu e impus (lipsesc politici per-skill, bugete de siguranță dedicate) |
-| 7 Adaptive | îmbunătățire din experiență | nu e impus (optimizer / retirement lipsă; statisticile se acumulează, dar nu retrag skill-uri) |
+| 6 Production Ready | criterii operaționale | `srl` calculat: SRL 5 + `politica` validă, media minutelor pe folosire ≤ `buget_minute`, nu e retras; la compunere politica devine `max_minute_agent` și, la risc ridicat, `aprobare` |
+| 7 Adaptive | îmbunătățire din experiență | `srl` calculat: SRL 6 + versiunea curentă reușește mai des decât cea dinainte, fiecare cu ≥ 4 folosiri recente (`statistici.recente`, pe versiune) |
 
-Retrogradarea 5 → 4 e calculată (un skill care pică pe sarcini noi coboară singur); retragerea din bibliotecă nu e
-implementată: un skill promovat rămâne până la o versiune nouă. Problemă deschisă (§9).
+Retrogradarea e calculată la fiecare citire (un skill coboară singur când începe să pice). Retragerea: versiunea
+curentă cu ≥ 4 folosiri recente și rata de reușită < 0,5 e `retras` și nu se mai compune; o versiune nouă
+(`promoveaza`) pornește fără istoric și îl readuce. Retragerea e calculată, nu ștearsă: skill-ul rămâne în bibliotecă.
 
 ## 6. Compunerea
 
@@ -180,7 +182,11 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
    ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)). Primul increment e implementat
    ([SPEC_invatare.md](SPEC_invatare.md)): reflecție structurată, memorie negativă guvernată și consolidare/reutilizare
    deterministă (`invata`); al doilea: învățarea automată la final, metamemoria, detectorul de lacune și generalizarea
-   măsurată (SRL 5, proxy lexical). Rămân: abstractizarea principiilor, uitarea/corecția, o măsură semantică a noutății.
-4. **Criterii de acceptare operaționale** (a treia problemă): praguri de retragere / regresie, politici per-skill,
-   bugete de siguranță (SRL 6–7).
-5. **Detector de lacune:** implementat lexical (`graf.py lacune`); rămâne gruparea pe sens și declanșarea lui automată.
+   măsurată (SRL 5); al treilea (v0.2.59): corecția și vechimea memoriei negative, asemănarea pe sens (embeddings locale).
+   Rămân: abstractizarea principiilor, calibrarea pragurilor pe mai multe date.
+4. **Criterii de acceptare operaționale** (a treia problemă): retragerea, politica per skill (buget, risc) și SRL 6–7
+   sunt calculate (v0.2.59). Rămân: politici mai bogate (permisiuni, date sensibile), bugete de cost în bani, nu minute.
+5. **Detector de lacune:** `graf.py lacune`, pe cuvinte și pe sens; rămâne declanșarea lui automată.
+6. **Ieșiri rescrise de urmași:** când un nod rescrie ieșirea unui strămoș (memoriul five-bar: `integrare` a rescris
+   capitolele lui `doc_model`), verificarea strămoșului nu se mai poate reproduce pe exemplu. Runner-ul ar trebui să
+   păstreze, la aprobare, o copie a ieșirilor pe care le rescrie un urmaș; până atunci, o asemenea rulare nu trece A11.

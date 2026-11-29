@@ -109,13 +109,30 @@ are noutatea 0, deci nu dovedește generalizarea.
 (2) reușite pe sarcini noi cu rata ≥ `PRAG_SRL5` (0,8) pe ele. Un skill care începe să pice pe sarcini noi coboară singur
 la 4: e prima retrogradare SRL impusă de cod. `graf.py biblioteca` arată coloanele SRL și „pe sarcini noi”.
 
-## 7. Limite și pași următori
+## 7. Al treilea increment (v0.2.59): corecția memoriei și asemănarea pe sens
 
-- Asemănarea și noutatea sunt **proxy-uri lexicale** (cuvinte de ≥ 4 litere, Jaccard): o sarcină reformulată cu
-  sinonime pare nouă, iar două sarcini diferite cu vocabular comun par aceeași nevoie. Generalizarea pe sens cere o
-  măsură semantică sau un set de evaluare separat, ținut deoparte (COS §9).
-- Pragurile (0,5 / 0,3 / 0,5 / 2 / 0,8) sunt alese, nu calibrate; calibrarea cere date din rulări reale.
+### 7.1 Corecția și vechimea memoriei negative
+
+- **Corecție, nu ștergere.** O reușită adaugă, pentru fiecare lecție dintr-o sarcină asemănătoare (≥ `PRAG_GRUP`) a
+  cărei metodă eșuată seamănă cu una care acum a reușit (≥ `PRAG_METODA` = 0,5), un rând de corecție append-only
+  (`{"corectie": <cheia lecției>, "noduri": [...], "de": <proveniența reușitei>}`). `negative()` nu mai întoarce metodele
+  corectate; lecția rămâne în fișier, cu tot istoricul. O metodă diferită în aceeași sarcină nu corectează lecția.
+- **Vechime.** Ponderea unei lecții = asemănare × 0,5^(zile / 90). La 90 de zile cântărește jumătate; când ponderea
+  scade sub `PRAG_ASEMANARE`, lecția nu mai intră în brief. Ordinea în brief e după pondere.
+
+### 7.2 Asemănarea pe sens
+
+`asemanare(a, b)` = max(lexicală, pe sens). Cea pe sens folosește embeddings locale (fastembed, modelul multilingv
+`paraphrase-multilingual-MiniLM-L12-v2`, rulează pe mașină), cu cosinusul adus pe scara lexicală (0,5 → 0, 0,95 → 1).
+Calibrarea e pe cele 25 de sarcini reale din 29.11.2026: rulările five-bar între ele au cosinus 0,66–0,82 (lexical
+0,04–0,21), perechile fără legătură în jur de 0,26. Fără fastembed sau offline la prima descărcare, rămâne cea lexicală;
+testele o opresc, ca să fie deterministe. `noutate` folosește și sensul: o parafrază a sarcinii de origine nu e nouă.
+
+## 8. Limite și pași următori
+
+- Pragurile (0,5 / 0,3 / 0,5 / 2 / 0,8, cosinusul 0,5–0,95, 90 de zile) sunt alese pe puține date; calibrarea cere mai
+  multe rulări reale.
 - Abstractizarea principiilor generale (nu doar noduri/metode) lipsește.
-- Uitarea/corecția guvernată și memoria prospectivă rămân deschise: memoria negativă nu are încă praguri de
-  expirare/corecție, deci o lecție veche poate deveni inaplicabilă.
-- SRL 6–7 (criterii operaționale, îmbunătățire adaptivă) nu sunt impuse.
+- Memoria prospectivă rămâne deschisă.
+- Experimentul MVP ([EXPERIMENT_MVP.md](EXPERIMENT_MVP.md)) are n mic: arată că bucla merge cap-coadă, nu că memoria
+  ajută statistic.

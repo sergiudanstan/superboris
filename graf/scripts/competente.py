@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unicodedata
 from pathlib import Path
 
@@ -686,18 +687,48 @@ def valideaza(d, g, ruleaza_comenzi=False):
                         "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
                         "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
         if v and ((d / "exemplu").is_dir() or (d / MANIFEST_BINARE).is_file()):
-            with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
-                if (d / "exemplu").is_dir():
-                    shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
-                if lipsa := _pune_binare(d, tmp):  # binarele din depozit, după manifest
-                    return P + lipsa
-                for nid, cmd in v:
+            viitoare = _fisiere_viitoare(noduri, _modul_graf(g))
+            for nid, cmd in v:  # pe exemplu, în starea din momentul nodului: fiecare verificare trece
+                with tempfile.TemporaryDirectory() as tmp:
+                    if (d / "exemplu").is_dir():
+                        shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
+                    if lipsa := _pune_binare(d, tmp):  # binarele din depozit, după manifest
+                        return P + lipsa
+                    for rel in viitoare(nid, tmp):
+                        (Path(tmp) / rel).unlink()
                     if _ruleaza(cmd, tmp) != 0:
                         P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
             with tempfile.TemporaryDirectory() as tmp:  # pe gol: măcar una pică, altfel verificările nu dovedesc nimic
                 if all(_ruleaza(cmd, tmp) == 0 for _, cmd in v):
                     P.append("toate verificările trec și pe un folder gol: nu dovedesc nimic despre livrabile")
     return P
+
+
+def _fisiere_viitoare(noduri, gm):
+    """f(nod, folder) → fișierele din folder pe care le produc doar nodurile de după nod (urmașii lui), nu nodul,
+    strămoșii lui sau o ramură paralelă. Verificarea unui nod a rulat înaintea lor: o verificare „testele pică fără implementare” trece doar
+    fără fișierul implementării. Un fișier rescris și de un urmaș rămâne în versiunea finală (limită: nu se reconstruiește)."""
+    dep = {n.get("id"): _lista(n.get("depinde_de")) for n in noduri}
+    iesiri = {n.get("id"): _lista(n.get("iesiri")) for n in noduri}
+
+    def stramosi(i, vazut=None):
+        vazut = set() if vazut is None else vazut
+        for j in dep.get(i, []):
+            if j not in vazut:
+                vazut.add(j)
+                stramosi(j, vazut)
+        return vazut
+
+    def f(nid, folder):
+        u = {i for i in dep if nid in stramosi(i)}
+        anterioare = [x for i in dep if i not in u for x in iesiri.get(i, [])]  # nodul, strămoșii și ramurile paralele
+        urmasi = [x for i in u for x in iesiri.get(i, [])]
+        if not urmasi:
+            return []
+        R = types.SimpleNamespace(dir=Path(folder))
+        toate = [str(x.relative_to(folder)) for x in Path(folder).rglob("*") if x.is_file()]
+        return [rel for rel in toate if gm.Rulare.in_iesiri(R, rel, urmasi) and not gm.Rulare.in_iesiri(R, rel, anterioare)]
+    return f
 
 
 FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"}  # scrise de sistem (Finder, Explorer, Python)

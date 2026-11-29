@@ -1037,3 +1037,16 @@ def test_exemplul_include_contextul_pe_care_il_folosesc_verificarile(m, bib):
     cand = competente.extrage(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False), "scrie-a")
     assert (cand / "exemplu" / "porti" / "poarta.sh").is_file()
     assert competente.valideaza(cand, graf) == []
+
+
+def test_verificarea_ruleaza_pe_starea_din_momentul_nodului(m, bib):
+    # „testele pică fără implementare” (ca teste_plan / teste_control) trece doar fără fișierul pe care îl scrie nodul următor
+    teste = {"id": "teste", "tip": "mecanic", "brief": "scrie t.txt", "iesiri": ["t.txt"],
+             "verificare": "test -f t.txt && test ! -f impl.txt"}
+    impl = {"id": "impl", "tip": "mecanic", "brief": "scrie impl.txt", "iesiri": ["impl.txt"], "intrari": ["t.txt"],
+            "depinde_de": ["teste"], "verificare": "test -f impl.txt"}
+    cand = _candidat_cu_graf(m, "doi-pasi", [teste, impl], {}, {"t.txt": "x\n", "impl.txt": "y\n"})
+    assert competente.valideaza(cand, graf) == []
+    impl.pop("depinde_de"), impl.pop("intrari")                          # control: fără ordinea lor, impl.txt rămâne
+    cand = _candidat_cu_graf(m, "doi-pasi", [teste, impl], {}, {"t.txt": "x\n", "impl.txt": "y\n"})
+    assert any("`teste`: verificarea nu trece" in p for p in competente.valideaza(cand, graf, ruleaza_comenzi=True))

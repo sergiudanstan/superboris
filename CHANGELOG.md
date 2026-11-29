@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.59] - 2026-11-29
+
+### Added
+- Negative-memory correction: a later success with the same method appends a correction record (append-only, never a
+  deletion) and `negative()` stops returning the corrected methods; lessons are weighted by age (half at 90 days).
+- Semantic similarity: `asemanare` = max(lexical, semantic) with local embeddings (fastembed, multilingual MiniLM),
+  calibrated on the 25 real tasks of 29.11 (five-bar runs: cosine 0.66–0.82 vs lexical 0.04–0.21); falls back to lexical
+  without the model; tests disable it. `fastembed` is a declared dependency of `graf.py`. Novelty also uses meaning.
+- Operational acceptance criteria: per-skill `politica` (minute budget, risk; written by extraction, gate A15) applied at
+  composition (`max_minute_agent`, `aprobare` on high risk); computed retirement (current version ≥ 4 recent uses below
+  50 % success: not composable until a new version); SRL 6 and 7 computed.
+- Binary example files go to a local content-addressed store (`~/.superboris/exemple`) at promotion; git keeps the
+  manifest `exemplu.binare.json`; validation restores them.
+- MVP experiment harness `graf.py bench cos` (no memory / static skills / COS), with the planner of `auto` now receiving
+  the memory; results in `docs/EXPERIMENT_MVP.md`.
+
+### Fixed
+- Extraction copies into the example the context the nodes read or protect (gates, configuration), and validation runs
+  each node's check in the state of that node's moment (without files produced only by later nodes): on a real run every
+  check failed on the example before.
+
 ## [0.2.58] - 2026-11-29
 
 ### Added
