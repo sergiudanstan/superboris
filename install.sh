@@ -32,7 +32,6 @@ if [ ! -f "$REPO/invatare/hook_stop.py" ]; then
 fi
 CLAUDE="$HOME/.claude"
 SETTINGS="$CLAUDE/settings.json"
-mkdir -p "$CLAUDE/skills"
 
 # settings.json se citește înainte de orice schimbare: dacă nu poate fi citit, nu se leagă nimic
 python3 - "$SETTINGS" <<'PY' || exit 1
@@ -40,30 +39,54 @@ import json, os, sys
 f = sys.argv[1]
 if os.path.exists(f):
     try:
-        d = json.load(open(f))
-        assert isinstance(d, dict) and isinstance(d.get("hooks") or {}, dict)
+        with open(f, encoding="utf-8") as fisier:
+            d = json.load(fisier)
+        if not isinstance(d, dict) or not isinstance(d.get("hooks", {}), dict):
+            raise ValueError("hooks")
         for ev in ("UserPromptSubmit", "Stop", "SessionStart"):
-            assert isinstance((d.get("hooks") or {}).get(ev) or [], list)
-    except (ValueError, AssertionError):
-        sys.exit(f"refuz:  {f} nu e JSON simplu sau are altă formă decât cea așteptată (comentarii?). "
+            lst = d.get("hooks", {}).get(ev, [])
+            if not isinstance(lst, list):
+                raise ValueError(ev)
+            for g in lst:
+                if not isinstance(g, dict):
+                    raise ValueError(ev)
+                hooks = g.get("hooks", [])
+                if not isinstance(hooks, list) or any(
+                    not isinstance(h, dict) or not isinstance(h.get("command", ""), str) for h in hooks
+                ):
+                    raise ValueError(ev)
+    except (OSError, ValueError):
+        sys.exit(f"refuz:  {f} nu e JSON simplu sau are altă formă decât cea așteptată "
+                 "(un element de hook care nu e obiect, sau comentarii?). "
                  "Nu am schimbat nimic. Repară fișierul sau adaugă hook-ul de mână, apoi rulează din nou.")
 PY
 
-for s in graf superboris invatare; do
-        tinta="$CLAUDE/skills/$s"
+verifica_tinta() {
+        local s="$1" tinta="$CLAUDE/skills/$1"
         if [ -L "$tinta" ]; then
-                if [ "$(readlink "$tinta")" = "$REPO/$s" ]; then
-                        echo "ok:     $tinta"
-                        continue
+                if [ "$(readlink "$tinta")" != "$REPO/$s" ]; then
+                        echo "refuz:  $tinta e o legătură spre altceva ($(readlink "$tinta")). Mut-o și rulează din nou." >&2
+                        exit 1
                 fi
-                echo "refuz:  $tinta e o legătură spre altceva ($(readlink "$tinta")). Mut-o și rulează din nou." >&2
-                exit 1
         elif [ -e "$tinta" ]; then
                 echo "refuz:  $tinta există și nu e o legătură. Mută-l (de exemplu în $tinta.vechi) și rulează din nou." >&2
                 exit 1
         fi
-        leaga "$REPO/$s" "$tinta"
-        echo "legat:  $tinta -> $REPO/$s"
+}
+for s in graf superboris invatare; do
+        verifica_tinta "$s"
+done
+
+mkdir -p "$CLAUDE/skills"
+for s in graf superboris invatare; do
+        tinta="$CLAUDE/skills/$s"
+        verifica_tinta "$s"
+        if [ -L "$tinta" ]; then
+                echo "ok:     $tinta"
+        else
+                leaga "$REPO/$s" "$tinta"
+                echo "legat:  $tinta -> $REPO/$s"
+        fi
 done
 
 # Cu uv, hook-ul superboris pornește prin `uv run --script`: Python-ul și dependențele vin din antetul PEP 723, nu din

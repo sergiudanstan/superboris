@@ -1,5 +1,5 @@
 > Recenzie externă (Codex), adusă din ramura `codex/repository-review` (commit `2235bf8`) la consolidarea din 29.11.2026.
-> Stare: constatările 1–3 sunt reparate în v0.2.48 (PR #60); 4–8 rămân deschise.
+> Stare: constatările 1–3 sunt reparate în v0.2.48 (PR #60); 4–8 sunt reparate în v0.2.59.
 
 # Superboris repository review
 

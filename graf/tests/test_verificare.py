@@ -359,6 +359,95 @@ def test_un_nod_cod_cu_teste_proprii_e_judecat_doar_pe_codul_lui(m):
     assert vf().mutanti(R, R.noduri["calc"])["fisiere"] == ["calc.py"]
 
 
+def _pregateste_teste(m):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_TESTE, mutanti=True)  # fixture-ul ține mutanții opriți până îi ceri
+    return graf.Rulare(m.gfile, reia=False)
+
+
+def _doi_mutanti(monkeypatch):
+    monkeypatch.setattr(vf(), "genereaza", lambda *a, **k: [
+        ("calc.py", 1, "`+` → `-`", "def aduna(a, b):\n    return a - b\n"),
+        ("calc.py", 2, "`<` → `<=`", "def mai_mic(a, b):\n    return a <= b\n"),
+    ])
+
+
+def test_timeoutul_nu_e_mutant_omorat(m, monkeypatch):
+    """Un mutant care depășește timpul nu urcă scorul: nu e omorât, iar restul se măsoară fără el."""
+    R = _pregateste_teste(m)
+    _doi_mutanti(monkeypatch)
+    apel = {"n": 0}
+
+    def verifica(nod, cwd=None, timeout=None):
+        apel["n"] += 1
+        if apel["n"] == 1:
+            return True, "Comanda: `t` (exit 0)\n```\nok\n```"
+        if apel["n"] == 2:
+            return False, vf().MesajTimeoutVerificare("Comanda: `t` a depășit 60 s și a fost oprită.")
+        return False, "Comanda: `t` (exit 1)\n```\nfail\n```"
+
+    monkeypatch.setattr(R, "verifica", verifica)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["timeouturi"] == 1 and r["omorati"] == 1 and r["total"] == 1 and r["scor"] == 1.0
+    assert not r["nemasurat"] and "depășit timpul" in vf().text_mutanti(r)
+
+
+def test_cand_nimic_nu_e_masurat_poarta_nu_trece(m, monkeypatch):
+    """Toate timeout-urile, sau timeout-ul probei, lasă total 0 și resping nodul. Înainte scorul era 1.0."""
+    R = _pregateste_teste(m)
+    _doi_mutanti(monkeypatch)
+
+    def verifica(nod, cwd=None, timeout=None):
+        return False, vf().MesajTimeoutVerificare("Comanda: `t` a depășit 60 s și a fost oprită.")
+
+    monkeypatch.setattr(R, "verifica", verifica)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["omorati"] == 0 and r["total"] == 0 and r["timeouturi"] == 1 and r["nemasurat"]
+    ok, text = vf().dupa_poarta(R, "teste_calc", R.noduri["teste_calc"], "x", 1, 1.0)
+    assert not ok and "nu au fost măsurați" in text
+    assert m.ev("mutanti_nemasurati", nod="teste_calc") and not m.ev("mutanti_trecut")
+
+
+def test_timeout_real_cu_comanda_pe_mai_multe_randuri(m, monkeypatch, capsys):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    nod = dict(NODURI_TESTE[1], verificare="set -e\npython3 -B test_calc.py")
+    m.scrie([NODURI_TESTE[0], nod], mutanti=True)
+    (m.dir / "test_calc.py").write_text(
+        "from calc import aduna\nfrom time import sleep\nif aduna(3, 2) != 5:\n    sleep(10)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(vf(), "genereaza", lambda *a: [
+        ("calc.py", 1, "adunare → scădere", "def aduna(a, b):\n    return a - b\n"),
+    ])
+    verifica = graf.Rulare.verifica
+    monkeypatch.setattr(graf.Rulare, "verifica",
+                        lambda self, n, cwd=None, timeout=None: verifica(self, n, cwd=cwd, timeout=0.5))
+    assert m.cli("mutanti", m.gfile, "teste_calc") == 1
+    assert "au depășit timpul" in capsys.readouterr().out
+
+
+def test_copia_curata_esueaza_inaintea_mutantilor(m, monkeypatch):
+    R = _pregateste_teste(m)
+    _doi_mutanti(monkeypatch)
+    copytree = shutil.copytree
+    apeluri = 0
+
+    def copiaza(*a, **kw):
+        nonlocal apeluri
+        apeluri += 1
+        if apeluri == 1:
+            raise shutil.Error("copia curată a eșuat")
+        return copytree(*a, **kw)
+
+    monkeypatch.setattr(vf().shutil, "copytree", copiaza)
+    nod = R.noduri["teste_calc"]
+    ok, text = vf().dupa_poarta(R, "teste_calc", nod, "x", 1, 1.0)
+    assert apeluri == 1
+    assert not ok and "copia nemutată" in text
+    assert m.ev("mutanti_nemasurati", nod="teste_calc") and not m.ev("mutanti_trecut")
+
+
 def test_verificarea_care_pica_in_copie_sare_mutantii_nu_ii_numara_omorati(m):
     (m.dir / ".git").mkdir()
     (m.dir / "calc.py").write_text(COD, encoding="utf-8")
