@@ -69,10 +69,10 @@ var COD = /```[\s\S]*?```|`[^`\n]*`/g;
 // aceeași ordine ca superboris_hook.curata; local-command- înainte de command-
 var DESCHIDERE = /<(task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+)/gi;
 var FAMILIE = /^(?:local-command-|command-)/i;
+var CUVANT = /[\p{L}\p{N}_]/u;
 var inchideri = new Map();
 function granita(a, b) {
-    var cuvant = function (c) { return c !== undefined && /[A-Za-z0-9_]/.test(c); };
-    return cuvant(a) !== cuvant(b);
+    return CUVANT.test(a) !== CUVANT.test(b === undefined ? '' : b);
 }
 function spatii(p, s, e) {
     if (e <= s)
@@ -84,7 +84,8 @@ function cautaInchidere(p, nume, deLa) {
     var cheie = nume.toLowerCase();
     var re = inchideri.get(cheie);
     if (!re) {
-        re = new RegExp("</(" + cheie.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ")\\b[^>]*>", 'gi');
+        var limita = (CUVANT.test(cheie.slice(-1)) ? '(?!' : '(?=') + CUVANT.source + ')';
+        re = new RegExp('</' + cheie + limita + '[^>]*>', 'giu');
         inchideri.set(cheie, re);
     }
     re.lastIndex = deLa;
@@ -108,7 +109,8 @@ function scoateBlocuri(p) {
         var nume = m[1];
         var q = m.index + m[0].length;
         var candidati = [];
-        if (granita(nume[nume.length - 1], q < p.length ? p[q] : undefined))
+        var urmator = p.codePointAt(q);
+        if (granita(nume[nume.length - 1], urmator === undefined ? undefined : String.fromCodePoint(urmator)))
             candidati.push(nume);
         var fam = FAMILIE.exec(nume);
         if (fam) {
@@ -160,19 +162,24 @@ function scoateBlocuri(p) {
         if (!inchis)
             re.lastIndex = q;
     }
-    var out = p;
-    for (var _b = blocuri.length - 1; _b >= 0; _b--)
-        out = spatii(out, blocuri[_b][0], blocuri[_b][1]);
-    return out;
+    var bucati = [];
+    var ultim = 0;
+    for (var _b = 0; _b < blocuri.length; _b++) {
+        var s = blocuri[_b][0], e = blocuri[_b][1];
+        bucati.push(p.slice(ultim, s), ' '.repeat(e - s));
+        ultim = e;
+    }
+    bucati.push(p.slice(ultim));
+    return bucati.join('');
 }
 function curata(p) {
     p = scoateBlocuri(p);
-    var notific = /<(?:task-notification|agent-message)\b[\s\S]*/i.exec(p);
+    var notific = /<(?:task-notification|agent-message)(?![\p{L}\p{N}_])/iu.exec(p);
     if (notific)
         p = spatii(p, notific.index, p.length);
     COD.lastIndex = 0;
     p = p.replace(COD, function (m) { return ' '.repeat(m.length); });
-    var cross = /<cross-session-message\s/gi;
+    var cross = /<cross-session-message[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/gi;
     var poz = 0;
     while (poz <= p.length) {
         cross.lastIndex = poz;
@@ -182,7 +189,7 @@ function curata(p) {
         var deLa = m.index + m[0].length;
         var capat = p.indexOf('>', deLa);
         var sfarsit = capat >= 0 ? capat : p.length;
-        if (/\bfrom=/i.test(p.slice(deLa, sfarsit)))
+        if (/(?<![\p{L}\p{N}_])from=/iu.test(p.slice(deLa, sfarsit)))
             return spatii(p, m.index, p.length);
         if (capat < 0)
             return p;

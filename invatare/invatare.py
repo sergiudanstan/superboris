@@ -194,11 +194,15 @@ def _registru():
     return director() / "registru.jsonl"
 
 
-def evenimente():
+def evenimente(strict=False):
     """Toate evenimentele din registru (liniile stricate se sar); listă goală dacă nu există."""
     try:
         brut = _registru().read_bytes().decode("utf-8", "replace")
+    except FileNotFoundError:
+        return []
     except OSError:
+        if strict:
+            raise
         return []
     ev = []
     for linie in brut.splitlines():
@@ -415,17 +419,25 @@ def _scrie_verificat(cale, calculeaza, verifica, scrieri=None):
     """Sub lacătul `fisiere` (apelantul îl ține): recitește, calculează textul nou, scrie atomic, recitește și
     verifică; cel mult 2 reîncercări, apoi OSError."""
     cale = Path(cale).resolve()
-    original = _citeste(cale) if cale.exists() else None
+    original = ultima_scriere = None
     for _ in range(3):
-        vechi = _citeste(cale) if cale.exists() else ""
-        nou = calculeaza(vechi)
+        try:
+            vechi = _citeste(cale)
+        except FileNotFoundError:
+            vechi = None
+        nou = calculeaza(vechi or "")
         if nou is not None:
+            if (_citeste(cale) if cale.exists() else None) != vechi:
+                continue
+            if ultima_scriere is None:
+                original = vechi
             scrie_atomic(cale, nou)
+            ultima_scriere = nou
             if scrieri is not None:
-                scrieri[cale] = (scrieri.get(cale, (original, None))[0], nou)
+                scrieri[cale] = (scrieri.get(cale, (vechi, None))[0], nou)
         if verifica(_citeste(cale)):
             return
-    if original is not None and _citeste(cale) != original:
+    if ultima_scriere is not None and original is not None and _citeste(cale) == ultima_scriere:
         scrie_atomic(cale, original)  # nu lăsăm în fișierul utilizatorului un rând pe care registrul nu îl cunoaște
     raise OSError(f"scrierea în {cale} nu s-a putut verifica")
 
@@ -646,8 +658,13 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
             scrie_eveniment(e)
         except Exception:
             # evenimentul care a ajuns totuși în registru își păstrează fișierul; altfel lecția ar fi activă fără urmă
-            if scrieri and not any(x.get("ev") == "adauga" and x.get("id") == id for x in evenimente()):
-                _restaureaza(scrieri)
+            if scrieri:
+                try:
+                    ev = evenimente(strict=True)
+                except OSError:
+                    ev = None  # nu ștergem cât timp registrul nu poate confirma dacă a primit evenimentul
+                if ev is not None and not any(x.get("ev") == "adauga" and x.get("id") == id for x in ev):
+                    _restaureaza(scrieri)
             raise
     return id
 

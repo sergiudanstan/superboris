@@ -134,16 +134,25 @@ def test_settings_legat_simbolic_ramane_legatura_si_isi_pastreaza_drepturile(tmp
     assert real.stat().st_mode & 0o777 == 0o600
 
 
-def test_un_hook_care_nu_e_obiect_opreste_instalarea_inainte_de_legaturi(tmp_path):
-    """[null] trecea de verificarea „e listă”, legăturile se creau, iar al doilea pas cădea pe g.get."""
+@pytest.mark.parametrize("intrari", [[None], [{"hooks": [{"type": "command", "command": None}]}]])
+def test_un_hook_invalid_opreste_instalarea_inainte_de_legaturi(tmp_path, monkeypatch, intrari):
+    monkeypatch.setenv("PYTHONOPTIMIZE", "1")
     c = tmp_path / ".claude"
     c.mkdir()
-    original = json.dumps({"hooks": {"UserPromptSubmit": [None]}})
+    original = json.dumps({"hooks": {"UserPromptSubmit": intrari}})
     (c / "settings.json").write_text(original, encoding="utf-8")
     r = instaleaza(tmp_path)
     assert r.returncode != 0 and "settings.json" in r.stderr and "Traceback" not in r.stderr
     assert not any((c / "skills" / s).exists() for s in ("graf", "superboris", "invatare"))
     assert (c / "settings.json").read_text(encoding="utf-8") == original
+
+
+def test_destinatia_tarzie_blocata_nu_lasa_legaturi_partiale(tmp_path):
+    skills = tmp_path / ".claude" / "skills"
+    (skills / "invatare").mkdir(parents=True)
+    r = instaleaza(tmp_path)
+    assert r.returncode != 0 and "refuz" in r.stderr
+    assert not any(legatura(skills / s) for s in ("graf", "superboris"))
 
 
 def test_settings_care_nu_e_json_opreste_instalarea_inainte_de_orice_schimbare(tmp_path):
