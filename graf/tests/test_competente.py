@@ -574,3 +574,91 @@ def test_contractul_care_nu_mai_corespunde_grafului_e_respins(m, bib):
 def test_promovarea_inregistreaza_contractul_in_registru(m, bib):
     competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
     assert competente.registru()["scrie-a"]["contract"] == {"intrari": [], "iesiri": ["a.txt"]}
+
+
+# ---------- contractul de conținut (scheme) și compunerea din contracte ----------
+def test_tip_continut_detecteaza_determinist():
+    assert competente._tip_continut(b'{"x": 1, "y": 2}') == ("json", ["x", "y"])
+    assert competente._tip_continut(b"a: 1\nb: 2\n") == ("yaml", ["a", "b"])
+    assert competente._tip_continut(b"ok\n") == ("text", None)
+    assert competente._tip_continut(b"\xff\xfe\x00") == ("binar", None)
+
+
+def test_extragerea_infera_schema_din_exemplu(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    assert fm["scheme"] == {"a.txt": {"tip": "text"}}                 # builderul fals scrie „ok\n”
+
+
+def test_schema_care_nu_se_potriveste_cu_exemplul_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["scheme"] = {"a.txt": {"tip": "json"}}                         # exemplul e text, nu json
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("scheme" in p for p in competente.valideaza(cand, graf))
+    fm["scheme"] = {"a.txt": {"tip": "text"}}                         # control: schema corectă trece
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert competente.valideaza(cand, graf) == []
+
+
+def test_schema_pentru_un_fisier_care_nu_e_granita_e_respins(m, bib):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["scheme"] = {"a.txt": {"tip": "text"}, "intern.txt": {"tip": "text"}}
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    assert any("graniță" in p for p in competente.valideaza(cand, graf))
+
+
+def test_promovarea_inregistreaza_schema_in_registru(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    assert competente.registru()["scrie-a"]["scheme"] == {"a.txt": {"tip": "text"}}
+
+
+def _candidat_cu_graf(m, nume, noduri, scheme, exemplu):
+    import shutil
+    cand = competente.extrage(rulare_reusita(m), nume)
+    sab = {"rulare": {"nume": nume, "dir": ".", "sarcina": nume}, "noduri": noduri}
+    (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    ex = cand / "exemplu"
+    shutil.rmtree(ex)
+    ex.mkdir()
+    for f, content in exemplu.items():
+        (ex / f).write_text(content, encoding="utf-8")
+    fm = competente.frontmatter((cand / "SKILL.md").read_text(encoding="utf-8"))
+    fm["contract"] = competente.contract_graf(sab)
+    fm["scheme"] = scheme
+    _rescrie_frontmatter(cand, fm)
+    competente.semneaza(cand)
+    return cand
+
+
+B = {"id": "b", "tip": "mecanic", "brief": "scrie b.txt din a.txt", "intrari": ["a.txt"],
+     "iesiri": ["b.txt"], "verificare": "test -f b.txt"}
+
+
+def test_compunerea_derive_dependenta_din_contracte(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "text"}}, {"a.txt": "ok\n"}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {}, {"b.txt": "ok\n"}), "Dan", graf)
+    g = competente.compune(["scrie-a", "citeste-a"], bib / "x")
+    nod = {n["id"]: n for n in g["noduri"]}
+    assert "scrie_a__a" in nod["citeste_a__b"]["depinde_de"]          # muchie derivată din contract, nu din plan
+
+
+def test_compunerea_refuza_interfete_incompatibile(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "text"}}, {"a.txt": "ok\n"}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {"a.txt": {"tip": "json"}}, {"b.txt": "ok\n"}), "Dan", graf)
+    with pytest.raises(ValueError, match="incompatibile"):
+        competente.compune(["scrie-a", "citeste-a"], bib / "x")
+
+
+def test_compunerea_accepta_interfete_compatibile_cu_chei_superset(m, bib):
+    competente.promoveaza(_candidat_cu_graf(m, "scrie-a", [A], {"a.txt": {"tip": "json", "chei": ["x", "y"]}},
+                                            {"a.txt": '{"x": 1, "y": 2}'}), "Dan", graf)
+    competente.promoveaza(_candidat_cu_graf(m, "citeste-a", [B], {"a.txt": {"tip": "json", "chei": ["x"]}},
+                                            {"b.txt": "ok\n"}), "Dan", graf)
+    g = competente.compune(["scrie-a", "citeste-a"], bib / "x")
+    nod = {n["id"]: n for n in g["noduri"]}
+    assert "scrie_a__a" in nod["citeste_a__b"]["depinde_de"]

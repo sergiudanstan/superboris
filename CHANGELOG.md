@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
   A7) and promotion records it in the registry. Executable spec in `docs/SPEC_skill.md`: the skill tuple, model
   independence, acceptance gates A1–A13 with their tests, an honest SRL mapping, composition, and the gap to the COS
   skill-package. Five new tests fail without the gate; no Lean-model guard changed.
+- Content contract and contract-driven composition (skill formalization, continued): a skill optionally declares
+  `scheme` (per boundary file `{tip, chei}`, tip in text/json/yaml/binar), inferred from the example at extraction and
+  checked at validation (gate A14). `compune` now derives cross-skill dependencies from contracts (a consumer node
+  reading a file another skill produces gets an edge to the producer, matched with `norm`/`suprapuse`) and refuses
+  incompatible interfaces (same tip, required keys ⊆ guaranteed keys). Eight new tests fail without it.
+- `docs/COS_Importanta_memoriei.md`: the memory rationale for the COS direction — memory as the central infrastructure
+  that turns problem-solving into cumulative competence (episodic/procedural/negative memory, metamemory, the
+  consolidation loop, governed forgetting/correction). Reference for the second research problem (the learning
+  mechanism); no code change.
 
 ## [0.2.57] - 2026-11-29
 
