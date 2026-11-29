@@ -376,6 +376,10 @@ def formal(R, n):
 
 
 # ---------- 2. mutanți ----------
+class MesajTimeoutVerificare(str):
+    """Mesaj de verificare întreruptă la expirarea timpului."""
+
+
 _SCHIMB = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
            ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.And: ast.Or, ast.Or: ast.And}
 _SIMBOL = {ast.Add: "+", ast.Sub: "-", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==",
@@ -576,7 +580,7 @@ def mutanti(R, n, cfg=None, durata=None):
             except (shutil.Error, OSError):
                 return None   # nerulat: nu intră nici la omorâți, nici la supraviețuitori
             ok, mesaj = R.verifica(n, cwd=copie, timeout=timeout)
-            if not ok and _timeout_verificare(mesaj):
+            if isinstance(mesaj, MesajTimeoutVerificare):
                 return "timeout"   # nu e omorât: testele n-au apucat să pice
             return not ok   # omorât: testele au picat pe mutant
         finally:
@@ -594,6 +598,8 @@ def mutanti(R, n, cfg=None, durata=None):
         if proba == "timeout":
             return rezultat([], 1, 0, 0, 0, nemasurat="verificarea a depășit timpul pe copia nemutată; "
                             "mutanții nu au fost măsurați")
+        if proba is None:
+            return rezultat([], 0, 0, 0, 0, nemasurat="copia nemutată nu a putut fi pregătită")
         if proba is True:   # o copie eșuată nu e proba: picatul nu se numără ca 100% omorâți
             return rezultat([], 0, 0, 0, 0, sarit="verificarea pică (sau nu rulează) pe copia nemutată a folderului: "
                             "depinde de ceva ce copia nu are (.git, căi absolute, fișiere din afară)")
@@ -613,15 +619,6 @@ def mutanti(R, n, cfg=None, durata=None):
     return rezultat(omorati, timeouturi, nerulati, total, ucisi, nemasurat=nemasurat)
 
 
-def _timeout_verificare(mesaj):
-    """True când `Rulare.verifica` a oprit comanda la timp, nu când testele au ieșit nenul.
-
-    Mesajul de timeout e pe un singur rând și conține „a depășit … și a fost oprită”; cel de eșec începe
-    cu „(exit N)”. Doar primul rând se uită, ca ieșirea comenzii să nu poată pretinde un timeout."""
-    prima = (mesaj or "").split("\n", 1)[0]
-    return "a depășit" in prima and "a fost oprită" in prima and "(exit " not in prima
-
-
 def text_mutanti(r):
     if not r["total"]:
         if r.get("timeouturi"):
@@ -629,6 +626,8 @@ def text_mutanti(r):
                     "un timeout nu e un mutant omorât).")
         if r.get("nerulati"):
             return f"Mutanți: niciunul rulat ({r['nerulati']} copii eșuate: alt nod scria în folder)."
+        if r.get("nemasurat"):
+            return f"Mutanți: nemăsurați ({r['nemasurat']})."
         return f"Mutanți: niciunul generat din {', '.join(r['fisiere']) or '(niciun fișier de cod)'}."
     L = [f"Mutanți: {r['omorati']} omorâți din {r['total']} mutanți ({r['scor']:.0%}; prag {r['prag']:.0%})."
          + (f" {r['timeouturi']} au depășit timpul (nu intră la omorâți)." if r.get("timeouturi") else "")
