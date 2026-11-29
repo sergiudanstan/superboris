@@ -1305,7 +1305,7 @@ def concurenta(evenimente, ids):
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
-PRAG_CRITIC_FARA_DOVADA = (5, 0.5)  # cel puțin 5 respingeri măsurate, peste jumătate fără dovadă
+PRAG_CRITIC_FARA_DOVADA = (5, 0.5)  # în fereastra ultimelor 10 respingeri: cel puțin 5, peste jumătate fără dovadă
 REZULTATE = {"aprobate": 1, "verificari_picate": 0, "respins_de_critic": 0, "esuate": 0, "feedback_ignorat": 0}
 
 
@@ -1669,10 +1669,16 @@ class Rulare:
             l = v.setdefault("durate", {}).setdefault(d[2], [])
             l.append(d[3])
             del l[:-8]
-        elif fel == "calitate":  # calitatea criticului: metrică, nu intră în penalizare și nu schimbă rutarea
+        elif fel == "calitate":  # calitatea criticului: contoarele cumulate și fereastra ultimelor 10 respingeri
             c = v.setdefault("calitate_critic", dict.fromkeys(
                 ("aprobari", "aprobari_infirmate", "respingeri", "respingeri_fara_dovada"), 0))
             c[d[2]] = c.get(d[2], 0) + 1
+            w = c.setdefault("recente", [])  # 1 = respingere cu dovadă, 0 = fără; din ea (nu din cumulat) vine penalizarea
+            if d[2] == "respingeri":
+                w.append(1)
+            elif d[2] == "respingeri_fara_dovada" and w:
+                w[-1] = 0  # `noteaza_calitatea` scrie întâi respingerea, apoi lipsa dovezii
+            del w[:-10]
         elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
             v["epuizat_pana"], v["mesaj"] = d[2], d[3]
 
@@ -1870,10 +1876,10 @@ class Rulare:
     def penalizare(self, a, tip):
         """Meta: un model respins în peste jumătate din ultimele ≥3 încercări pe acest tip (cel mult 10, `recente`)
         coboară în lanț. Fără trei încercări în fereastră, decid contoarele de dinainte de fereastră."""
-        if tip in ("critic", "rapid"):  # strategia învățată: criticul care respinge des fără dovadă coboară în lanț
-            c = self.sa.get(a, {}).get("calitate_critic") or {}
-            if c.get("respingeri", 0) >= PRAG_CRITIC_FARA_DOVADA[0] \
-                    and c.get("respingeri_fara_dovada", 0) / c["respingeri"] > PRAG_CRITIC_FARA_DOVADA[1]:
+        if tip == "critic":  # strategia învățată: criticul care respinge des fără dovadă coboară în lanț; doar pe
+            # fereastra ultimelor 10 respingeri, ca la builderi: un critic care s-a îndreptat nu rămâne penalizat pe viață
+            w = (self.sa.get(a, {}).get("calitate_critic") or {}).get("recente") or []
+            if len(w) >= PRAG_CRITIC_FARA_DOVADA[0] and w.count(0) / len(w) > PRAG_CRITIC_FARA_DOVADA[1]:
                 return 1
         r = self.sa.get(a, {}).get("recente", {}).get(tip, [])
         if len(r) >= 3:
@@ -3079,7 +3085,7 @@ class Rulare:
 
     def retro_calitate_critici(self):
         """Secțiunea „Calitatea criticilor” din retro: cumulat pe agent, din `stare_agenti.json` (toate rulările)."""
-        L = ["\n## Calitatea criticilor (cumulat, metrică; nu schimbă rutarea)"]
+        L = ["\n## Calitatea criticilor (cumulat; peste jumătate fără dovadă în ultimele 10 respingeri coboară criticul în lanț)"]
         for a, v in sorted(self.sa.items()):
             c = v.get("calitate_critic") if isinstance(v, dict) else None
             if c:
