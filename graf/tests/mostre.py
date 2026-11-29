@@ -5,6 +5,8 @@ CERINTE = """# Cerințe — calculator
 
 ## Scop
 Un modul Python care adună două numere, pentru exercițiile de laborator.
+## Problema reală
+Cererea e problema reală: modulul lipsește și e cerut direct.
 
 ## Livrabile
 - `calc.py` cu funcția `add`
@@ -100,6 +102,8 @@ SINTEZA = """# Analiza inițială — calculator
 
 ## Rezumat
 Un modul mic, `calc.py`, cu funcția `add` și teste. Un singur nod ajunge.
+## Problema reală
+Cererea e problema reală: modulul lipsește și e cerut direct.
 
 ## Cerințe
 ### R1 — add întoarce suma

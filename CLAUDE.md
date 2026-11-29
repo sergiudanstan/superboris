@@ -11,6 +11,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli` (exit 2 = un fișier de reguli e de consolidat)
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
 - Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: istoricul `graf/bench/istoric.jsonl` nu e în git, deci lipsește într-un worktree); `bench run` rulează agenți reali, deci cotă, doar la cerere
+- Competențe (memorie și bibliotecă): `uv run --script graf/scripts/graf.py memorie "<sarcina>"`, `biblioteca`, `competenta`, `valideaza_competenta`, `promoveaza`, `din_competente`; biblioteca e `biblioteca/` (în git), în teste `SUPERBORIS_BIBLIOTECA` și `SUPERBORIS_RULARI` temporare
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 - Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`
 - Lean (modelele gărzilor, `graf/lean`, Lean core fără Mathlib): `cd graf/lean && lake build`; vectorii se regenerează cu `lake exe vectori_date > vectori/date.json` (la fel `vectori_meta`, `vectori_graf`); reconstruirea și compararea vectorilor în suită: `SUPERBORIS_LEAN=1` în fața comenzii de teste
@@ -30,3 +31,5 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 ## Lecții
 
 Când utilizatorul corectează o greșeală care s-ar repeta și la altă sarcină din acest repo, adaugă aici un rând. Șterge rândurile pe care codul sau testele le impun deja.
+
+- După orice schimbare în repo, README-ul se reface la final după starea reală a codului (comenzi, bancă, versiune, ce face fiecare strat), în același commit sau PR.

@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.56] - 2026-11-29
+
+Competences are persistent, agents are ephemeral (asked by the user on 2026-11-29: autonomy, memory, learning and
+discovery encouraged by concrete acts; a system that builds its own skills, validated before promotion). Code in
+`graf/scripts/competente.py`; `graf.py` gets small hooks.
+
+### Added
+- Episodic memory: analysts get the similar past runs (result, failed nodes with `cauza`, ignored feedback, the user's
+  score) and the matching validated skills; `graf.py memorie "<task>"`; `rulare.memorie: false` turns it off.
+- `## Problema reală` is a required section of the requirements report and of the synthesis: whether the request
+  solves the problem behind it and what would make it counterproductive.
+- Critics learn from their quality: one with at least 5 measured rejections, more than half without evidence
+  (`calitate_critic`), moves down the critic chain (`PRAG_CRITIC_FARA_DOVADA`).
+- A skill library built by the system: `graf.py competenta` extracts a candidate from a successful run (all nodes
+  approved, complete audit, system critic approved), `valideaza_competenta` checks it deterministically (frontmatter,
+  no model binding, a check on every node, `valideaza` on the template, checks pass on the example and not all on an
+  empty folder, no secrets or personal data), `promoveaza` copies it into `biblioteca/` only with a named human,
+  `din_competente` composes validated skills into a new run, and each skill gets its usage statistics at the end of
+  such a run (`graf.py biblioteca`).
+- An agent whose turn it is but which is already marked out of tokens (grok, codex, qwen, opencode, agy) hands the task
+  to Claude (`preluare`), not to the next external agent in the chain; a node with `doar: true` no longer fails then.
+- Idle team tabs close: the dispatcher evaluates them every turn and closes one that has been free for more than
+  `rulare.tab_inactiv` seconds (default 600; 0 disables), logging `tab_inactiv_inchis`.
+
+### Fixed (independent review of PR #61)
+- Fourth round: trust to run a candidate's commands comes from an HMAC signature written by `competenta` with the
+  signing key outside the run (`.semnatura`), not from the path, which could be imitated; a critic verdict is one
+  atomic delta (two parallel nodes of the same critic no longer mix up the window); episodic memory writes paths
+  under the home folder with `~`; the retro lists a critic demoted for its quality.
+- Last-commit review: the candidate signature covers every file the checks can see (`.pyc`, `__pycache__`, `.DS_Store`
+  included; only the root `.semnatura` is left out) and stays out of the library; `competenta` says when the signing
+  key is missing or broken; the old two-step quality deltas are gone (one `verdict` delta per verdict).
+- The signature hash is length-prefixed and covers the executable bit; a key that cannot be created leaves the
+  candidate unsigned with a message instead of a traceback, and checking a signature never creates a key.
+- Third round: validation runs the static checks first and stops there; the candidate's check commands run only when
+  they pass, only for a candidate extracted from a run (or with `--ruleaza-comenzi`) and never from an agent started
+  by the runner; an unreadable `biblioteca.json` (e.g. a merge conflict) raises instead of being overwritten with one
+  skill; `din_competente` refuses a skill without a hash in the registry; approvals enter the critic window, so a
+  demoted critic can recover; a broken notes file no longer stops the analysis; promotion keeps the old version
+  until the new one is in place.
+- Second round: the critic penalty reads a sliding window of the last 10 rejections (a critic that improves leaves
+  the penalty) and applies to the critic role only; promotion is refused from an agent started by the runner
+  (`INVATARE_OPRIT=1`); OS files (`.DS_Store`, `Thumbs.db`, `__pycache__`) no longer break the library hash; the
+  candidate records the run folder with `~` and skips symlinked outputs.
+- Episodic memory goes through the secret and personal-data guard before reaching external models; an episode that
+  fails is omitted and the omission is stated. Fields from old runs are reduced to one line (no new section can be
+  opened), and a broken old run (non-UTF-8 retro, a list as state, non-dict nodes) is skipped instead of stopping
+  `graf.py analiza`.
+- The library registry is updated under a cross-process lock (4 processes × 15 notes used to keep 20 of 60), usage is
+  counted once per run (a `resume` of a finished run no longer counts again), `din_competente` accepts `depinde_de`
+  as a string and refuses a skill edited after promotion (hash check), an over-limit example stops the extraction with
+  a clear message, and the critic-quality penalty also applies to critics with recent history.
+
 ## [0.2.55] - 2026-11-29
 
 Branch `revizie-optimizare`, planned as 0.2.40; its work was never committed and reached `main` at the consolidation of 2026-11-29.
