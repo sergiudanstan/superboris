@@ -4,6 +4,8 @@ graf/stare_agenti.json.lock
 graf/echipe.json
 graf/note_rulari.jsonl
 graf/modele_descoperite.json
+# memoria negativă (competente.invata): sarcini și căi din proiecte, nu intră în git
+negative.jsonl
 
 # Python
 __pycache__/

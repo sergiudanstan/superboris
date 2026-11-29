@@ -112,16 +112,16 @@ Stări impuse de cod: `candidat` (extras) → `validat` (promovat de un om) → 
 
 | SRL | COS | superboris azi |
 |---|---|---|
-| 1 Discovered | nevoia identificată | lipsește detectorul automat de lacune (roadmap v0.4) |
+| 1 Discovered | nevoia identificată | `graf.py lacune`: nevoile recurente fără skill ([SPEC_invatare.md](SPEC_invatare.md) §6.3) |
 | 2 Generated | implementare inițială | `competenta` extrage candidatul dintr-o rulare reușită |
 | 3 Experimental | funcționează în test | verificările trec pe `exemplu/` |
 | 4 Validated | verificări independente | A1–A12 + criticul de sistem al rulării de origine |
-| 5 Generalized | probleme noi | parțial: compunerea și banca măsoară; generalizarea pe sarcini noi nu e încă dovedită sistematic |
+| 5 Generalized | probleme noi | `srl` calculat: ≥ 2 reușite pe sarcini noi (noutate lexicală ≥ 0,5), rata ≥ 0,8; proxy lexical, nu semantic (§6.4) |
 | 6 Production Ready | criterii operaționale | nu e impus (lipsesc politici per-skill, bugete de siguranță dedicate) |
 | 7 Adaptive | îmbunătățire din experiență | nu e impus (optimizer / retirement lipsă; statisticile se acumulează, dar nu retrag skill-uri) |
 
-Retrogradarea / retragerea (regresii SRL) nu e implementată: un skill promovat rămâne până la o versiune nouă;
-statisticilor le lipsesc praguri de retragere. Problemă deschisă (§9).
+Retrogradarea 5 → 4 e calculată (un skill care pică pe sarcini noi coboară singur); retragerea din bibliotecă nu e
+implementată: un skill promovat rămâne până la o versiune nouă. Problemă deschisă (§9).
 
 ## 6. Compunerea
 
@@ -179,8 +179,8 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 3. **Mecanismul de învățare** (a doua problemă de cercetare COS): memoria ca infrastructură centrală
    ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)). Primul increment e implementat
    ([SPEC_invatare.md](SPEC_invatare.md)): reflecție structurată, memorie negativă guvernată și consolidare/reutilizare
-   deterministă (`invata`). Rămân: abstractizarea principiilor, metamemoria (detectorul de lacune), generalizarea
-   măsurată (SRL 5), uitarea/corecția.
+   deterministă (`invata`); al doilea: învățarea automată la final, metamemoria, detectorul de lacune și generalizarea
+   măsurată (SRL 5, proxy lexical). Rămân: abstractizarea principiilor, uitarea/corecția, o măsură semantică a noutății.
 4. **Criterii de acceptare operaționale** (a treia problemă): praguri de retragere / regresie, politici per-skill,
    bugete de siguranță (SRL 6–7).
-5. **Detector de lacune:** identificarea automată a competențelor lipsă (roadmap v0.4).
+5. **Detector de lacune:** implementat lexical (`graf.py lacune`); rămâne gruparea pe sens și declanșarea lui automată.

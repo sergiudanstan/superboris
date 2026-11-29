@@ -733,3 +733,118 @@ def test_invata_din_linia_de_comanda(m, bib):
     rulare_reusita(m)
     assert m.cli("invata", m.gfile) == 0
     assert competente.negative_fisier().exists() is False                 # reușită nouă: consolidare, nu memorie negativă
+
+
+# ---------- învățarea automată la finalul rulării ----------
+def test_rularea_esuata_invata_singura_la_final(m, bib):
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut")
+    assert m.run() == 2
+    neg = competente.negative("Scrie fișierul a.txt cu un salut")
+    assert neg and neg[0][1]["negative"][0]["id"] == "a"                 # fără `graf.py invata` explicit
+    ev = graf.evenimente_jurnal(m.gd / "log" / "evenimente.jsonl")
+    assert [e["tip"] for e in ev if e["ev"] == "invatare"] == ["negativa"]
+    assert "## Învățare" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+def test_rularea_reusita_doar_propune_skillul_la_final(m, bib):
+    rulare_reusita(m)
+    ev = graf.evenimente_jurnal(m.gd / "log" / "evenimente.jsonl")
+    assert [e["tip"] for e in ev if e["ev"] == "invatare"] == ["consolidare_propusa"]
+    assert not (m.gd / "competente").exists()                            # candidatul îl scrie doar omul, la cerere
+    assert "graf.py invata" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+def test_memorie_false_nu_scrie_memoria_negativa(m, bib):
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut", memorie=False)
+    assert m.run() == 2
+    assert not competente.negative_fisier().exists()
+    m.scrie([{**A, "verificare": "false"}], sarcina="Scrie fișierul a.txt cu un salut")   # control
+    assert m.run() == 2
+    assert competente.negative_fisier().exists()
+
+
+def test_memoria_negativa_se_scrie_o_singura_data_pe_rulare(bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "x"}}, {"a": {"brief": "scrie a.txt"}}, final="t1")
+    assert competente.invata(R, graf)["inregistrari"] == 1
+    assert competente.invata(R, graf)["inregistrari"] == 0              # același final: un `resume` pe rularea încheiată
+    R.stare["final"] = "t2"                                              # control: o rulare nouă se notează
+    assert competente.invata(R, graf)["inregistrari"] == 1
+    assert len(competente.negative_fisier().read_text(encoding="utf-8").splitlines()) == 2
+
+
+# ---------- metamemoria și detectorul de lacune ----------
+def test_metamemoria_deosebeste_lacuna_de_experienta_neconsolidata(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "esuat", "cauza": "max_iter"}})
+    mm = competente.metamemorie(SARCINA)
+    assert mm["stare"] == "lacuna" and mm["invata"] and mm["incredere"] == 0
+    rulare_veche(bib, "e2", SARCINA + " din octombrie", {"a": {"status": "aprobat"}})
+    mm = competente.metamemorie(SARCINA)
+    assert mm["stare"] == "neconsolidat" and not mm["invata"] and mm["incredere"] == 0.5
+    assert competente.metamemorie("ceva cu totul diferit despre muzică")["experienta"] is False
+
+
+def test_metamemoria_vede_skillul_care_pica_des(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    sarcina = "Scrie fișierul a.txt cu un salut"
+    assert competente.metamemorie(sarcina)["stare"] == "acoperit"
+    reg = competente.registru()
+    reg["scrie-a"]["statistici"].update(folosiri=4, reusite=1, esuate=3)
+    competente.scrie_registru(reg)
+    mm = competente.metamemorie(sarcina)
+    assert mm["stare"] == "fragil" and mm["invata"] and mm["skill"] == "scrie-a"
+
+
+def test_analistii_primesc_metamemoria(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "esuat", "cauza": "max_iter"}})
+    t = competente.context_competente(SARCINA, g=graf)
+    assert "Metamemorie" in t and "**lacuna**" in t
+    assert competente.context_competente("ceva cu totul diferit despre muzică", g=graf) == ""   # control
+
+
+def test_detectorul_de_lacune_gaseste_nevoile_recurente_fara_skill(bib):
+    rulare_veche(bib, "e1", SARCINA, {"a": {"status": "aprobat"}})
+    rulare_veche(bib, "e2", SARCINA + " din octombrie", {"a": {"status": "esuat", "cauza": "max_iter"}})
+    rulare_veche(bib, "p1", "Un cablaj imprimat cu doi senzori și un microcontroler", {"a": {"status": "esuat"}})
+    rulare_veche(bib, "p2", "Un cablaj imprimat cu doi senzori și un microcontroler STM32", {"a": {"status": "blocat",
+                                                                                                    "cauza": "lipsa"}})
+    rulare_veche(bib, "unic", "O animație cu un robot SCARA", {"a": {"status": "aprobat"}})   # o dată: nu e recurentă
+    L = competente.lacune()
+    assert [(x["tip"], len(x["rulari"])) for x in L] == [("consolidare", 2), ("competenta_lipsa", 2)]
+    assert "graf.py invata" in L[0]["propunere"] and "e1" in L[0]["propunere"]
+    assert "lipsa" in L[1]["cauze"]
+
+
+def test_detectorul_de_lacune_tace_cand_un_skill_acopera_nevoia(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    rulare_veche(bib, "s1", "Scrie fișierul a.txt cu un salut", {"a": {"status": "aprobat"}})
+    rulare_veche(bib, "s2", "Scrie fișierul a.txt cu un salut prietenos", {"a": {"status": "aprobat"}})
+    assert competente.lacune() == []
+    assert m.cli("lacune") == 0 and m.cli("lacune", "Scrie fișierul a.txt") == 0
+
+
+# ---------- generalizarea măsurată (SRL 5) ----------
+def test_noutatea_deosebeste_sarcina_noua_de_cea_de_origine():
+    assert competente.noutate("Scrie fișierul a.txt cu un salut", ["Scrie fișierul a.txt cu un salut"]) == 0
+    assert competente.noutate("Raport energetic lunar din facturi", ["Scrie fișierul a.txt cu un salut"]) == 1
+    assert competente.noutate("", ["x"]) == 0
+
+
+def test_srl5_cere_reusite_pe_sarcini_noi_si_coboara_la_regresie(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    R = rulare_reusita(m)
+    R.competente = ["scrie-a"]
+    for k in range(3):                                                   # aceeași sarcină: nu dovedește generalizarea
+        R.stare["final"] = f"2099-01-01T00:00:0{k}"
+        competente.noteaza_rulare(R, True)
+    x = competente.registru()["scrie-a"]
+    assert x["statistici"]["folosiri"] == 3 and x["statistici"].get("noi_folosiri", 0) == 0 and competente.srl(x) == 4
+    R.stare["sarcina"] = "Generează salutul pentru clientul nou, în limba engleză, ca text"
+    for k in range(2):
+        R.stare["final"] = f"2099-02-01T00:00:0{k}"
+        competente.noteaza_rulare(R, True)
+    x = competente.registru()["scrie-a"]
+    assert (x["statistici"]["noi_reusite"], competente.srl(x)) == (2, 5)
+    assert "| 5 |" in competente.text_biblioteca()
+    R.stare["final"] = "2099-03-01T00:00:00"                             # o regresie pe o sarcină nouă: înapoi la 4
+    competente.noteaza_rulare(R, False)
+    assert competente.srl(competente.registru()["scrie-a"]) == 4
