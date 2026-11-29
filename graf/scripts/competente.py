@@ -338,11 +338,25 @@ def fara_acasa(p):
     return "~" + p[len(acasa):] if acasa not in ("", "~") and (p == acasa or p.startswith(acasa + os.sep)) else p
 
 
+def _hash_tot(d):
+    """Hash-ul tuturor fișierelor candidatului, fără excepții (și `.pyc`, `__pycache__`, `.DS_Store`: comenzile le văd),
+    în afară de semnătura de la rădăcină."""
+    h = hashlib.sha256()
+    for f in sorted(x for x in Path(d).rglob("*") if x.is_file() and x.relative_to(d).parts != (".semnatura",)):
+        h.update(str(f.relative_to(d)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
 def _semnatura(d):
     """HMAC-ul conținutului candidatului cu cheia semnăturii (`audit._cheie`, în afara rulării, 0600). Fără cheie, None."""
     import audit  # modulul soră din graf/scripts (importat deja de graf.py)
     k = audit._cheie(creeaza=True)
-    return hmac.new(k, sha_folder(d).encode(), hashlib.sha256).hexdigest() if k else None
+    return hmac.new(k, _hash_tot(d).encode(), hashlib.sha256).hexdigest() if k else None
+
+
+def cale_cheie():
+    import audit
+    return audit._cale_cheie()
 
 
 def semneaza(d):
@@ -351,6 +365,7 @@ def semneaza(d):
     s = _semnatura(d)
     if s:
         (Path(d) / ".semnatura").write_text(s + "\n", encoding="utf-8")
+    return bool(s)
 
 
 def semnat(d):
@@ -449,7 +464,7 @@ def valideaza(d, g, ruleaza_comenzi=False):
     return P
 
 
-FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__", ".semnatura"}  # sistemul și semnătura candidatului
+FARA_HASH = {".DS_Store", "Thumbs.db", "desktop.ini", "__pycache__"}  # scrise de sistem (Finder, Explorer, Python)
 
 
 def sha_folder(d):
@@ -482,7 +497,7 @@ def _promoveaza(cand, cine):
     dest = biblioteca() / nume
     tmp = biblioteca() / f".{nume}.nou"
     shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(cand, tmp)
+    shutil.copytree(cand, tmp, ignore=lambda folder, nume: [".semnatura"] if Path(folder) == cand else [])
     sk = tmp / "SKILL.md"
     text = sk.read_text(encoding="utf-8")
     fm = frontmatter(text)

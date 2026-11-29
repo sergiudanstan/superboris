@@ -35,6 +35,9 @@ discovery encouraged by concrete acts; a system that builds its own skills, vali
   signing key outside the run (`.semnatura`), not from the path, which could be imitated; a critic verdict is one
   atomic delta (two parallel nodes of the same critic no longer mix up the window); episodic memory writes paths
   under the home folder with `~`; the retro lists a critic demoted for its quality.
+- Last-commit review: the candidate signature covers every file the checks can see (`.pyc`, `__pycache__`, `.DS_Store`
+  included; only the root `.semnatura` is left out) and stays out of the library; `competenta` says when the signing
+  key is missing or broken; the old two-step quality deltas are gone (one `verdict` delta per verdict).
 - Third round: validation runs the static checks first and stops there; the candidate's check commands run only when
   they pass, only for a candidate extracted from a run (or with `--ruleaza-comenzi`) and never from an agent started
   by the runner; an unreadable `biblioteca.json` (e.g. a merge conflict) raises instead of being overwritten with one
