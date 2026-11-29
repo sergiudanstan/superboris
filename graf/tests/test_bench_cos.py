@@ -12,8 +12,8 @@ def test_bench_cos_ruleaza_cele_trei_brate(tmp_path, monkeypatch):
     bench = importlib.import_module("bench")
     vazute = []
 
-    def auto_fals(sarcina, dir_, fara_aprobare=False, memorie=True, **kw):
-        vazute.append({"memorie": memorie, "fara_aprobare": fara_aprobare, "spec": "Specificația" in sarcina,
+    def auto_fals(sarcina, dir_, fara_aprobare=False, memorie=True, critic_plan=2, **kw):
+        vazute.append({"memorie": memorie, "critic_plan": critic_plan, "fara_aprobare": fara_aprobare, "spec": "Specificația" in sarcina,
                        "rulari": os.environ.get("SUPERBORIS_RULARI"), "bib": os.environ.get("SUPERBORIS_BIBLIOTECA")})
         return 0
 
@@ -61,3 +61,16 @@ def test_auto_fara_memorie_nu_scrie_nici_memoria(tmp_path, monkeypatch):
     assert scrise["rulare"]["memorie"] is False
     graf.auto("Scrie a.txt", str(tmp_path / "b"), fara_aprobare=True)  # control: implicit, memoria rămâne pornită
     assert "memorie" not in scrise["rulare"]
+
+
+def test_bench_cos_trimite_criticii_planului(tmp_path, monkeypatch):
+    bench = importlib.import_module("bench")
+    vazute = []
+    monkeypatch.setattr(graf, "auto", lambda s, d, critic_plan=2, **kw: vazute.append(critic_plan) or 0)
+    monkeypatch.setattr(bench, "poarta", lambda s, d: (True, ""))
+    ist = tmp_path / "i.jsonl"
+    bench.main(["cos", "--sarcina", "tva_py", "--dir", str(tmp_path), "--critic-plan", "1", "--istoric", str(ist)], graf)
+    assert vazute == [1, 1, 1] and all(json.loads(l)["critic_plan"] == 1 for l in ist.read_text().splitlines())
+    vazute.clear()
+    bench.main(["cos", "--sarcina", "tva_py", "--dir", str(tmp_path), "--istoric", str(ist)], graf)
+    assert vazute == [2, 2, 2]                                           # implicit: protocolul COS, doi critici

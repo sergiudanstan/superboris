@@ -5001,7 +5001,7 @@ def brief_planner(sarcina, memorie=True):
             + "Construiește graful de lucru pentru ea.")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False, memorie=True):
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False, memorie=True, critic_plan=2):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
@@ -5012,7 +5012,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
                     "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {}),
                     **({"permite_date_personale": True} if permite_dp else {}),
                     **({} if memorie is True else {"memorie": False})},
-         "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
+         "noduri": [{"id": "plan", "tip": "planner", "critic": critic_plan, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": brief_planner(sarcina, memorie)}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
