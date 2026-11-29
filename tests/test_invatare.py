@@ -1104,6 +1104,15 @@ def test_procesele_simultane_nu_folosesc_aceeasi_corectura_de_doua_ori(tmp_path)
     assert len(re.findall(r"<!-- (L\d+) -->", f.read_text(encoding="utf-8"))) == 2
 
 
+def test_registrul_esuat_retrage_lectia_din_claude_md(cm, monkeypatch):
+    """Aceeași regulă pe destinația globală: rândul nu rămâne în CLAUDE.md dacă registrul nu l-a primit."""
+    inainte = cm.read_bytes()
+    monkeypatch.setattr(I, "scrie_eveniment", lambda ev: (_ for _ in ()).throw(TimeoutError("registru")))
+    with pytest.raises(TimeoutError):
+        I.adauga("Lecție care nu trebuie să rămână activă.", "global", "corectura", "t", claude_md=cm)
+    assert cm.read_bytes() == inainte and I.evenimente() == []
+
+
 def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypatch):
     """Revizia PR #31, runda 2: fișierul memoriei scris, evenimentul nu (lacătul registrului ocupat); reîncercarea are
     același id, dar lua alt slug: al doilea fișier, al doilea rând în MEMORY.md, iar primul rămânea în afara registrului."""
@@ -1113,6 +1122,9 @@ def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypa
     monkeypatch.setattr(I, "scrie_eveniment", lambda ev: (_ for _ in ()).throw(TimeoutError("registru")))
     with pytest.raises(TimeoutError):
         I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
+    assert I.evenimente() == []
+    assert sorted(p.name for p in memorie.glob("*.md")) == ["MEMORY.md", "binar.md"]
+    assert "registrul era ocupat" not in (memorie / "MEMORY.md").read_text(encoding="utf-8")
     monkeypatch.setattr(I, "scrie_eveniment", real)
     id = I.adauga(text, "memorie", "greseala", "t", memorie=memorie)
     noi = sorted(p.name for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md"))

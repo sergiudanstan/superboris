@@ -573,12 +573,56 @@ def corectura_nefolosita(sesiune, ore=CORECTURA_ORE, ev=None):
     return None
 
 
+def _tinte_lectie(unde, rol, memorie, skill, claude_md):
+    """Fișierele sau folderul pe care scrierea lecției le poate schimba, ca un eșec al registrului să le pună la loc."""
+    if unde == "global":
+        return [Path(claude_md).expanduser() if claude_md else Path.home() / "CLAUDE.md"]
+    if unde == "memorie":
+        return [Path(memorie).expanduser()]
+    if unde == "superboris":
+        base = Path(skill).expanduser() if skill else Path.home() / ".claude" / "skills" / "graf"
+        return [base / "templates" / f"reguli_{rol}.md"]
+    base = Path(skill).expanduser() if skill else Path.home() / ".claude" / "skills" / "invatare"
+    return [base / "SKILL.md"]
+
+
+def _poza(cai):
+    """(conținutul fiecărui fișier atins, folderele al căror *.md nou se șterge la restaurare)."""
+    poze, dirs = {}, []
+    for raw in cai:
+        p = Path(raw).expanduser()
+        if p.is_dir():
+            dirs.append(p)
+            for f in p.glob("*.md"):
+                if f.is_file() and not f.is_symlink():
+                    poze[f.resolve()] = f.read_bytes()
+        else:
+            t = p.resolve() if p.exists() else p
+            poze[t] = t.read_bytes() if t.is_file() and not t.is_symlink() else None
+    return poze, dirs
+
+
+def _restaureaza(poze, dirs):
+    for p, data in poze.items():
+        if data is None:
+            if p.is_file() and not p.is_symlink():
+                p.unlink()
+        else:
+            p.write_bytes(data)
+    pastrate = set(poze)
+    for d in dirs:
+        for f in d.glob("*.md"):
+            if f.is_file() and not f.is_symlink() and f.resolve() not in pastrate:
+                f.unlink()
+
+
 def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_md=None, doar_registru=False,
            fisier=None, sesiune=None):
     """Scrie lecția în destinație, o verifică prin recitire și abia apoi scrie evenimentul `adauga`; întoarce id-ul
     (Lnn). unde: global | memorie | superboris:<rol> | invatare. Fără nou=True refuză (Dublura) la J >= 0,10 sau acoperire >= 0,60.
     doar_registru=True înregistrează fără să scrie în fișier (pentru regula pe care graf.py a scris-o deja); nu scrie
-    nimic în destinație, deci nu trece nici prin paznicul destinației global."""
+    nimic în destinație, deci nu trece nici prin paznicul destinației global. Dacă evenimentul nu ajunge în registru,
+    destinația e adusă la octeții dinainte: lecția nu rămâne activă în afara registrului."""
     AVERTISMENTE.clear()
     _valideaza_text(text)
     if tip not in TIPURI:
@@ -612,21 +656,30 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
                 if dubla:
                     raise Dublura(i, j, t)
         id = _id_nou(evenimente())
-        if doar_registru:
-            cale = fisier
-        elif unde == "global":
-            cale = _scrie_global(id, text, claude_md)
-        elif unde == "memorie":
-            cale = _scrie_memorie(id, text, tip, sursa, memorie)
-        elif unde == "superboris":
-            cale = _scrie_reguli(id, text, rol, sursa, skill)
-        else:
-            cale = _scrie_invatare(id, text, skill)
-        e = {"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip, "sursa": sursa,
-             "hash": hash_text(text)}
-        if corectura:
-            e["corectura"] = corectura
-        scrie_eveniment(e)
+        poze = dirs = None
+        try:
+            if doar_registru:
+                cale = fisier
+            else:
+                poze, dirs = _poza(_tinte_lectie(unde, rol, memorie, skill, claude_md))
+                if unde == "global":
+                    cale = _scrie_global(id, text, claude_md)
+                elif unde == "memorie":
+                    cale = _scrie_memorie(id, text, tip, sursa, memorie)
+                elif unde == "superboris":
+                    cale = _scrie_reguli(id, text, rol, sursa, skill)
+                else:
+                    cale = _scrie_invatare(id, text, skill)
+            e = {"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip,
+                 "sursa": sursa, "hash": hash_text(text)}
+            if corectura:
+                e["corectura"] = corectura
+            scrie_eveniment(e)
+        except Exception:
+            # evenimentul care a ajuns totuși în registru își păstrează fișierul; altfel lecția ar fi activă fără urmă
+            if poze is not None and not any(x.get("ev") == "adauga" and x.get("id") == id for x in evenimente()):
+                _restaureaza(poze, dirs)
+            raise
     return id
 
 

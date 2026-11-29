@@ -91,6 +91,8 @@ def instalata_curata(inst):
 
 def probleme(pr, tinta):
     P = []
+    if pr.get("baseRefName") != "main":
+        P.append(f"PR-ul țintește {pr.get('baseRefName') or 'o bază lipsă'}, nu main")
     if sh("git", "status", "--porcelain"):
         P.append("există schimbări necomise")
     cap = sh("git", "rev-parse", "HEAD")
@@ -163,7 +165,10 @@ def main(a):
     if ramura in ("", "main"):
         sys.exit("livrarea se face de pe o ramură cu PR, nu de pe main")
     sh("git", "fetch", "-q", "origin")
-    pr = json.loads(sh("gh", "pr", "view", "--json", "number,state,isDraft,comments,headRefOid"))
+    pr = json.loads(sh("gh", "pr", "view", "--json",
+                       "number,state,isDraft,comments,headRefOid,baseRefName"))
+    if pr.get("baseRefName") != "main":
+        sys.exit(f"PR #{pr['number']} țintește {pr.get('baseRefName') or 'o bază lipsă'}, nu main")
     if pr["state"] == "MERGED" and not proba:
         print(f"PR #{pr['number']} e deja îmbinat: termin livrarea")
         return incheie(pr["number"], ramura, tinta)
