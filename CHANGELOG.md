@@ -6,6 +6,54 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.58] - 2026-11-29
+
+### Added
+- `docs/Cognitive_Operating_System.md`: the vision the repo will develop towards — a self-extending, skill-centric
+  cognitive infrastructure that keeps evolving even with an unchanged model (model-agnostic, skill-centric,
+  self-extending, evidence-driven, governed autonomy). The next research problems, named by the user: skill
+  formalization, the learning mechanism, and the acceptance criteria for a new skill. A reference architecture,
+  not a claim of scientific novelty; no code change.
+- Skill formalization (first COS research problem): a skill now declares a file `contract` (`intrari`/`iesiri`) in its
+  `SKILL.md` frontmatter, derived deterministically from its graph (`competente.contract_graf`: outputs are the union of
+  node `iesiri`, inputs are what no node produces internally). Validation rejects a missing or drifted contract (gate
+  A7) and promotion records it in the registry. Executable spec in `docs/SPEC_skill.md`: the skill tuple, model
+  independence, acceptance gates A1–A13 with their tests, an honest SRL mapping, composition, and the gap to the COS
+  skill-package. Five new tests fail without the gate; no Lean-model guard changed.
+- Content contract and contract-driven composition (skill formalization, continued): a skill optionally declares
+  `scheme` (per boundary file `{tip, chei}`, tip in text/json/yaml/binar), inferred from the example at extraction and
+  checked at validation (gate A14). `compune` now derives cross-skill dependencies from contracts (a consumer node
+  reading a file another skill produces gets an edge to the producer, matched with `norm`/`suprapuse`) and refuses
+  incompatible interfaces (same tip, required keys ⊆ guaranteed keys). Eight new tests fail without it.
+- `docs/COS_Importanta_memoriei.md`: the memory rationale for the COS direction — memory as the central infrastructure
+  that turns problem-solving into cumulative competence (episodic/procedural/negative memory, metamemory, the
+  consolidation loop, governed forgetting/correction). Reference for the second research problem (the learning
+  mechanism); no code change.
+- Learning mechanism, first bounded increment (second COS research problem): `competente.invata` learns
+  deterministically from a finished run — structured reflection, governed negative memory (`negative.jsonl`, surfaced
+  to analysts alongside episodic memory), and a consolidation/reuse decision (a novel successful run proposes a skill
+  candidate; one already covered by a skill reinforces reuse). New CLI `graf.py invata <graf.yaml>`. Promotion stays
+  human; the candidate passes the same acceptance gates. Spec in `docs/SPEC_invatare.md`; eight new tests fail without it.
+- Learning mechanism, second increment (spec §6): the runner learns by itself at the end of every run (`invata(...,
+  automat=True)`: negative memory on failure, a consolidation *proposal* on a new success — no candidate is written
+  automatically), logged as an `invatare` event and a `## Învățare` retro section; `memorie: false` now also stops writing,
+  and negative records are written once per run. Metamemory (`metamemorie`: covered / fragile / unconsolidated / gap, with
+  a confidence) reaches analysts in the brief. Gap detector (`graf.py lacune`): recurring needs no skill covers, split into
+  consolidation candidates and missing competences (SRL 1). Measured generalization: composed runs record uses on new
+  tasks (lexical novelty against the skills' origin tasks) and SRL is computed (5 after ≥ 2 successes on new tasks at
+  ≥ 80 %, back to 4 on regression); `graf.py biblioteca` shows it. `negative.jsonl` is git-ignored. Eleven new tests fail
+  without it; the similarity measures are lexical proxies, not semantic.
+
+### Fixed (review of PR #64)
+- Learning uses the run's real outcome: a run with every node approved but rejected by the system critic or the audit
+  is recorded as a failure (`_rulare`), not proposed as a skill.
+- Content typing: YAML only for `.yaml`/`.yml`, JSON/YAML only with an object or list root (a markdown file starting
+  with `Titlu: x` stays text), keys sorted as text (mixed int/str keys no longer crash extraction or validation).
+- Composition: no cross-skill edge to a file the consumer's own skill produces; a dependency cycle is refused in
+  `compune` with the cycle named.
+- Negative memory: the secret/personal-data guard runs before writing; rows with a malformed `negative` field are skipped.
+- `srl` guards a missing `noi_folosiri`; the analysis-run flag has its own name (`Rulare.analiza`).
+
 ## [0.2.57] - 2026-11-29
 
 ### Changed

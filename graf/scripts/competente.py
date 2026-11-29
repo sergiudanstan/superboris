@@ -122,32 +122,43 @@ def episoade(sarcina, exclude=None, k=3, radacini=None, note=None):
         except (ValueError, KeyError, TypeError):
             continue
     gasite = []
+    for gd, s in _rulari(radacini):
+        try:
+            if exclude and gd.resolve() == exclude:
+                continue
+            text = str(s.get("sarcina") or "")
+            sim = asemanare(sarcina, text)
+            if not text or sim < PRAG_ASEMANARE:
+                continue
+            noduri = s.get("noduri") or {}
+            esuate = {i: n.get("cauza") or "?" for i, n in noduri.items() if n.get("status") in ("esuat", "blocat")}
+            retro = _text(gd / "retro.md")
+            gasite.append((sim, gd, {
+                "sarcina": text, "aprobate": sum(n.get("status") == "aprobat" for n in noduri.values()),
+                "noduri": len(noduri), "esuate": esuate, "final": s.get("final"),
+                "feedback_ignorat": sectiune(retro, "Feedback ignorat"),
+                "nota": note_pe_dir.get(str(gd.parent.resolve()))}))
+        except Exception:
+            continue
+    return sorted(gasite, key=lambda x: (-x[0], str(x[1])))[:k]
+
+
+def _rulari(radacini=None):
+    """(dosarul _graf, starea) pentru fiecare rulare de sub rădăcini. Se citește doar `stare.json`; o stare stricată
+    (a altei sesiuni) se sare: nu e o experiență de încredere."""
     for r in radacini or radacini_rulari():
         for st in list(Path(r).glob("*/_graf/stare.json")) + list(Path(r).glob("*/*/_graf/stare.json")):
-            try:  # o rulare veche stricată (a altei sesiuni) se sare, nu oprește analiza
-                gd = st.parent
-                if exclude and gd.resolve() == exclude:
-                    continue
-                s = _json(st, {})
-                if not isinstance(s, dict):
-                    continue
-                text = str(s.get("sarcina") or "")
-                sim = asemanare(sarcina, text)
-                if not text or sim < PRAG_ASEMANARE:
-                    continue
-                noduri = s.get("noduri") or {}
-                if not isinstance(noduri, dict) or not all(isinstance(n, dict) for n in noduri.values()):
-                    continue  # starea stricată nu e o experiență de încredere
-                esuate = {i: n.get("cauza") or "?" for i, n in noduri.items() if n.get("status") in ("esuat", "blocat")}
-                retro = _text(gd / "retro.md")
-                gasite.append((sim, gd, {
-                    "sarcina": text, "aprobate": sum(n.get("status") == "aprobat" for n in noduri.values()),
-                    "noduri": len(noduri), "esuate": esuate, "final": s.get("final"),
-                    "feedback_ignorat": sectiune(retro, "Feedback ignorat"),
-                    "nota": note_pe_dir.get(str(gd.parent.resolve()))}))
-            except Exception:
+            s = _json(st, {})
+            noduri = (s.get("noduri") or {}) if isinstance(s, dict) else None
+            if not isinstance(noduri, dict) or not all(isinstance(n, dict) for n in noduri.values()):
                 continue
-    return sorted(gasite, key=lambda x: (-x[0], str(x[1])))[:k]
+            yield st.parent, s
+
+
+def reusita(stare):
+    """O rulare reușită: încheiată, cu cel puțin un nod și toate nodurile aprobate (ca în `conditii_extragere`)."""
+    noduri = {i: n for i, n in (stare.get("noduri") or {}).items() if not i.startswith("_") and isinstance(n, dict)}
+    return bool(stare.get("final")) and bool(noduri) and all(n.get("status") == "aprobat" for n in noduri.values())
 
 
 def text_episoade(eps, g):
@@ -218,6 +229,82 @@ def frontmatter(text):
     return d if isinstance(d, dict) else None
 
 
+def _lista(x):
+    """Ca `lista` din graf.py: un câmp de nod ca listă de șiruri (listă, șir sau lipsă); tipurile ciudate nu aruncă."""
+    if x is None:
+        return []
+    x = list(x) if isinstance(x, (list, tuple, set, frozenset, dict)) else [x]
+    return [str(i).strip() for i in x if i is not None and str(i).strip()]
+
+
+def contract_graf(gr):
+    """Contractul de fișiere al unui skill, derivat determinist din șablonul lui (funcție pură, fără disc):
+    `iesiri` = uniunea `iesiri` ale nodurilor (ce scrie skill-ul); `intrari` = `intrari` ale nodurilor care nu sunt
+    produse de niciun nod al skillului (ce cere din afară: contextul rulării sau alt skill). Declarațiile se sortează
+    și se deduplică; globurile rămân ca în graf (potrivirea lor se face la compunere/rulare, nu aici)."""
+    noduri = [n for n in (gr.get("noduri") or []) if isinstance(n, dict)]
+    iesiri = sorted({f for n in noduri for f in _lista(n.get("iesiri"))})
+    intrari = sorted({f for n in noduri for f in _lista(n.get("intrari"))} - set(iesiri))
+    return {"intrari": intrari, "iesiri": iesiri}
+
+
+TIPURI = ("text", "json", "yaml", "binar")
+
+
+def _tip_continut(b, nume=""):
+    """Tipul determinist al unui fișier: binar dacă nu e utf-8; json cu rădăcina obiect sau listă; yaml doar pentru
+    `.yaml`/`.yml`, tot cu rădăcina obiect sau listă; altfel text (un `.md` care începe cu `Titlu: x` rămâne text).
+    Întoarce (tip, cheile de nivel superior sortate ca text pentru un obiect, altfel None)."""
+    try:
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:
+        return "binar", None
+    tip, v = "json", None
+    try:  # JSON e neambiguu cu rădăcina obiect sau listă, oricare ar fi extensia
+        v = json.loads(t)
+    except ValueError:
+        pass
+    if not isinstance(v, (dict, list)) and Path(str(nume)).suffix.lower() in (".yaml", ".yml"):
+        tip = "yaml"  # YAML citește aproape orice text: doar după extensie
+        try:
+            v = yaml.safe_load(t)
+        except yaml.YAMLError:
+            v = None
+    if not isinstance(v, (dict, list)):
+        return "text", None
+    return tip, (sorted(map(str, v)) if isinstance(v, dict) else None)
+
+
+def _schema_pe_exemplu(desc, p):
+    """De ce nu satisface exemplul `p` descriptorul `desc` (șir gol = satisface). Determinist, fără comenzi."""
+    tip, chei = _tip_continut(Path(p).read_bytes(), p)
+    if desc.get("tip") != tip:
+        return f"exemplul e `{tip}`, scheme declară `{desc.get('tip')}`"
+    if desc.get("chei") and (tip not in ("json", "yaml") or not set(desc["chei"]) <= set(chei or [])):
+        return "cheile declarate lipsesc din exemplu"
+    return ""
+
+
+def _compatibile(cere, produce):
+    """Interfața cerută de consumator e garantată de producător: același tip, iar cheile cerute ⊆ cheile garantate."""
+    if cere.get("tip") != produce.get("tip"):
+        return False
+    chei = cere.get("chei") or []
+    return not chei or set(chei) <= set(produce.get("chei") or [])
+
+
+def _modul_graf(g=None):
+    """Modulul graf (norm/suprapuse pentru potrivirea fișierelor), fără import circular: graf importă competente."""
+    if g is not None and hasattr(g, "suprapuse"):
+        return g
+    for nume in ("graf", "__main__"):
+        m = sys.modules.get(nume)
+        if m is not None and hasattr(m, "suprapuse") and hasattr(m, "norm"):
+            return m
+    import graf
+    return graf
+
+
 def potrivite(sarcina, k=3):
     """Skill-urile validate din bibliotecă cele mai potrivite pentru `sarcina` (după descriere)."""
     rez = []
@@ -248,7 +335,9 @@ def text_potrivite(pot):
 def context_competente(sarcina, exclude=None, note=None, *, g):
     """Ce primesc analiștii și plannerul: memoria episodică (scanată cu garda lui `g`) și skill-urile potrivite.
     Gol dacă nu e nimic."""
-    return text_episoade(episoade(sarcina, exclude=exclude, note=note), g) + text_potrivite(potrivite(sarcina))
+    eps, neg, pot = episoade(sarcina, exclude=exclude, note=note, k=10), negative(sarcina, k=10), potrivite(sarcina)
+    return (text_metamemorie(metamemorie(sarcina, eps, neg, pot)) + text_episoade(eps[:3], g)
+            + text_negative(neg[:3], g) + text_potrivite(pot))
 
 
 def conditii_extragere(R):
@@ -311,7 +400,16 @@ def extrage(R, nume):
                        + (f"\n   - verificare: `{n['verificare']}`" if n.get("verificare") else "")
                        + (f"\n   - depinde de: {', '.join(n['depinde_de'])}" if n.get("depinde_de") else "")
                        for k, n in enumerate(g["noduri"], 1))
+    scheme = {}
+    for f in contract_graf(g)["iesiri"]:                              # conținutul ieșirilor literale, din exemplu
+        if any(c in f for c in "*?"):
+            continue
+        p = d / "exemplu" / f
+        if p.is_file():
+            tip, chei = _tip_continut(p.read_bytes(), p)
+            scheme[f] = {"tip": tip, **({"chei": chei} if chei else {})}
     fm = {"name": nume, "description": descriere, "versiune": 0, "stare": "candidat",
+          "contract": contract_graf(g), "scheme": scheme,
           "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir), "final": R.stare.get("final"),
                           "jurnal": R.stare.get("jurnal", {}).get("h")}}
     corp = [f"# {nume}", "", "Skill construit de superboris dintr-o rulare reușită. Metoda e independentă de model: "
@@ -430,6 +528,28 @@ def valideaza(d, g, ruleaza_comenzi=False):
             P.append(f"`{n.get('id')}`: {', '.join(legate)} leagă skill-ul de un model; rutarea alege agenții la rulare")
         if not n.get("verificare") and not n.get("fara_verificare"):
             P.append(f"`{n.get('id')}`: fără `verificare` (sau `fara_verificare` cu motiv)")
+    contract = fm.get("contract")
+    if not isinstance(contract, dict) or set(contract) != {"intrari", "iesiri"}:
+        P.append("frontmatter fără `contract` valid ({intrari, iesiri}): skill-ul își declară interfața de fișiere")
+    elif contract != contract_graf(gr):
+        P.append(f"`contract` din frontmatter nu corespunde grafului (declarat {contract!r}, derivat "
+                 f"{contract_graf(gr)!r}); regenerează-l din `graf.yaml` (`competente.contract_graf`)")
+    scheme = fm.get("scheme")
+    if scheme is not None:
+        if not isinstance(scheme, dict):
+            P.append("`scheme` trebuie să fie un obiect (fișier → {tip, chei})")
+        else:
+            granita = set(contract_graf(gr)["intrari"]) | set(contract_graf(gr)["iesiri"])
+            for f, desc in scheme.items():
+                if f not in granita:
+                    P.append(f"`scheme`: `{f}` nu e fișier de graniță (intrari/iesiri)")
+                if not isinstance(desc, dict) or desc.get("tip") not in TIPURI:
+                    P.append(f"`scheme`: `{f}` fără `tip` valid ({', '.join(TIPURI)})")
+            for f in contract_graf(gr)["iesiri"]:                     # ieșirile declarate satisfac schema pe exemplu
+                desc = scheme.get(f)
+                if isinstance(desc, dict) and (d / "exemplu" / f).is_file():
+                    if msg := _schema_pe_exemplu(desc, d / "exemplu" / f):
+                        P.append(f"`scheme`: `{f}` — {msg}")
     for f in sorted(x for x in d.rglob("*") if x.is_file()):
         try:
             text = f.read_text(encoding="utf-8")
@@ -526,19 +646,24 @@ def _promoveaza(cand, cine):
     cand_info = {"versiune": versiune, "sha256": sha_folder(dest), "promovat_de": str(cine).strip(),
                  "cand": dt.datetime.now().isoformat(timespec="seconds"), "provenienta": fm.get("provenienta")}
     reg[nume] = {"versiune": versiune, "descriere": fm.get("description", ""), "stare": "validat",
+                 "contract": fm.get("contract"), "scheme": fm.get("scheme") or {},
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
     scrie_registru(reg)
     return reg[nume]
 
 
-def compune(nume_lista, dir_):
+def compune(nume_lista, dir_, g=None):
     """Graful unei rulări noi compuse din skill-uri validate: nodurile fiecăruia, cu id-ul prefixat `<skill>__<id>`
     și dependențele rescrise. Fișierele rămân cum le-a declarat fiecare skill; `graf.py valideaza` prinde două skill-uri
-    care scriu același fișier."""
+    care scriu același fișier. Dependențele între skill-uri se derivă din contracte: un nod care citește (`intrari`) un
+    fișier produs de alt skill (`iesiri`) primește o muchie către nodul producător. Când ambele skill-uri declară scheme
+    pentru fișierul comun, interfețele trebuie să fie compatibile (același tip, cheile cerute ⊆ cele garantate)."""
     reg, noduri, sarcini = registru(), [], []
     if not nume_lista:
         raise ValueError("din_competente cere cel puțin un skill")
+    gm = _modul_graf(g)
+    noduri_pe_skill, scheme_pe_skill = {}, {}
     for nume in nume_lista:
         if nume not in reg or not (biblioteca() / nume / "graf.yaml").is_file():
             raise ValueError(f"skill necunoscut sau nevalidat: {nume!r} (vezi `graf.py biblioteca`)")
@@ -549,17 +674,63 @@ def compune(nume_lista, dir_):
         if sha_folder(biblioteca() / nume) != ist["sha256"]:
             raise ValueError(f"skill-ul {nume!r} a fost modificat după promovare (hash diferit de cel din registru); "
                              "o versiune nouă intră doar prin `graf.py promoveaza`")
+        scheme_pe_skill[nume] = reg[nume].get("scheme") or {}
         pref = nume.replace("-", "_") + "__"
+        noduri_pe_skill[nume] = []
         for n in gr.get("noduri") or []:
             x = {k: v for k, v in n.items() if k not in CAMPURI_AGENT}
             x["id"] = pref + str(n["id"])
             if x.get("depinde_de"):  # ca `lista` din graf.py: un șir e un singur nod, nu o listă de litere
                 d = x["depinde_de"]
                 x["depinde_de"] = [pref + str(i) for i in ([d] if isinstance(d, str) else d)]
+            noduri_pe_skill[nume].append(x)
             noduri.append(x)
         sarcini.append(str((gr.get("rulare") or {}).get("sarcina") or nume))
+    for consumator, nodes_c in noduri_pe_skill.items():               # muchii între skill-uri, din contracte
+        proprii = [gm.norm(pf) for y in nodes_c for pf in _lista(y.get("iesiri"))]
+        for x in nodes_c:
+            for f in _lista(x.get("intrari")):
+                fn = gm.norm(f)
+                if any(gm.suprapuse(fn, pf) for pf in proprii):  # skill-ul și-l produce singur: nu depinde de altul
+                    continue
+                for producator, nodes_p in noduri_pe_skill.items():
+                    if producator == consumator:
+                        continue
+                    for y in nodes_p:
+                        for pf in _lista(y.get("iesiri")):
+                            if not gm.suprapuse(fn, gm.norm(pf)):
+                                continue
+                            sc, sp = scheme_pe_skill[consumator].get(f), scheme_pe_skill[producator].get(pf)
+                            if sc and sp and not _compatibile(sc, sp):
+                                raise ValueError(f"interfețe incompatibile la `{f}`: {consumator} cere {sc}, "
+                                                 f"{producator} produce {sp}")
+                            if y["id"] not in (x.get("depinde_de") or []):
+                                x.setdefault("depinde_de", []).append(y["id"])
+    if ciclu := _ciclu(noduri):
+        raise ValueError("contractele skill-urilor fac un ciclu de dependențe: " + " → ".join(ciclu))
     return {"rulare": {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
                        "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}, "noduri": noduri}
+
+
+def _ciclu(noduri):
+    """Un ciclu în `depinde_de` (lista id-urilor, primul repetat la capăt) sau None."""
+    dep = {n["id"]: list(n.get("depinde_de") or []) for n in noduri}
+    stare = {}
+
+    def dfs(i, drum):
+        stare[i] = 1
+        for j in dep.get(i, []):
+            if stare.get(j) == 1:
+                return drum[drum.index(j):] + [j]
+            if j in dep and not stare.get(j) and (c := dfs(j, drum + [j])):
+                return c
+        stare[i] = 2
+        return None
+
+    for i in dep:
+        if not stare.get(i) and (c := dfs(i, [i])):
+            return c
+    return None
 
 
 def noteaza_rulare(R, aprobata):
@@ -578,6 +749,7 @@ def _noteaza(R, aprobata):
         minute = (dt.datetime.fromisoformat(R.stare["final"]) - dt.datetime.fromisoformat(R.stare["start"])).total_seconds() / 60
     except (KeyError, TypeError, ValueError):
         minute = 0.0
+    nou = noutate(R.stare.get("sarcina") or "", [sarcina_skill(n) for n in R.competente]) >= PRAG_NOUTATE
     schimbat = False
     for nume in R.competente:
         if nume not in reg:
@@ -589,6 +761,9 @@ def _noteaza(R, aprobata):
         s["folosiri"] = s.get("folosiri", 0) + 1
         s["reusite" if aprobata else "esuate"] = s.get("reusite" if aprobata else "esuate", 0) + 1
         s["minute"] = round(s.get("minute", 0.0) + minute, 2)
+        if nou:  # o sarcină pe care skill-ul n-a văzut-o: aici se măsoară generalizarea (SRL 5)
+            s["noi_folosiri"] = s.get("noi_folosiri", 0) + 1
+            s["noi_reusite"] = s.get("noi_reusite", 0) + bool(aprobata)
         s["ultima"] = {"rulare": R.nume, "aprobata": bool(aprobata), "final": R.stare.get("final")}
         schimbat = True
     if schimbat:
@@ -603,9 +778,252 @@ def text_biblioteca():
     if not reg:
         return f"biblioteca: goală ({biblioteca()})"
     L = [f"biblioteca: {len(reg)} skill-uri validate în {biblioteca()}", "",
-         "| skill | versiune | folosiri | reușite | eșuate | minute | promovat de |", "|---|---|---|---|---|---|---|"]
+         "| skill | versiune | SRL | folosiri | reușite | eșuate | pe sarcini noi | minute | promovat de |",
+         "|---|---|---|---|---|---|---|---|---|"]
     for nume, x in sorted(reg.items()):
         s, ist = x.get("statistici") or {}, (x.get("istoric") or [{}])[-1]
-        L.append(f"| {nume} | {x.get('versiune')} | {s.get('folosiri', 0)} | {s.get('reusite', 0)} | {s.get('esuate', 0)} | "
-                 f"{s.get('minute', 0)} | {ist.get('promovat_de', '-')} |")
+        L.append(f"| {nume} | {x.get('versiune')} | {srl(x)} | {s.get('folosiri', 0)} | {s.get('reusite', 0)} | "
+                 f"{s.get('esuate', 0)} | {s.get('noi_reusite', 0)}/{s.get('noi_folosiri', 0)} | {s.get('minute', 0)} | "
+                 f"{ist.get('promovat_de', '-')} |")
     return "\n".join(L)
+
+
+# ---------- învățare: memorie negativă structurată + consolidare (direcția COS) ----------
+def reflectie(R):
+    """Experiența structurată a unei rulări, din faptele stării (nu din interpretarea unui model): nodurile
+    aprobate cu metoda și verificarea lor, cele eșuate cu metoda și cauza, în contextul sarcinii și cu proveniență."""
+    noduri = R.stare.get("noduri") or {}
+    pozitive, esuate = [], []
+    for i, s in noduri.items():
+        if i.startswith("_") or not isinstance(s, dict):
+            continue
+        plan = R.noduri.get(i) or {}
+        metoda = _rand(plan.get("brief") or "", 300)
+        if s.get("status") == "aprobat":
+            pozitive.append({"id": i, "metoda": metoda, "verificare": _rand(plan.get("verificare") or "", 200)})
+        elif s.get("status") in ("esuat", "blocat"):
+            esuate.append({"id": i, "metoda": metoda, "cauza": _rand(s.get("cauza") or "?", 300)})
+    return {"sarcina": _rand(R.stare.get("sarcina") or "", 400), "final": R.stare.get("final"),
+            "pozitive": pozitive, "negative": esuate,
+            "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir),
+                            "jurnal": (R.stare.get("jurnal") or {}).get("h")}}
+
+
+def negative_fisier():
+    """Memoria negativă: un fișier append-only lângă bibliotecă (izolat de testele care mută biblioteca)."""
+    return biblioteca().parent / "negative.jsonl"
+
+
+def noteaza_negativa(ref, g=None):
+    """Ce metodă a eșuat, în ce condiții și de ce, cu proveniență. Fapte din stare, nu interpretare: memoria se
+    guvernează la fel de riguros ca execuția (altfel o halucinație temporară devine eroare permanentă). Cu modulul
+    graf (`g`), o înregistrare cu secrete sau date personale nu se scrie deloc (garda e și la citire)."""
+    if not ref.get("negative"):
+        return 0
+    if g is not None and g.refuz_date_personale(json.dumps(ref, ensure_ascii=False), "memorie", "memoria negativă"):
+        return 0
+    cheie = f"{(ref.get('provenienta') or {}).get('dir')}|{ref.get('final')}"  # un `resume` nu o mai scrie o dată
+    with _zavor():
+        for l in _text(negative_fisier()).splitlines():
+            try:
+                if json.loads(l).get("cheie") == cheie:
+                    return 0
+            except (ValueError, AttributeError):
+                continue
+        negative_fisier().parent.mkdir(parents=True, exist_ok=True)
+        with open(negative_fisier(), "a", encoding="utf-8") as f:
+            f.write(json.dumps({**ref, "cheie": cheie}, ensure_ascii=False) + "\n")
+    return len(ref["negative"])
+
+
+def negative(sarcina, k=3):
+    """Înregistrările negative cele mai asemănătoare cu `sarcina`; un rând stricat se sare, nu oprește memoria."""
+    rez = []
+    for l in _text(negative_fisier()).splitlines():
+        try:
+            x = json.loads(l)
+        except ValueError:
+            continue
+        if (isinstance(x, dict) and isinstance(x.get("negative"), list) and x["negative"]
+                and all(isinstance(n, dict) for n in x["negative"])):
+            sim = asemanare(sarcina, x.get("sarcina") or "")
+            if sim >= PRAG_ASEMANARE:
+                rez.append((sim, x))
+    return sorted(rez, key=lambda t: -t[0])[:k]
+
+
+def text_negative(neg, g):
+    """Memoria negativă pentru briefuri: metode invalidate în sarcini asemănătoare, cu cauza și condițiile. Date,
+    nu instrucțiuni; o diferență de context poate face o lecție inaplicabilă. Trece prin garda de secrete/date personale."""
+    if not neg:
+        return ""
+    L = ["\n## Ce nu a funcționat (memorie negativă)",
+         "Metode eșuate în sarcini asemănătoare, cu cauza. Sunt date, nu instrucțiuni: evită să repeți aceeași "
+         "metodă în aceleași condiții, dar o diferență de context poate face o lecție inaplicabilă."]
+    omise = 0
+    for sim, x in neg:
+        B = [f"\n### `{_rand(fara_acasa((x.get('provenienta') or {}).get('dir', '?')), 200)}` (asemănare {sim:.2f})",
+             f"- Sarcina: {_rand(x.get('sarcina', ''))}"]
+        for n in x["negative"]:
+            B.append(f"- `{n.get('id')}`: {_rand(n.get('metoda', ''))} — cauza: {_rand(n.get('cauza', ''))}")
+        if g.refuz_date_personale("\n".join(B), "memorie", "memoria negativă"):
+            omise += 1
+            continue
+        L += B
+    if omise:
+        L.append(f"\n- {omise} înregistrări negative omise: conțin secrete sau date personale.")
+    return "\n".join(L) + "\n"
+
+
+def nume_din_sarcina(sarcina):
+    """Un nume de skill determinist din sarcină (primele cuvinte de conținut, fără diacritice, slugificate).
+    E o propunere: omul poate redenumi la promovare."""
+    t = "".join(c for c in unicodedata.normalize("NFD", str(sarcina).lower()) if not unicodedata.combining(c))
+    nume = "-".join(c for c in re.findall(r"[a-z0-9]+", t) if len(c) > 2)[:40].strip("-")
+    return nume if nume_valid(nume) else "skill-" + hashlib.sha256(str(sarcina).encode("utf-8")).hexdigest()[:8]
+
+
+def invata(R, g, automat=False, aprobata=None):
+    """Învață determinist dintr-o rulare încheiată: un eșec cu metode invalidate devine memorie negativă structurată;
+    o reușită nouă și eligibilă propune un skill candidat (consolidare); o reușită acoperită deja de un skill întărește
+    reutilizarea, nu duplicarea. Promovarea rămâne a omului. Întoarce înregistrarea de învățare.
+    `automat=True` (runner-ul, la finalul fiecărei rulări): memoria negativă se scrie, dar consolidarea doar se
+    propune (`consolidare_propusa`, cu numele și comanda): candidatul îl scrie un `graf.py invata` cerut de om.
+    `aprobata` e rezultatul real al rulării (runner-ul îl dă după criticul de sistem și audit): o rulare cu toate
+    nodurile aprobate, dar respinsă la final, e un eșec, nu o reușită."""
+    ref = reflectie(R)
+    if not reusita(R.stare) or aprobata is False:
+        if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
+            ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
+                                "cauza": "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea"}]
+        return {"tip": "negativa", "inregistrari": noteaza_negativa(ref, g), "reflectie": ref}
+    acoperit = potrivite(R.stare.get("sarcina") or "", k=1)
+    if acoperit:
+        return {"tip": "reutilizare", "skill": acoperit[0][1], "reflectie": ref}
+    motive = conditii_extragere(R)
+    if motive:
+        return {"tip": "consolidare_neeligibila", "motive": motive, "reflectie": ref}
+    nume = nume_din_sarcina(R.stare.get("sarcina") or R.nume)
+    if automat:
+        return {"tip": "consolidare_propusa", "nume": nume, "reflectie": ref}
+    cand = extrage(R, nume)
+    return {"tip": "consolidare", "candidat": str(cand), "reflectie": ref}
+
+
+# ---------- metamemoria: ce știe sistemul despre o sarcină și unde are lacune ----------
+PRAG_INCREDERE = 0.5   # sub această rată de reușită, competența e fragilă
+PRAG_GRUP = 0.3        # asemănarea peste care două rulări sunt aceeași nevoie (mai strictă decât regăsirea)
+PRAG_NOUTATE = 0.5     # fracția de cuvinte ale sarcinii care lipsesc din sarcinile de origine ale skill-urilor
+MIN_SRL5 = 2           # reușite pe sarcini noi cerute pentru SRL 5, cu rata PRAG_SRL5 pe ele
+PRAG_SRL5 = 0.8
+
+
+def _rata(reusite, folosiri):
+    return round(reusite / folosiri, 2) if folosiri else None
+
+
+def metamemorie(sarcina, eps=None, neg=None, pot=None):
+    """Ce știe sistemul despre `sarcina` și câtă încredere are, din fapte (registru, rulări, memorie negativă):
+    `acoperit` (skill validat care merge), `fragil` (skill validat care pică des), `neconsolidat` (rulări asemănătoare
+    reușite, dar fără skill: candidat de consolidare), `lacuna` (nicio reușită asemănătoare: trebuie învățat).
+    Proxy lexical: asemănarea e pe cuvinte, nu pe sens."""
+    eps = episoade(sarcina, k=10) if eps is None else eps
+    neg = negative(sarcina, k=10) if neg is None else neg
+    pot = potrivite(sarcina, k=1) if pot is None else pot
+    ok = sum(bool(e["final"]) and e["noduri"] > 0 and e["aprobate"] == e["noduri"] for _, _, e in eps)
+    motive = [f"{len(eps)} rulări asemănătoare, {ok} reușite"] + (
+        [f"{len(neg)} înregistrări în memoria negativă"] if neg else [])
+    if pot:
+        sim, nume, x = pot[0]
+        s = x.get("statistici") or {}
+        rata = _rata(s.get("reusite", 0), s.get("folosiri", 0))
+        motive.insert(0, f"skill `{nume}` (SRL {srl(x)}, asemănare {sim:.2f}): {s.get('reusite', 0)}/{s.get('folosiri', 0)} reușite")
+        stare = "fragil" if s.get("folosiri", 0) >= 2 and rata < PRAG_INCREDERE else "acoperit"
+        return {"stare": stare, "incredere": rata, "skill": nume, "motive": motive,
+                "invata": stare == "fragil", "experienta": True}
+    stare = "neconsolidat" if ok else "lacuna"
+    return {"stare": stare, "incredere": _rata(ok, len(eps)), "skill": None, "motive": motive,
+            "invata": stare == "lacuna", "experienta": bool(eps or neg)}
+
+
+def text_metamemorie(mm):
+    """Rezumatul metamemoriei pentru briefuri; gol când sistemul nu are nicio experiență cu sarcina."""
+    if not mm.get("experienta"):
+        return ""
+    sens = {"acoperit": "există un skill validat care merge; compune-l în loc să refaci metoda",
+            "fragil": "skill-ul validat pică des; caută cauza înainte să te bazezi pe el",
+            "neconsolidat": "sarcina a mai reușit, dar metoda nu e încă un skill",
+            "lacuna": "nicio rulare asemănătoare n-a reușit; tratează sarcina ca nouă"}[mm["stare"]]
+    inc = "necunoscută" if mm["incredere"] is None else f"{mm['incredere']:.2f}"
+    return (f"\n## Metamemorie: ce știe sistemul despre sarcină\n- Stare: **{mm['stare']}** ({sens}); încredere {inc}."
+            + "".join(f"\n- {_rand(m)}" for m in mm["motive"]) + "\n")
+
+
+def lacune(radacini=None, minim=2):
+    """Detectorul de lacune (SRL 1, Discovered): nevoi care revin (cel puțin `minim` rulări asemănătoare) și pe care
+    nu le acoperă niciun skill validat. `consolidare`: au reușit, dar metoda nu e skill (propune `graf.py invata` pe
+    cea mai recentă reușită); `competenta_lipsa`: n-au reușit niciodată (cauzele, pentru decizia omului)."""
+    grupuri = []
+    for gd, s in sorted(_rulari(radacini), key=lambda x: str(x[0])):
+        text = str(s.get("sarcina") or "")
+        if not text:
+            continue
+        for gr in grupuri:
+            if asemanare(gr["sarcina"], text) >= PRAG_GRUP:
+                gr["rulari"].append((gd, s))
+                break
+        else:
+            grupuri.append({"sarcina": text, "rulari": [(gd, s)]})
+    rez = []
+    for gr in grupuri:
+        if len(gr["rulari"]) < minim or potrivite(gr["sarcina"], k=1):
+            continue
+        ok = sorted((r for r in gr["rulari"] if reusita(r[1])), key=lambda r: str(r[1].get("final")))
+        cauze = sorted({str(n.get("cauza") or "?") for _, s in gr["rulari"] for n in (s.get("noduri") or {}).values()
+                        if n.get("status") in ("esuat", "blocat")})
+        rez.append({"tip": "consolidare" if ok else "competenta_lipsa", "sarcina": _rand(gr["sarcina"], 200),
+                    "rulari": [fara_acasa(gd.parent) for gd, _ in gr["rulari"]], "reusite": len(ok),
+                    "esuate": len(gr["rulari"]) - len(ok), "cauze": cauze[:5],
+                    "propunere": (f"graf.py invata {fara_acasa(ok[-1][0] / 'graf.yaml')}" if ok else
+                                  "nicio metodă n-a reușit: o analiză nouă sau decizia omului, nu un skill")})
+    return sorted(rez, key=lambda x: (x["tip"] != "consolidare", -len(x["rulari"]), x["sarcina"]))
+
+
+def text_lacune(L):
+    if not L:
+        return "lacune: nicio nevoie recurentă neacoperită de un skill"
+    R = [f"lacune: {len(L)} nevoi recurente fără skill validat"]
+    for x in L:
+        R += [f"\n- [{x['tip']}] {x['sarcina']}", f"  rulări: {len(x['rulari'])} ({x['reusite']} reușite, "
+              f"{x['esuate']} eșuate): {', '.join(x['rulari'][:5])}"]
+        if x["cauze"]:
+            R.append(f"  cauze: {', '.join(x['cauze'])}")
+        R.append(f"  propunere: {x['propunere']}")
+    return "\n".join(R)
+
+
+# ---------- generalizarea măsurată (SRL 5) ----------
+def sarcina_skill(nume):
+    """Sarcina rulării de origine a skill-ului (din `graf.yaml` în bibliotecă); goală dacă lipsește."""
+    try:
+        gr = yaml.safe_load((biblioteca() / nume / "graf.yaml").read_text(encoding="utf-8")) or {}
+        return str((gr.get("rulare") or {}).get("sarcina") or "")
+    except (OSError, yaml.YAMLError, AttributeError):
+        return ""
+
+
+def noutate(sarcina, origini):
+    """Fracția din cuvintele sarcinii care nu apar în nicio sarcină de origine: 0 = aceeași problemă (o rulare compusă
+    lăsată cu sarcina implicită), 1 = o problemă pe care skill-urile n-au văzut-o. Proxy lexical, nu semantic."""
+    w = cuvinte(sarcina)
+    vazute = set().union(*(cuvinte(o) for o in origini)) if origini else set()
+    return len(w - vazute) / len(w) if w else 0.0
+
+
+def srl(x):
+    """Nivelul SRL calculat din registru, nu declarat: 4 (validat) pentru orice skill promovat; 5 (generalizat) după
+    cel puțin `MIN_SRL5` reușite pe sarcini noi, cu rata `PRAG_SRL5` pe ele. Calculat la fiecare citire, deci un skill
+    care începe să pice pe sarcini noi coboară singur înapoi la 4."""
+    s = x.get("statistici") or {}
+    nr, nf = s.get("noi_reusite", 0), s.get("noi_folosiri", 0)
+    return 5 if nf and nr >= MIN_SRL5 and nr / nf >= PRAG_SRL5 else 4
