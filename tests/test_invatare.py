@@ -1161,6 +1161,55 @@ def test_registrul_esuat_retrage_doar_scrierile_lectiei(memorie, tmp_path, monke
                 inainte, "editat între timp", ["MEMORY.md", "alta.md", "nou.md"])
 
 
+def test_restaurarea_pastreaza_editarea_dinaintea_scrierii(memorie, monkeypatch):
+    index = (memorie / "MEMORY.md").resolve()
+    citeste = I._citeste
+    editat = False
+
+    def citeste_cu_editare(cale):
+        nonlocal editat
+        text = citeste(cale)
+        if cale == index and not editat:
+            editat = True
+            index.write_text(text + "Editare externă\n", encoding="utf-8")
+        return text
+
+    def refuza(ev):
+        raise TimeoutError("registru ocupat")
+
+    monkeypatch.setattr(I, "_citeste", citeste_cu_editare)
+    monkeypatch.setattr(I, "scrie_eveniment", refuza)
+    with pytest.raises(TimeoutError):
+        I.adauga("Lecție de retras după eșec.", "memorie", "greseala", "t", memorie=memorie)
+    assert index.read_text(encoding="utf-8").endswith("Editare externă\n")
+
+
+def test_registrul_necitibil_dupa_append_pastreaza_lectia(memorie, monkeypatch):
+    scrie = I.scrie_eveniment
+    citeste = Path.read_bytes
+    eroare = False
+
+    def scrie_cu_esec(ev):
+        nonlocal eroare
+        scrie(ev)
+        eroare = True
+        raise TimeoutError("după append")
+
+    def citeste_registrul(cale):
+        if eroare and cale == I._registru():
+            raise PermissionError("registru temporar necitibil")
+        return citeste(cale)
+
+    monkeypatch.setattr(I, "scrie_eveniment", scrie_cu_esec)
+    monkeypatch.setattr(Path, "read_bytes", citeste_registrul)
+    with pytest.raises(TimeoutError):
+        I.adauga("O lecție deja în registru.", "memorie", "greseala", "t", memorie=memorie)
+    eroare = False
+    ev, = I.evenimente()
+    assert Path(ev["fisier"]).is_file()
+    assert Path(ev["fisier"]).name in (memorie / "MEMORY.md").read_text(encoding="utf-8")
+
+
 def test_efectul_nu_se_afiseaza_ca_cifra_fara_destule_sesiuni(cm, monkeypatch):
     id = I.adauga("Lecție escaladată fără sesiuni măsurate după.", "global", "corectura", "t", claude_md=cm)
     I.incalcare(id, "d", "s")

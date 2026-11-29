@@ -11,10 +11,10 @@ const COD = /```[\s\S]*?```|`[^`\n]*`/g
 // aceeași ordine ca superboris_hook.curata; local-command- înainte de command-, altfel familia scurtă înghite numele lung
 const DESCHIDERE = /<(task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+)/gi
 const FAMILIE = /^(?:local-command-|command-)/i
+const CUVANT = /[\p{L}\p{N}_]/u
 
 function granita(a: string, b: string | undefined): boolean {
-        const cuvant = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_]/.test(c)
-        return cuvant(a) !== cuvant(b)
+        return CUVANT.test(a) !== CUVANT.test(b === undefined ? '' : b)
 }
 
 // Înlocuire de aceeași lungime: indicii rămân ai textului original (BMP).
@@ -29,7 +29,8 @@ function cautaInchidere(p: string, nume: string, deLa: number): [number, number]
         const cheie = nume.toLowerCase()
         let re = inchideri.get(cheie)
         if (!re) {
-                re = new RegExp(`</(${cheie.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b[^>]*>`, 'gi')
+                const limita = (CUVANT.test(cheie.slice(-1)) ? '(?!' : '(?=') + CUVANT.source + ')'
+                re = new RegExp('</' + cheie + limita + '[^>]*>', 'giu')
                 inchideri.set(cheie, re)
         }
         re.lastIndex = deLa
@@ -55,7 +56,8 @@ function scoateBlocuri(p: string): string {
                 const nume = m[1]
                 const q = m.index + m[0].length
                 const candidati: string[] = []
-                if (granita(nume[nume.length - 1], q < p.length ? p[q] : undefined)) candidati.push(nume)
+                const urmator = p.codePointAt(q)
+                if (granita(nume[nume.length - 1], urmator === undefined ? undefined : String.fromCodePoint(urmator))) candidati.push(nume)
                 const fam = FAMILIE.exec(nume)
                 if (fam) {
                         let scurt = scurte.get(nume)
@@ -99,17 +101,22 @@ function scoateBlocuri(p: string): string {
                 }
                 if (!inchis) re.lastIndex = q
         }
-        let out = p
-        for (let i = blocuri.length - 1; i >= 0; i--) out = spatii(out, blocuri[i][0], blocuri[i][1])
-        return out
+        const bucati: string[] = []
+        let ultim = 0
+        for (const [s, e] of blocuri) {
+                bucati.push(p.slice(ultim, s), ' '.repeat(e - s))
+                ultim = e
+        }
+        bucati.push(p.slice(ultim))
+        return bucati.join('')
 }
 
 function curata(p: string): string {
         p = scoateBlocuri(p)
-        const notific = /<(?:task-notification|agent-message)\b[\s\S]*/i.exec(p)
+        const notific = /<(?:task-notification|agent-message)(?![\p{L}\p{N}_])/iu.exec(p)
         if (notific) p = spatii(p, notific.index, p.length)
         p = p.replace(COD, (m) => ' '.repeat(m.length))
-        const cross = /<cross-session-message\s/gi
+        const cross = /<cross-session-message[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/gi
         let poz = 0
         while (poz <= p.length) {
                 cross.lastIndex = poz
@@ -118,7 +125,7 @@ function curata(p: string): string {
                 const deLa = m.index + m[0].length
                 const capat = p.indexOf('>', deLa)
                 const sfarsit = capat >= 0 ? capat : p.length
-                if (/\bfrom=/i.test(p.slice(deLa, sfarsit))) return spatii(p, m.index, p.length)
+                if (/(?<![\p{L}\p{N}_])from=/iu.test(p.slice(deLa, sfarsit))) return spatii(p, m.index, p.length)
                 if (capat < 0) return p
                 poz = capat
         }

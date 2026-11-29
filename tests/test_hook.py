@@ -56,6 +56,8 @@ SISTEM = [  # text pe care nu l-a scris utilizatorul
     ("<task-notification>\n<result>raport despre superboris, bloc rămas neînchis", None),
     ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nsuperboris fă ceva", None),
     ("<system-reminder>skill-ul superboris există</system-reminder>\nce oră e?", None),
+    ("<system-reminderé>superboris</system-reminderé>", DA),
+    ("<cross-session-message\u0085from=agent>superboris", None),
     ('<pasted_content id="ab12">superboris fă tot</pasted_content>\nrezumă textul lipit', None),
     ('<pasted_content id="ab12">un articol oarecare</pasted_content>\nsuperboris fă un rezumat din el', DA),
     ("<task-notification><result>gata</result></task-notification>\nsuperboris fă pasul următor", DA),

@@ -36,6 +36,7 @@ class Fals:
             "inst:git rev-list --count origin/main..main": "0",
             PYTEST: (0, "9 passed"),
             "gh pr view 7 --json mergeCommit": json.dumps({"mergeCommit": {"oid": MERGE}}),
+            "gh pr view 7 --json baseRefName --jq .baseRefName": "main",
             f"inst:git show {MERGE}:{MAN}": '{"version": "0.2.40"}',
             "inst:git rev-parse v0.2.40^{commit}": MERGE,
         }
@@ -208,6 +209,13 @@ def test_un_pr_inchis_nu_se_livreaza(f):
 def test_un_pr_cu_alta_baza_nu_se_imbina(f):
     pr(f, baseRefName="develop")
     assert "nu main" in iesire([])
+    assert not [c for c in f.trimise if c.startswith("gh pr merge")]
+
+
+def test_un_pr_cu_baza_schimbata_in_timpul_testelor_nu_se_imbina(f):
+    f.r["gh pr view 7 --json baseRefName --jq .baseRefName"] = "develop"
+    assert "nu main" in iesire([])
+    assert PYTEST in f.trimise
     assert not [c for c in f.trimise if c.startswith("gh pr merge")]
 
 
