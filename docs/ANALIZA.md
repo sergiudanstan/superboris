@@ -802,3 +802,16 @@ Cele 8 teste noi pică înainte; suita completă trece după. Potrivirea fișier
 | CLI `invata` | mecanismul e invocabil, nu dormant | `test_invata_din_linia_de_comanda` |
 
 Cele 8 teste noi pică înainte; suita completă trece după. Succesul unei rulări se decide din statusul nodurilor + final (ca `conditii_extragere`), nu dintr-un literal „reusita”. Nicio gardă cu model Lean atinsă. Limite (spec §6): `invata` nu e încă auto-declanșat la finalul rulării; lipsesc abstractizarea principiilor, metamemoria/detectorul de lacune, generalizarea măsurată (SRL 5), uitarea/corecția guvernată.
+
+**Mecanismul de învățare, al doilea increment (29.11.2026): automat, metamemorie, lacune, SRL 5.** Cerut de utilizatoare („cu toți”, la cei trei pași următori propuși la primul increment). Primul increment lăsa învățarea pe un `invata` explicit, nu spunea ce știe sistemul despre o sarcină și nu măsura generalizarea. Acum runner-ul învață la finalul fiecărei rulări, dar automat doar propune consolidarea (candidatul ar copia livrabilele și s-ar semna fără să-l fi cerut cineva). Metamemoria clasifică sarcina din fapte și ajunge la analiști. Detectorul de lacune găsește nevoile recurente fără skill. Folosirile pe sarcini noi dau un SRL calculat, care coboară singur la regresie. Specificația: [docs/SPEC_invatare.md](SPEC_invatare.md) §6.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `invata(..., automat=True)` la finalul `Rulare.run` + eveniment + retro | memoria negativă se popula doar la un `invata` explicit | `test_rularea_esuata_invata_singura_la_final`, `test_rularea_reusita_doar_propune_skillul_la_final` (niciun candidat scris) |
+| `memorie: false` oprește și scrierea; cheia `dir\|final` sub zăvor | un proiect izolat nu lasă urme; un `resume` nu dublează memoria | `test_memorie_false_nu_scrie_memoria_negativa` (cu control), `test_memoria_negativa_se_scrie_o_singura_data_pe_rulare` |
+| `metamemorie` + `text_metamemorie` în `context_competente` | sistemul spune ce știe și cât de sigur e, înainte de plan | `test_metamemoria_deosebeste_lacuna_de_experienta_neconsolidata`, `test_metamemoria_vede_skillul_care_pica_des`, `test_analistii_primesc_metamemoria` (brieful gol rămâne gol) |
+| `lacune` + CLI `graf.py lacune` | SRL 1 (Discovered) lipsea | `test_detectorul_de_lacune_gaseste_nevoile_recurente_fara_skill`, `test_detectorul_de_lacune_tace_cand_un_skill_acopera_nevoia` |
+| `noutate`, `noi_folosiri`/`noi_reusite`, `srl` + coloana din `graf.py biblioteca` | SRL 5 era „nedemonstrat sistematic” | `test_noutatea_deosebeste_sarcina_noua_de_cea_de_origine`, `test_srl5_cere_reusite_pe_sarcini_noi_si_coboara_la_regresie` |
+
+Cele 11 teste noi pică pe codul de dinainte (verificat punând înapoi `graf/scripts` din `b44940b`, cu testele noi păstrate); trec după. Scanarea rulărilor e scoasă din `episoade` în `_rulari`, folosită și de detector; testele memoriei episodice trec neschimbate. `conftest.py` ține biblioteca într-un folder temporar, pentru că rulările întregi din teste învață acum la final. `negative.jsonl` intră în `.gitignore`. Nicio gardă cu model Lean atinsă. Tot aici: în `graf/SKILL.md`, fraza despre `graf.py biblioteca` și bancă, mutată din greșeală de la „Compunerea” la „Învățare”, e pusă înapoi la locul ei. Limite (spec §7): asemănarea și noutatea sunt proxy-uri lexicale, pragurile sunt alese, nu calibrate.
+

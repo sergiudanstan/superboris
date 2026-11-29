@@ -34,6 +34,8 @@
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
   graf.py invata <graf.yaml>             învață din rularea încheiată: memorie negativă la eșec, propunere de skill la reușită nouă
+  graf.py lacune ["<sarcina>"]           nevoile recurente fără skill (detectorul de lacune) sau, cu sarcina, ce știe
+                                 sistemul despre ea (metamemoria: acoperit / fragil / neconsolidat / lacuna)
   graf.py valideaza_competenta <candidat> [--ruleaza-comenzi]  validarea candidatului (exit 0 / 1); comenzile lui
                                  rulează doar pentru un candidat semnat de `competenta` aici sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
@@ -1485,6 +1487,7 @@ class Rulare:
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
+        self.memorie = r.get("memorie", True) is not False  # `memorie: false`: rularea nici nu citește, nici nu scrie memoria
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
         # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
@@ -4665,6 +4668,14 @@ class Rulare:
             competente.noteaza_rulare(self, toate)
         except Exception as e:
             self.log("_graf", "competente_nenotate", err=repr(e)[:300])
+        if self.memorie and self.notificari:  # analiza (`_graf/analiza/`) e consultativă: nu învață din ea
+            try:  # învățarea e un ajutor: o eroare în ea nu schimbă rezultatul rulării
+                rez = competente.invata(self, sys.modules[__name__], automat=True)
+                self.log("_graf", "invatare", tip=rez["tip"],
+                         **{k: rez[k] for k in ("skill", "nume", "inregistrari", "motive") if k in rez})
+            except Exception as e:
+                self.log("_graf", "invatare_omisa", err=repr(e)[:300])
+            self.salveaza()  # ancora jurnalului din stare.json cuprinde și evenimentul învățării
         self.retro()
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
@@ -4840,6 +4851,16 @@ class Rulare:
             L += self.retro_evaluabilitate()
         except Exception as e:
             L.append(f"\nEvaluabilitate: nu s-a putut calcula ({e!r})")
+        inv = [e for e in ev if e.get("ev") == "invatare"]
+        if inv:  # ce a învățat sistemul din rulare (`competente.invata`, automat la final)
+            x = inv[-1]
+            L.append("\n## Învățare\n" + {
+                "negativa": f"- memorie negativă: {x.get('inregistrari', 0)} metode eșuate notate, cu cauza",
+                "reutilizare": f"- sarcina e acoperită de skill-ul `{x.get('skill')}`: se întărește reutilizarea",
+                "consolidare_propusa": f"- reușită nouă: se poate face skill (`{x.get('nume')}`) cu "
+                                       f"`graf.py invata {self.gfile}`, apoi validare și promovare de un om",
+                "consolidare_neeligibila": "- reușită nouă, dar nu poate da un skill: " + "; ".join(x.get("motive") or []),
+            }.get(x.get("tip"), f"- {x.get('tip')}"))
         for bloc in (self.retro_cauze, self.retro_feedback_ignorat, self.retro_buget):
             try:
                 L += bloc(ev)
@@ -5227,6 +5248,14 @@ def main(a):
         print(f"candidat: {d}" + ("\nvalid: se poate promova cu `graf.py promoveaza`" if not P else
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
         sys.exit(0 if not P else 1)
+    if cmd == "lacune" and len(a) in (1, 2):
+        if len(a) == 2:
+            mm = competente.metamemorie(a[1])
+            print(f"metamemorie: {mm['stare']}" + (" — trebuie învățat" if mm["invata"] else "")
+                  + "".join(f"\n- {m}" for m in mm["motive"]))
+        else:
+            print(competente.text_lacune(competente.lacune()))
+        sys.exit(0)
     if cmd == "invata" and len(a) == 2:
         try:
             rez = competente.invata(Rulare(a[1], resume=True, descopera=False, reia=False), sys.modules[__name__])

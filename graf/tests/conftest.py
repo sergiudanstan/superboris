@@ -444,6 +444,13 @@ class Mediu:
         (self.skill / "agenti.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
+@pytest.fixture(autouse=True)
+def _biblioteca_temporara(tmp_path, monkeypatch):
+    """Rulările întregi învață la final (`competente.invata`): memoria negativă se scrie lângă bibliotecă, deci
+    biblioteca stă într-un folder temporar, nu în repo."""
+    monkeypatch.setenv("SUPERBORIS_BIBLIOTECA", str(tmp_path / "biblioteca"))
+
+
 @pytest.fixture
 def m(tmp_path, monkeypatch):
     skill = tmp_path / "skill"

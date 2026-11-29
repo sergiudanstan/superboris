@@ -32,6 +32,15 @@ All notable changes to this project are documented here. The format follows
   to analysts alongside episodic memory), and a consolidation/reuse decision (a novel successful run proposes a skill
   candidate; one already covered by a skill reinforces reuse). New CLI `graf.py invata <graf.yaml>`. Promotion stays
   human; the candidate passes the same acceptance gates. Spec in `docs/SPEC_invatare.md`; eight new tests fail without it.
+- Learning mechanism, second increment (spec §6): the runner learns by itself at the end of every run (`invata(...,
+  automat=True)`: negative memory on failure, a consolidation *proposal* on a new success — no candidate is written
+  automatically), logged as an `invatare` event and a `## Învățare` retro section; `memorie: false` now also stops writing,
+  and negative records are written once per run. Metamemory (`metamemorie`: covered / fragile / unconsolidated / gap, with
+  a confidence) reaches analysts in the brief. Gap detector (`graf.py lacune`): recurring needs no skill covers, split into
+  consolidation candidates and missing competences (SRL 1). Measured generalization: composed runs record uses on new
+  tasks (lexical novelty against the skills' origin tasks) and SRL is computed (5 after ≥ 2 successes on new tasks at
+  ≥ 80 %, back to 4 on regression); `graf.py biblioteca` shows it. `negative.jsonl` is git-ignored. Eleven new tests fail
+  without it; the similarity measures are lexical proxies, not semantic.
 
 ## [0.2.57] - 2026-11-29
 
