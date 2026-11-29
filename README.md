@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.2.56** (`superboris/.claude-plugin/plugin.json`), istoricul în [CHANGELOG.md](CHANGELOG.md), motivele fiecărei schimbări în [docs/ANALIZA.md](docs/ANALIZA.md), recenzia externă a repo-ului în [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md).
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.2.57** (`superboris/.claude-plugin/plugin.json`), istoricul în [CHANGELOG.md](CHANGELOG.md), motivele fiecărei schimbări în [docs/ANALIZA.md](docs/ANALIZA.md), recenzia externă a repo-ului în [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md).
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Competențe](#competențe-memorie-și-bibliotecă-de-skill-uri) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Măsurare](#măsurare-și-învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
@@ -56,7 +56,7 @@ flowchart TB
     AP --> NA & NB
 
     subgraph NA["nod A"]
-        BA["builder<br/>fără cotă: alt agent"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici în paralel"]
+        BA["builder<br/>fără tokeni: preia Claude"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici în paralel"]
         KA -.->|"respins: model mai puternic"| BA
     end
     subgraph NB["nod B, în paralel cu A"]
@@ -64,17 +64,19 @@ flowchart TB
         KB -.->|"respins: model mai puternic"| BB
     end
 
+    TI["dispecer: tab liber<br/>peste 10 min se închide"] -.- NA & NB
     NA & NB --> MN["Meta-Agent, în paralel<br/>după nod aprobat sau eșuat"]
     MN --> NC["nod C: depinde de A și B"]
     NC --> CS["Critic de sistem"]
     CS --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + retro.md"])
     R -.-> SK["skill candidat → validare<br/>→ promovare de tine → biblioteca/"]
+    R -.-> LA["agenți respinși des, critici fără dovadă:<br/>coboară în lanțuri la rularea următoare"]
 ```
 
 1. **Memoria și analiza.** Analiștii primesc rulările anterioare asemănătoare (rezultatul, nodurile eșuate cu cauza, feedbackul ignorat, nota ta) și skill-urile validate potrivite. Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza`; raportul cerințelor și sinteza au secțiunea obligatorie „Problema reală”. Sinteza pornește și cu două lentile din trei (`cvorum`), iar lentila lipsă trebuie numită la „## Limitări”. La sarcinile mici analiza se sare.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml` (sau compune skill-uri validate cu `graf.py din_competente`): noduri cu fișierele lor (`iesiri`), dependențe și, pe fiecare nod, o `verificare` probată pe o lucrare corectă și pe una greșită dar plauzibilă. `graf.py valideaza` refuză coliziunile de fișiere între noduri paralele și verificările vide.
 3. **Revizia planului.** Doi critici judecă planul în paralel (trasabilitate cerință → nod → verificare, fiecare nod își merită locul); Meta-Agentul aplică observațiile corecte; apoi rularea se oprește pentru aprobarea ta (`superboris auto` nu se oprește).
-4. **Execuția.** Nodurile independente rulează în taburi separate (implicit cel mult 6), fiecare pornind imediat ce dependențele lui sunt aprobate. Pe fiecare nod: builderul lucrează, verificarea rulează (plus proprietăți formale scrise de alt agent și testul cu mutanți la cod), criticii judecă în paralel. Lucrarea respinsă trece la următorul model, mai puternic; o obiecție repetată a aceluiași critic primește a doua opinie; o iterație respinsă din nou cu aceleași ieșiri e marcată „feedback ignorat”. Intervențiile Meta-Agentului rulează în paralel.
+4. **Execuția.** Nodurile independente rulează în taburi separate (implicit cel mult 6), fiecare pornind imediat ce dependențele lui sunt aprobate. Pe fiecare nod: builderul lucrează, verificarea rulează (plus proprietăți formale scrise de alt agent și testul cu mutanți la cod), criticii judecă în paralel. Un agent extern rămas fără tokeni (sau marcat deja fără tokeni când îi vine rândul) e preluat de Claude, care continuă munca, nu o reia; un tab de echipă liber de peste 10 minute (`tab_inactiv`) se închide. Lucrarea respinsă trece la următorul model, mai puternic; o obiecție repetată a aceluiași critic primește a doua opinie; o iterație respinsă din nou cu aceleași ieșiri e marcată „feedback ignorat”. Intervențiile Meta-Agentului rulează în paralel.
 5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcină. Runner-ul scrie auditul și documentul de responsabilitate; rularea iese cu 0 doar cu auditul complet. `retro.md` arată nodurile, escaladările, predările, ocuparea agenților, eșecurile pe cauză, bugetul, evaluabilitatea cerințelor și calitatea criticilor. Urmează nota ta (`graf.py nota`), semnătura ta peste livrabile (`graf.py semneaza`) și, dacă rularea o merită, un skill nou.
 
 ## Competențe: memorie și bibliotecă de skill-uri
