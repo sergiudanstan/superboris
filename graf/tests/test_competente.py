@@ -293,13 +293,12 @@ def test_fereastra_calitatii_tine_ultimele_10_respingeri_si_se_indreapta(m):
     m.scrie([A])
     R = graf.Rulare(m.gfile, descopera=False)
     for _ in range(6):                                                   # 6 respingeri fără dovadă: coboară
-        R.noteaza("calitate", "slab", "respingeri")
-        R.noteaza("calitate", "slab", "respingeri_fara_dovada")
+        R.noteaza("calitate", "slab", "verdict", "respingeri", False)
     c = R.sa["slab"]["calitate_critic"]
     assert c["recente"] == [0] * 6 and (c["respingeri"], c["respingeri_fara_dovada"]) == (6, 6)
     assert R.penalizare("slab", "critic") == 1
     for _ in range(8):                                                   # 8 cu dovadă: fereastra le scoate pe cele vechi
-        R.noteaza("calitate", "slab", "respingeri")
+        R.noteaza("calitate", "slab", "verdict", "respingeri", True)
     assert c["recente"] == [0, 0] + [1] * 8 and R.penalizare("slab", "critic") == 0
 
 
@@ -390,14 +389,12 @@ def test_aprobarile_intra_in_fereastra_criticului(m):
     m.scrie([A])
     R = graf.Rulare(m.gfile, descopera=False)
     for _ in range(6):
-        R.noteaza("calitate", "slab", "respingeri")
-        R.noteaza("calitate", "slab", "respingeri_fara_dovada")
+        R.noteaza("calitate", "slab", "verdict", "respingeri", False)
     assert R.penalizare("slab", "critic") == 1
     for _ in range(6):                                                   # aprobări neinfirmate: verdicte cu temei
-        R.noteaza("calitate", "slab", "aprobari")
+        R.noteaza("calitate", "slab", "verdict", "aprobari", True)
     assert R.penalizare("slab", "critic") == 0
-    R.noteaza("calitate", "slab", "aprobari")
-    R.noteaza("calitate", "slab", "aprobari_infirmate")                  # aprobarea infirmată de alt critic contează rău
+    R.noteaza("calitate", "slab", "verdict", "aprobari", False)          # aprobarea infirmată de alt critic contează rău
     assert R.sa["slab"]["calitate_critic"]["recente"][-1] == 0
 
 
@@ -461,3 +458,31 @@ def test_retro_numeste_criticul_coborat_dupa_calitate(m):
     R.sa = {"slab": {"calitate_critic": {"recente": [0] * 6}}}
     R.retro()
     assert "- slab pe critic (calitate)" in (m.gd / "retro.md").read_text(encoding="utf-8")
+
+
+# ---------- revizia ultimului commit al PR #61 ----------
+@pytest.mark.parametrize("adaugat", ["exemplu/__pycache__/m.cpython-312.pyc", "exemplu/m.pyc", "exemplu/.DS_Store",
+                                     "exemplu/x/.semnatura"])
+def test_semnatura_acopera_si_fisierele_pe_care_hashul_bibliotecii_le_sare(m, bib, adaugat):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    assert competente.semnat(cand)
+    f = cand / adaugat
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"\x00cod")
+    assert not competente.semnat(cand)                                  # orice fișier nou ajunge la comenzi: semnătura cade
+
+
+def test_candidatul_nesemnat_din_lipsa_cheii_e_spus(m, bib, monkeypatch, capsys):
+    cheie = bib / "cheie-goala.key"
+    cheie.write_bytes(b"")
+    monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(cheie))
+    rulare_reusita(m)
+    m.cli("competenta", m.gfile, "scrie-a")
+    out = capsys.readouterr()
+    assert "cheia semnăturii" in out.out + out.err and str(cheie) in out.out + out.err
+
+
+def test_semnatura_nu_intra_in_biblioteca(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    assert not (bib / "biblioteca" / "scrie-a" / ".semnatura").exists()
+    assert competente.compune(["scrie-a"], bib / "x")["noduri"]         # hash-ul bibliotecii rămâne valid fără ea

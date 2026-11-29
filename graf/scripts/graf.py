@@ -34,7 +34,7 @@
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
   graf.py valideaza_competenta <candidat> [--ruleaza-comenzi]  validarea candidatului (exit 0 / 1); comenzile lui
-                                 rulează doar pentru candidați din rulări proprii sau cu --ruleaza-comenzi
+                                 rulează doar pentru un candidat semnat de `competenta` aici sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
   graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
   graf.py biblioteca             skill-urile validate și statisticile lor
@@ -1677,22 +1677,16 @@ class Rulare:
         elif fel == "calitate":  # calitatea criticului: contoarele cumulate și fereastra ultimelor 10 verdicte
             c = v.setdefault("calitate_critic", dict.fromkeys(
                 ("aprobari", "aprobari_infirmate", "respingeri", "respingeri_fara_dovada"), 0))
-            if d[2] != "verdict":
-                c[d[2]] = c.get(d[2], 0) + 1
-            # 1 = verdict cu temei (respingere cu dovadă, aprobare neinfirmată), 0 = fără; din ea vine penalizarea: un critic
-            # coborât în lanț iese din ea și prin aprobările lui, nu doar prin respingeri
+            # un singur delta pe verdict, ("calitate", agent, "verdict", felul, cu_temei): două noduri paralele ale
+            # aceluiași critic nu se încurcă; 1 = verdict cu temei (respingere cu dovadă, aprobare neinfirmată), 0 = fără;
+            # din fereastră vine penalizarea, deci un critic coborât iese din ea și prin aprobările lui
+            felul, cu_temei = d[3], bool(d[4])
+            c[felul] = c.get(felul, 0) + 1
+            if not cu_temei:
+                lipsa = "respingeri_fara_dovada" if felul == "respingeri" else "aprobari_infirmate"
+                c[lipsa] = c.get(lipsa, 0) + 1
             w = c.setdefault("recente", [])
-            if d[2] == "verdict":  # un singur delta pe verdict: două noduri paralele ale aceluiași critic nu se încurcă
-                fel, cu_temei = d[3], bool(d[4])
-                c[fel] = c.get(fel, 0) + 1
-                if not cu_temei:
-                    lipsa = "respingeri_fara_dovada" if fel == "respingeri" else "aprobari_infirmate"
-                    c[lipsa] = c.get(lipsa, 0) + 1
-                w.append(1 if cu_temei else 0)
-            elif d[2] in ("respingeri", "aprobari"):
-                w.append(1)
-            elif d[2] in ("respingeri_fara_dovada", "aprobari_infirmate") and w:
-                w[-1] = 0  # `noteaza_calitatea` scrie întâi verdictul, apoi lipsa dovezii sau infirmarea
+            w.append(1 if cu_temei else 0)
             del w[:-10]
         elif str(d[2]) >= str(v.get("epuizat_pana") or ""):  # epuizat: termenul cel mai lung câștigă (ISO, comparabil)
             v["epuizat_pana"], v["mesaj"] = d[2], d[3]
@@ -3096,7 +3090,7 @@ class Rulare:
 
     def retro_calitate_critici(self):
         """Secțiunea „Calitatea criticilor” din retro: cumulat pe agent, din `stare_agenti.json` (toate rulările)."""
-        L = ["\n## Calitatea criticilor (cumulat; peste jumătate fără dovadă în ultimele 10 respingeri coboară criticul în lanț)"]
+        L = ["\n## Calitatea criticilor (cumulat; peste jumătate fără temei în ultimele 10 verdicte coboară criticul în lanț)"]
         for a, v in sorted(self.sa.items()):
             c = v.get("calitate_critic") if isinstance(v, dict) else None
             if c:
@@ -5224,6 +5218,10 @@ def main(a):
             d = competente.extrage(Rulare(a[1], resume=True, descopera=False, reia=False), a[2])
         except ValueError as e:
             sys.exit(f"competenta: {e}")
+        if not competente.semnat(d):
+            print(f"competenta: candidatul nu e semnat: cheia semnăturii ({competente.cale_cheie()}) lipsește, e goală "
+                  "sau nu se poate scrie; repar-o (sau șterge-o, ca să se creeze din nou) înainte de validare",
+                  file=sys.stderr)
         P = competente.valideaza(d, sys.modules[__name__])
         print(f"candidat: {d}" + ("\nvalid: se poate promova cu `graf.py promoveaza`" if not P else
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
