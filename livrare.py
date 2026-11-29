@@ -91,6 +91,8 @@ def instalata_curata(inst):
 
 def probleme(pr, tinta):
     P = []
+    if pr.get("baseRefName") != "main":
+        P.append(f"PR-ul țintește {pr.get('baseRefName') or 'o bază lipsă'}, nu main")
     if sh("git", "status", "--porcelain"):
         P.append("există schimbări necomise")
     cap = sh("git", "rev-parse", "HEAD")
@@ -131,6 +133,7 @@ def incheie(nr, ramura, tinta):
     if not commit:
         sys.exit("PR-ul e îmbinat, dar GitHub nu arată încă commit-ul de merge. Rulează din nou aceeași comandă.")
     sh("git", "pull", "-q", "--ff-only", cwd=inst)
+    sh("git", "merge-base", "--is-ancestor", commit, "main", cwd=inst)
     v = versiune(sh("git", "show", f"{commit}:{MANIFEST}", cwd=inst))
     if not sh("git", "tag", "-l", f"v{v}", cwd=inst):
         sh("git", "tag", f"v{v}", commit, cwd=inst)
@@ -163,7 +166,10 @@ def main(a):
     if ramura in ("", "main"):
         sys.exit("livrarea se face de pe o ramură cu PR, nu de pe main")
     sh("git", "fetch", "-q", "origin")
-    pr = json.loads(sh("gh", "pr", "view", "--json", "number,state,isDraft,comments,headRefOid"))
+    pr = json.loads(sh("gh", "pr", "view", "--json",
+                       "number,state,isDraft,comments,headRefOid,baseRefName"))
+    if pr.get("baseRefName") != "main":
+        sys.exit(f"PR #{pr['number']} țintește {pr.get('baseRefName') or 'o bază lipsă'}, nu main")
     if pr["state"] == "MERGED" and not proba:
         print(f"PR #{pr['number']} e deja îmbinat: termin livrarea")
         return incheie(pr["number"], ramura, tinta)
@@ -177,6 +183,9 @@ def main(a):
         return
     if pr["isDraft"]:
         sh("gh", "pr", "ready", str(pr["number"]))
+    baza = sh("gh", "pr", "view", str(pr["number"]), "--json", "baseRefName", "--jq", ".baseRefName")
+    if baza != "main":
+        sys.exit(f"PR #{pr['number']} țintește {baza or 'o bază lipsă'}, nu main")
     # doar commit-ul revizuit: dacă ramura s-a mișcat între verificări și merge, GitHub refuză
     sh("gh", "pr", "merge", str(pr["number"]), "--merge", "--match-head-commit", pr["headRefOid"])
     incheie(pr["number"], ramura, tinta)

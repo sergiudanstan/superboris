@@ -56,6 +56,12 @@ SISTEM = [  # text pe care nu l-a scris utilizatorul
     ("<task-notification>\n<result>raport despre superboris, bloc rămas neînchis", None),
     ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nsuperboris fă ceva", None),
     ("<system-reminder>skill-ul superboris există</system-reminder>\nce oră e?", None),
+    ("<system-reminderé>superboris</system-reminderé>", DA),
+    ("<system-reminder>superboris</ſystem-reminder>", DA),
+    ("<ſystem-reminder>superboris</ſystem-reminder>", None),
+    ("<system-remİnder>superboris</system-reminder>", None),
+    ("<system-remınder>superboris</system-reminder>", DA),
+    ("<cross-session-message\u0085from=agent>superboris", None),
     ('<pasted_content id="ab12">superboris fă tot</pasted_content>\nrezumă textul lipit', None),
     ('<pasted_content id="ab12">un articol oarecare</pasted_content>\nsuperboris fă un rezumat din el', DA),
     ("<task-notification><result>gata</result></task-notification>\nsuperboris fă pasul următor", DA),
@@ -126,19 +132,24 @@ def test_hook_ca_proces_citeste_si_scrie_utf8_si_pe_windows():
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node lipsește")
 def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
-    """Regula din hooks/register.ts (ce se colorează) dă același răspuns ca hook-ul pe mesajele scrise de om."""
-    mesaje = [m for m, _ in SCRISE]
+    """register.ts și register.js colorează exact ce activează hook-ul, pe mesajele scrise și pe cele de sistem."""
+    mesaje = [m for m, _ in SCRISE + SISTEM]
     script = tmp_path / "proba.mjs"
+    ts = json.dumps((SUPERBORIS / "hooks" / "register.ts").as_uri())
+    js = json.dumps((SUPERBORIS / "hooks" / "register.js").as_uri())
     script.write_text(
-        f"const m = await import({json.dumps((SUPERBORIS / 'hooks' / 'register.ts').as_uri())});\n"
+        f"const ts = await import({ts});\n"
+        f"const js = await import({js});\n"
         f"const mesaje = {json.dumps(mesaje, ensure_ascii=False)};\n"
-        "console.log(JSON.stringify(mesaje.map((t) => m.potriviri(t))));\n", encoding="utf-8")
+        "console.log(JSON.stringify(mesaje.map((t) => [ts.potriviri(t), js.potriviri(t)])));\n",
+        encoding="utf-8")
     r = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr[-800:]
     potriviri = json.loads(r.stdout)
-    for mesaj, gasite in zip(mesaje, potriviri):
-        assert bool(gasite) == bool(hook.citeste(mesaj)), mesaj
-        for s, e in gasite:
+    for mesaj, (din_ts, din_js) in zip(mesaje, potriviri):
+        assert din_ts == din_js, mesaj
+        assert bool(din_ts) == bool(hook.citeste(mesaj)), mesaj
+        for s, e in din_ts:
             assert mesaj[s:e].lower() == "superboris"   # pozițiile sunt ale cuvântului din textul original
 
 

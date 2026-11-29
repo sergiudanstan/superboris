@@ -194,11 +194,15 @@ def _registru():
     return director() / "registru.jsonl"
 
 
-def evenimente():
+def evenimente(strict=False):
     """Toate evenimentele din registru (liniile stricate se sar); listă goală dacă nu există."""
     try:
         brut = _registru().read_bytes().decode("utf-8", "replace")
+    except FileNotFoundError:
+        return []
     except OSError:
+        if strict:
+            raise
         return []
     ev = []
     for linie in brut.splitlines():
@@ -411,18 +415,31 @@ def _insereaza_sectiune(continut, test_start, linie, creeaza_sectiune=None):
     return "".join(linii)
 
 
-def _scrie_verificat(cale, calculeaza, verifica):
+def _scrie_verificat(cale, calculeaza, verifica, scrieri=None):
     """Sub lacătul `fisiere` (apelantul îl ține): recitește, calculează textul nou, scrie atomic, recitește și
     verifică; cel mult 2 reîncercări, apoi OSError."""
-    original = _citeste(cale) if Path(cale).exists() else None
+    cale = Path(cale).resolve()
+    original = ultima_scriere = None
     for _ in range(3):
-        vechi = _citeste(cale) if Path(cale).exists() else ""
-        nou = calculeaza(vechi)
+        try:
+            vechi = _citeste(cale)
+        except FileNotFoundError:
+            vechi = None
+        nou = calculeaza(vechi or "")
         if nou is not None:
+            if (_citeste(cale) if cale.exists() else None) != vechi:
+                continue
+            if ultima_scriere is None or vechi != ultima_scriere:
+                original = vechi
             scrie_atomic(cale, nou)
+            ultima_scriere = nou
+            if scrieri is not None:
+                precedent = scrieri.get(cale)
+                baza = precedent[0] if precedent is not None and vechi == precedent[1] else vechi
+                scrieri[cale] = (baza, nou)
         if verifica(_citeste(cale)):
             return
-    if original is not None and _citeste(cale) != original:
+    if scrieri is None and ultima_scriere is not None and original is not None and _citeste(cale) == ultima_scriere:
         scrie_atomic(cale, original)  # nu lăsăm în fișierul utilizatorului un rând pe care registrul nu îl cunoaște
     raise OSError(f"scrierea în {cale} nu s-a putut verifica")
 
@@ -443,7 +460,7 @@ def _rand_index(slug, text):
     return pref + hook
 
 
-def _scrie_memorie(id, text, tip, sursa, memorie):
+def _scrie_memorie(id, text, tip, sursa, memorie, scrieri):
     if not memorie or not Path(memorie).expanduser().is_dir():
         raise ValueError("directorul de memorie nu există (se dă explicit, nu se creează)")
     d = Path(memorie).expanduser()
@@ -475,13 +492,13 @@ def _scrie_memorie(id, text, tip, sursa, memorie):
     index = d / "MEMORY.md"
     linie = _rand_index(slug, text)
     assert len(linie) < INDEX_MAX
-    _scrie_verificat(f, lambda v: continut if v != continut else None, lambda v: v == continut)
+    _scrie_verificat(f, lambda v: continut if v != continut else None, lambda v: v == continut, scrieri)
 
     def adauga_index(v):
         if f"({slug}.md)" in v:
             return None
         return v + ("" if not v or v.endswith("\n") else "\n") + linie + "\n"
-    _scrie_verificat(index, adauga_index, lambda v: linie in v.splitlines())
+    _scrie_verificat(index, adauga_index, lambda v: linie in v.splitlines(), scrieri)
     v = _citeste(index)
     if len(v.splitlines()) > MEMORIE_RANDURI or len(v.encode("utf-8")) > MEMORIE_OCTETI:
         AVERTISMENTE.append(f"MEMORY.md are {len(v.splitlines())} rânduri și {len(v.encode('utf-8'))} octeți; la "
@@ -489,7 +506,7 @@ def _scrie_memorie(id, text, tip, sursa, memorie):
     return str(f)
 
 
-def _scrie_global(id, text, claude_md):
+def _scrie_global(id, text, claude_md, scrieri):
     f = Path(claude_md).expanduser() if claude_md else Path.home() / "CLAUDE.md"
     if not f.is_file():
         raise ValueError(f"{f} nu există")
@@ -497,11 +514,11 @@ def _scrie_global(id, text, claude_md):
     linie = f"- {text} {ancora}"
     _scrie_verificat(f, lambda v: None if ancora in v else _insereaza_sectiune(v, lambda l: l.rstrip() == "#lessons",
                                                                                   linie),
-                     lambda v: linie in v.splitlines())
+                     lambda v: linie in v.splitlines(), scrieri)
     return str(f)
 
 
-def _scrie_reguli(id, text, rol, sursa, skill):
+def _scrie_reguli(id, text, rol, sursa, skill, scrieri):
     if not re.fullmatch(r"[a-z_]+", rol) or rol == "securitate":
         raise ValueError(f"rol invalid pentru reguli_<rol>.md: {rol!r} (securitate e scris de mână)")
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,40}", sursa or ""):
@@ -523,11 +540,11 @@ def _scrie_reguli(id, text, rol, sursa, skill):
             linii[ultim] += eol
         linii.insert(ultim + 1, linie + eol)
         return "".join(linii)
-    _scrie_verificat(f, calc, lambda v: linie in v.splitlines())
+    _scrie_verificat(f, calc, lambda v: linie in v.splitlines(), scrieri)
     return str(f)
 
 
-def _scrie_invatare(id, text, skill):
+def _scrie_invatare(id, text, skill, scrieri):
     base = Path(skill).expanduser() if skill else Path.home() / ".claude" / "skills" / "invatare"
     f = base / "SKILL.md"
     if not f.is_file():
@@ -536,7 +553,7 @@ def _scrie_invatare(id, text, skill):
     linie = f"- {text} {ancora}"
     _scrie_verificat(f, lambda v: None if ancora in v else _insereaza_sectiune(
         v, lambda l: l.rstrip() == SECTIUNE_INVATARE, linie, SECTIUNE_INVATARE),
-        lambda v: linie in v.splitlines())
+        lambda v: linie in v.splitlines(), scrieri)
     return str(f)
 
 
@@ -573,12 +590,26 @@ def corectura_nefolosita(sesiune, ore=CORECTURA_ORE, ev=None):
     return None
 
 
+def _restaureaza(scrieri):
+    # O editare externă poate păstra legătura din MEMORY.md către lecție. Păstrăm ambele pentru reîncercare.
+    if any(cale.is_symlink() or not cale.is_file() or cale.read_bytes() != scris.encode("utf-8")
+           for cale, (_, scris) in scrieri.items()):
+        return
+    for cale in reversed(scrieri):
+        original, _ = scrieri[cale]
+        if original is None:
+            cale.unlink()
+        else:
+            scrie_atomic(cale, original)
+
+
 def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_md=None, doar_registru=False,
            fisier=None, sesiune=None):
     """Scrie lecția în destinație, o verifică prin recitire și abia apoi scrie evenimentul `adauga`; întoarce id-ul
     (Lnn). unde: global | memorie | superboris:<rol> | invatare. Fără nou=True refuză (Dublura) la J >= 0,10 sau acoperire >= 0,60.
     doar_registru=True înregistrează fără să scrie în fișier (pentru regula pe care graf.py a scris-o deja); nu scrie
-    nimic în destinație, deci nu trece nici prin paznicul destinației global."""
+    nimic în destinație, deci nu trece nici prin paznicul destinației global. Dacă evenimentul nu ajunge în registru,
+    fișierele scrise sunt restaurate dacă între timp conținutul lor a rămas același."""
     AVERTISMENTE.clear()
     _valideaza_text(text)
     if tip not in TIPURI:
@@ -612,21 +643,33 @@ def adauga(text, unde, tip, sursa, nou=False, memorie=None, skill=None, claude_m
                 if dubla:
                     raise Dublura(i, j, t)
         id = _id_nou(evenimente())
-        if doar_registru:
-            cale = fisier
-        elif unde == "global":
-            cale = _scrie_global(id, text, claude_md)
-        elif unde == "memorie":
-            cale = _scrie_memorie(id, text, tip, sursa, memorie)
-        elif unde == "superboris":
-            cale = _scrie_reguli(id, text, rol, sursa, skill)
-        else:
-            cale = _scrie_invatare(id, text, skill)
-        e = {"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip, "sursa": sursa,
-             "hash": hash_text(text)}
-        if corectura:
-            e["corectura"] = corectura
-        scrie_eveniment(e)
+        scrieri = {}
+        try:
+            if doar_registru:
+                cale = fisier
+            elif unde == "global":
+                cale = _scrie_global(id, text, claude_md, scrieri)
+            elif unde == "memorie":
+                cale = _scrie_memorie(id, text, tip, sursa, memorie, scrieri)
+            elif unde == "superboris":
+                cale = _scrie_reguli(id, text, rol, sursa, skill, scrieri)
+            else:
+                cale = _scrie_invatare(id, text, skill, scrieri)
+            e = {"ev": "adauga", "id": id, "text": text, "unde": nume_unde, "fisier": cale, "tip": tip,
+                 "sursa": sursa, "hash": hash_text(text)}
+            if corectura:
+                e["corectura"] = corectura
+            scrie_eveniment(e)
+        except Exception:
+            # evenimentul care a ajuns totuși în registru își păstrează fișierul; altfel lecția ar fi activă fără urmă
+            if scrieri:
+                try:
+                    ev = evenimente(strict=True)
+                except OSError:
+                    ev = None  # nu ștergem cât timp registrul nu poate confirma dacă a primit evenimentul
+                if ev is not None and not any(x.get("ev") == "adauga" and x.get("id") == id for x in ev):
+                    _restaureaza(scrieri)
+            raise
     return id
 
 
