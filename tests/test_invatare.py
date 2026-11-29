@@ -1135,6 +1135,32 @@ def test_reincercarea_dupa_un_esec_partial_nu_dubleaza_memoria(memorie, monkeypa
     assert len([p for p in memorie.glob("*.md") if p.name not in ("MEMORY.md", "binar.md")]) == 2   # lecție nouă
 
 
+def test_registrul_esuat_retrage_doar_scrierile_lectiei(memorie, tmp_path, monkeypatch):
+    index = memorie / "MEMORY.md"
+    tinta = tmp_path / "index.md"
+    index.rename(tinta)
+    try:
+        index.symlink_to(tinta)
+    except OSError:
+        pytest.skip("legăturile simbolice cer privilegii pe această mașină")
+    inainte = tinta.read_bytes()
+    alta = memorie / "alta.md"
+    alta.write_text("inițial", encoding="utf-8")
+
+    def esec(ev):
+        alta.write_text("editat între timp", encoding="utf-8")
+        (memorie / "nou.md").write_text("adăugat între timp", encoding="utf-8")
+        raise TimeoutError("registru")
+
+    monkeypatch.setattr(I, "scrie_eveniment", esec)
+    with pytest.raises(TimeoutError):
+        I.adauga("O lecție care trebuie retrasă.", "memorie", "greseala", "t", memorie=memorie)
+    assert index.is_symlink()
+    assert (tinta.read_bytes(), alta.read_text(encoding="utf-8"),
+            sorted(p.name for p in memorie.glob("*.md"))) == (
+                inainte, "editat între timp", ["MEMORY.md", "alta.md", "nou.md"])
+
+
 def test_efectul_nu_se_afiseaza_ca_cifra_fara_destule_sesiuni(cm, monkeypatch):
     id = I.adauga("Lecție escaladată fără sesiuni măsurate după.", "global", "corectura", "t", claude_md=cm)
     I.incalcare(id, "d", "s")
