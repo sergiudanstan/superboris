@@ -106,10 +106,13 @@ def test_agenti_yaml_real_vibe_e_a_cincea_familie(m, monkeypatch):
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
     m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', critic_final: false, meta: niciodata}}\nnoduri: []\n", encoding="utf-8")
     R = graf.Rulare(m.gfile)                          # fără `echipa` în yaml: echipa implicită
-    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). vibe rămâne rezervă în lanțuri, dar nu mai are tab de echipă deschis din oficiu
+    # 30.11.2026: lanțurile sunt claude, codex, grok, agy și qwen. vibe rămâne definit, fără tab și fără loc în lanț.
     assert R.familie("vibe") == "mistral" and "vibe" not in R.echipa_cfg
-    for tip in ("mecanic", "cod", "critic", "analiza"):
-        assert "vibe" in R.cfg["rutare"][tip], tip
+    for tip, lant in R.cfg["rutare"].items():
+        assert "vibe" not in lant, tip
+        kinds = {R.cfg["agenti"][a]["kind"] for a in lant}
+        assert kinds <= {"claude", "codex", "grok", "agy", "qwen"}, (tip, kinds)
+    assert "grok" in R.cfg["rutare"]["cod"]
     assert R.disponibil("vibe")                       # plan gratuit: nu e exclus de politica de cost
     lentile = R.cfg["rutare"]["analiza"][:3]
     assert len(set(lentile)) == 3                     # cele trei lentile pornesc pe trei agenți diferiți
@@ -245,8 +248,7 @@ def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
 
 
 def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_agy_sonnet_e_rezerva():
-    """Configurația reală (24.11.2026): vibe e gratuit; cerințele, coloana planului, merg la codex; vibe primește
-    lentila de risc. Prima rezervă era grok, scos din lanțuri pe 26.11.2026 (lent), de atunci agy-sonnet."""
+    """Cele trei lentile pornesc pe claude-sonnet, claude și codex. Prima rezervă e agy-hydrogen (Gemini)."""
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
