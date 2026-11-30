@@ -4602,10 +4602,13 @@ class Rulare:
             c1 = verificare.config_mutanti(self, nou)
         except (TypeError, ValueError):
             return True
-        if not c1 or c1["prag"] < c0["prag"] or c1["max"] < c0["max"]:
+        if not c1 or not c1["prag"] >= c0["prag"] or c1["max"] < c0["max"]:
             return True
-        f0, f1 = c0["fisiere"], c1["fisiere"]
-        return f1 is not None and (f0 is None or not set(lista(f0)) <= set(lista(f1)))
+        f0, f1 = c0["fisiere"] or None, c1["fisiere"] or None
+        # Selecția automată depinde de fișierele disponibile la rulare.
+        if f0 is None or f1 is None:
+            return f0 != f1
+        return not set(lista(f0)) <= set(lista(f1))
 
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
@@ -4644,8 +4647,10 @@ class Rulare:
                         nou = -1
                     if nou < self.critici_efectivi(p):
                         motive.append(f"`{x}`: critic scăzut")
-                if "formal" in a and not a["formal"] and verificare.formal_activ(self, {**p, "id": x}):
-                    motive.append(f"`{x}`: formal dezactivat")
+                if "formal" in a:
+                    aprobat = {**p, "id": x}
+                    if verificare.formal_activ(self, aprobat) and not verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
+                        motive.append(f"`{x}`: formal dezactivat")
                 if "mutanti" in a and self.mutanti_slabiti({**p, "id": x}, {**p, "id": x, "mutanti": a["mutanti"]}):
                     motive.append(f"`{x}`: mutanti dezactivat sau slăbit")
                 if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):

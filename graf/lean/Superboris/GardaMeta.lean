@@ -18,6 +18,8 @@
       inexistente, `cvorum`, brief cu date personale) și atomicitatea (`none` = nimic nu se schimbă); nu modelează
       `status` și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
     * ordinea agenților dintr-un `agenti`/lanț nu contează pentru gardă (se compară ca mulțimi).
+    * pentru formal și mutanți sunt modelate configurările explicite. Activarea implicită în funcție de
+      fișiere și configurația rulării se testează în Python. Pragurile din model sunt procente întregi.
 
   Teoreme (demonstrate complet; singurele axiome sunt cele standard ale nucleului Lean):
     * `neescaladare`, `neescaladare_secventa`: fără motive, autoritatea nu crește (un pas / orice secvență);
@@ -35,6 +37,11 @@ namespace Superboris.GardaMeta
 
 /-! ## Planul, nodurile și acțiunile -/
 
+inductive Mutanti where
+  | oprit
+  | configurat (prag : Int) (maxim : Int) (fisiere : List Nat)
+  deriving DecidableEq, Repr
+
 /-- Un nod, cu câmpurile din `CAMPURI_NOD`. `tip`: indexul în `ROLURI`
 (mecanic 0, cod 1, continut 2, critic 3, planner 4, judecata 5, meta 6, analiza 7). -/
 structure Nod where
@@ -47,6 +54,8 @@ structure Nod where
   /-- `0` = șirul gol (fals în Python) -/
   verificare : Option Nat := none
   critic : Option Int := none
+  formal : Option Bool := none
+  mutanti : Option Mutanti := none
   /-- `some false` = `escaladare: false` -/
   escaladare : Option Bool := none
   cvorum : Option Nat := none
@@ -71,6 +80,8 @@ structure Campuri where
   verificare : Option (Option Nat) := none
   /-- interiorul `none` = valoare care nu se poate converti în întreg (`int(...)` aruncă: `nou = -1`) -/
   critic : Option (Option Int) := none
+  formal : Option (Option Bool) := none
+  mutanti : Option (Option Mutanti) := none
   escaladare : Option (Option Bool) := none
   cvorum : Option (Option Nat) := none
   fv : Option Nat := none
@@ -144,6 +155,8 @@ inductive Motiv where
   | agentiNoi (x : Nat) (noi : List Nat)
   /-- py: `` `x`: critic scăzut `` -/
   | criticScazut (x : Nat)
+  | formalDezactivat (x : Nat)
+  | mutantiSlabiti (x : Nat)
   /-- py: `` `x`: fara_verificare `` -/
   | faraVerificare (x : Nat)
   /-- py: `` `x`: doar scos (lanț mai larg) `` -/
@@ -213,6 +226,15 @@ theorem mem_dedup {g : Nat} : ∀ {l : List Nat}, g ∈ dedup l ↔ g ∈ l
     rw [List.mem_cons, List.mem_filter, @mem_dedup g r, List.mem_cons]
     by_cases h : g = a <;> simp [h]
 
+def mutantiSlabiti (p : Nod) (nou : Option Mutanti) : Bool :=
+  if p.verificare.getD 0 = 0 then false else
+  match p.mutanti, nou with
+  | some (.configurat prag maxim fisiere), some (.configurat pn mn fn) =>
+      decide (pn < prag ∨ mn < maxim ∨ (fisiere.isEmpty ≠ fn.isEmpty) ∨
+              ∃ f ∈ fisiere, f ∉ fn)
+  | some (.configurat ..), _ => true
+  | _, _ => false
+
 /-- Motivele câmpurilor unui `reia`/`modifica`/`imparte` pe nodul `x`, față de nodul `p` din plan
 (py: `p = plan.get(x, {})`, apoi corpul `if act in ("reia","modifica","imparte") and x not in nearobate`). -/
 def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv :=
@@ -231,6 +253,12 @@ def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv 
   ++ (match c.critic with
       | some v => if (match v with | none => (-1) | some k => minTip (p.tip.getD 0) k) < criticiEfectivi p
                   then [Motiv.criticScazut x] else []
+      | none => [])
+  ++ (match c.formal with
+      | some v => if p.formal = some true ∧ v ≠ some true then [Motiv.formalDezactivat x] else []
+      | none => [])
+  ++ (match c.mutanti with
+      | some v => if mutantiSlabiti p v then [Motiv.mutantiSlabiti x] else []
       | none => [])
   -- py: if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare")
   ++ (match c.fv with
@@ -295,6 +323,7 @@ def aplicaCampuri (c : Campuri) (n : Nod) : Nod :=
     tip := pun c.tip n.tip, agenti := pun c.agenti n.agenti, doar := c.doar.getD n.doar,
     iesiri := pun c.iesiri n.iesiri, protejat := pun c.protejat n.protejat,
     verificare := pun c.verificare n.verificare, critic := pun c.critic n.critic,
+    formal := pun c.formal n.formal, mutanti := pun c.mutanti n.mutanti,
     escaladare := pun c.escaladare n.escaladare, cvorum := pun c.cvorum n.cvorum, fv := c.fv.getD n.fv,
     brief := c.brief.getD n.brief, max_iter := pun c.max_iter n.max_iter, intrari := c.intrari.getD n.intrari,
     resurse := c.resurse.getD n.resurse, depinde_de := c.depinde_de.getD n.depinde_de }
@@ -441,7 +470,7 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
   obtain ⟨hid, hies, hprot, hver, htip, hcv, hfv, hcr, hdoar, hesc, hag, hdep⟩ := hi
   unfold motivCampuri at hm
   simp only [List.append_eq_nil_iff] at hm
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, _⟩, _⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
   unfold nodIncl aplicaCampuri
   simp only
   have e_ies : pun cx.iesiri c.iesiri = p.iesiri := by
