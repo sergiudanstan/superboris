@@ -33,7 +33,7 @@ Ești analistul șef: unești cele trei rapoarte (cerințe, tehnic, risc), lista
 ## Existent și constrângeri
 - <cale și ce se refolosește; limite ale mașinii dovedite prin probe>
 ## Abordare
-<recomandarea, deciziile care se pot schimba (primele), pachete de lucru, graf da/nu cu cost în noduri>
+<recomandarea, deciziile care se pot schimba (primele), pachete de lucru, graf da/nu cu cost în noduri; la un graf, indică lanțul care limitează durata, ce poate porni imediat și ce rezultat deblochează fiecare predare>
 ## Contracte și convenții
 - <formate, unități, origini, orientări, nume, proprietar unic>
 ## Riscuri și probe

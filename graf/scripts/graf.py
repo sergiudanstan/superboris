@@ -4200,7 +4200,8 @@ class Rulare:
                 LISTA=self.lista_verificare(f"_plan.critic{k}"),
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
-                "arată o ipoteză care ar invalida abordarea și cum o detectează planul; urmărește o cerință până la proba de integrare. Fiecare nod își merită locul doar prin specializare "
+                "ce lipsește pentru a acoperi întreaga sarcină. Arată o ipoteză care ar invalida abordarea și cum o detectează "
+                "planul; urmărește o cerință până la proba de integrare. Fiecare nod își merită locul doar prin specializare "
                 "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
                 "niciuna se contopește cu vecinul." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
@@ -4896,9 +4897,20 @@ class Rulare:
         if self.descoperite["adaugate"] or self.invalid:
             self.log("_modele", "descoperire", adaugate=len(self.descoperite["adaugate"]), invalide=sorted(self.invalid))
         shutil.rmtree(self.gd / "instantanee", ignore_errors=True)  # copii rămase de la un proces oprit; niciun fir încă
-        fire = {}
+        fire = set()
+        terminat = threading.Event()
+
+        def executa_nod(nid):
+            try:
+                self.nod_sigur(nid)
+            finally:
+                with self.lock:
+                    fire.remove(threading.current_thread())
+                    terminat.set()
+
         while True:
             with self.lock:
+                terminat.clear()
                 st = self.stare["noduri"]
                 for nid, n in list(self.noduri.items()):
                     if st[nid]["status"] != "asteapta" or self.pauza:
@@ -4918,14 +4930,15 @@ class Rulare:
                     if k is not None and lipsa:
                         self.log(nid, "cvorum", cerut=k, lipsa=lipsa)
                     if self.trece(nid, "ruleaza"):
-                        fire[nid] = threading.Thread(target=self.nod_sigur, args=(nid,), daemon=True)
-                        fire[nid].start()
-                activ = any(t.is_alive() for t in fire.values())
+                        fir = threading.Thread(target=executa_nod, args=(nid,), daemon=True)
+                        fire.add(fir)
+                        fir.start()
+                activ = bool(fire)
                 ramase = any(s["status"] in PENDING for s in st.values())
             if not activ and (not ramase or self.pauza):
                 break
             self.inchide_taburi_inactive()
-            time.sleep(2)
+            terminat.wait(timeout=2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())

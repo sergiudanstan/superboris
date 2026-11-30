@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.4.0] - 2026-12-01
 
+- Dependency dispatch wakes on worker completion. The previous two-second polling interval remains the upper bound for periodic housekeeping.
 - Plans now identify decisive assumptions, interface examples and end-to-end acceptance evidence. Initial reviewers trace a requirement through integration and challenge the proposed approach.
 - Runs with no explicit Meta policy use `la_probleme`. Approved dependencies can release downstream work immediately. Select `meta: mereu` to review successful intermediate nodes. This also applies when resuming an existing YAML plan that omits the setting.
 

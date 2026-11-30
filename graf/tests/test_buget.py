@@ -140,3 +140,19 @@ def test_plan_implicit_avala_fara_meta_de_rutina(m):
     assert m.R.mod_meta == "la_probleme"
     assert m.stare()["noduri"]["b"]["status"] == "aprobat"
     assert not m.ev("meta_start")
+
+
+def test_predare_fara_pauza_dispecerului(m, monkeypatch):
+    import threading
+
+    sleep = m.ceas.sleep
+
+    def verifica_somn(secunde):
+        if threading.current_thread() is threading.main_thread() and secunde == 2:
+            pytest.fail("Dispecerul așteaptă un interval fix între noduri")
+        sleep(secunde)
+
+    monkeypatch.setattr(m.ceas, "sleep", verifica_somn)
+    m.scrie(lant(4))
+    assert m.run() == 0
+    assert len(m.ev("aprobat")) == 4
