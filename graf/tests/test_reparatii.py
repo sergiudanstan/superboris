@@ -266,14 +266,15 @@ def _cfg():
 
 
 def test_o_lanturile_au_doar_familiile_alese_de_utilizator():
-    """Hotărât de utilizator pe 26.11.2026: grok și opencode, prea lenți, ies din toate lanțurile; rămân doar
-    claude, codex, agy, vibe și qwen (hermes era deja exclus de politica de cost). Definițiile rămân în agenti.yaml,
-    pentru noduri care îi cer explicit cu `agenti: [...]`."""
+    """Hotărât de utilizator pe 30.11.2026: în lanțuri rămân claude, codex, grok, agy (Gemini) și qwen.
+    vibe, opencode și hermes rămân definite, pentru noduri care îi cer explicit cu `agenti: [...]`."""
     cfg = _cfg()
     for tip, lant in cfg["rutare"].items():
         kinds = {cfg["agenti"][a]["kind"] for a in lant}
-        assert kinds <= {"claude", "codex", "agy", "vibe", "qwen"}, (tip, kinds)
-    assert {"grok", "opencode", "hermes"} <= set(cfg["agenti"])
+        assert kinds <= {"claude", "codex", "grok", "agy", "qwen"}, (tip, kinds)
+        assert "vibe" not in lant, tip
+    assert {"vibe", "grok", "opencode", "hermes"} <= set(cfg["agenti"])
+    assert "grok" in cfg["rutare"]["meta"]
 
 
 def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
@@ -286,10 +287,9 @@ def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
-    """Hotărât de utilizator pe 24.11.2026: Opus 5.5 din Claude-ul lui primul, apoi codex astra, agy, vibe (grok și
-    opencode scoși pe 26.11.2026). E singurul lanț în care Claude-ul utilizatorului nu stă la urmă."""
+    """Opus 5.5 din Claude-ul utilizatorului primul, apoi codex astra, agy (Gemini), grok. vibe e scos din 30.11.2026."""
     cfg = _cfg()
-    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "codex-astra", "agy-hydrogen", "vibe"]
+    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "codex-astra", "agy-hydrogen", "grok"]
     opus = cfg["agenti"]["claude-opus-xhigh"]
     assert opus["kind"] == "claude" and "opus" in opus["args"]         # Opus din abonamentul Claude, nu prin agy
     assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
@@ -301,6 +301,37 @@ def test_p_claude_e_primul_in_fiecare_lant():
     for tip, lant in cfg["rutare"].items():
         fel = [cfg["agenti"][a]["kind"] == "claude" for a in lant]
         assert fel == sorted(fel, reverse=True), f"lanțul {tip}: un agent extern stă înaintea lui Claude: {lant}"
+
+
+def test_cand_claude_codex_agy_si_qwen_sunt_epuizati_lucreaza_grok_nu_vibe(m):
+    """30.11.2026: vibe nu mai e în lanț. Cu celelalte familii epuizate, nodul îl ia pe grok și nu deschide vibe."""
+    import shutil
+    shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
+    cfg = yaml.safe_load((m.skill / "agenti.yaml").read_text(encoding="utf-8"))
+    stare = {a: {"epuizat_pana": "2999-01-01T00:00:00"} for a in cfg["agenti"] if a != "grok"}
+    (m.skill / "stare_agenti.json").write_text(json.dumps(stare), encoding="utf-8")
+    m.scrie([mecanic("a")])
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "grok"
+    assert (m.dir / "a.txt").is_file()
+    text = " ".join(" ".join(map(str, a)) for a in m.fals.apeluri)
+    assert "vibe" not in text
+    assert any(a[0] == "grok" for a in m.fals.prompturi)
+
+
+def test_cand_si_grok_e_epuizat_nodul_pica_fara_sa_deschida_vibe(m):
+    """Control: lanțul nu cade pe vibe nici când grok nu mai poate. Nodul iese eșuat, fără niciun apel către vibe."""
+    import shutil
+    shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
+    cfg = yaml.safe_load((m.skill / "agenti.yaml").read_text(encoding="utf-8"))
+    stare = {a: {"epuizat_pana": "2999-01-01T00:00:00"} for a in cfg["agenti"]}
+    (m.skill / "stare_agenti.json").write_text(json.dumps(stare), encoding="utf-8")
+    m.scrie([mecanic("a")], meta="niciodata")
+    assert m.run() == 2
+    assert m.stare()["noduri"]["a"]["status"] == "esuat"
+    assert not (m.dir / "a.txt").exists()
+    text = " ".join(" ".join(map(str, a)) for a in m.fals.apeluri)
+    assert "vibe" not in text
 
 
 # ====================== găsite la revizia de design ======================
