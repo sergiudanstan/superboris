@@ -198,7 +198,7 @@ def construieste(R):
     granita = next((k for k, e in enumerate(ev) if e["ev"] == "pornire" and e.get("audit")), len(ev))
     avertismente = []
     if granita == len(ev) and any(s.get("status") == "aprobat" for n_, s in R.stare["noduri"].items()
-                                  if not n_.startswith("_")):
+                                  if n_ in R.noduri):
         avertismente.append("granița de audit lipsește (nicio `pornire` marcată `audit`): toată rularea e tratată ca de "
                             "dinainte de audit, iar lipsurile nodurilor aprobate nu se socotesc probleme")
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
@@ -218,14 +218,14 @@ def construieste(R):
     for k, e in enumerate(ev):
         nid = e["nod"]
         istoric = pe_nod.setdefault(nid, [])
-        if e["ev"] == "aprobat":
+        if e["ev"] == "aprobat" and (nid != "_sistem" or "iter" in e):
             aprobari[nid] = (k, len(istoric))
         istoric.append(e)
     for r in R.stare.get("jurnal_rupt") or []:  # ancora nepotrivită găsită la o reluare (vezi Rulare.log)
         probleme.append(f"jurnalul evenimentelor, la reluarea din {r.get('t')}: {r.get('mesaj')}")
     noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
-        if nid.startswith("_") or s.get("status") != "aprobat":
+        if nid not in R.noduri or s.get("status") != "aprobat":
             continue
         istoric = pe_nod.get(nid, [])
         aprobare = aprobari.get(nid)
@@ -366,8 +366,7 @@ def ruleaza_auditorul(R):
     """Agentul auditor: lanțul `judecata`, alt agent decât builderii (și, fără `critic_alt_model`, altă familie)."""
     g = _g(R)
     builderi = ({s.get("agent_final") for s in R.stare["noduri"].values()}
-                | {e.get("agent") for e in evenimente(R) if e["ev"] == "start" and "~" not in e["nod"]
-                   and not e["nod"].startswith("_")}) & set(R.cfg["agenti"])
+                | {e.get("agent") for e in evenimente(R) if e["ev"] == "start" and e["nod"] in R.noduri}) & set(R.cfg["agenti"])
     rc, gc, bc = R.gd / "raspunsuri" / "_audit.md", R.semn("_audit"), R.gd / "briefs" / "_audit.md"
     if rc.exists():
         rc.rename(rc.with_name(f"_audit.{len(list(rc.parent.glob('_audit*')))}.md"))
