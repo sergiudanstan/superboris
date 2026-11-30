@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
+The 21 findings left from the independent Codex review of 0.3.0. Each fix came with a test that failed first; the work was split over four Codex agents and merged by hand.
+
+### Fixed
+- #1 A stale thread can no longer approve a node that Meta restarted: every execution is numbered and only the current one may approve.
+- #2 Re-running a producer sends its approved consumers back to waiting, transitively; if a consumer is still working, the Meta action is refused with a reason (partial: no automatic retry).
+- #3 An approval covers the node definition it verified; after an edit of the gate in YAML, `resume` re-verifies the node, and the audit refuses an approval of another definition.
+- #4 `resume` treats a stop as approval only once the proposal was fully published.
+- #6 A parallel Meta intervention no longer overwrites a proposal that is already waiting.
+- #7 A node deleted by Meta stays deleted on `resume` while its YAML definition is unchanged.
+- #8 A fourth `INTREABA` is not a delivery: the gate needs `GATA`; dialog exhaustion is logged on its own.
+- #12 Claude aliases share the account quota (`cota: claude`); a per-model limit still marks only that alias.
+- #14 `critic_alt_model: false` excludes the builder family on every hand-over, takeover and the `rapid` chain.
+- #15 `run` and `resume` refuse output collisions in the effective plan before dispatching.
+- #16 The ordering check accounts for early blocking and quorum.
+- #17 Strict outputs judge a write into a neighbour's output by the neighbour's execution window.
+- #18 With `sandbox: strict`, verification commands written by agents (planner, Meta, mutants) and formal properties do not run; the refusal is logged and listed in the retro (partial: commands written by a person still run with the runner's rights).
+- #19 In `memorie: proiect`, briefs only read the negative memory of the current project.
+- #20 The audit checks the declared outputs of every node, `_`-prefixed ones included.
+- #21 The audit accepts an approval obtained through the second opinion and ties verdicts to the approved attempt.
+- #22 Meta needs approval to disable or weaken formal checks or mutants that were approved.
+- #23 Skill extraction requires a favourable saved run result and, when enabled, a valid system verdict.
+- #24 The guard and the execution compute the number of critics the same way (planner at least two).
+- #25 The retro pairs overlapping Meta interventions by id.
+- #26 `auto --sandbox` is kept as an alias of the default; `--sandbox=strict` selects strict mode.
+
 ## [0.3.0] - 2026-11-30
 
 ### Changed

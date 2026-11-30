@@ -372,7 +372,9 @@ def test_forma_dupa_revizia_planului_si_planul_efectiv_are_intrari(m):
 def test_criticii_planului_primesc_raportul_determinist(m):
     m.scrie([nd("a", iesiri=["f.txt"], verificare="true"), nd("b", iesiri=["f.txt"], verificare="true")],
             sarcina="Două noduri pe același fișier.", revizie_plan=True)
-    assert m.run() == 0
+    with pytest.raises(SystemExit, match="scriu același fișier"):
+        m.run()
+    assert not m.ev("start", nod="a") and not m.ev("start", nod="b")
     for k in (0, 1):
         brief = m.brief(f"_plan.critic{k}.md")
         assert "Raportul determinist" in brief and "lățime pe nivel [2]" in brief and "scriu același fișier" in brief
@@ -678,3 +680,35 @@ def test_skill_cere_revizia_independenta_in_paralel_din_primul_minut():
     pas = skill.split("## Ce face Claude", 1)[1].split("\n## ", 1)[0]
     assert "1b. **În paralel, din primul minut.**" in pas
     assert "în același mesaj" in pas and "revizia independentă" in pas
+
+
+@pytest.mark.parametrize("comanda", ["run", "resume"])
+def test_dispecerul_refuza_coliziunile_inainte_de_a_porni_noduri(m, comanda):
+    a = nd("a", iesiri=["comun.txt"], verificare="true", critic=0)
+    b = dict(a, id="b")
+    if comanda == "resume":
+        m.scrie([dict(a, iesiri=["a.txt"]), dict(b, iesiri=["b.txt"])])
+        graf.Rulare(m.gfile, reia=False).salveaza()
+    m.scrie([a, b])
+    assert "scriu același fișier" in m.cli("valideaza", m.gfile)
+    assert "scriu același fișier" in m.cli(comanda, m.gfile)
+    assert not m.ev("start")
+
+
+@pytest.mark.parametrize("cvorum, sigur", [(1, False), (2, True), (None, True)])
+def test_ordinea_prin_nod_blocat_inaintea_cvorumului(m, cvorum, sigur):
+    a = nd("a", iesiri=["comun.txt"], verificare="true", critic=0)
+    f = nd("f", iesiri=["f.txt"], verificare="true", critic=0)
+    b = nd("b", ["a", "f"], intrari=["comun.txt", "f.txt"], iesiri=["b.txt"], verificare="true", critic=0)
+    d = nd("d", iesiri=["d.txt"], verificare="true", critic=0)
+    c = nd("c", ["b", "d"], intrari=["b.txt", "d.txt"], iesiri=["comun.txt"], verificare="true", critic=0)
+    if cvorum is not None:
+        c["cvorum"] = cvorum
+    m.scrie([a, f, b, d, c])
+    rezultat = m.cli("valideaza", m.gfile)
+    if sigur:
+        assert rezultat == 0
+    else:
+        assert "a și c pot rula deodată și scriu același fișier" in rezultat
+        assert "a și c pot rula deodată și scriu același fișier" in m.cli("run", m.gfile)
+        assert not m.ev("start")

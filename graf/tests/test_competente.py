@@ -918,3 +918,65 @@ def test_negative_sare_randurile_cu_camp_stricat(bib):
 def test_ciclu_detectat():
     assert competente._ciclu([{"id": "a", "depinde_de": ["b"]}, {"id": "b", "depinde_de": ["a"]}]) == ["a", "b", "a"]
     assert competente._ciclu([{"id": "a"}, {"id": "b", "depinde_de": ["a"]}]) is None
+
+
+# ---------- #19: memoria negativă respectă domeniul proiectului ----------
+def _negativa(dir_, cauza):
+    competente.negative_fisier().parent.mkdir(parents=True, exist_ok=True)
+    with open(competente.negative_fisier(), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"sarcina": SARCINA, "final": "esec", "provenienta": {"dir": str(dir_)},
+                            "negative": [{"id": "a", "metoda": "metoda", "cauza": cauza}]}) + "\n")
+
+
+def test_memoria_negativa_a_altui_proiect_nu_intra_in_context(bib):
+    proiect, vecin = bib / "proiect", bib / "vecin"
+    proiect.mkdir()
+    vecin.mkdir()
+    _negativa(proiect, "CAUZA_PROPRIE")
+    _negativa(vecin, "CAUZA_VECINULUI")
+    text = competente.context_competente(SARCINA, g=graf, radacini=[proiect])
+    assert "CAUZA_PROPRIE" in text and "CAUZA_VECINULUI" not in text
+    glob = competente.context_competente(SARCINA, g=graf, radacini=[bib])   # modul global: rădăcina largă
+    assert "CAUZA_PROPRIE" in glob and "CAUZA_VECINULUI" in glob
+
+
+def test_analiza_filtreaza_memoria_negativa_scrisa_de_alt_proiect(m, bib, monkeypatch):
+    monkeypatch.setenv("SUPERBORIS_RULARI", str(bib))
+    vecin = bib / "vecin"
+    vecin.mkdir()
+    for proiect, cauza in ((m.dir, "CAUZA_PROPRIE"), (vecin, "CAUZA_VECINULUI")):
+        R = _rulare_falsa(SARCINA, {"a": {"status": "esuat", "cauza": cauza}}, {}, dir_=proiect)
+        assert competente.invata(R, graf)["inregistrari"] == 1
+
+    for scope in ("proiect", "global"):
+        m.scrie([], sarcina=SARCINA, memorie=scope)
+        m.cli("analiza", m.gfile)
+        plan = (m.gd / "analiza" / "graf.yaml").read_text(encoding="utf-8")
+        assert "CAUZA_PROPRIE" in plan
+        assert ("CAUZA_VECINULUI" in plan) == (scope == "global")
+
+
+def test_rularea_fara_critic_de_sistem_disponibil_nu_da_skill(m, bib, monkeypatch):
+    executa = graf.Rulare.executa
+
+    def fara_critic_de_sistem(R, nid, *args, **kwargs):
+        if nid != "_sistem":
+            return executa(R, nid, *args, **kwargs)
+        return None
+
+    m.scrie([A], critic_final=True, sarcina=SARCINA)
+    with monkeypatch.context() as p:
+        p.setattr(graf.Rulare, "executa", fara_critic_de_sistem)
+        assert m.run() == 2
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+    assert m.stare()["rezultat_final"] is False
+    assert json.loads((m.gd / "audit.json").read_text(encoding="utf-8"))["complet"]
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    with pytest.raises(ValueError, match="criticul de sistem"):
+        competente.extrage(R, "scrie-a")
+    assert not (m.gd / "competente" / "scrie-a").exists()
+
+    assert m.run("resume") == 0
+    assert m.stare()["rezultat_final"] is True
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    assert competente.extrage(R, "scrie-a").is_dir()
