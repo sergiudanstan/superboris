@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - `/clear` and `/new` go out without `--wait`. They do not start a turn, so herdr answered `agent_prompt_stalled` after 5.4 s on every task (measured on Claude Haiku); without `--wait` the command takes 0.3 s and the conversation empties the same way.
 - Clean between tasks (independent Codex review, 30.11): `/clear` is not sent while the agent is still working or blocked; the tab dies instead (`context_negolit`). An agent handed off as silent, blocked or timed out loses its tab, so it cannot write late into the work given to another agent. A live run in the same folder keeps its team tab. A fresh `run` moves the previous planner fragments to `_graf/graf_nou/vechi/` instead of reusing them.
 - A sandboxed run closes its team tabs when it ends (`echipa_inchisa`). A sandboxed tab is tied to its folder, so no later run elsewhere could take it, and every run left orphans in herdr. Without sandbox they stay for the next run; a stop for approval keeps them for `resume`.
+- `graf/SKILL.md` step 1b (lesson L60, level 2, approved by the user): while the analysis or the runner works, Claude starts every independent check in the same message, including the independent review on another family with quota, read-only.
 - `codex` (Sol) is a fallback in the `judecata` and `planner` chains, so the auditor and planner still find an agent when only Claude and Codex have quota.
 
 ### Not in this release

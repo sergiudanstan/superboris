@@ -668,3 +668,13 @@ def test_meta_nu_respinge_scrierea_peste_un_nod_deja_aprobat(m):
     R = graf.Rulare(m.gfile)
     with pytest.raises(ValueError, match="scriu același fișier"):
         R.aplica_meta([{"actiune": "adauga", "noduri": [nd("fix", iesiri=["README.md"])]}], "z")
+
+
+def test_skill_cere_revizia_independenta_in_paralel_din_primul_minut():
+    """Lecția L60 urcată la nivelul 2 (aprobată de utilizator, 30.11.2026): când utilizatorul așteaptă, tot ce e
+    independent pornește în paralel. În procedura lui Claude e un pas obligatoriu, nu doar un rând de text."""
+    from pathlib import Path
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+    pas = skill.split("## Ce face Claude", 1)[1].split("\n## ", 1)[0]
+    assert "1b. **În paralel, din primul minut.**" in pas
+    assert "în același mesaj" in pas and "revizia independentă" in pas
