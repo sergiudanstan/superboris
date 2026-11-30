@@ -11,7 +11,7 @@ Fișierul e un obiect cu patru liste (`a`, `b`, `c1`, `c2`), cazuri duplicate sc
   cheile lipsă = absente;
 * `b`: `[[nod…], nid, start|null, nesigur|null]`; nodul: `[deps, status|null, final|null, izolat, copie]`
   (indecși de noduri, timpi în secunde);
-* `c1`: `[areIesiri, start, pana|null, areIgnora, mt, filtru, inIesiri, ignorat|null, raportat, ignora_nou|null, deBuilder]`
+* `c1`: `[areIesiri, start, pana|null, areIgnora, mt, filtru, inIesiri, ignorat|null, raportat, ignora_nou|null, deBuilder, inVecin, inceputVecin|null, finalVecin|null]`
   (booleeni 0/1; timpii sunt indecși în ms = 100000 + 250·i; filtru 0..3 = nu, ds, log, pyc);
 * `c2`: `[strict, copie, gitOk, startA, nodB, afara, verdict]`; `afara` = cifre 2·laStart+identic (existent la SHA-ul
   de la start, identic cu el), verdict `r`/`p`/`i`
@@ -182,13 +182,17 @@ def genC1 : G String := do
     if (← chance 60) then pure (some mt) else pure (some (← pickA instante))
   let deB ← chance 25
   let f : Fis := ⟨mt, filtru != "nu", inIesiri, ignorat, deB⟩
-  let (cl, nou) := clasifica areIesiri start pana areIgnora f
+  let inVecin ← chance 55
+  let inceputVecin ← if (← chance 25) then pure none else pure (some (← pickA instante))
+  let finalVecin ← if (← chance 40) then pure none else pure (some (← pickA instante))
+  let (cl, nou) := clasificaCuVecin areIesiri start pana areIgnora f inVecin inceputVecin finalVecin
   let ix (t : Nat) : Nat := (t - 100000) / 250
   let ixo (o : Option Nat) : Option Nat := o.map ix
   let fi := match filtru with | "ds" => 1 | "log" => 2 | "pyc" => 3 | _ => 0
   pure ("[" ++ b01 areIesiri ++ "," ++ toString (ix start) ++ "," ++ jo (ixo pana) ++ "," ++ b01 areIgnora ++ "," ++
     toString (ix mt) ++ "," ++ toString fi ++ "," ++ b01 inIesiri ++ "," ++ jo (ixo ignorat) ++ "," ++
-    b01 (cl == .raportat) ++ "," ++ jo (ixo nou) ++ "," ++ b01 deB ++ "]")
+    b01 (cl == .raportat) ++ "," ++ jo (ixo nou) ++ "," ++ b01 deB ++ "," ++
+    b01 inVecin ++ "," ++ jo (ixo inceputVecin) ++ "," ++ jo (ixo finalVecin) ++ "]")
 
 /-! ### C2. decizia din nod() -/
 
