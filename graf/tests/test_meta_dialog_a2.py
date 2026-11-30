@@ -55,6 +55,7 @@ def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m):
     assert len(m.fals.brieful("meta", "_meta")) >= 2
     assert len(asteapta) == 1
     assert m.stare()["meta_in_asteptare"]["k"] == asteapta[0]["k"]
+    assert any(e.get("k") for e in m.ev("meta_sarita_in_asteptare"))
 
 
 def _garda(m, plan, actiuni):
@@ -103,18 +104,23 @@ def test_retro_imperecheaza_interventiile_suprapuse_dupa_k(m):
     R = graf.Rulare(m.gfile)
     ev = [{"ev": "meta_start", "nod": "a", "t": "2026-11-27T10:00:00", "declansator": "nod_esuat", "k": 1},
           {"ev": "meta_start", "nod": "c", "t": "2026-11-27T10:01:00", "declansator": "nod_aprobat", "k": 2},
+          {"ev": "meta_start", "nod": "d", "t": "2026-11-27T10:02:00", "declansator": "sarit", "k": 3},
+          {"ev": "meta_start", "nod": "e", "t": "2026-11-27T10:03:00", "declansator": "fara_raspuns", "k": 4},
+          {"ev": "meta_sarita_in_asteptare", "nod": "d", "t": "2026-11-27T10:04:00", "k": 3},
           {"ev": "meta_decizie", "nod": "a", "t": "2026-11-27T10:05:00", "k": 1, "decizie": "adapteaza"},
-          {"ev": "meta_decizie", "nod": "c", "t": "2026-11-27T10:06:00", "k": 2, "decizie": "continua"}]
+          {"ev": "meta_decizie", "nod": "c", "t": "2026-11-27T10:06:00", "k": 2, "decizie": "continua"},
+          {"ev": "meta_fara_raspuns", "nod": "e", "t": "2026-11-27T10:10:00", "k": 4}]
     (R.gd / "log").mkdir(parents=True, exist_ok=True)
     (R.gd / "log" / "evenimente.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
     R.retro()
     sec = (R.gd / "retro.md").read_text(encoding="utf-8").split("## Meta-Agent")[1].split("\n## ")[0]
     assert "| nod_esuat | 1 | adapteaza 1 | 5.0 |" in sec
     assert "| nod_aprobat | 1 | continua 1 | 5.0 |" in sec
+    assert "| sarit | 1 | sărită 1 | 2.0 |" in sec
+    assert "| fara_raspuns | 1 | fără răspuns 1 | 7.0 |" in sec
 
 
 def test_meta_scrie_k_in_evenimentul_de_incheiere(m):
-    m.scrie([A], meta="mereu")
+    m.scrie([A, {**C, "depinde_de": ["a"]}], meta="mereu")
     assert m.run() == 0
-    for e in m.ev("meta_decizie"):
-        assert e.get("k") is not None
+    assert {e["k"] for e in m.ev("meta_start")} == {e["k"] for e in m.ev("meta_decizie")} != set()
