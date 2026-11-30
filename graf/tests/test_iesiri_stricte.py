@@ -155,3 +155,43 @@ def test_ce_scrie_verificarea_pe_gol_nu_e_vina_builderului(m):
     assert m.run() == 0
     assert (m.dir / "lipsa.txt").exists()  # martor: verificarea pe gol chiar a rulat și a scris fișierul
     assert not m.ev("scriere_in_afara_respinsa") and not m.ev("scriere_in_afara_iesirilor")
+
+
+def test_iesiri_stricte_respinge_scrierea_in_iesirea_unui_urmas_nepornit(m):
+    m.scrie([nd("a", max_iter=1), nd("b", depinde_de=["a"])], izolare="niciuna", iesiri_stricte=True)
+
+    def builder(ctx):
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        (ctx.dir / "b.txt").write_text("scris prematur\n", encoding="utf-8")
+
+    m.fals.builderi["a"] = builder
+    cod = m.run()
+    assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["b.txt"]
+    assert cod == 2
+    assert not m.ev("start", nod="b")
+
+
+def test_scanarea_accepta_iesirea_vecinului_doar_in_fereastra_lui(m):
+    import datetime as dt
+    import os
+
+    m.scrie([nd("a"), nd("b")], izolare="niciuna")
+    R = graf.Rulare(m.gfile)
+    start = dt.datetime(2026, 1, 1, 12)
+    R.stare["noduri"]["b"].update(status="aprobat", start=start.isoformat(timespec="microseconds"),
+                                  final=(start + dt.timedelta(seconds=1)).isoformat(timespec="microseconds"))
+    p = m.dir / "b.txt"
+    p.write_text("b\n", encoding="utf-8")
+    for decalaj, afara in [(-0.5, ["b.txt"]), (0.5, []), (1.5, ["b.txt"])]:
+        mt = start.timestamp() + decalaj
+        os.utime(p, (mt, mt))
+        assert R.scrieri_in_afara(R.noduri["a"], (start - dt.timedelta(seconds=1)).isoformat()) == afara
+
+
+def test_atribuirea_tine_cont_de_suprapunere_si_pentru_noduri_inrudite(m):
+    m.scrie([nd("a"), nd("f"), nd("b", depinde_de=["a", "f"]), nd("d"),
+             nd("c", depinde_de=["b", "d"], cvorum=1)], izolare="niciuna")
+    R = graf.Rulare(m.gfile)
+    R.stare["noduri"]["a"].update(status="ruleaza", start="2026-01-01T12:00:00.000000")
+    R.stare["noduri"]["c"].update(status="ruleaza", start="2026-01-01T12:00:01.000000")
+    assert "alt nod (`c`" in R.atribuire_nesigura("a")

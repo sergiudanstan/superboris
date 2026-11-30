@@ -140,3 +140,23 @@ def test_cand_al_doilea_critic_nu_are_agent_nodul_trece_la_claude(m):
     m.run()
     assert m.ev("niciun_agent_disponibil", nod="a~critic1")
     assert not m.ev("critic_aprobat", nod="a") or len(m.ev("critic_aprobat", nod="a")) == 1
+
+
+def test_critic_alt_model_false_nu_primeste_critic_din_familia_builderului_nici_la_a_doua_trecere(m):
+    """#14: builderul e „slab” (alfa); criticul 1 ia singurul agent din altă familie (mediu), criticul 2 n-are alt
+    candidat decât slab2 (alfa). A doua trecere a selecției ignora familia builderului și îl accepta."""
+    m.agenti(rutare={"critic": ["mediu", "slab2"]}, politica={"critic_alt_model": False})
+    m.scrie([dict(A2, agenti=["slab"], doar=True, max_iter=1)])
+    m.run()
+    assert "slab2" not in verdicte(m).values()
+    assert m.ev("niciun_agent_disponibil")
+
+
+def test_critic_alt_model_false_exclude_familia_builderului_la_preluare(m):
+    m.agenti(rutare={"critic": ["mediu", "slab2"]}, preluare={"critic": ["slab2", "tare"]},
+             politica={"critic_alt_model": False})
+    m.fals.epuizati = {"mediu"}
+    m.scrie([dict(A2, critic=1, agenti=["slab"], doar=True)])
+    assert m.run() == 0
+    assert m.ev("preluare", nod="a~critic0", agent="tare")
+    assert "slab2" not in verdicte(m).values()
