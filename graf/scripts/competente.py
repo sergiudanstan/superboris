@@ -212,11 +212,28 @@ def _scrie_json(f, x):
     os.replace(tmp, f)
 
 
-def scrie_registru(r):
-    """Scrie registrul și, din el, indexul L1 (`capabilitati.json`): indexul nu se poate desincroniza de registru."""
+def _scrie_registru_descuiat(r):
+    """Ambele fișiere, fără zăvor. O cheamă doar cine ține deja `_zavor`."""
     biblioteca().mkdir(parents=True, exist_ok=True)
     _scrie_json(biblioteca() / "biblioteca.json", r)
     _scrie_json(biblioteca() / "capabilitati.json", capabilitati(r))
+
+
+def scrie_registru(r):
+    """Scrie registrul și, din el, indexul L1 (`capabilitati.json`): indexul nu se poate desincroniza de registru.
+    Zăvorul ține ambele scrieri, ca o notare să nu intre între ele."""
+    with _zavor():
+        _scrie_registru_descuiat(r)
+
+
+def reindexeaza():
+    """Citește registrul și rescrie indexul sub același zăvor. Citirea din afara zăvorului ar pune înapoi un snapshot
+    de dinaintea unei notări care a apucat să scrie."""
+    with _zavor():
+        reg = registru()
+        if reg:
+            _scrie_registru_descuiat(reg)
+        return reg
 
 
 def nume_valid(n):
@@ -607,7 +624,9 @@ def valideaza(d, g, ruleaza_comenzi=False):
                         "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
         if v and (d / "exemplu").is_dir():
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
-                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
+                # `.pyc` nu intră în hash; copiat lângă sursă, importul l-ar executa în locul ei
+                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
                 for nid, cmd in v:
                     if _ruleaza(cmd, tmp) != 0:
                         P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
@@ -675,7 +694,7 @@ def _promoveaza(cand, cine):
                  "contract": fm.get("contract"), "scheme": fm.get("scheme") or {},
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
-    scrie_registru(reg)
+    _scrie_registru_descuiat(reg)
     return reg[nume]
 
 
@@ -793,7 +812,7 @@ def _noteaza(R, aprobata):
         s["ultima"] = {"rulare": R.nume, "aprobata": bool(aprobata), "final": R.stare.get("final")}
         schimbat = True
     if schimbat:
-        scrie_registru(reg)
+        _scrie_registru_descuiat(reg)
 
 
 def text_biblioteca():
