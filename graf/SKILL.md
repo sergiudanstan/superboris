@@ -1,6 +1,6 @@
 ---
 name: graf
-description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen și grok ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați preia Claude. Prima verificare, înainte de rulare: cota familiilor Claude, Codex, Grok, agy (Gemini) și Qwen. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
+description: "Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen și grok ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați preia Claude. Prima verificare, înainte de rulare: cota familiilor Claude, Codex, Grok, agy (Gemini) și Qwen. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”."
 ---
 
 # /graf: sarcina ca graf automat de agenți în herdr
