@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.3.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.4.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Competențe](#competențe-memorie-și-bibliotecă-de-skill-uri) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Măsurare](#măsurare-și-învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
@@ -220,7 +220,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `nume`, `dir`, `sarcina`, `context` | numele, folderul, sarcina și contextul știut | — |
 | `echipa`, `max_taburi`, `workspace` | agenții deschiși la pornire, câte noduri deodată, workspace-ul herdr | `[claude-sonnet, claude]`, 6, al sesiunii |
 | `aprobare`, `revizie_plan` | oprire pentru aprobarea planului (revizie sau fragment de planner) / planul trece prin critici și Meta | `true` (cheia lipsă oprește), `false` |
-| `meta`, `max_meta`, `rezerva_meta` | când intervine Meta-Agentul (`mereu`, `la_probleme`, `niciodata`) și bugetul lui | `mereu`, 12, 3 |
+| `meta`, `max_meta`, `rezerva_meta` | când intervine Meta-Agentul (`mereu`, `la_probleme`, `niciodata`) și bugetul lui | `la_probleme`, 12, 3 |
 | `aprobare_meta` | schimbările Meta peste planul aprobat așteaptă „da”-ul tău | vezi `graf/SKILL.md` |
 | `critic_final`, `auditor` | criticul de sistem la sfârșit / agentul care citește `audit.md` | `true` |
 | `timeout_nod`, `timp_critic` | secunde până la predare / până la înlocuirea unui critic lent | 3600, 300 |

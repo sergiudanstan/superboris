@@ -33,7 +33,7 @@ rulare:
   context: |      # ce știe doar Claude: căi, constrângeri, preferințe, proiecte de refolosit
   revizie_plan: true
   aprobare: true  # false doar la „fără aprobare” sau --fara-aprobare; auto și --auto opresc
-  meta: mereu
+  meta: la_probleme
   critic_final: true
 noduri: []
 ```
@@ -144,8 +144,8 @@ flowchart LR
 ```
 - **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), grok. Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
-  - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
-  - `la_probleme`: doar la eșecuri;
+  - `mereu` (opțional): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
+  - `la_probleme` (implicit): la observațiile reviziei inițiale, eșecuri și corecții cerute de criticul de sistem;
   - `niciodata`: nu intervine.
 - **În paralel:** intervențiile lucrează deodată (lacătul ține doar bugetul și aplicarea deciziei, nu tura agentului). Nodurile din aval ale unui nod aprobat așteaptă doar verificarea nodului lor.
 - **Buget:** cel mult `max_meta` intervenții pe rulare (implicit 12). Verificările de rutină de după un nod aprobat pot folosi cel mult `max_meta − rezerva_meta` (implicit 3), ca eșecurile și criticul de sistem să aibă mereu buget. O intervenție la care n-a răspuns niciun agent nu se scade.
