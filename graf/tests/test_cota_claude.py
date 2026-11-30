@@ -1,6 +1,6 @@
 """#12 (revizie independentă): aliasurile Claude (haiku, sonnet, opus) sunt același abonament. Limita contului
 (sesiune de 5 ore, săptămânală) epuizează toate; o limită pe model („Opus limit reached”) doar agentul care a primit-o.
-Presupunere: un mesaj care numește un model (opus/sonnet/haiku) e specific modelului, restul sunt comune contului."""
+Presupunere: specific modelului e doar „<Model> limit” / „limit for <Model>”; restul, chiar dacă pomenește un model, e al contului."""
 from pathlib import Path
 
 import yaml
@@ -39,3 +39,11 @@ def test_limita_pe_model_epuizeaza_doar_agentul_care_a_primit_mesajul(m):
     R.marcheaza_epuizat("claude", PE_MODEL)
     assert "epuizat_pana" in R.sa["claude"]
     assert not any("epuizat_pana" in R.sa.get(a, {}) for a in ("claude-sonnet", "claude-haiku"))
+
+
+def test_limita_contului_care_pomeneste_un_model_ramane_comuna(m):
+    """Revizia PR #72: „weekly limit reached; try Opus or Sonnet later” e o limită a contului; numele unui model
+    în frază nu o face specifică modelului. Specifică e doar forma „<Model> limit” / „limit for <Model>”."""
+    R = rulare(m)
+    R.marcheaza_epuizat("claude-sonnet", "Weekly limit " + "reached; try Opus or Sonnet later ∙ resets 3am")
+    assert all("epuizat_pana" in R.sa[a] for a in CLAUDE)
