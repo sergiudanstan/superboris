@@ -1,4 +1,6 @@
 """Grup A2: dialogul INTREABA, intervențiile Meta paralele, retro (#6, #8, #22, #24, #25)."""
+import graf
+
 N = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt",
      "critic": 0, "max_iter": 1}
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
@@ -76,3 +78,27 @@ def test_meta_nu_dezactiveaza_sau_slabeste_mutantii_aprobati(m):
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": False}]) == ["`c`: mutanti dezactivat sau slăbit"]
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.5}}]) == ["`c`: mutanti dezactivat sau slăbit"]
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.9}}]) == []
+
+
+def test_retro_imperecheaza_interventiile_suprapuse_dupa_k(m):
+    """#25: două meta_start la rând: fiecare decizie se atribuie intervenției ei (k), nu ultimei deschise."""
+    import json
+    m.scrie([A])
+    R = graf.Rulare(m.gfile)
+    ev = [{"ev": "meta_start", "nod": "a", "t": "2026-11-27T10:00:00", "declansator": "nod_esuat", "k": 1},
+          {"ev": "meta_start", "nod": "c", "t": "2026-11-27T10:01:00", "declansator": "nod_aprobat", "k": 2},
+          {"ev": "meta_decizie", "nod": "a", "t": "2026-11-27T10:05:00", "k": 1, "decizie": "adapteaza"},
+          {"ev": "meta_decizie", "nod": "c", "t": "2026-11-27T10:06:00", "k": 2, "decizie": "continua"}]
+    (R.gd / "log").mkdir(parents=True, exist_ok=True)
+    (R.gd / "log" / "evenimente.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
+    R.retro()
+    sec = (R.gd / "retro.md").read_text(encoding="utf-8").split("## Meta-Agent")[1].split("\n## ")[0]
+    assert "| nod_esuat | 1 | adapteaza 1 | 5.0 |" in sec
+    assert "| nod_aprobat | 1 | continua 1 | 5.0 |" in sec
+
+
+def test_meta_scrie_k_in_evenimentul_de_incheiere(m):
+    m.scrie([A], meta="mereu")
+    assert m.run() == 0
+    for e in m.ev("meta_decizie"):
+        assert e.get("k") is not None
