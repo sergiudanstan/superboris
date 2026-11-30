@@ -4168,6 +4168,9 @@ class Rulare:
             return False
         self.elibereaza(s[2])
         with self.meta_lock:
+            if self.stare.get("meta_in_asteptare"):  # o intervenție paralelă a publicat deja o propunere: rămâne ea
+                self.log(nid or "_meta", "meta_sarita_in_asteptare", declansator=declansator, k=k)
+                return False
             noduri = self.plan_yaml()  # planul din clipa aplicării: altă intervenție paralelă l-a putut schimba
             try:
                 d = yaml.safe_load(citeste_text(rasp)) or {}
