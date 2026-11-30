@@ -206,12 +206,34 @@ def registru():
     return r
 
 
-def scrie_registru(r):
-    biblioteca().mkdir(parents=True, exist_ok=True)
-    f = biblioteca() / "biblioteca.json"
+def _scrie_json(f, x):
     tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(r, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    tmp.write_text(json.dumps(x, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     os.replace(tmp, f)
+
+
+def _scrie_registru_descuiat(r):
+    """Ambele fișiere, fără zăvor. O cheamă doar cine ține deja `_zavor`."""
+    biblioteca().mkdir(parents=True, exist_ok=True)
+    _scrie_json(biblioteca() / "biblioteca.json", r)
+    _scrie_json(biblioteca() / "capabilitati.json", capabilitati(r))
+
+
+def scrie_registru(r):
+    """Scrie registrul și, din el, indexul L1 (`capabilitati.json`): indexul nu se poate desincroniza de registru.
+    Zăvorul ține ambele scrieri, ca o notare să nu intre între ele."""
+    with _zavor():
+        _scrie_registru_descuiat(r)
+
+
+def reindexeaza():
+    """Citește registrul și rescrie indexul sub același zăvor. Citirea din afara zăvorului ar pune înapoi un snapshot
+    de dinaintea unei notări care a apucat să scrie."""
+    with _zavor():
+        reg = registru()
+        if reg:
+            _scrie_registru_descuiat(reg)
+        return reg
 
 
 def nume_valid(n):
@@ -324,7 +346,8 @@ def text_potrivite(pot):
         return ""
     L = ["\n## Competențe validate din bibliotecă",
          "Skill-uri construite din rulări reușite și promovate de un om. Un plan le poate compune "
-         "(`graf.py din_competente <dir> <nume>...`) în loc să refacă metoda de la zero."]
+         "(`graf.py din_competente <dir> <nume>...`) în loc să refacă metoda de la zero. Indexul tuturor, cu contractele "
+         f"de fișiere: `{biblioteca() / 'capabilitati.json'}`; un SKILL.md se citește doar pentru skill-ul ales."]
     for sim, nume, x in pot:
         s = x.get("statistici") or {}
         L.append(f"- `{nume}` v{x.get('versiune')} (asemănare {sim:.2f}): {x.get('descriere', '')[:200]} — "
@@ -480,6 +503,25 @@ def semnat(d):
         return False
 
 
+def _in_biblioteca_neschimbat(d):
+    """Skill promovat, pe calea lui din bibliotecă, cu hash-ul din registru. Promovarea scoate `.semnatura` după ce
+    omul a aprobat și comenzile au trecut; revalidarea aceluiași conținut nu cere o semnătură nouă. Un fișier schimbat
+    după promovare nu mai coincide cu hash-ul, deci comenzile nu mai pornesc."""
+    d = Path(d).resolve()
+    try:
+        reg = registru()
+        loc = (biblioteca() / d.name).resolve()
+    except (ValueError, OSError):
+        return False
+    if d != loc:
+        return False
+    x = reg.get(d.name) or {}
+    if x.get("stare") != "validat":
+        return False
+    ist = (x.get("istoric") or [{}])[-1]
+    return bool(ist.get("sha256")) and ist["sha256"] == sha_folder(d)
+
+
 def R_lista(R, v):
     return sys.modules[type(R).__module__].lista(v)
 
@@ -574,14 +616,17 @@ def valideaza(d, g, ruleaza_comenzi=False):
         v = verificari(d)
         if v and os.environ.get("INVATARE_OPRIT") == "1":
             return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
-        if v and not semnat(d) and not ruleaza_comenzi:  # încrederea vine din semnătură, nu din cale (se poate imita)
+        if v and not semnat(d) and not ruleaza_comenzi and not _in_biblioteca_neschimbat(d):
+            # încrederea vine din semnătură sau din hash-ul promovării, nu din cale (se poate imita)
             return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, a fost schimbat "
                         "după, a apărut un fișier nou, de exemplu un `.DS_Store` de la Finder, sau cheia semnăturii lipsește): "
                         "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
                         "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
         if v and (d / "exemplu").is_dir():
             with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
-                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
+                # `.pyc` nu intră în hash; copiat lângă sursă, importul l-ar executa în locul ei
+                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
                 for nid, cmd in v:
                     if _ruleaza(cmd, tmp) != 0:
                         P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
@@ -649,7 +694,7 @@ def _promoveaza(cand, cine):
                  "contract": fm.get("contract"), "scheme": fm.get("scheme") or {},
                  "statistici": vechi.get("statistici") or {"folosiri": 0, "reusite": 0, "esuate": 0, "minute": 0.0},
                  "istoric": (vechi.get("istoric") or []) + [cand_info]}
-    scrie_registru(reg)
+    _scrie_registru_descuiat(reg)
     return reg[nume]
 
 
@@ -767,7 +812,7 @@ def _noteaza(R, aprobata):
         s["ultima"] = {"rulare": R.nume, "aprobata": bool(aprobata), "final": R.stare.get("final")}
         schimbat = True
     if schimbat:
-        scrie_registru(reg)
+        _scrie_registru_descuiat(reg)
 
 
 def text_biblioteca():
@@ -786,6 +831,48 @@ def text_biblioteca():
                  f"{s.get('esuate', 0)} | {s.get('noi_reusite', 0)}/{s.get('noi_folosiri', 0)} | {s.get('minute', 0)} | "
                  f"{ist.get('promovat_de', '-')} |")
     return "\n".join(L)
+
+
+# ---------- încărcarea progresivă: indexul L1 și „Tokens to Understand” (docs/COS_Limbaje_si_Reprezentare_Cognitiva.md) ----------
+def capabilitati(reg):
+    """Indexul L1: ce poate face biblioteca (nume, descriere, contract, SRL, folosiri), fără să citești vreun SKILL.md.
+    Funcție pură a registrului; L2 e manifestul (`manifest`), iar proveniența și istoricul rămân doar în registru."""
+    return {"sursa": "generat din biblioteca.json de competente.scrie_registru; nu se editează de mână",
+            "skilluri": [{"nume": n, "versiune": x.get("versiune"), "descriere": x.get("descriere", ""),
+                          "contract": x.get("contract"), "srl": srl(x),
+                          "folosiri": (x.get("statistici") or {}).get("folosiri", 0),
+                          "reusite": (x.get("statistici") or {}).get("reusite", 0),
+                          "manifest": f"{n}/SKILL.md"} for n, x in sorted(reg.items())]}
+
+
+def tokeni(text):
+    """Estimare: un token ≈ 4 caractere. Euristică fixă (fără tokenizerul vreunui model, fără API), bună pentru
+    comparații între niveluri, nu pentru costuri absolute."""
+    return (len(text) + 3) // 4
+
+
+def lizibilitate(reg=None):
+    """„Tokens to Understand” pe niveluri, pentru fiecare skill: L1 = intrarea lui din index, L2 = SKILL.md
+    (manifestul), L3 = tot textul folderului (manifest, graf.yaml, exemplu/; binarele nu se citesc ca text)."""
+    reg = registru() if reg is None else reg
+    idx, rand = capabilitati(reg), []
+    for e in idx["skilluri"]:
+        d = biblioteca() / e["nume"]
+        l3 = sum(tokeni(f.read_bytes().decode("utf-8")) for f in sorted(d.rglob("*"))
+                 if f.is_file() and _tip_continut(f.read_bytes())[0] != "binar")
+        rand.append((e["nume"], tokeni(json.dumps(e, ensure_ascii=False)), tokeni(_text(d / "SKILL.md")), l3))
+    return {"index": tokeni(json.dumps(idx, indent=1, ensure_ascii=False, sort_keys=True)), "skilluri": rand}
+
+
+def text_lizibilitate(L):
+    if not L["skilluri"]:
+        return f"lizibilitate: biblioteca goală ({biblioteca()}), nimic de măsurat"
+    t3 = sum(r[3] for r in L["skilluri"])
+    return "\n".join(["Tokens to Understand (estimare: caractere/4)", "",
+                      "| skill | L1 index | L2 manifest | L3 tot folderul |", "|---|---|---|---|",
+                      *(f"| {n} | {l1} | {l2} | {l3} |" for n, l1, l2, l3 in L["skilluri"]), "",
+                      f"reducere: indexul L1 întreg are {L['index']} tokeni, față de {t3} pentru citirea tuturor "
+                      f"skill-urilor (×{t3 / max(L['index'], 1):.1f})"])
 
 
 # ---------- învățare: memorie negativă structurată + consolidare (direcția COS) ----------

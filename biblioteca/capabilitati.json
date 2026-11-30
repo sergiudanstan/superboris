@@ -1,0 +1,22 @@
+{
+ "skilluri": [
+  {
+   "contract": {
+    "iesiri": [
+     "README.md",
+     "fivebar_kin.py",
+     "tests/test_fivebar_kin.py"
+    ],
+    "intrari": []
+   },
+   "descriere": "Cinematica directă și inversă a unui robot paralel five-bar plan: directa cu ramură, inversa cu moduri, spațiul de lucru și singularitățile serie și paralelă, cu teste pytest.",
+   "folosiri": 0,
+   "manifest": "fivebar-cinematica/SKILL.md",
+   "nume": "fivebar-cinematica",
+   "reusite": 0,
+   "srl": 4,
+   "versiune": 1
+  }
+ ],
+ "sursa": "generat din biblioteca.json de competente.scrie_registru; nu se editează de mână"
+}

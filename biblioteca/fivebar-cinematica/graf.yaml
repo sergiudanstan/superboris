@@ -1,0 +1,236 @@
+rulare:
+  nume: fivebar-cinematica
+  dir: .
+  sarcina: 'Modul Python fivebar_kin.py: cinematica directă și inversă a unui robot
+    paralel five-bar plan (d, l1, l2). Funcții: directa, inversa, in_spatiu_lucru,
+    singularitati. Teste pytest și README.'
+noduri:
+- id: teste_fivebar_kin
+  tip: cod
+  brief: "Scrie tests/test_fivebar_kin.py: testele de acceptare pytest pentru modulul\
+    \ fivebar_kin.py (încă inexistent; NU îl\nscrii tu). Modulul se importă la începutul\
+    \ fișierului (`import fivebar_kin as fk` sau `from fivebar_kin import ...`),\n\
+    deci fără modul colectarea pică cu „No module named 'fivebar_kin'”. Testele folosesc\
+    \ doar numele din contract\n(Parametri, directa, inversa, in_spatiu_lucru, singularitati)\
+    \ și le cheamă doar în funcțiile de test (nici\n`Parametri` la nivelul modulului:\
+    \ folosește o funcție ajutătoare sau un fixture). Geometria independentă (baze,\n\
+    coate, cross, intersecții de cercuri) o scrii în test, fără modul.\n\nCONTRACT\
+    \ (copiat identic în brieful implementării):\n- `Parametri(d, l1, l2)`: dataclass\
+    \ înghețată; fiecare dintre d, l1, l2 > 0, altfel `ValueError` la construcție.\n\
+    - Motoarele: A1 = (-d/2, 0), A2 = (+d/2, 0). Unghiurile q1, q2 în radiani, de\
+    \ la axa +x, sens trigonometric (CCW).\n  Coatele: B_i = A_i + l1·(cos q_i, sin\
+    \ q_i). Efectorul P: |P − B1| = |P − B2| = l2.\n- Toleranța de distanță EPS =\
+    \ 1e-12 (absolută). O intersecție de cercuri se acceptă sau se respinge DOAR pe\n\
+    \  distanțe (benzile de mai jos); în bandă, înălțimea h = sqrt(max(0, h²)), fără\
+    \ alt prag pe discriminant. La\n  tangență (h = 0) iese un singur punct: acolo\
+    \ cele două ramuri ale directei, respectiv cele două moduri ale\n  brațului, coincid.\n\
+    - `directa(q1, q2, p, ramura=+1) -> (x, y)`: P = intersecția cercurilor (B1, l2)\
+    \ și (B2, l2). ramura=+1 alege P la\n  stânga vectorului B1→B2 (cross(B2−B1, P−B1)\
+    \ > 0), ramura=−1 la dreapta. `ValueError` dacă |B1B2| > 2·l2 + EPS,\n  dacă |B1B2|\
+    \ < EPS (coate suprapuse: P nedeterminat) sau dacă ramura nu e +1 sau −1.\n- `inversa(x,\
+    \ y, p, mod=(+1, -1)) -> (q1, q2)`: pentru fiecare braț, B_i = intersecția cercurilor\
+    \ (A_i, l1) și\n  (P, l2); mod_i=+1 alege B_i la stânga vectorului A_i→P (cross(P−A_i,\
+    \ B_i−A_i) > 0), −1 la dreapta. Implicit\n  (+1, −1) = coatele în afară când P\
+    \ e deasupra bazei. Brațul cu cercuri identice (|P − A_i| ≤ EPS și\n  |l1 − l2|\
+    \ ≤ EPS) e nedeterminat: inversa alege atunci determinist cotul pe axa bazei,\
+    \ spre exterior: q1 = π,\n  respectiv q2 = 0, oricare ar fi mod_i. Unghiurile\
+    \ întoarse sunt în (−π, π]; un unghi aflat la cel mult 1e-12\n  de −π se întoarce\
+    \ ca +π. `ValueError` dacă `in_spatiu_lucru` dă False sau dacă vreo componentă\
+    \ a lui mod nu e\n  +1 sau −1.\n- `in_spatiu_lucru(x, y, p) -> bool`: True dacă\
+    \ pentru ambele brațe |l1 − l2| − EPS ≤ |P − A_i| ≤ l1 + l2 + EPS.\n- `singularitati(q1,\
+    \ q2, p, ramura=+1, tol=1e-9) -> frozenset`: submulțime din {\"serie\", \"paralela\"\
+    }; ramura\n  invalidă → `ValueError`. Dacă |B1B2| < EPS (coate suprapuse), întoarce\
+    \ exact frozenset({\"paralela\"}), fără să\n  calculeze P. Altfel P = directa(q1,\
+    \ q2, p, ramura) (deci `ValueError` ca la directa) și: \"serie\" (tip 1, a\n \
+    \ cinematicii inverse) dacă pentru cel puțin un braț |cross(B_i−A_i, P−B_i)| /\
+    \ (l1·l2) < tol; \"paralela\" (tip 2,\n  a cinematicii directe) dacă |cross(P−B1,\
+    \ P−B2)| / (l2·l2) < tol.\n\nTESTE OBLIGATORII (numele funcțiilor conțin cuvintele\
+    \ cheie; cel puțin 6 teste în total):\n- `test_dus_intors_*` (R1): d=0.20, l1=0.25,\
+    \ l2=0.35; grilă de cel puțin 15×15 puncte, cu capete, în\n  x ∈ [−0.25, 0.25],\
+    \ y ∈ [0.05, 0.55]. Eligibilitatea o calculezi în test din distanțele |P − A_i|,\
+    \ cu formula din\n  contract (nu prin `in_spatiu_lucru`). Pentru fiecare punct\
+    \ eligibil și fiecare din cele 4 moduri:\n  q = inversa(P, mod); B_i din q, calculate\
+    \ în test; sari peste caz doar dacă raportul paralel sau unul dintre\n  rapoartele\
+    \ serie (formulele din `singularitati`) e sub 1e-6. Altfel verifică: semnul lui\
+    \ cross(P−A_i, B_i−A_i)\n  este mod_i pe ambele brațe; ramura = semnul lui cross(B2−B1,\
+    \ P−B1); directa(q, ramura) dă |P' − P| < 1e-9.\n  Aserțiuni explicite: pentru\
+    \ FIECARE mod, cel puțin 100 de puncte distincte verificate; pe ansamblu apar\
+    \ ambele\n  ramuri. (Control: pe grila 15×15 cu capete sunt 197 de puncte eligibile,\
+    \ toate verificabile în fiecare mod;\n  ramura −1 apare la 1, 0, 193 și 1 puncte\
+    \ în modurile (+,+), (+,−), (−,+), (−,−).)\n- `test_referinta_*` (R2): valori\
+    \ calculate INDEPENDENT în test (formulă închisă sau construcție geometrică scrisă\n\
+    \  de tine, nu prin modul), comparate cu toleranța 1e-12, pentru directa și pentru\
+    \ inversa. Obligatoriu:\n  (a) aceleași unghiuri, ambele ramuri: directa(q, ramura=+1)\
+    \ și directa(q, ramura=−1), fiecare față de punctul\n      ei (de exemplu configurația\
+    \ simetrică q1 = π − q2, cu P pe axa y deasupra, respectiv dedesubtul dreptei\
+    \ B1B2);\n  (b) același P, două moduri care schimbă cotul unui braț: unghiurile\
+    \ așteptate, independente, și semnul fiecărui cot;\n  (c) capătul intervalului:\
+    \ B1 = (−d/2 − l1, 0) (q1 = π), P = B1 + l2·(cos t, sin t) cu t din 5 în 5 grade,\
+    \ doar\n      punctele din spațiul de lucru și cu |P_y| > 1e-9, mod = (semnul\
+    \ lui P_y, −1): inversa dă |q1 − π| < 1e-12 la\n      fiecare punct (cu d=0.20,\
+    \ l1=0.25, l2=0.35 sunt câteva zeci de puncte; fără normalizare, o parte ies −π);\n\
+    \  (d) brațul cu cercuri identice: d=0.20, l1=l2=0.25, P = A1 = (−0.10, 0): `in_spatiu_lucru`\
+    \ dă True, inversa dă\n      q1 = π (regula deterministă) și unghiuri care închid\
+    \ geometria: |P − B_i| = l2 ± 1e-12 pe ambele brațe.\n- `test_in_afara_*` (R3):\
+    \ puncte prea departe (|P−A_i| > l1+l2) și prea aproape (|P−A_i| < |l1−l2|), inclusiv\n\
+    \  puncte la care pică UN SINGUR braț (fiecare braț pe rând, celălalt în bandă):\
+    \ `in_spatiu_lucru` dă False și\n  `inversa` ridică `ValueError`. `directa` cu\
+    \ coatele prea depărtate (|B1B2| > 2·l2) ridică `ValueError`. Un punct\n  interior\
+    \ dă True.\n- `test_singularitate_*` (R4): rezultate EXACTE (egalitate de frozenset,\
+    \ nu apartenență): (a) serie izolată:\n  brațul 1 întins (P la exact l1+l2 de\
+    \ A1), brațul 2 regulat → frozenset({\"serie\"}); (b) paralelă izolată →\n  frozenset({\"\
+    paralela\"}); (c) configurație regulată → frozenset(); (d) coate suprapuse, de\
+    \ exemplu d=0.20,\n  l1=0.25, l2=0.35, q1 = acos(0.4), q2 = π − q1 (B1 = B2 =\
+    \ (0, l1·sin q1)): `directa` ridică `ValueError`, iar\n  `singularitati` dă frozenset({\"\
+    paralela\"}). Atenție: cu d=0.20, l1=0.25, l2=0.35, |B1B2| atinge 2·l2 doar la\n\
+    \  q = (π, 0), unde brațul 1 e și pliat (rezultatul corect acolo e {\"serie\"\
+    , \"paralela\"}), deci nu e caz izolat;\n  pentru (b) folosește alți parametri,\
+    \ de exemplu d=0.20, l1=0.25, l2=0.20, q1 = acos(−0.4), q2 = π − q1\n  (|B1B2|\
+    \ = 0.4 = 2·l2, P = (0, l1·sin q1)).\n- `test_parametri_*` (R5): `Parametri` ridică\
+    \ `ValueError` pentru fiecare dintre d, l1, l2 luat pe rând ≤ 0 (zero\n  și negativ,\
+    \ celelalte valide); `directa` ridică `ValueError` pentru ramura 0 și 2; `inversa`\
+    \ ridică\n  `ValueError` pe un punct interior pentru mod invalid pe fiecare componentă\
+    \ separat (de exemplu (0, −1) și (+1, 0)).\nFără fișiere scrise de teste în tests/;\
+    \ fără dependențe în afara pytest și a bibliotecii standard.\n\nPOARTA (rul-o\
+    \ tu înainte de predare): pe lângă nume și importul lipsă, rulează suita pe două\
+    \ module-ciot, într-o\ncopie temporară: (1) „excepții”: construcția `Parametri`\
+    \ și toate funcțiile ridică NotImplementedError('ciot:<nume>');\n(2) „constante”:\
+    \ `Parametri` fără validare, `directa` și `inversa` întorc (0.0, 0.0), `in_spatiu_lucru`\
+    \ întoarce\nTrue, `singularitati` întoarce {\"serie\", \"paralela\"}. Pe fiecare\
+    \ ciot colectarea reușește (pytest întoarce 1) și\nFIECARE caz de test (și fiecare\
+    \ parametrizare) pică; pe ciotul (1), din NotImplementedError. Un test care trece\
+    \ pe\nun ciot (de exemplu doar înghețarea dataclass-ului sau doar o construcție\
+    \ validă) se contopește cu unul care pică;\nnu sări teste și nu le marca xfail.\n\
+    \nPENTRU CRITIC: recalculează independent valorile de referință și semnele din\
+    \ contract (nu te opri la „testele\ntrec”) și confirmă, citind testele, că suita\
+    \ pică pentru fiecare abatere: inversa care ignoră modul; directa care\nignoră\
+    \ sau inversează ramura; −π în loc de +π; detectorul care pune ambele etichete\
+    \ la orice singularitate sau\nridică excepție la coate suprapuse; Parametri care\
+    \ ignoră una dintre lungimi; mod verificat pe o singură\ncomponentă; in_spatiu_lucru\
+    \ pe un singur braț; împărțire la zero la brațul cu cercuri identice.\n"
+  iesiri:
+  - tests/test_fivebar_kin.py
+  verificare: "PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 - <<'PY'\nimport\
+    \ ast, os, pathlib, shutil, subprocess, sys, tempfile\nimport xml.etree.ElementTree\
+    \ as ET\nf = pathlib.Path(\"tests/test_fivebar_kin.py\")\nnume = [n.name for n\
+    \ in ast.walk(ast.parse(f.read_text(encoding=\"utf-8\"))) if isinstance(n, ast.FunctionDef)\
+    \ and n.name.startswith(\"test_\")]\nassert len(nume) >= 6, nume\nfor k in (\"\
+    dus_intors\", \"referinta\", \"in_afara\", \"singularitate\", \"parametri\"):\n\
+    \    assert any(k in n for n in nume), f\"lipsește un test cu {k}: {nume}\"\n\
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE=\"1\")\ndef suita(d, *extra):\n\
+    \    return subprocess.run([sys.executable, \"-m\", \"pytest\", \"-q\", \"-p\"\
+    , \"no:cacheprovider\", \"tests/test_fivebar_kin.py\", *extra],\n            \
+    \              cwd=d, capture_output=True, text=True, env=env)\nr = suita(\".\"\
+    )\nout = r.stdout + r.stderr\nif pathlib.Path(\"fivebar_kin.py\").exists():\n\
+    \    assert r.returncode == 0, out[-3000:]\nelse:\n    assert \"No module named\
+    \ 'fivebar_kin'\" in out, out[-3000:]\nDC = \"from dataclasses import dataclass\\\
+    n@dataclass(frozen=True)\\nclass Parametri:\\n    d: float\\n    l1: float\\n\
+    \    l2: float\\n\"\nFUNC = (\"directa\", \"inversa\", \"in_spatiu_lucru\", \"\
+    singularitati\")\nCIOTURI = {\n    \"exceptii\": DC + \"    def __post_init__(self):\\\
+    n        raise NotImplementedError('ciot:Parametri')\\n\"\n                + \"\
+    \".join(f\"def {g}(*a, **k):\\n    raise NotImplementedError('ciot:{g}')\\n\"\
+    \ for g in FUNC),\n    \"constante\": DC + \"def directa(*a, **k):\\n    return\
+    \ (0.0, 0.0)\\ndef inversa(*a, **k):\\n    return (0.0, 0.0)\\n\"\n          \
+    \       \"def in_spatiu_lucru(*a, **k):\\n    return True\\ndef singularitati(*a,\
+    \ **k):\\n    return frozenset({'serie', 'paralela'})\\n\",\n}\nfor nc, cod in\
+    \ CIOTURI.items():\n    with tempfile.TemporaryDirectory() as t:\n        (pathlib.Path(t)\
+    \ / \"tests\").mkdir()\n        shutil.copy(f, pathlib.Path(t) / \"tests\" / f.name)\n\
+    \        (pathlib.Path(t) / \"fivebar_kin.py\").write_text(cod, encoding=\"utf-8\"\
+    )\n        j = pathlib.Path(t) / \"j.xml\"\n        r = suita(t, f\"--junitxml={j}\"\
+    )\n        out = r.stdout + r.stderr\n        assert r.returncode == 1, f\"ciot\
+    \ {nc}: pytest a întors {r.returncode}, cerut 1 (colectare reușită, teste picate)\\\
+    n{out[-3000:]}\"\n        cazuri = list(ET.parse(j).getroot().iter(\"testcase\"\
+    ))\n        assert len(cazuri) >= 6, f\"ciot {nc}: doar {len(cazuri)} cazuri\"\
+    \n        for c in cazuri:\n            id_ = f\"{c.get('classname')}::{c.get('name')}\"\
+    \n            esec = [e for e in c if e.tag in (\"failure\", \"error\")]\n   \
+    \         assert esec, f\"ciot {nc}: {id_} nu pică (trece, e sărit sau xfail)\
+    \ pe un modul fals\"\n            if nc == \"exceptii\":\n                txt\
+    \ = \" \".join((e.get(\"message\") or \"\") + (e.text or \"\") for e in esec)\n\
+    \                assert \"NotImplementedError\" in txt and \"ciot:\" in txt, f\"\
+    ciot {nc}: {id_} pică din alt motiv decât apelul la modul:\\n{txt[-800:]}\"\n\
+    PY\n"
+  critic: 1
+  cerinte:
+  - R1
+  - R2
+  - R3
+  - R4
+  - R5
+- id: fivebar_kin
+  tip: cod
+  brief: "Scrie fivebar_kin.py (doar biblioteca standard: math, dataclasses) astfel\
+    \ încât tests/test_fivebar_kin.py să treacă.\nNu modifica testele. Scrie și README.md\
+    \ scurt (R6): convențiile (axe, originea la mijlocul bazei, unghiuri în\nradiani\
+    \ CCW de la +x, intervalul (−π, π], ramura directei, modurile inversei și modul\
+    \ implicit, regula brațului\nnedeterminat, cele două tipuri de singularități),\
+    \ plus un bloc ```python (primul din fișier) care rulează ca atare\ndin folderul\
+    \ modulului: calculează `directa(2*math.pi/3, math.pi/3, Parametri(0.20, 0.25,\
+    \ 0.35), ramura=+1)` și\ntipărește pe ULTIMA linie x și y (liniile dinainte sunt\
+    \ libere, de exemplu dus-întorsul prin inversa). Poarta\ncompară ultima linie\
+    \ cu valoarea închisă independentă x = 0, y = l1·sin(π/3) + sqrt(l2² − (d/2 +\
+    \ l1·cos(π/3))²)\n≈ 0.4846014833 (toleranță 1e-9) și cere fiecare livrabil (fivebar_kin.py,\
+    \ README.md, tests/test_fivebar_kin.py)\nsub 2 MB.\n\nCONTRACT (identic cu brieful\
+    \ testelor):\n- `Parametri(d, l1, l2)`: dataclass înghețată; fiecare dintre d,\
+    \ l1, l2 > 0, altfel `ValueError` la construcție.\n- Motoarele: A1 = (-d/2, 0),\
+    \ A2 = (+d/2, 0). Unghiurile q1, q2 în radiani, de la axa +x, sens trigonometric\
+    \ (CCW).\n  Coatele: B_i = A_i + l1·(cos q_i, sin q_i). Efectorul P: |P − B1|\
+    \ = |P − B2| = l2.\n- Toleranța de distanță EPS = 1e-12 (absolută). O intersecție\
+    \ de cercuri se acceptă sau se respinge DOAR pe\n  distanțe (benzile de mai jos);\
+    \ în bandă, înălțimea h = sqrt(max(0, h²)), fără alt prag pe discriminant. La\n\
+    \  tangență (h = 0) iese un singur punct: acolo cele două ramuri ale directei,\
+    \ respectiv cele două moduri ale\n  brațului, coincid.\n- `directa(q1, q2, p,\
+    \ ramura=+1) -> (x, y)`: P = intersecția cercurilor (B1, l2) și (B2, l2). ramura=+1\
+    \ alege P la\n  stânga vectorului B1→B2 (cross(B2−B1, P−B1) > 0), ramura=−1 la\
+    \ dreapta. `ValueError` dacă |B1B2| > 2·l2 + EPS,\n  dacă |B1B2| < EPS (coate\
+    \ suprapuse: P nedeterminat) sau dacă ramura nu e +1 sau −1.\n- `inversa(x, y,\
+    \ p, mod=(+1, -1)) -> (q1, q2)`: pentru fiecare braț, B_i = intersecția cercurilor\
+    \ (A_i, l1) și\n  (P, l2); mod_i=+1 alege B_i la stânga vectorului A_i→P (cross(P−A_i,\
+    \ B_i−A_i) > 0), −1 la dreapta. Implicit\n  (+1, −1) = coatele în afară când P\
+    \ e deasupra bazei. Brațul cu cercuri identice (|P − A_i| ≤ EPS și\n  |l1 − l2|\
+    \ ≤ EPS) e nedeterminat: inversa alege atunci determinist cotul pe axa bazei,\
+    \ spre exterior: q1 = π,\n  respectiv q2 = 0, oricare ar fi mod_i. Unghiurile\
+    \ întoarse sunt în (−π, π]; un unghi aflat la cel mult 1e-12\n  de −π se întoarce\
+    \ ca +π. `ValueError` dacă `in_spatiu_lucru` dă False sau dacă vreo componentă\
+    \ a lui mod nu e\n  +1 sau −1.\n- `in_spatiu_lucru(x, y, p) -> bool`: True dacă\
+    \ pentru ambele brațe |l1 − l2| − EPS ≤ |P − A_i| ≤ l1 + l2 + EPS.\n- `singularitati(q1,\
+    \ q2, p, ramura=+1, tol=1e-9) -> frozenset`: submulțime din {\"serie\", \"paralela\"\
+    }; ramura\n  invalidă → `ValueError`. Dacă |B1B2| < EPS (coate suprapuse), întoarce\
+    \ exact frozenset({\"paralela\"}), fără să\n  calculeze P. Altfel P = directa(q1,\
+    \ q2, p, ramura) (deci `ValueError` ca la directa) și: \"serie\" (tip 1, a\n \
+    \ cinematicii inverse) dacă pentru cel puțin un braț |cross(B_i−A_i, P−B_i)| /\
+    \ (l1·l2) < tol; \"paralela\" (tip 2,\n  a cinematicii directe) dacă |cross(P−B1,\
+    \ P−B2)| / (l2·l2) < tol.\n\nPENTRU CRITIC: confruntă textul README (sensul unghiurilor,\
+    \ semnul ramurii, semnul modurilor și modul implicit,\nsingularitățile, regula\
+    \ brațului nedeterminat) cu contractul și cu codul, nu doar prezența cuvintelor.\n"
+  depinde_de:
+  - teste_fivebar_kin
+  iesiri:
+  - fivebar_kin.py
+  - README.md
+  verificare: "PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3 -m pytest -q -p\
+    \ no:cacheprovider tests/test_fivebar_kin.py && PYTHONDONTWRITEBYTECODE=1 /opt/homebrew/bin/python3\
+    \ - <<'PY'\nimport math, os, pathlib, re, subprocess, sys\nfor f in (\"fivebar_kin.py\"\
+    , \"README.md\", \"tests/test_fivebar_kin.py\"):\n    assert os.path.getsize(f)\
+    \ < 2_000_000, f\"{f}: {os.path.getsize(f)} octeți, cerut sub 2 MB\"\nt = pathlib.Path(\"\
+    README.md\").read_text(encoding=\"utf-8\")\nfor k in (\"ramura\", \"mod\", \"\
+    radiani\", \"singularit\", \"serie\", \"paralel\"):\n    assert k in t.lower(),\
+    \ f\"README fără „{k}”\"\nb = re.findall(r\"```python\\n(.*?)```\", t, re.S)\n\
+    assert b, \"README fără bloc ```python\"\nr = subprocess.run([sys.executable,\
+    \ \"-c\", b[0]], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE=\"\
+    1\"))\nassert r.returncode == 0, r.stdout + r.stderr\nlinii = r.stdout.strip().splitlines()\n\
+    assert linii, \"exemplul din README nu tipărește nimic\"\nv = [float(s) for s\
+    \ in re.findall(r\"[-+]?(?:\\d+\\.\\d*|\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?\", linii[-1])]\n\
+    d, l1, l2 = 0.20, 0.25, 0.35\nyref = l1 * math.sin(math.pi / 3) + math.sqrt(l2\
+    \ ** 2 - (d / 2 + l1 * math.cos(math.pi / 3)) ** 2)\nassert len(v) == 2 and abs(v[0])\
+    \ < 1e-9 and abs(v[1] - yref) < 1e-9, f\"ultima linie a exemplului: {linii[-1]!r};\
+    \ așteptat x = 0, y = {yref!r}\"\nPY\n"
+  critic: 1
+  cerinte:
+  - R1
+  - R2
+  - R3
+  - R4
+  - R5
+  - R6
+  intrari:
+  - tests/test_fivebar_kin.py
