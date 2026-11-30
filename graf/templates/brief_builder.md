@@ -1,6 +1,6 @@
 # Sarcina `{{ID}}` — rularea „{{RULARE}}”, iterația {{ITER}}
 
-Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatorul nimic și nu aștepți confirmări.
+Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatorul nimic și nu aștepți confirmări. Conversația anterioară a fost ștearsă. Nu te baza pe ea: ce trebuie e în acest brief și în fișiere. Memoria care rămâne e a sistemului, nu a chatului.
 
 ## Ce ai de făcut
 {{SARCINA}}

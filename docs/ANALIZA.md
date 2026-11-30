@@ -845,3 +845,12 @@ Un skill promovat se revalidează fără semnătură doar pe calea lui din bibli
 | textul de predare | spunea că grok și opencode nu mai sunt în lanțuri din 26.11.2026 | README, `graf/SKILL.md`, `superboris/SKILL.md`, comentariul din `agenti.yaml` |
 
 **Revizia independentă a v0.2.61, înainte de merge.** Descrierea din `graf/SKILL.md` e un șir YAML citat: două puncte din „înainte de rulare: cota” rupeau `yaml.safe_load` (`test_antetul_skill_ului_e_yaml_valid`). Lanțurile nu s-au reordonat; grok e ultima rezervă și lipsește din `rapid`. `graf.py` nu s-a schimbat: preluarea exista. Suita locală, cu `/opt/homebrew/bin/python3`: 1901 trecute, 13 sărite, 1 xfailed.
+
+**v0.2.62 (30.11.2026): `/clear` între sarcini; agenții mor, memoria se acumulează.** O sarcină nouă, inclusiv o iterație nouă a aceluiași nod, golește conversația (`reset` din `agenti.yaml`: `/clear`, la codex `/new`). În sarcină nu se golește: `INTREABA` rămâne în aceeași conversație, iar modelul și efortul stau fixe pe tab, ca prefixul de cache să rămână cald. Cache-ul se rupe la `/clear` o singură dată, pe un brief mic; fără golire, sarcina veche se re-trimite la fiecare tură, iar după expirarea ferestrei de cache transcriptul vechi se citește la preț întreg. Un agent fără `reset` (hermes) e închis între sarcini și se naște altul. grok, agy, opencode și gemini au acum `reset: /clear`. `stare_agenti.json`, episoadele, biblioteca și notele nu se golesc: din ele se adaptează rutarea următoare.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| `/clear` și la reluarea aceluiași nod | brief-ul duce feedbackul; chatul vechi doar adaugă tokeni | `test_clear_intre_iteratii_aceluiasi_nod` |
+| `INTREABA` nu golește | în sarcină prefixul de cache trebuie să rămână | `test_intrebarea_din_sarcina_nu_golește_conversatia` |
+| fără `reset`, tabul moare între noduri | altfel conversația se acumulează | `test_agentul_fara_reset_moare_intre_sarcini` |
+| memoria de pe disc rămâne | adaptarea citește statisticile, nu chatul | `test_clear_intre_iteratii_aceluiasi_nod` (`amintire`) |
