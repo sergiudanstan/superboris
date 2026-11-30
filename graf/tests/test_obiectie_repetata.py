@@ -73,7 +73,7 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
     m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
     m.scrie([nd("a", max_iter=4)])
-    m.run()
+    assert m.run() == 0
     s = m.stare()["noduri"]["a"]
     assert s["status"] == "aprobat" and s["iter"] == 2, "a doua opinie nu a scurtat bucla"
     assert len(m.ev("escaladare", nod="a")) == 1                 # un singur builder schimbat, nu trei
@@ -82,6 +82,9 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     (o,) = m.ev("a_doua_opinie", nod="a")
     assert o["verdict"] == "aprobat" and o["contra"] == "jude" and o["motiv"].strip()
     assert o["critic"] not in ("jude", s["agent_final"])          # alt agent decât criticul și builderul
+    (aprobare,) = m.ev("aprobat", nod="a")
+    (efectiv,) = m.ev("critic_efectiv", nod="a", nr=aprobare["nr"])
+    assert efectiv["ok"] and efectiv["a_doua_opinie"] and efectiv["loc"] == o["loc"] and efectiv["nr"] == o["nr"]
     (b,) = opinii(m)
     text = m.brief(b)
     assert "## A doua opinie, cerută de runner" in text and "`build/prev/p01.png`" in text

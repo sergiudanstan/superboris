@@ -2954,7 +2954,8 @@ class Rulare:
         if tip == "planner":
             k_crit = max(k_crit, 2)
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
-            self.log(nid, "critic_0", motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
+            self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
+                     motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
         familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
         grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
         rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
@@ -3024,9 +3025,12 @@ class Rulare:
         obs = []
         for k in sorted(rez):
             agent, persp, ok, r = rez[k]
+            initial = ok
             if obiectii is not None:
                 ok, r = self.obiectie_repetata(nid, n, builder, it, nr, k, rez[k], out, obiectii,
                                                {*respinsi, *(x[0] for x in rez.values())})
+            self.log(nid, "critic_efectiv", critic=agent, perspectiva=persp, iter=it, nr=nr,
+                     pornire=self.stare.get("porniri"), loc=k, total=k_crit, ok=ok, a_doua_opinie=ok and not initial)
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
@@ -3139,7 +3143,8 @@ class Rulare:
         respins = ok2 and not neintemeiata
         ok2 = ok2 and neintemeiata
         verdict = "aprobat" if ok2 else ("alta_problema" if neintemeiata else "modificari")
-        self.log(nid, "a_doua_opinie", iter=it, critic=cs[0], contra=agent, verdict=verdict, motiv=(
+        self.log(nid, "a_doua_opinie", iter=it, nr=nr, pornire=self.stare.get("porniri"), loc=k, critic=cs[0], contra=agent,
+                 fisier=cale(rc), verdict=verdict, motiv=(
             ("APROBAT fără etichetă: obiecția rămâne" if eticheta is None else
              "răspuns contradictoriu (APROBAT cu obiecția întemeiată): obiecția rămâne") if respins else {
                 "aprobat": "obiecția repetată nu blochează sarcina",
@@ -4015,7 +4020,8 @@ class Rulare:
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
-            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n))
+            self.log(nid, "aprobat", iter=it, nr=nr, pornire=self.stare.get("porniri"),
+                     agent=ses[0], iesiri=audit.hash_iesiri(self, n))
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             if self.mod_meta == "mereu" and jos:
