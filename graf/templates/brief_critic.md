@@ -25,6 +25,7 @@ Director: `{{DIR}}`.{{IZOLARE}} Conversația anterioară a fost ștearsă; judec
 1. Citește ieșirile și rulează ce se poate rula.{{PE_WINDOWS}} Nu judeca după nume sau după rezumatul builderului.
 2. Întreabă-te ce ar trebui să fie adevărat ca lucrarea să fie corectă și verifică fiecare presupunere.
 3. Caută ce lipsește, nu doar ce e greșit.
+   La un document sau la capturi, privești paginile o singură dată, pe foi de contact (8 pagini pe imagine: `uv run --script ~/.claude/skills/graf/scripts/foi_contact.py <document.pdf> <director>`), și deschizi la rezoluție mare doar paginile unde foaia arată o problemă; în verdict numești paginile privite.
 4. **Securitate (NIS2):** secrete în cod sau loguri, injecții, pachete nefixate sau din surse neoficiale, date trimise în afară, privilegii inutile, controale de securitate dezactivate. Oricare dintre ele, introdusă de acest nod sau rămasă în ieșirile lui, înseamnă `MODIFICARI`, indiferent de proporționalitate. O problemă de securitate pe care nodul nu a adus-o și nu o poate repara (fișiere scrise de alte noduri, unelte instalate global, setări ale mașinii) o scrii la observații, cu riscul numit explicit: o rezolvă nodul care a introdus-o sau criticul de sistem, nu builderul acesta.
 
 {{REGULI}}
