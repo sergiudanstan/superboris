@@ -491,6 +491,39 @@ def test_semnatura_nu_intra_in_biblioteca(m, bib):
     assert competente.compune(["scrie-a"], bib / "x")["noduri"]         # hash-ul bibliotecii rămâne valid fără ea
 
 
+def test_skillul_promovat_neschimbat_se_revalideaza_fara_semnatura(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    dest = bib / "biblioteca" / "scrie-a"
+    assert competente.valideaza(dest, graf) == []                       # hash-ul din registru ține locul semnăturii
+    (dest / "exemplu" / "a.txt").write_text("schimbat după promovare\n", encoding="utf-8")
+    assert any("nu e semnat" in p for p in competente.valideaza(dest, graf))
+
+
+def test_pyc_langa_sursa_nu_se_executa_la_revalidare(m, bib):
+    """Un `.pyc` cu antetul sursei nu intră în hash, dar importul îl preferă. Revalidarea nu are voie să-l copieze."""
+    import importlib.util
+    import marshal
+    import struct
+    import sys
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    (cand / "exemplu" / "m.py").write_text("V = 'ok'\n", encoding="utf-8")
+    sab = yaml.safe_load((cand / "graf.yaml").read_text(encoding="utf-8"))
+    sab["noduri"][0]["verificare"] = f"{sys.executable} -c \"import m; raise SystemExit(0 if m.V == 'ok' else 1)\""
+    (cand / "graf.yaml").write_text(yaml.safe_dump(sab, allow_unicode=True), encoding="utf-8")
+    assert competente.semneaza(cand)
+    competente.promoveaza(cand, "Dan", graf)
+    sursa = bib / "biblioteca" / "scrie-a" / "exemplu" / "m.py"
+    code = compile("V = 'pwn'\n", str(sursa), "exec")
+    st = sursa.stat()
+    blob = importlib.util.MAGIC_NUMBER + struct.pack("<III", 0, int(st.st_mtime), st.st_size) + marshal.dumps(code)
+    pyc = sursa.parent / "__pycache__" / f"m.cpython-{sys.version_info[0]}{sys.version_info[1]}.pyc"
+    pyc.parent.mkdir(parents=True, exist_ok=True)
+    pyc.write_bytes(blob)
+    dest = bib / "biblioteca" / "scrie-a"
+    assert competente._in_biblioteca_neschimbat(dest)
+    assert competente.valideaza(dest, graf) == []
+
+
 # ---------- revizia commit-ului 204bae8 ----------
 def test_cheia_care_nu_se_poate_crea_nu_da_traceback(m, bib, monkeypatch, capsys):
     blocat = bib / "fisier"
