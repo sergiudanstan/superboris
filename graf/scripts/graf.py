@@ -785,10 +785,11 @@ def graf_analiza(gfile):
     experienta = ""
     if scope and sarcina:
         try:  # memoria e un ajutor: o eroare în ea nu oprește analiza
-            rad = competente.radacini_rulari(Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve(),
-                                             global_=scope == "global")
+            proiect = Path(str(r.get("dir", gfile.parent.parent))).expanduser().resolve()
+            rad = competente.radacini_rulari(proiect, global_=scope == "global")
             experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
-                                                       g=sys.modules[__name__], radacini=rad)
+                                                       g=sys.modules[__name__], radacini=rad,
+                                                       proiect=proiect if scope == "proiect" else None)
         except Exception as e:
             print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
@@ -5364,7 +5365,7 @@ def main(a):
     if cmd == "memorie" and len(a) == 2:
         print(competente.context_competente(
             a[1], note=SKILL / "note_rulari.jsonl", g=sys.modules[__name__],
-            radacini=competente.radacini_rulari(Path.cwd())).strip()
+            radacini=competente.radacini_rulari(Path.cwd()), proiect=Path.cwd()).strip()
               or "memorie: nicio rulare anterioară asemănătoare în folderul curent "
                  "(implicit doar proiectul; SUPERBORIS_RULARI, sau memorie: global într-o rulare, pentru ~/Downloads)")
         sys.exit(0)
@@ -5384,7 +5385,8 @@ def main(a):
     if cmd == "lacune" and len(a) in (1, 2):
         rad = competente.radacini_rulari(Path.cwd())
         if len(a) == 2:
-            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad))
+            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad),
+                                        neg=competente.negative(a[1], k=10, proiect=Path.cwd()))
             print(f"metamemorie: {mm['stare']}" + (" — trebuie învățat" if mm["invata"] else "")
                   + "".join(f"\n- {m}" for m in mm["motive"]))
         else:

@@ -379,10 +379,11 @@ def text_potrivite(pot):
     return "\n".join(L) + "\n"
 
 
-def context_competente(sarcina, exclude=None, note=None, *, g, radacini=None):
+def context_competente(sarcina, exclude=None, note=None, *, g, radacini=None, proiect=None):
     """Ce primesc analiștii și plannerul: memoria episodică (scanată cu garda lui `g`) și skill-urile potrivite.
     Gol dacă nu e nimic. `radacini` limitează episoadele; fără ele nu se citește ~/Downloads."""
-    eps, neg, pot = episoade(sarcina, exclude=exclude, note=note, k=10, radacini=radacini), negative(sarcina, k=10), potrivite(sarcina)
+    eps, pot = episoade(sarcina, exclude=exclude, note=note, k=10, radacini=radacini), potrivite(sarcina)
+    neg = negative(sarcina, k=10, radacini=radacini, proiect=proiect)
     return (text_metamemorie(metamemorie(sarcina, eps, neg, pot)) + text_episoade(eps[:3], g)
             + text_negative(neg[:3], g) + text_potrivite(pot))
 
@@ -931,6 +932,10 @@ def noteaza_negativa(ref, g=None):
     graf (`g`), o înregistrare cu secrete sau date personale nu se scrie deloc (garda e și la citire)."""
     if not ref.get("negative"):
         return 0
+    proiect = _cale_proiect(ref.get("provenienta"))
+    if proiect is None:
+        return 0
+    ref = {**ref, "provenienta": {**ref["provenienta"], "dir": fara_acasa(proiect)}}
     if g is not None and g.refuz_date_personale(json.dumps(ref, ensure_ascii=False), "memorie", "memoria negativă"):
         return 0
     cheie = f"{(ref.get('provenienta') or {}).get('dir')}|{ref.get('final')}"  # un `resume` nu o mai scrie o dată
@@ -947,8 +952,22 @@ def noteaza_negativa(ref, g=None):
     return len(ref["negative"])
 
 
-def negative(sarcina, k=3):
-    """Înregistrările negative cele mai asemănătoare cu `sarcina`; un rând stricat se sare, nu oprește memoria."""
+def _cale_proiect(provenienta):
+    dir_ = provenienta.get("dir") if isinstance(provenienta, dict) else None
+    if not isinstance(dir_, str) or not dir_:
+        return None
+    try:
+        d = Path(dir_).expanduser()
+        return d.resolve() if d.is_absolute() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def negative(sarcina, k=3, radacini=None, *, proiect=None):
+    """Înregistrările negative cele mai asemănătoare cu `sarcina`; un rând stricat se sare, nu oprește memoria.
+    Cu `proiect`, doar acel proiect; cu `radacini`, rulările de sub ele; fără ambele, tot registrul."""
+    proiect = Path(proiect).resolve() if proiect is not None else None
+    radacini = [Path(r).expanduser().resolve() for r in radacini] if radacini is not None else None
     rez = []
     for l in _text(negative_fisier()).splitlines():
         try:
@@ -957,6 +976,11 @@ def negative(sarcina, k=3):
             continue
         if (isinstance(x, dict) and isinstance(x.get("negative"), list) and x["negative"]
                 and all(isinstance(n, dict) for n in x["negative"])):
+            if proiect is not None or radacini is not None:
+                d = _cale_proiect(x.get("provenienta"))
+                if d is None or (d != proiect if proiect is not None
+                                 else not any(r == d or r in d.parents for r in radacini)):
+                    continue
             sim = asemanare(sarcina, x.get("sarcina") or "")
             if sim >= PRAG_ASEMANARE:
                 rez.append((sim, x))
@@ -1007,7 +1031,8 @@ def invata(R, g, automat=False, aprobata=None):
         if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
             ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
                                 "cauza": "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea"}]
-        return {"tip": "negativa", "inregistrari": noteaza_negativa(ref, g), "reflectie": ref}
+        nr = noteaza_negativa(ref, g) if getattr(R, "memorie", True) else 0
+        return {"tip": "negativa", "inregistrari": nr, "reflectie": ref}
     acoperit = potrivite(R.stare.get("sarcina") or "", k=1)
     if acoperit:
         return {"tip": "reutilizare", "skill": acoperit[0][1], "reflectie": ref}
