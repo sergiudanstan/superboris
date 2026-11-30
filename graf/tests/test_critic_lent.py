@@ -157,17 +157,19 @@ def test_cand_agentii_rapizi_se_termina_critica_revine_la_lantul_obisnuit(m):
     assert ruleaza(m) == ([("a~critic0", "mediu", "lent"), ("a~critic0", "tare", "epuizat")], ["jude"])
 
 
-# ---------- la înlocuire: întâi un agent rapid din altă familie, apoi (viteza înaintea familiei) unul din aceeași ----------
+# ---------- la înlocuire se aplică aceeași politică de familie ----------
 def test_inlocuitorul_din_alta_familie_e_preferat_celui_din_familia_builderului(m):
     m.agenti(rutare={"rapid": ["slab2", "tare"]})           # slab2 e primul, dar e din familia builderului
     tine(m, "mediu", "critic")
     assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["tare"])
 
 
-def test_fara_agent_rapid_din_alta_familie_preia_unul_din_familia_builderului(m):
-    m.agenti(rutare={"rapid": ["slab2"]})                   # cerut de utilizator: codex sau claude preiau oricum
-    tine(m, "mediu", "critic")
-    assert ruleaza(m) == ([("a~critic0", "mediu", "lent")], ["slab2"])
+@pytest.mark.parametrize("critic_alt_model", [False, True])
+def test_inlocuitorul_rapid_din_familia_builderului_depinde_de_politica(m, critic_alt_model):
+    m.agenti(rutare={"rapid": ["slab2"]}, politica={"critic_alt_model": critic_alt_model})
+    tine(m, "mediu", "critic", 700)
+    asteptat = ([("a~critic0", "mediu", "lent")], ["slab2"]) if critic_alt_model else ([], ["mediu"])
+    assert ruleaza(m) == asteptat
 
 
 # ---------- oprirea turei ----------

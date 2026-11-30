@@ -1939,12 +1939,13 @@ class Rulare:
         incet = {a for a, d in durate.items() if d and d >= self.timp_critic and d > LENT_FACTOR * cel_mai_bun}
         return sorted(baza, key=lambda a: (self.penalizare(a, tip), a in incet))
 
-    def alege(self, n, tip, exclude, fara_familii=(), lista=None, aceeasi_familie=False):
+    def alege(self, n, tip, exclude, fara_familii=(), lista=None, aceeasi_familie=False, obligatorii=()):
         """Primul agent disponibil din lanț. `lista` (preluarea de către Claude) înlocuiește lanțul și ține strict
-        regula familiilor: criticul unui nod construit de Claude nu e tot Claude."""
+        regula familiilor. Familiile din `obligatorii` rămân excluse și la a doua trecere."""
         for strict in ((True,) if lista is not None and not aceeasi_familie else (True, False)):
             for a in (self.lant(n, tip) if lista is None else lista):
-                if a not in exclude and self.disponibil(a) and not (strict and self.familie(a) in fara_familii):
+                if a not in exclude and self.disponibil(a) and not (self.familie(a) in obligatorii and not aceeasi_familie) \
+                        and not (strict and self.familie(a) in fara_familii):
                     return a
             if not fara_familii:
                 return None
@@ -1957,7 +1958,7 @@ class Rulare:
         with self.lock:
             altii = {a for i, a in grup.items() if i != nid}
             agent = self.alege(n, tip, set(exclude) | altii, set(fara_familii) | {self.familie(a) for a in altii}, lista,
-                               aceeasi_familie)
+                               aceeasi_familie, obligatorii=fara_familii)  # familia cerută de politică nu se relaxează
             if noteaza:
                 grup.pop(nid, None)
                 if agent:
@@ -2582,7 +2583,7 @@ class Rulare:
         def alege(lant, exclude, noteaza=True, lista=None):
             relax = lista is not None and preluare_aceeasi_familie
             def unul(exclude):
-                return (self.alege(n, lant, exclude, fara_familii, lista, relax) if grup is None
+                return (self.alege(n, lant, exclude, fara_familii, lista, relax, obligatorii=fara_familii) if grup is None
                         else self.alege_in_grup(grup, nid, n, lant, exclude, fara_familii, noteaza, lista, relax))
             if lista is not None:
                 return unul(exclude)
