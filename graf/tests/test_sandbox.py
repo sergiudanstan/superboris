@@ -126,6 +126,9 @@ def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     assert "--dangerously-skip-permissions" not in R.args_agent("claude")
     assert R.args_agent("claude")[-2:] == ["--permission-mode", "acceptEdits"]
     assert R.args_agent("qwen")[-2:] == ["--sandbox", "true"]
+    assert cfg["sandbox"]["codex"]["nivel"] == "os" and cfg["sandbox"]["agy"]["nivel"] == "os"
+    assert cfg["sandbox"]["grok"]["nivel"] == "partial" and cfg["sandbox"]["qwen"]["nivel"] == "partial"
+    assert cfg["sandbox"]["claude"]["nivel"] == "permisiuni"
 
 
 def test_strict_tine_si_pentru_agentul_numit_direct_in_nod(m):

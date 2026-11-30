@@ -2048,12 +2048,12 @@ class Rulare:
                 self.sandbox_anuntat.add(agent)
             if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
                 self.log("_sandbox", "sandbox_neacoperit", agent=agent)
-        elif self.sandbox and (self.cfg.get("sandbox", {}).get(a["kind"]) or {}).get("nivel") == "permisiuni":
+        elif self.sandbox and (nivel := (self.cfg.get("sandbox", {}).get(a["kind"]) or {}).get("nivel")) not in (None, "os"):
             with self.lock:
                 nou = agent not in self.sandbox_partial_anuntat
                 self.sandbox_partial_anuntat.add(agent)
-            if nou:
-                self.log("_sandbox", "sandbox_partial", agent=agent, nivel="permisiuni")
+            if nou:  # `os` e jail; `permisiuni` și `partial` pornesc, dar retro-ul nu le numește jail
+                self.log("_sandbox", "sandbox_partial", agent=agent, nivel=nivel)
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
@@ -4966,7 +4966,7 @@ class Rulare:
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
             if partial:
-                L.append("- fără jail de kernel (doar permisiuni): " + ", ".join(partial))
+                L.append("- fără jail de kernel: " + ", ".join(partial))
         fv = {}
         for e in ev:
             if e["ev"] == "fara_verificare":
@@ -5315,12 +5315,13 @@ def main(a):
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
         sys.exit(0 if not P else 1)
     if cmd == "lacune" and len(a) in (1, 2):
+        rad = competente.radacini_rulari(Path.cwd())
         if len(a) == 2:
-            mm = competente.metamemorie(a[1])
+            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad))
             print(f"metamemorie: {mm['stare']}" + (" — trebuie învățat" if mm["invata"] else "")
                   + "".join(f"\n- {m}" for m in mm["motive"]))
         else:
-            print(competente.text_lacune(competente.lacune()))
+            print(competente.text_lacune(competente.lacune(radacini=rad)))
         sys.exit(0)
     if cmd == "invata" and len(a) == 2:
         try:
