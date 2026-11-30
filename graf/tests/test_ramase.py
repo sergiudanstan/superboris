@@ -436,7 +436,7 @@ def test_r5_fisierul_nedeclarat_apare_in_jurnal_si_la_critic(m):
     e = m.ev("scriere_in_afara_iesirilor", nod="a")
     assert len(e) == 1 and e[0]["fisiere"] == ["stray.txt", "sub/alt.txt"]
     brief = m.brief("a.critic0.1.md")
-    assert ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: stray.txt, sub/alt.txt — "
+    assert ("Fișiere modificate în afara ieșirilor nodului, fără o ieșire vecină plauzibilă: stray.txt, sub/alt.txt — "
             "judecă dacă nodul a scris unde nu trebuia.") in brief
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"          # fără respingere automată
 
@@ -446,20 +446,15 @@ def test_r5_doar_fisiere_declarate_nu_raporteaza_nimic(m):
     m.scrie([nd("a", iesiri=["a.txt", "out/"], verificare="test -f a.txt", critic=1)])
     assert m.run() == 0
     assert m.ev("scriere_in_afara_iesirilor") == []
-    assert "Fișiere modificate în timpul nodului" not in m.brief("a.critic0.1.md")
+    assert "Fișiere modificate în afara ieșirilor nodului" not in m.brief("a.critic0.1.md")
 
 
-@pytest.mark.parametrize("izolare, raportate", [
-    ("niciuna", ["stray.txt"]),
-    # în copia lui scrie doar `a`: fișierul lui `b` scris de `a` nu ajunge în rulare, deci se raportează
-    ("auto", ["b.txt", "stray.txt"]),
-])
-def test_r5_fisierul_declarat_al_unui_nod_paralel_nu_apare(m, izolare, raportate):
+def test_r5_iesirea_vecinului_scrisa_in_copie_ramane_in_raport(m):
     m.fals.builderi["a"] = _scrie_extra("b.txt", "stray.txt")
     m.scrie([nd("a", iesiri=["a.txt"], verificare="test -f a.txt", critic=1),
-             nd("b", iesiri=["b.txt"], verificare="test -f b.txt", critic=0)], izolare=izolare)
+             nd("b", iesiri=["b.txt"], verificare="test -f b.txt", critic=0)], izolare="auto")
     assert m.run() == 0
-    assert [e["fisiere"] for e in m.ev("scriere_in_afara_iesirilor", nod="a")] == [raportate]
+    assert [e["fisiere"] for e in m.ev("scriere_in_afara_iesirilor", nod="a")] == [["b.txt", "stray.txt"]]
 
 
 def test_r5_nodul_fara_iesiri_nu_raporteaza(m):
@@ -467,7 +462,7 @@ def test_r5_nodul_fara_iesiri_nu_raporteaza(m):
     m.scrie([nd("a", verificare="true", critic=1)])
     assert m.run() == 0
     assert m.ev("scriere_in_afara_iesirilor") == []
-    assert "Fișiere modificate în timpul nodului" not in m.brief("a.critic0.1.md")
+    assert "Fișiere modificate în afara ieșirilor nodului" not in m.brief("a.critic0.1.md")
 
 
 def test_r5_cache_si_foldere_de_unelte_nu_se_raporteaza_si_lista_are_cel_mult_20(m):

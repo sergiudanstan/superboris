@@ -47,9 +47,9 @@ def test_agentii_fara_cota_se_incearca_pe_rand(m):
 
 def test_cota_chatgpt_e_pe_cele_patru_intrari_codex_si_numai_pe_ele():
     A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
-    cu_cota = {a for a, c in A_.items() if c.get("cota")}
+    cu_cota = {a for a, c in A_.items() if c.get("cota") == "chatgpt"}
     assert cu_cota == {a for a, c in A_.items() if c["kind"] == "codex"} == {"codex-luna", "codex-terra", "codex", "codex-astra"}
-    assert {c["cota"] for a, c in A_.items() if c.get("cota")} == {"chatgpt"}
+    assert {c["cota"] for a, c in A_.items() if c["kind"] == "codex"} == {"chatgpt"}
 
 
 def test_varianta_descoperita_mosteneste_cota_bazei(m, monkeypatch, tmp_path):
