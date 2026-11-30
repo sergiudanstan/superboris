@@ -2946,10 +2946,7 @@ class Rulare:
         builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
-        k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
-        k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
-        if tip == "planner":
-            k_crit = max(k_crit, 2)
+        k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
             self.log(nid, "critic_0", motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
         familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
@@ -3823,6 +3820,7 @@ class Rulare:
             self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
+            cauza = "max_iter"
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
             s["nr"] = s.get("nr", 0) + 1   # numărul încercării: nu se resetează, deci numele fișierelor nu se repetă
             it, nr = s["iter"], s["nr"]
@@ -3854,6 +3852,13 @@ class Rulare:
             if not ses:
                 cauza = self.fara_agent.get(nid, "cota")
                 break
+            semnal = citeste_text(gata).strip().upper()
+            if semnal.startswith("INTREABA"):
+                cauza = "dialog_epuizat"
+                self.log(nid, cauza, iter=it, agent=ses[0], intrebari=k)
+            elif semnal != "GATA":
+                cauza = "semnal_gata_invalid"
+                self.log(nid, cauza, iter=it, agent=ses[0])
             secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
@@ -3872,6 +3877,13 @@ class Rulare:
                 ok, out = False, ("Ai modificat fișiere protejate (teste de acceptare / contracte): "
                                   f"{', '.join(atinse)}. Au fost restaurate. Repară codul, nu testele.")
                 self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
+            elif semnal != "GATA":
+                detaliu = (f"Ai semnalat INTREABA și după {k} răspunsuri. Decide singur și livrează."
+                           if cauza == "dialog_epuizat" else "Semnalul de livrare nu este valid.")
+                feedback = (f"## Livrare incompletă la iterația {it}\n{detaliu} "
+                            "Creează fișierul gata cu GATA când lucrarea e terminată.")
+                istoric_b.append(f"### Iterația {it} ({ses[0]}): livrare\n" + intrare_istoric(feedback))
+                continue
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
                 # ce a scris builderul rămâne al lui, chiar dacă verificarea rescrie fișierul (formatare, `--fix`)
@@ -4158,9 +4170,13 @@ class Rulare:
         if not s:
             with self.meta_lock:  # niciun agent n-a răspuns: intervenția nu se scade din buget
                 self.stare["n_meta"] = self.stare.get("n_meta", 1) - 1
+            self.log(nid or "_meta", "meta_fara_raspuns", k=k)
             return False
         self.elibereaza(s[2])
         with self.meta_lock:
+            if self.stare.get("meta_in_asteptare"):  # o intervenție paralelă a publicat deja o propunere: rămâne ea
+                self.log(nid or "_meta", "meta_sarita_in_asteptare", declansator=declansator, k=k)
+                return False
             noduri = self.plan_yaml()  # planul din clipa aplicării: altă intervenție paralelă l-a putut schimba
             try:
                 d = yaml.safe_load(citeste_text(rasp)) or {}
@@ -4177,9 +4193,9 @@ class Rulare:
                 if schimbat and self.plan_yaml() != noduri:  # auditul: diff-ul de plan al Meta-Agentului
                     self.log(nid or "_meta", "meta_plan", agent=s[0], diff=audit.diff_plan(noduri, self.plan_yaml()))
             except Exception as e:
-                self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300])
+                self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300], k=k)
                 return False
-            self.log(nid or "_meta", "meta_decizie", agent=s[0], decizie=d.get("decizie"),
+            self.log(nid or "_meta", "meta_decizie", k=k, agent=s[0], decizie=d.get("decizie"),
                      motiv=str(d.get("motiv", ""))[:200], actiuni=[a.get("actiune") for a in d.get("actiuni") or []])
             self.salveaza()
             return schimbat
@@ -4567,13 +4583,32 @@ class Rulare:
 
     @staticmethod
     def critici_efectivi(n):
-        """Câți critici judecă nodul (ca în `critici`): `critic` din plan sau implicitul după tip și verificare."""
+        """Câți critici judecă nodul (ca în `critici`): `critic` din plan sau implicitul după tip și verificare;
+        la planner minimum doi. Aceeași funcție în execuție și în garda Meta."""
         tip = n.get("tip", "mecanic")
         impl = 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0
         try:
-            return int(n.get("critic", impl))
+            k = int(n.get("critic", impl))
         except (TypeError, ValueError):
-            return impl
+            k = impl
+        return max(k, 2) if tip == "planner" else k
+
+    def mutanti_slabiti(self, vechi, nou):
+        """Stratul de mutanți al nodului dispare sau se slăbește (prag sau număr mai mic, mai puține fișiere)."""
+        c0 = verificare.config_mutanti(self, vechi)
+        if not c0:
+            return False
+        try:
+            c1 = verificare.config_mutanti(self, nou)
+        except (TypeError, ValueError):
+            return True
+        if not c1 or not c1["prag"] >= c0["prag"] or c1["max"] < c0["max"]:
+            return True
+        f0, f1 = c0["fisiere"] or None, c1["fisiere"] or None
+        # Selecția automată depinde de fișierele disponibile la rulare.
+        if f0 is None or f1 is None:
+            return f0 != f1
+        return not set(lista(f0)) <= set(lista(f1))
 
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
@@ -4607,11 +4642,17 @@ class Rulare:
                     motive.append(f"`{x}`: agenti (agenți noi: {', '.join(sorted(set(lista(a['agenti'])) - agenti_plan))})")
                 if "critic" in a:
                     try:
-                        nou = int(a["critic"])
+                        nou = self.critici_efectivi({**p, "critic": int(a["critic"])})
                     except (TypeError, ValueError):
                         nou = -1
                     if nou < self.critici_efectivi(p):
                         motive.append(f"`{x}`: critic scăzut")
+                if "formal" in a:
+                    aprobat = {**p, "id": x}
+                    if verificare.formal_activ(self, aprobat) and not verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
+                        motive.append(f"`{x}`: formal dezactivat")
+                if "mutanti" in a and self.mutanti_slabiti({**p, "id": x}, {**p, "id": x, "mutanti": a["mutanti"]}):
+                    motive.append(f"`{x}`: mutanti dezactivat sau slăbit")
                 if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):
                     motive.append(f"`{x}`: fara_verificare")
                 if "doar" in a and not a["doar"] and p.get("doar"):
@@ -4965,18 +5006,25 @@ class Rulare:
         else:
             L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
                      if cs else "\nCritic de sistem: nu a rulat")
-        # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
-        meta, deschis = {}, None
+        # Costul Meta-Agentului: intervenții, decizii și minute pe declanșator.
+        meta, deschise = {}, {}
+        incheieri = {"meta_decizie": "invalidă", "meta_decizie_invalida": "invalidă",
+                     "meta_sarita_in_asteptare": "sărită", "meta_fara_raspuns": "fără răspuns"}
         for e in ev:
             if e["ev"] == "meta_start":
-                deschis = e
+                deschise[e.get("k", object())] = e
                 meta.setdefault(e["declansator"], {"n": 0, "min": 0.0, "decizii": {}})["n"] += 1
-            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida") and deschis:
+            elif e["ev"] in incheieri:
+                cheie = e.get("k")
+                if cheie is None and e["ev"] in ("meta_decizie", "meta_decizie_invalida"):
+                    cheie = next(reversed(deschise), None)  # jurnalele vechi nu aveau `k` la verdict
+                deschis = deschise.pop(cheie, None)
+                if deschis is None:
+                    continue
                 m = meta[deschis["declansator"]]
                 m["min"] += minute(deschis["t"], e["t"])
-                d = e.get("decizie") or "invalidă"
+                d = e.get("decizie") or incheieri[e["ev"]]
                 m["decizii"][d] = m["decizii"].get(d, 0) + 1
-                deschis = None
         L.append("\n## Meta-Agent")
         if meta:
             L += ["| declanșator | intervenții | decizii | minute |", "|---|---|---|---|"]
