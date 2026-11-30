@@ -623,3 +623,16 @@ def test_contributiile_din_afara_buclei_apar_la_livrabil(m):
     md = (m.gd / "responsabilitate.md").read_text(encoding="utf-8")
     assert "D8: a preluat iterația 3" in md
     assert "lipsa.txt" in md and "nu e livrabil" in md                 # o intrare pe un fișier greșit nu dispare tăcut
+
+
+def test_auditul_cere_livrabilele_unui_nod_cu_prefix_subliniere(m):
+    def builder(ctx):
+        (ctx.dir / "a.txt").write_text("ok\n", encoding="utf-8")
+
+    nod = dict(A, id="_livrare", iesiri=["a.txt", "rezultat.txt"])
+    m.fals.builderi["_livrare"] = builder
+    m.scrie([nod])
+    assert m.run() == 2
+    a = audit_json(m)
+    assert not a["complet"]
+    assert any("rezultat.txt" in p and "`_livrare`" in p for p in a["probleme"])
