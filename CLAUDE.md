@@ -10,7 +10,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli` (exit 2 = un fișier de reguli e de consolidat)
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
-- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: istoricul `graf/bench/istoric.jsonl` nu e în git, deci lipsește într-un worktree); `bench run` rulează agenți reali, deci cotă, doar la cerere
+- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: `graf/bench/istoric.jsonl` poate intra în git, dar depozitul nu are încă niciun rând); `bench run` rulează agenți reali, deci cotă, doar la cerere. Nu se inventează rânduri.
 - Competențe (memorie și bibliotecă): `uv run --script graf/scripts/graf.py memorie "<sarcina>"`, `biblioteca`, `competenta`, `valideaza_competenta`, `promoveaza`, `din_competente`; biblioteca e `biblioteca/` (în git), în teste `SUPERBORIS_BIBLIOTECA` și `SUPERBORIS_RULARI` temporare
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 - Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`
@@ -22,7 +22,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - `~/.claude/skills/graf`, `…/superboris` și `…/invatare` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR.
 - Testele folosesc un ceas virtual împărțit între fire: nu pune limite de sus pe timpul virtual al unei rulări întregi.
 - O reparație intră cu un test care pică înainte de ea; „0 schimbări” nu dovedește că o cale merge.
-- Fiecare livrare crește versiunea din `superboris/.claude-plugin/plugin.json` și adaugă o secțiune în `docs/ANALIZA.md`.
+- Versiunea din `superboris/.claude-plugin/plugin.json` crește când se schimbă comportamentul unei rulări, într-un lot, nu la fiecare commit. Aceeași versiune intră în `CHANGELOG.md`. `docs/ANALIZA.md` e un indiciu spre arhivă; nu se mai prelungește la fiecare livrare. Documentele din `docs/planuri/` sunt planuri, nu măsurători.
 - Rulările altor sesiuni (`_graf/` din alte foldere) se citesc, nu se ating.
 - `graf/stare_agenti.json`, `graf/echipe.json` și `graf/modele_descoperite.json` sunt stare de rulare, nu se comit.
 - Fără credite API și fără plăți: agenții merg doar pe abonamente (excepția e în README, la „Politică”).

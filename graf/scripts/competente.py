@@ -38,10 +38,31 @@ def biblioteca():
     return Path(os.environ.get("SUPERBORIS_BIBLIOTECA") or REPO / "biblioteca").expanduser()
 
 
-def radacini_rulari():
-    """Unde se caută rulările anterioare: `SUPERBORIS_RULARI` (căi despărțite de `os.pathsep`), altfel ~/Downloads."""
+def scope_memorie(val):
+    """`proiect` sau `true`: folderul rulării. `global`: rădăcinile largi. `false`: memoria e oprită. Altfel ridică."""
+    if val is False:
+        return None
+    if val == "global":
+        return "global"
+    if val is True or val == "proiect":
+        return "proiect"
+    raise ValueError(repr(val))
+
+
+def radacini_rulari(dir_rulare=None, global_=False):
+    """Unde se caută rulările anterioare.
+
+    `SUPERBORIS_RULARI` (căi despărțite de `os.pathsep`) bate restul. Altfel, `global_` citește ~/Downloads;
+    un `dir_rulare` citește doar acel folder; fără niciuna, nu se mătură discul.
+    """
     v = os.environ.get("SUPERBORIS_RULARI")
-    return [Path(x).expanduser() for x in v.split(os.pathsep) if x] if v else [Path.home() / "Downloads"]
+    if v:
+        return [Path(x).expanduser() for x in v.split(os.pathsep) if x]
+    if global_:
+        return [Path.home() / "Downloads"]
+    if dir_rulare:
+        return [Path(dir_rulare)]
+    return []
 
 
 def cuvinte(t):
@@ -355,10 +376,10 @@ def text_potrivite(pot):
     return "\n".join(L) + "\n"
 
 
-def context_competente(sarcina, exclude=None, note=None, *, g):
+def context_competente(sarcina, exclude=None, note=None, *, g, radacini=None):
     """Ce primesc analiștii și plannerul: memoria episodică (scanată cu garda lui `g`) și skill-urile potrivite.
-    Gol dacă nu e nimic."""
-    eps, neg, pot = episoade(sarcina, exclude=exclude, note=note, k=10), negative(sarcina, k=10), potrivite(sarcina)
+    Gol dacă nu e nimic. `radacini` limitează episoadele; fără ele nu se citește ~/Downloads."""
+    eps, neg, pot = episoade(sarcina, exclude=exclude, note=note, k=10, radacini=radacini), negative(sarcina, k=10), potrivite(sarcina)
     return (text_metamemorie(metamemorie(sarcina, eps, neg, pot)) + text_episoade(eps[:3], g)
             + text_negative(neg[:3], g) + text_potrivite(pot))
 
@@ -833,7 +854,7 @@ def text_biblioteca():
     return "\n".join(L)
 
 
-# ---------- încărcarea progresivă: indexul L1 și „Tokens to Understand” (docs/COS_Limbaje_si_Reprezentare_Cognitiva.md) ----------
+# ---------- încărcarea progresivă: indexul L1 și „Tokens to Understand” (docs/planuri/COS_Limbaje_si_Reprezentare_Cognitiva.md) ----------
 def capabilitati(reg):
     """Indexul L1: ce poate face biblioteca (nume, descriere, contract, SRL, folosiri), fără să citești vreun SKILL.md.
     Funcție pură a registrului; L2 e manifestul (`manifest`), iar proveniența și istoricul rămân doar în registru."""

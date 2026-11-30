@@ -29,10 +29,11 @@ SCRISE = [
     ("superboris fă simularea unui conveior care merge fără oprire", DA),       # „fără oprire” ține de sarcină
     ("I'm testing superboris on a small task and don't want surprises", DA),    # apostrofurile nu sunt ghilimele
     ('superboris "fă un test automat" pentru calc.py', DA),
-    ("superboris auto fă un dashboard", {"aprobare": False, "analiza": "auto"}),
-    ("superboris, auto: fă un dashboard", {"aprobare": False, "analiza": "auto"}),
+    ("superboris auto fă un dashboard", DA),
+    ("superboris, auto: fă un dashboard", DA),
+    ("superboris fă X --auto", DA),
     ("SuperBoris fără aprobare: fă X", {"aprobare": False, "analiza": "auto"}),
-    ("superboris fă X --auto", {"aprobare": False, "analiza": "auto"}),
+    ("superboris auto fă X --fara-aprobare", {"aprobare": False, "analiza": "auto"}),
     ("superboris build a parser, no approval, with analysis", {"aprobare": False, "analiza": "da"}),
     ("superboris, fără analiză, redenumește fișierele din folder", {"aprobare": True, "analiza": "nu"}),
     ("superboris cu analiză: fă un script de 20 de linii", {"aprobare": True, "analiza": "da"}),
@@ -117,7 +118,7 @@ def test_hook_ca_proces():
     r = _hook(json.dumps({"prompt": "superboris auto fă un dashboard"}))
     d = json.loads(r.stdout)["hookSpecificOutput"]
     assert r.returncode == 0 and d["hookEventName"] == "UserPromptSubmit"
-    assert "SUPERBORIS ACTIVAT" in d["additionalContext"] and "oprire pentru aprobare = nu" in d["additionalContext"]
+    assert "SUPERBORIS ACTIVAT" in d["additionalContext"] and "oprire pentru aprobare = da" in d["additionalContext"]
     for tacut in (json.dumps({"prompt": "cum merge `superboris`?"}), json.dumps({"prompt": 7}), "nu e json", ""):
         r = _hook(tacut)
         assert (r.returncode, r.stdout) == (0, ""), tacut
