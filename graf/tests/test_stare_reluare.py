@@ -158,3 +158,22 @@ def test_4_resume_republica_propunerea_schimbata(m, schimbare):
     assert m.cli("resume", m.gfile) == 3
     assert not m.ev("aprobare_umana") and not m.ev("meta_aprobata_de_utilizator")
     assert m.cli("resume", m.gfile) == 0
+
+
+# ---------- #7: ștergerea autorizată rămâne în vigoare la resume ----------
+def test_7_nodul_sters_revine_numai_dupa_editarea_definitiei(m):
+    m.fals.meta = [{"decizie": "adapteaza", "motiv": "b nu mai trebuie", "actiuni": [{"actiune": "sterge", "nod": "b"}]}]
+    m.scrie([A, B], aprobare=True, meta="mereu")
+    assert m.cli("run", m.gfile) == 3
+    assert m.stare()["oprire"] == "aprobare_meta"
+    assert m.cli("resume", m.gfile) == 0
+    assert "b" not in m.stare()["noduri"]
+    assert "b" not in graf.Rulare(m.gfile, resume=True, descopera=False, reia=False).noduri
+    assert m.cli("resume", m.gfile) == 0
+    assert "b" not in m.stare()["noduri"]
+    assert not m.ev("start", nod="b")
+
+    m.scrie([A, dict(B, brief="Scrie o versiune nouă a b.txt.")], aprobare=True, meta="mereu")
+    assert m.cli("resume", m.gfile) == 0
+    assert m.stare()["noduri"]["b"]["status"] == "aprobat"
+    assert len(m.ev("aprobat", nod="b")) == 1

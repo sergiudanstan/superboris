@@ -1608,6 +1608,9 @@ class Rulare:
             {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
         # `id` lipsă sau repetat: la `run`/`resume` e eroare cu poziția; `status`, `arata` și `verifica` citesc ca înainte
         self.din_yaml = noduri_din_lista(g.get("noduri")) if reia else {n["id"]: n for n in (g.get("noduri") or [])}
+        sterse = {i: h for i, h in self.stare.get("noduri_sterse", {}).items()
+                  if i not in self.din_yaml or h == amprenta(self.din_yaml[i])}
+        yaml_activ = {i: n for i, n in self.din_yaml.items() if i not in sterse}
         # noduri_extra = noduri adăugate la rulare și noduri din yaml rescrise de Meta-Agent. O rescriere ține
         # minte amprenta nodului din yaml de atunci: dacă nodul a fost editat între timp în graf.yaml, editarea câștigă.
         extra, editate = [], []
@@ -1621,8 +1624,10 @@ class Rulare:
                 editate.append(n["id"])  # nod adăugat de Meta, apoi scris de mână în graf.yaml: editarea câștigă
             else:
                 extra.append(n)
-        self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
+        self.noduri = {**yaml_activ, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
         if reia:
+            if "noduri_sterse" in self.stare:
+                self.stare["noduri_sterse"] = sterse
             self.stare["noduri_extra"] = extra
             for i in editate:
                 aprobat_deja = self.stare["noduri"].get(i, {}).get("status") == "aprobat"
@@ -4311,9 +4316,15 @@ class Rulare:
             for i in resetate | {n["id"] for n in noi}:
                 extra[i] = {**tot[i], "_yaml": amprenta(self.din_yaml[i])} if i in self.din_yaml else tot[i]
             extra_nou = [n for i, n in extra.items() if i in tot]
+            # O ștergere ține cât definiția din YAML rămâne aceeași, inclusiv după o pornire nouă prin resume.
+            sterse = {i: h for i, h in self.stare.get("noduri_sterse", {}).items() if i not in tot}
+            sterse.update({i: amprenta(self.din_yaml[i]) for i in self.noduri.keys() - tot.keys()
+                           if i in self.din_yaml})
             # aplicare: doar atribuiri, după validarea întregului graf
             self.noduri = tot
             self.stare["noduri_extra"] = extra_nou
+            if sterse or "noduri_sterse" in self.stare:
+                self.stare["noduri_sterse"] = sterse
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
                     st.pop(i)

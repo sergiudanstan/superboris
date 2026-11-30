@@ -389,6 +389,13 @@ def aplica (cfg : Cfg) (S : Stare) (A : List Actiune) : Option Stare :=
                | none => S.lant t }
     else none
 
+/-- Amprentele sunt coduri. După `sterge`, aceeași definiție din YAML rămâne omisă la resume. -/
+def pastreazaStergerea (stearsa : Nat) (curenta : Option Nat) : Bool :=
+  curenta.isNone || curenta == some stearsa
+
+example : pastreazaStergerea 1 (some 1) = true := by decide
+example : pastreazaStergerea 1 (some 2) = false := by decide
+
 /-! ## Autoritatea -/
 
 /-- `c` nu are mai multă autoritate decât `p`, în raport cu mulțimea de agenți autorizați `ap`. -/
