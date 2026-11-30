@@ -778,11 +778,17 @@ def graf_analiza(gfile):
     r = (yaml.safe_load(citeste_text(gfile)) or {}).get("rulare") or {}
     sarcina, context = str(r.get("sarcina") or "").strip(), str(r.get("context") or "").strip()
     # memoria episodică și biblioteca: analiștii pornesc de la ce s-a învățat, nu de la zero (`memorie: false` oprește)
+    try:
+        scope = competente.scope_memorie(r.get("memorie", "proiect"))
+    except ValueError as e:
+        sys.exit(f"analiza: rulare.memorie: {e}")
     experienta = ""
-    if r.get("memorie", True) and sarcina:
+    if scope and sarcina:
         try:  # memoria e un ajutor: o eroare în ea nu oprește analiza
+            rad = competente.radacini_rulari(Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve(),
+                                             global_=scope == "global")
             experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
-                                                       g=sys.modules[__name__])
+                                                       g=sys.modules[__name__], radacini=rad)
         except Exception as e:
             print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
@@ -1489,7 +1495,13 @@ class Rulare:
         r = g.get("rulare", {})
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
-        self.memorie = r.get("memorie", True) is not False  # `memorie: false`: rularea nici nu citește, nici nu scrie memoria
+        # `proiect` (implicit, și `true`): memoria episodic citește doar folderul rulării.
+        # `global`: și ~/Downloads (nume de clienți pot ajunge în alt proiect). `false`: oprită.
+        try:
+            self.memorie_scope = competente.scope_memorie(r.get("memorie", "proiect"))
+        except ValueError:
+            raise ValueError(f"rulare.memorie: {r.get('memorie')!r} (se acceptă proiect, global sau false)") from None
+        self.memorie = self.memorie_scope is not None
         self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
         self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
         # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
@@ -1501,10 +1513,10 @@ class Rulare:
         self.tab_inactiv = r.get("tab_inactiv", 600)
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
-        # false | true (agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; ceilalți rămân, anunțați în
-        # jurnal) | strict (ceilalți nu mai pornesc deloc)
-        self.sandbox = r.get("sandbox", False)
-        self.sandbox_anuntat, self.strict_anuntat = set(), False
+        # true (implicit): agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; cei fără intrare
+        # rămân, anunțați în jurnal. false: flagurile de auto-aprobare, fără izolare. strict: cei fără intrare nu pornesc.
+        self.sandbox = r.get("sandbox", True)
+        self.sandbox_anuntat, self.sandbox_partial_anuntat, self.strict_anuntat = set(), set(), False
         # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
         self.git_start = {}  # nod → SHA-ul HEAD de la pornirea lui (`urmarite_git`); doar în memorie
         self.verificare_obligatorie = r.get("verificare_obligatorie", False)
@@ -1515,7 +1527,8 @@ class Rulare:
             raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
         if self.sandbox and self.dir not in self.gd.resolve().parents:
             # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
-            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
+            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir}). Din 0.3.0 "
+                             "sandbox-ul e pornit implicit: mută _graf în folderul rulării sau scrie `sandbox: false`")
         # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
         # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
@@ -1526,10 +1539,10 @@ class Rulare:
             raise ValueError(f"rulare.verificare_pe_gol: {self.pe_gol_activ!r} (se acceptă true sau false)")
         if self.izolare not in ("auto", "niciuna"):
             raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
-        self.iesiri_stricte = r.get("iesiri_stricte", False)  # opt-in: scrierea în afara `iesiri` respinge nodul
+        self.iesiri_stricte = r.get("iesiri_stricte", True)  # scrierea în afara `iesiri` respinge nodul; `false` o doar raportează
         if not isinstance(self.iesiri_stricte, bool):
             raise ValueError(f"rulare.iesiri_stricte: {self.iesiri_stricte!r} (se acceptă true sau false)")
-        self.aprobare = r.get("aprobare", False)
+        self.aprobare = r.get("aprobare", True)  # lipsa cheii oprește pentru aprobare; testele o scriu explicit false
         # schimbările Meta-Agentului care depășesc planul aprobat așteaptă omul; implicit ca aprobarea grafului
         self.aprobare_meta = r.get("aprobare_meta", self.aprobare)
         if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
@@ -1564,6 +1577,12 @@ class Rulare:
         self.lock = threading.RLock()
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
+        if not resume:  # fragmentele unui planner de dinainte nu sunt ale rulării noi: se mută deoparte, nu se șterg
+            if vechi_fr := list((self.gd / "graf_nou").glob("*.yaml")):
+                arh = self.gd / "graf_nou" / "vechi" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                arh.mkdir(parents=True, exist_ok=True)
+                for f in vechi_fr:
+                    f.rename(arh / f.name)
         self.sf = self.gd / "stare.json"
         vechi = None
         if self.sf.exists():
@@ -2036,6 +2055,12 @@ class Rulare:
                 self.sandbox_anuntat.add(agent)
             if nou:  # o dată pe agent, în momentul în care chiar pornește fără sandbox
                 self.log("_sandbox", "sandbox_neacoperit", agent=agent)
+        elif self.sandbox and (nivel := (self.cfg.get("sandbox", {}).get(a["kind"]) or {}).get("nivel")) not in (None, "os"):
+            with self.lock:
+                nou = agent not in self.sandbox_partial_anuntat
+                self.sandbox_partial_anuntat.add(agent)
+            if nou:  # `os` e jail; `permisiuni` și `partial` pornesc, dar retro-ul nu le numește jail
+                self.log("_sandbox", "sandbox_partial", agent=agent, nivel=nivel)
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
@@ -2131,7 +2156,9 @@ class Rulare:
                 ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri
                            and bool(e.get("sandbox")) == bool(self.sandbox)]
                 # un tab izolat e legat de folderul în care a pornit: nu se refolosește pentru alt folder
-                bune = ([t for t in ale_lui if reg[t].get("dir") == eu]
+                # același folder: doar tabul acestei rulări sau al uneia încheiate, nu al unei rulări vii de alături
+                bune = ([t for t in ale_lui if reg[t].get("dir") == eu
+                         and (reg[t].get("pid") == os.getpid() or not proces_viu(reg[t].get("pid")))]
                         or [t for t in ale_lui if not self.sandbox and not proces_viu(reg[t].get("pid"))])
                 if bune:
                     luate[a] = bune[0]
@@ -2217,7 +2244,11 @@ class Rulare:
         # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
         herdr("agent", "wait", pane, "--timeout", "120000", check=False)
         time.sleep(2)
-        self.trimite(pane, agent, cmd)
+        if (st := self.status_pane(pane, agent)) in ("working", "blocked"):
+            # tura n-a mers până la capăt: golirea ar cădea în ea (codex refuză `/new`), deci tabul moare
+            self.log(nid, "context_negolit", agent=agent, stare=st)
+            return False
+        self.trimite(pane, agent, cmd, tura=False)
         time.sleep(4)
         self.log(nid, "context_golit", agent=agent, comanda=cmd)
         return True
@@ -2285,6 +2316,17 @@ class Rulare:
             registru_echipe(lambda reg, tab=e["tab"]: reg.pop(tab, None))
             herdr("tab", "close", e["tab"], check=False)
             self.log("_echipa", "tab_inactiv_inchis", agent=a, tab=e["tab"], secunde=int(acum_s - e["liber_de"]))
+
+    def inchide_echipa(self):
+        """La finalul unei rulări cu sandbox, taburile de echipă se închid: un tab izolat e legat de folderul lui,
+        deci nicio rulare din alt folder nu-l mai poate lua, iar lăsat deschis rămâne orfan în herdr (văzut pe viu,
+        30.11.2026). Fără sandbox rămân, pentru rularea următoare; la o oprire pentru aprobare rămân, pentru `resume`."""
+        with self.lock:
+            echipa, self.echipa = dict(self.echipa), {}
+        for a, e in echipa.items():
+            registru_echipe(lambda reg: reg.pop(e["tab"], None))
+            herdr("tab", "close", e["tab"], check=False)
+            self.log("_echipa", "echipa_inchisa", agent=a, tab=e["tab"])
 
     def elibereaza(self, tab, inchide=True):
         """Tabul unui membru al echipei rămâne deschis și devine liber; celelalte taburi se închid
@@ -2354,7 +2396,9 @@ class Rulare:
         # shell-ul nu mai are niciun proces-copil; când nu se poate ști, rămâne ce a spus herdr
         return shell_cu_copii(info.get("shell_pid") or fg[0].get("pid")) is not True
 
-    def trimite(self, pane, agent, text):
+    def trimite(self, pane, agent, text, tura=True):
+        """`tura=False`: comanda nu pornește o tură (`/clear`, `/new`), deci nu se așteaptă activitate; cu `--wait`,
+        herdr ar răspunde `agent_prompt_stalled` abia după 5 s (măsurat pe viu, 30.11.2026)."""
         if self.agent_iesit(pane, agent):
             raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})")
         if self.kind(agent) == "shell":
@@ -2363,6 +2407,8 @@ class Rulare:
             herdr("pane", "send-text", pane, text, raw=True)
             time.sleep(1)
             herdr("pane", "send-keys", pane, "enter", raw=True)
+        elif not tura:
+            herdr("agent", "prompt", pane, text, raw=True)
         else:
             # ca în skill-ul oficial herdr: `--wait` cere ca tura să pornească (working/blocked în 5 s).
             # O tură care încă lucrează când expiră așteptarea scurtă e normală. Un prompt fără activitate
@@ -2558,7 +2604,7 @@ class Rulare:
                     agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
                     if agent:
                         preluat = (claude, cazut)
-                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent,
+                        self.log(nid, "preluare", de_la=cazut[0], motiv=cazut[1], agent=agent, lista=claude,
                                  **({"familie_comuna": True} if self.familie(agent) in fara_familii else {}))
                         if n.get("doar") and agent not in lista(n.get("agenti")):
                             self.log(nid, "preluare_in_afara_listei", agent=agent, lista=lista(n.get("agenti")))
@@ -2672,7 +2718,10 @@ class Rulare:
             self.stat(agent, tip, "predari")
             self.log(nid, "predare", de_la=agent, motiv=rez)
             self.salveaza()
-            if rez in ("epuizat", "inchis"):  # fără cotă sau ieșit: tabul nu mai e bun la nimic (cerut 27.11.2026)
+            if rez in ("epuizat", "inchis", "tacut", "blocat", "timeout"):
+                # fără cotă sau ieșit: tabul nu mai e bun la nimic (cerut 27.11.2026). Tăcut, blocat sau peste timp:
+                # tura lui n-a fost oprită, deci tabul moare, ca agentul să nu scrie târziu în lucrarea predată
+                # (văzut pe viu, 30.11.2026: criticul Claude deblocat după predare a scris lângă Codex)
                 self.inchide_tab_cazut(agent, nid, tab, rez)
             else:
                 self.elibereaza(tab)
@@ -4404,6 +4453,13 @@ class Rulare:
         # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`); `audit: 1` marchează versiunea
         # care scrie evenimentele auditului: ce e dinaintea ei nu se judecă după ele (revizia PR #45)
         self.log("_graf", "pornire", audit=1)
+        if self.memorie_scope == "global":
+            self.log("_memorie", "memorie_globala",
+                     mesaj="memoria episodic citește toate rădăcinile, nu doar folderul rulării")
+        if self.sandbox is False:
+            self.log("_sandbox", "sandbox_oprit")
+        if not self.iesiri_stricte:
+            self.log("_iesiri", "iesiri_stricte_oprit")
         self.verifica_integrari()
         self.scrie_plan_efectiv()
         while True:
@@ -4711,6 +4767,8 @@ class Rulare:
                 self.log("_graf", "invatare_omisa", err=repr(e)[:300])
             self.salveaza()  # ancora jurnalului din stare.json cuprinde și evenimentul învățării
         self.retro()
+        if self.sandbox:
+            self.inchide_echipa()
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
         return 0 if toate else 2
@@ -4937,8 +4995,11 @@ class Rulare:
         if self.sandbox:
             fara = sorted({e["agent"] for e in ev if e["ev"] == "sandbox_neacoperit"}
                           | {a for e in ev if e["ev"] == "sandbox_strict" for a in e["exclusi"]})
+            partial = sorted({e["agent"] for e in ev if e["ev"] == "sandbox_partial"})
             L += ["\n## Sandbox", f"- mod: {'strict' if self.sandbox == 'strict' else 'pilot'}",
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
+            if partial:
+                L.append("- fără jail de kernel: " + ", ".join(partial))
         fv = {}
         for e in ev:
             if e["ev"] == "fara_verificare":
@@ -5024,7 +5085,8 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
-                    "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {}),
+                    "aprobare": not fara_aprobare, "iesiri_stricte": True,
+                    "sandbox": "strict" if sandbox == "strict" else True, "critic_final": True,
                     **({"permite_date_personale": True} if permite_dp else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
@@ -5266,8 +5328,11 @@ def main(a):
             rest = rest[2:]
         sys.exit(reguli_propuse(a[1], nr["--accepta"], nr["--respinge"]))
     if cmd == "memorie" and len(a) == 2:
-        print(competente.context_competente(a[1], note=SKILL / "note_rulari.jsonl", g=sys.modules[__name__]).strip()
-              or "memorie: nicio rulare anterioară asemănătoare și niciun skill potrivit")
+        print(competente.context_competente(
+            a[1], note=SKILL / "note_rulari.jsonl", g=sys.modules[__name__],
+            radacini=competente.radacini_rulari(Path.cwd())).strip()
+              or "memorie: nicio rulare anterioară asemănătoare în folderul curent "
+                 "(implicit doar proiectul; SUPERBORIS_RULARI, sau memorie: global într-o rulare, pentru ~/Downloads)")
         sys.exit(0)
     if cmd == "competenta" and len(a) == 3:
         try:
@@ -5283,12 +5348,13 @@ def main(a):
                                   "\nnu e valid încă:\n- " + "\n- ".join(P)))
         sys.exit(0 if not P else 1)
     if cmd == "lacune" and len(a) in (1, 2):
+        rad = competente.radacini_rulari(Path.cwd())
         if len(a) == 2:
-            mm = competente.metamemorie(a[1])
+            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad))
             print(f"metamemorie: {mm['stare']}" + (" — trebuie învățat" if mm["invata"] else "")
                   + "".join(f"\n- {m}" for m in mm["motive"]))
         else:
-            print(competente.text_lacune(competente.lacune()))
+            print(competente.text_lacune(competente.lacune(radacini=rad)))
         sys.exit(0)
     if cmd == "invata" and len(a) == 2:
         try:

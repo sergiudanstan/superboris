@@ -19,14 +19,14 @@ def test_agentul_epuizat_e_preluat_de_claude_nu_de_urmatorul_din_lant(m):
     assert m.run() == 0
     assert porniti(m) == ["slab", "tare"]                      # fără preluare ar fi venit `mediu`
     assert m.stare()["noduri"]["a"]["agent_final"] == "tare"
-    assert m.ev("preluare_claude", de_la="slab", agent="tare")
+    assert m.ev("preluare", de_la="slab", agent="tare")
 
 
 def test_fara_sectiunea_preluare_ramane_lantul(m):
     m.fals.epuizati = {"slab"}
     m.scrie([A])
     assert m.run() == 0
-    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare_claude")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare")
 
 
 def test_la_nodul_cu_lista_impusa_claude_preia_cand_lista_cade(m):
@@ -52,7 +52,7 @@ def test_claude_epuizat_si_el_trece_la_urmatorul_claude_apoi_la_lant(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "jude"
-    assert [e["agent"] for e in m.ev("preluare_claude")] == ["tare", "jude"]
+    assert [e["agent"] for e in m.ev("preluare")] == ["tare", "jude"]
 
 
 def test_criticul_cazut_nu_e_inlocuit_de_un_claude_din_familia_builderului(m):
@@ -79,7 +79,7 @@ def test_starea_predarii_spune_cine_a_preluat(m):
     m.fals.epuizati = {"slab"}
     m.scrie([A])
     assert m.run() == 0
-    e = m.ev("preluare_claude")[0]
+    e = m.ev("preluare")[0]
     assert e["motiv"] == "epuizat" and e["nod"] == "a"
     assert json.loads((m.gd / "stare.json").read_text(encoding="utf-8"))["predari"][0]["de_la"] == "slab"
 
@@ -122,7 +122,7 @@ def test_agentul_extern_fara_tokeni_dinainte_lasa_sarcina_lui_claude(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.stare()["noduri"]["a"]["agent_final"] == "tare"            # nu `mediu`, următorul din lanț
-    assert m.ev("preluare_claude", de_la="slab", agent="tare", motiv="epuizat")
+    assert m.ev("preluare", de_la="slab", agent="tare", motiv="epuizat")
 
 
 def test_nodul_cu_lista_impusa_fara_tokeni_dinainte_trece_la_claude(m):
@@ -137,4 +137,14 @@ def test_fara_preluare_agentul_fara_tokeni_lasa_lantul_ca_inainte(m):
     _fara_cota(m, "slab")                                                # control: fără secțiunea `preluare`
     m.scrie([A])
     assert m.run() == 0
-    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare_claude")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "mediu" and not m.ev("preluare")
+
+
+def test_preluarea_poarta_lista_nu_numele_claude(m):
+    """Văzut pe viu (30.11.2026, graful doar cu Grok): `preluare` din agenti.yaml avea alt Grok, iar jurnalul
+    scria `preluare_claude`. Evenimentul poartă lista din care a venit agentul, oricare ar fi el."""
+    m.agenti(preluare=PRELUARE)
+    m.fals.epuizati = {"slab"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("preluare", de_la="slab", agent="tare", lista=["tare"]) and not m.ev("preluare_claude")

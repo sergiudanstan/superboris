@@ -1,7 +1,7 @@
 # Specificația mecanismului de învățare
 
-**Statut.** A doua problemă de cercetare din direcția COS ([Cognitive_Operating_System.md](Cognitive_Operating_System.md),
-[COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)): mecanismul de învățare. Acesta e primul increment **bounded**,
+**Statut.** A doua problemă de cercetare din direcția COS ([Cognitive_Operating_System.md](planuri/Cognitive_Operating_System.md),
+[COS_Importanta_memoriei.md](planuri/COS_Importanta_memoriei.md)): mecanismul de învățare. Acesta e primul increment **bounded**,
 executabil: `competente.invata` + memoria negativă structurată, fiecare cu teste care pică fără el
 (`graf/tests/test_competente.py`). Al doilea increment (§6) adaugă învățarea automată la finalul rulării, metamemoria,
 detectorul de lacune și generalizarea măsurată (SRL 5). Nu e încă un Memory Engine complet.
