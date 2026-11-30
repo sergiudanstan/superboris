@@ -1754,6 +1754,7 @@ class Rulare:
                 return False
             if status == "asteapta":
                 s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
+                s.pop("start", None)
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
             s.update(status=status, **campuri)
             return True
@@ -3432,22 +3433,22 @@ class Rulare:
                    ".ruff_cache"}
 
     def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None):
-        """Fișierele din folderul rulării modificate de la pornirea nodului, care nu apar în `iesiri` niciunui nod
-        (cel mult 20). Nu respinge nimic: după ora modificării nu se știe care dintre două noduri paralele a scris
-        fișierul; o judecă criticii. Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
+        """Fișierele modificate de la pornirea nodului în afara `iesiri` lui (cel mult 20).
+        În folderul comun, o ieșire a altui nod se poate atribui acestuia doar în fereastra lui de execuție.
+        Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
         verificării nodului; ce s-a modificat după ea e artefactul comenzii de verificare (raport, coverage, build), nu
         al builderului, și se notează în `ignora` (cale → ora modificării): rămâne ignorat cât timp nu se schimbă.
-        `start_ts`: ora exactă a pornirii; `start_iso` are precizie de o secundă, deci un fișier scris în aceeași
-        secundă, dar înaintea pornirii, ar părea al nodului. `limita`: câte fișiere se întorc (`None` = toate).
+        `start_ts`: ora exactă a pornirii; `start_iso` poate veni dintr-o stare veche, cu precizie de o secundă.
+        `limita`: câte fișiere se întorc (`None` = toate).
         `ale_builderului`: fișierele găsite ca scrise de builder înaintea verificării; rămân ale lui chiar dacă
         verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării."""
-        if not lista(n.get("iesiri")):
+        iesiri = lista(n.get("iesiri"))
+        if not iesiri:
             return []
         start = start_ts if start_ts is not None else dt.datetime.fromisoformat(start_iso).timestamp()
-        w = self.dir_lucru(n.get("id", "_"))
-        with self.lock:  # în copia lui scrie doar nodul: se compară cu `iesiri` lui, singurele care ajung în rulare
-            iesiri = lista(n.get("iesiri")) if w != self.dir else [x for m in self.noduri.values() for x in lista(m.get("iesiri"))]
-        gasite = []
+        nid = n.get("id", "_")
+        w = self.dir_lucru(nid)
+        gasite, candidate = [], []
         for radacina, foldere, fisiere in os.walk(w):
             foldere[:] = sorted(d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd)
             for nume in sorted(fisiere):
@@ -3469,7 +3470,23 @@ class Rulare:
                     if ignora is not None and ignora.get(rel) == mt:
                         continue
                     if not self.in_iesiri(rel, iesiri):
-                        gasite.append(rel)
+                        candidate.append((rel, mt))
+        ferestre = []
+        if candidate and w == self.dir:
+            with self.lock:
+                for j, vecin in self.noduri.items():
+                    sj = self.stare["noduri"].get(j, {})
+                    if j == nid or not sj.get("start") or sj.get("status") in ("asteapta", "blocat", None):
+                        continue
+                    if (sj.get("copie") or sj.get("izolat")) and not sj.get("publica_iesiri"):
+                        continue
+                    inceput = dt.datetime.fromisoformat(sj["start"]).timestamp()
+                    final = sj.get("final")
+                    # Pentru starea veche, o oră fără fracțiune poate reprezenta întreaga secundă.
+                    sfarsit = dt.datetime.fromisoformat(final).timestamp() + ("." not in final) if final else float("inf")
+                    ferestre.append((inceput, sfarsit, lista(vecin.get("iesiri"))))
+        gasite.extend(rel for rel, mt in candidate if not any(
+            inceput <= mt <= sfarsit and self.in_iesiri(rel, lv) for inceput, sfarsit, lv in ferestre))
         return sorted(gasite)[:limita]
 
     def judeca_afara(self, nid, afara, copie):
@@ -3547,13 +3564,12 @@ class Rulare:
 
     def atribuire_nesigura(self, nid):
         """Motivul pentru care o scriere în afara `iesiri` în folderul comun nu se poate pune pe seama lui `nid`, sau
-        None dacă e sigur al lui: niciun alt nod (nici strămoș, nici urmaș, nici izolat în copie) n-a rulat în folderul
+        None dacă e sigur al lui: niciun alt nod neizolat n-a rulat în folderul
         rulării între pornirea lui `nid` și acum. Un nod pornit fără oră de final se socotește încă în lucru."""
         with self.lock:
             start = self.stare["noduri"][nid].get("start") or ""
-            ordonati = self.stramosi(nid) | {j for j in self.noduri if nid in self.stramosi(j)}
             for j, sj in self.stare["noduri"].items():
-                if j == nid or j in ordonati or sj.get("izolat") or sj.get("copie") \
+                if j == nid or sj.get("izolat") or sj.get("copie") \
                         or sj.get("status") in ("asteapta", "blocat", None):
                     continue
                 if sj.get("final") is None or sj["final"] >= start:
@@ -3823,8 +3839,11 @@ class Rulare:
     def nod(self, nid):
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
-        s["start"] = acum()
-        start_ts = dt.datetime.now().timestamp()  # `start` are precizie de o secundă; vezi `scrieri_in_afara` (doar în memorie)
+        acum_start = dt.datetime.now()
+        start_ts = acum_start.timestamp()
+        with self.lock:
+            s["start"] = acum_start.isoformat(timespec="microseconds")
+            s.pop("publica_iesiri", None)
         self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
@@ -3948,7 +3967,7 @@ class Rulare:
                     out += ("\n\n" if out else "") + (
                         (f"Fișiere modificate în copia nodului, care nu apar în `iesiri` lui: {', '.join(afara)} — nu "
                          "ajung în folderul rulării; judecă dacă nodul a scris unde nu trebuia sau și-a uitat o ieșire.")
-                        if copie else ("Fișiere modificate în timpul nodului, care nu apar în `iesiri` niciunui nod: "
+                        if copie else ("Fișiere modificate în afara ieșirilor nodului, fără o ieșire vecină plauzibilă: "
                                        f"{', '.join(afara)} — judecă dacă nodul a scris unde nu trebuia."))
                 if pe_gol:  # `verifica` rescrie `out` la fiecare iterație: nota se pune din nou
                     out += ("\n\n" if out else "") + NOTA_PE_GOL
@@ -4004,6 +4023,8 @@ class Rulare:
                     feedback += self.nota_preluare(respinsi)
                 continue
             if copie:  # nodurile din aval și Meta-Agentul văd ieșirile în folderul rulării
+                with self.lock:
+                    s["publica_iesiri"] = True
                 self.aduce_inapoi(nid, *copie)
                 self.sterge_copia(nid)
             self.stat(ses[0], tip, "aprobate")
@@ -4016,7 +4037,7 @@ class Rulare:
                 self.trece(nid, "coordonare")  # nodurile din aval așteaptă verdictul Meta-Agentului
                 # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
                 # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
-                s["aprobat_in_asteptare"] = {"agent": ses[0], "final": acum()}
+                s["aprobat_in_asteptare"] = {"agent": ses[0], "final": dt.datetime.now().isoformat(timespec="microseconds")}
                 self.salveaza()
                 self.meta("nod_aprobat", nid, f"Nodul `{nid}` a fost aprobat (agent {ses[0]}, iterația {it}). "
                                               f"Urmează nodurile: {', '.join(jos)}.")
@@ -4027,7 +4048,7 @@ class Rulare:
                     self.salveaza()
                     return
             s.pop("aprobat_in_asteptare", None)
-            self.trece(nid, "aprobat", final=acum(), agent_final=ses[0])
+            self.trece(nid, "aprobat", final=dt.datetime.now().isoformat(timespec="microseconds"), agent_final=ses[0])
             self.salveaza()
             return
         if ses:
@@ -4042,7 +4063,7 @@ class Rulare:
         if nid in self.meta_limitat:
             cauza = "meta_limita"  # Meta n-a mai putut interveni: bugetul `max_meta` era gata
         if s["status"] == "coordonare":
-            self.trece(nid, "esuat", final=acum(), cauza=cauza)
+            self.trece(nid, "esuat", final=dt.datetime.now().isoformat(timespec="microseconds"), cauza=cauza)
         self.salveaza()
 
     def nod_sigur(self, nid):
@@ -4050,7 +4071,7 @@ class Rulare:
             try:
                 self.nod(nid)
             except Exception as e:
-                self.trece(nid, "esuat", cauza="exceptie")
+                self.trece(nid, "esuat", final=dt.datetime.now().isoformat(timespec="microseconds"), cauza="exceptie")
                 with self.lock:  # tabul de echipă ținut de nod (sau de criticul lui) redevine liber
                     for tab in self.echipa.values():
                         if tab["ocupat"] and tab["ocupat"].split("~")[0] == nid:
