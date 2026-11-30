@@ -6,6 +6,8 @@ graf/note_rulari.jsonl
 graf/modele_descoperite.json
 # memoria negativă (competente.invata): sarcini și căi din proiecte, nu intră în git
 negative.jsonl
+# zăvorul registrului, scris la promovare și la notare
+biblioteca/.biblioteca.lock
 
 # Python
 __pycache__/

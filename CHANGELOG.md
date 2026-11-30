@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.60] - 2026-11-30
+
+### Added
+- `docs/COS_Limbaje_si_Reprezentare_Cognitiva.md`: languages, formats and cognitive representation (ACR, CSL, levels L0–L4). Each claim that the code already exists is checked against the tree (`tests/test_doc_cos.py`, section „Ce există deja”).
+- L1 capability index: `capabilitati()` writes `biblioteca/capabilitati.json` from the registry, and `lizibilitate()` reports Tokens to Understand (`graf.py capabilitati`).
+- First validated library skill, `fivebar-cinematica` v1: planar five-bar forward and inverse kinematics, workspace and series/parallel singularities. Promoted by Dan Stan. The graph run stopped on quota before `graf.py competenta` could sign it; promotion ran the checks with `--ruleaza-comenzi`.
+
+### Changed
+- Revalidation of a promoted skill follows the registry hash. `valideaza` runs that skill's commands without `.semnatura` only when the folder is the library copy, `stare` is `validat`, and the folder hash still equals the last registry entry. A file changed after promotion blocks the commands again. An unsigned candidate outside the library still needs `--ruleaza-comenzi`. Bytecode (`__pycache__`, `*.pyc`) is not copied into that check: it is outside the hash, and Python would otherwise import it instead of the source.
+- A critic does not treat an author-written `--autotest` as proof of a deterministic gate. It probes a few plausible bad inputs with the gate's own `verificare` command (`graf/templates/reguli_critic.md`).
+
+### Fixed
+- `graf.py capabilitati` reads the registry and rewrites both registry files under the same lock, so a concurrent skill-stat update is not replaced by a stale snapshot.
+- `directa` and `singularitati` raise `ValueError` on a non-finite joint angle. NaN used to come back as a point, or as an empty singularity set.
+- `biblioteca/.biblioteca.lock` is gitignored. It is the registry lock, written on promotion and on stat updates.
+
 ## [0.2.59] - 2026-11-29
 
 ### Fixed
