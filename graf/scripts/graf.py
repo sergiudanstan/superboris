@@ -2305,13 +2305,11 @@ class Rulare:
             e = self.echipa.get(agent)
             if not (e and e["ocupat"] is None):
                 return None
-            iesit = self.status_pane(e["pane"], agent) == "inchis"
-            if not iesit:
-                e["ocupat"] = nid
-                e.pop("liber_de", None)
-                baza = nid.split("~")[0]
-                vechi, e["ultimul"] = e.get("ultimul"), baza
-        if iesit:
+            # Rezervarea e atomică; interogarea terminalului poate bloca alte noduri dacă ținem lacătul.
+            e["ocupat"] = nid
+            e.pop("liber_de", None)
+            vechi, e["ultimul"] = e.get("ultimul"), nid.split("~")[0]
+        if self.status_pane(e["pane"], agent) == "inchis":
             self.scoate_din_echipa(agent, nid, "agentul a ieșit din tab")
             return None
         if not vechi:
