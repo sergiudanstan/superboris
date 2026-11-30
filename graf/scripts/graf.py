@@ -2060,7 +2060,9 @@ class Rulare:
             except ValueError:
                 pass
         cota = self.cfg["agenti"].get(agent, {}).get("cota")  # agenții de pe același abonament au o singură cotă
-        if cota == "claude" and re.search(r"\b(opus|sonnet|haiku)\b", " ".join(m), re.I):
+        # specifică modelului doar forma „Opus limit” / „limit for Opus”; un model pomenit altfel („try Opus later”) nu
+        if cota == "claude" and re.search(r"\b(opus|sonnet|haiku)(\s+[\d.]+)?\s+(usage\s+)?limit\b|\blimit\s+(for|on)\s+"
+                                          r"(claude\s+)?(opus|sonnet|haiku)\b", " ".join(m), re.I):
             cota = None  # limita pe model nu e a contului: doar agentul care a primit mesajul
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
