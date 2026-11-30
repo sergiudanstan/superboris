@@ -16,8 +16,10 @@
     * nodurile plannerului încă neaprobate (`fragmente_de_autorizat`) nu apar: invariantul le exclude;
     * `aplica` modelează erorile de formă (nod inexistent, `null` în liste, `tip` necunoscut, ciclu, dependențe
       inexistente, `cvorum`, brief cu date personale) și atomicitatea (`none` = nimic nu se schimbă); nu modelează
-      `status` și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
+      `status` (proiecția pentru reluare este în `invalidareReluare`) și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
     * ordinea agenților dintr-un `agenti`/lanț nu contează pentru gardă (se compară ca mulțimi).
+    * pentru formal și mutanți sunt modelate configurările explicite. Activarea implicită în funcție de
+      fișiere și configurația rulării se testează în Python. Pragurile din model sunt procente întregi.
 
   Teoreme (demonstrate complet; singurele axiome sunt cele standard ale nucleului Lean):
     * `neescaladare`, `neescaladare_secventa`: fără motive, autoritatea nu crește (un pas / orice secvență);
@@ -35,6 +37,11 @@ namespace Superboris.GardaMeta
 
 /-! ## Planul, nodurile și acțiunile -/
 
+inductive Mutanti where
+  | oprit
+  | configurat (prag : Int) (maxim : Int) (fisiere : List Nat)
+  deriving DecidableEq, Repr
+
 /-- Un nod, cu câmpurile din `CAMPURI_NOD`. `tip`: indexul în `ROLURI`
 (mecanic 0, cod 1, continut 2, critic 3, planner 4, judecata 5, meta 6, analiza 7). -/
 structure Nod where
@@ -47,6 +54,8 @@ structure Nod where
   /-- `0` = șirul gol (fals în Python) -/
   verificare : Option Nat := none
   critic : Option Int := none
+  formal : Option Bool := none
+  mutanti : Option Mutanti := none
   /-- `some false` = `escaladare: false` -/
   escaladare : Option Bool := none
   cvorum : Option Nat := none
@@ -71,6 +80,8 @@ structure Campuri where
   verificare : Option (Option Nat) := none
   /-- interiorul `none` = valoare care nu se poate converti în întreg (`int(...)` aruncă: `nou = -1`) -/
   critic : Option (Option Int) := none
+  formal : Option (Option Bool) := none
+  mutanti : Option (Option Mutanti) := none
   escaladare : Option (Option Bool) := none
   cvorum : Option (Option Nat) := none
   fv : Option Nat := none
@@ -126,7 +137,10 @@ def agentiAut (P : PlanAutorizat) : List Nat := agentiPlan P.noduri ++ P.agentiE
 def criticiEfectivi (n : Nod) : Int :=
   let tip := n.tip.getD 0
   let impl : Int := if tip = 1 ∨ tip = 2 ∨ tip = 4 ∨ tip = 5 ∨ n.verificare.getD 0 = 0 then 1 else 0
-  n.critic.getD impl
+  if tip = 4 then max (n.critic.getD impl) 2 else n.critic.getD impl
+
+/-- minimul tipului: la planner (4) cel puțin doi critici, ca în `critici_efectivi` din py. -/
+def minTip (tip : Nat) (k : Int) : Int := if tip = 4 then max k 2 else k
 
 inductive Camp where
   | iesiri | protejat | verificare | tip | cvorum
@@ -141,6 +155,8 @@ inductive Motiv where
   | agentiNoi (x : Nat) (noi : List Nat)
   /-- py: `` `x`: critic scăzut `` -/
   | criticScazut (x : Nat)
+  | formalDezactivat (x : Nat)
+  | mutantiSlabiti (x : Nat)
   /-- py: `` `x`: fara_verificare `` -/
   | faraVerificare (x : Nat)
   /-- py: `` `x`: doar scos (lanț mai larg) `` -/
@@ -210,6 +226,15 @@ theorem mem_dedup {g : Nat} : ∀ {l : List Nat}, g ∈ dedup l ↔ g ∈ l
     rw [List.mem_cons, List.mem_filter, @mem_dedup g r, List.mem_cons]
     by_cases h : g = a <;> simp [h]
 
+def mutantiSlabiti (p : Nod) (nou : Option Mutanti) : Bool :=
+  if p.verificare.getD 0 = 0 then false else
+  match p.mutanti, nou with
+  | some (.configurat prag maxim fisiere), some (.configurat pn mn fn) =>
+      decide (pn < prag ∨ mn < maxim ∨ (fisiere.isEmpty ≠ fn.isEmpty) ∨
+              ∃ f ∈ fisiere, f ∉ fn)
+  | some (.configurat ..), _ => true
+  | _, _ => false
+
 /-- Motivele câmpurilor unui `reia`/`modifica`/`imparte` pe nodul `x`, față de nodul `p` din plan
 (py: `p = plan.get(x, {})`, apoi corpul `if act in ("reia","modifica","imparte") and x not in nearobate`). -/
 def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv :=
@@ -226,7 +251,14 @@ def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv 
       | none => [])
   -- py: if "critic" in a: nou = int(a["critic"]) (altfel -1); if nou < self.critici_efectivi(p)
   ++ (match c.critic with
-      | some v => if (v.getD (-1)) < criticiEfectivi p then [Motiv.criticScazut x] else []
+      | some v => if (match v with | none => (-1) | some k => minTip (p.tip.getD 0) k) < criticiEfectivi p
+                  then [Motiv.criticScazut x] else []
+      | none => [])
+  ++ (match c.formal with
+      | some v => if p.formal = some true ∧ v ≠ some true then [Motiv.formalDezactivat x] else []
+      | none => [])
+  ++ (match c.mutanti with
+      | some v => if mutantiSlabiti p v then [Motiv.mutantiSlabiti x] else []
       | none => [])
   -- py: if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare")
   ++ (match c.fv with
@@ -291,6 +323,7 @@ def aplicaCampuri (c : Campuri) (n : Nod) : Nod :=
     tip := pun c.tip n.tip, agenti := pun c.agenti n.agenti, doar := c.doar.getD n.doar,
     iesiri := pun c.iesiri n.iesiri, protejat := pun c.protejat n.protejat,
     verificare := pun c.verificare n.verificare, critic := pun c.critic n.critic,
+    formal := pun c.formal n.formal, mutanti := pun c.mutanti n.mutanti,
     escaladare := pun c.escaladare n.escaladare, cvorum := pun c.cvorum n.cvorum, fv := c.fv.getD n.fv,
     brief := c.brief.getD n.brief, max_iter := pun c.max_iter n.max_iter, intrari := c.intrari.getD n.intrari,
     resurse := c.resurse.getD n.resurse, depinde_de := c.depinde_de.getD n.depinde_de }
@@ -357,6 +390,19 @@ def ajunge (tot : List Nod) : Nat → List Nat → List Nat
   | 0, fr => fr
   | k + 1, fr => ajunge tot k (fr ++ fr.flatMap (fun d => ((tot.find? (fun n => n.id == d)).map (·.depinde_de)).getD []))
 
+/-- Consumatorii tranzitivi ai nodurilor reluate, prin același graf validat de `aplica_meta`. -/
+def consumatori (tot : List Nod) (surse : List Nat) : List Nat :=
+  (tot.filter (fun n => !(surse.contains n.id)
+    && (ajunge tot tot.length [n.id]).any surse.contains)).map (·.id)
+
+/-- Proiecția stărilor folosite la reluare: aprobat, activ ori în așteptare.
+  Nodul coordonator poate fi invalidat din propriul fir. `none` amână întreaga intervenție. -/
+def invalidareReluare (tot : List Nod) (surse aprobate active : List Nat) (coordonator : Nat) :
+    Option (List Nat) :=
+  let afectati := consumatori tot surse
+  if afectati.any (fun i => i != coordonator && active.contains i) then none
+  else some (afectati.filter (fun i => aprobate.contains i || (i == coordonator && active.contains i)))
+
 /-- py `verifica_graf(tot)`: dependențe către noduri existente, `tip` cunoscut, `cvorum` între 1 și numărul
 dependențelor, fără cicluri. -/
 def verificaGraf (tot : List Nod) : Bool :=
@@ -375,6 +421,13 @@ def aplica (cfg : Cfg) (S : Stare) (A : List Actiune) : Option Stare :=
                | some (_, o) => if o.isEmpty then cfg.lanes t else o
                | none => S.lant t }
     else none
+
+/-- Amprentele sunt coduri. După `sterge`, aceeași definiție din YAML rămâne omisă la resume. -/
+def pastreazaStergerea (stearsa : Nat) (curenta : Option Nat) : Bool :=
+  curenta.isNone || curenta == some stearsa
+
+example : pastreazaStergerea 1 (some 1) = true := by decide
+example : pastreazaStergerea 1 (some 2) = false := by decide
 
 /-! ## Autoritatea -/
 
@@ -419,11 +472,12 @@ theorem criticiEfectivi_cong (n m : Nod) (h1 : n.tip = m.tip) (h2 : n.verificare
     (h3 : n.critic = m.critic) : criticiEfectivi n = criticiEfectivi m := by
   unfold criticiEfectivi; rw [h1, h2, h3]
 
-theorem criticiEfectivi_some (n : Nod) (k : Int) (h : n.critic = some k) : criticiEfectivi n = k := by
-  unfold criticiEfectivi; rw [h]; rfl
+theorem criticiEfectivi_some (n : Nod) (k : Int) (h : n.critic = some k) :
+    criticiEfectivi n = minTip (n.tip.getD 0) k := by
+  unfold criticiEfectivi minTip; rw [h]; rfl
 
 theorem criticiEfectivi_none (n : Nod) (h : n.critic = none) : 0 ≤ criticiEfectivi n := by
-  unfold criticiEfectivi; rw [h]; simp only [Option.getD]; split <;> omega
+  unfold criticiEfectivi; rw [h]; simp only [Option.getD]; split <;> split <;> omega
 
 theorem nodIncl_depinde {ap : List Nat} {n p : Nod} (ds : List Nat) (h : nodIncl ap n p)
     (hd : ∀ d ∈ n.depinde_de, d ∈ ds) : nodIncl ap { n with depinde_de := ds } p := by
@@ -436,7 +490,7 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
   obtain ⟨hid, hies, hprot, hver, htip, hcv, hfv, hcr, hdoar, hesc, hag, hdep⟩ := hi
   unfold motivCampuri at hm
   simp only [List.append_eq_nil_iff] at hm
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, _⟩, _⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
   unfold nodIncl aplicaCampuri
   simp only
   have e_ies : pun cx.iesiri c.iesiri = p.iesiri := by
@@ -519,6 +573,8 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
     | some k =>
       have hc : (aplicaCampuri cx c).critic = some k := by simp [aplicaCampuri, pun, h]
       rw [criticiEfectivi_some _ k hc]
+      have htp : (aplicaCampuri cx c).tip.getD 0 = p.tip.getD 0 := by rw [ht, htip]
+      rw [htp]
       simp at m7
       omega
 

@@ -55,6 +55,7 @@ FEL = {
     "formal_fara_proprietati": "verificare",
     "audit_eroare": "esec", "buget_80": "esec", "buget_epuizat": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
+    "critic_efectiv": "critic", "a_doua_opinie": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
     "aprobat": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
@@ -186,6 +187,14 @@ def _intrare(e):
     if fel == "critic":
         if e["ev"] == "critic_0":
             return {**x, "verdict": "critic: 0", "motiv": e.get("motiv")}
+        if e["ev"] == "critic_efectiv":
+            return {**x, "critic": e.get("critic"), "perspectiva": e.get("perspectiva"),
+                    "verdict": "APROBAT" if e.get("ok") else "MODIFICARI", "nr": e.get("nr"),
+                    "pornire": e.get("pornire"), "loc": e.get("loc"), "a_doua_opinie": e.get("a_doua_opinie")}
+        if e["ev"] == "a_doua_opinie":
+            return {**x, "critic": e.get("critic"), "perspectiva": "a doua opinie",
+                    "verdict": e.get("verdict"), "fisier": e.get("fisier"), "nr": e.get("nr"),
+                    "pornire": e.get("pornire"), "loc": e.get("loc")}
         return {**x, "critic": e.get("critic"), "perspectiva": e.get("perspectiva"), "fisier": e.get("fisier"),
                 "verdict": "APROBAT" if e["ev"] == "critic_aprobat" else "MODIFICARI"}
     return {**x, **{k: v for k, v in e.items() if k not in ("t", "nod", "ev")}}
@@ -198,7 +207,7 @@ def construieste(R):
     granita = next((k for k, e in enumerate(ev) if e["ev"] == "pornire" and e.get("audit")), len(ev))
     avertismente = []
     if granita == len(ev) and any(s.get("status") == "aprobat" for n_, s in R.stare["noduri"].items()
-                                  if not n_.startswith("_")):
+                                  if n_ in R.noduri):
         avertismente.append("granița de audit lipsește (nicio `pornire` marcată `audit`): toată rularea e tratată ca de "
                             "dinainte de audit, iar lipsurile nodurilor aprobate nu se socotesc probleme")
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
@@ -218,14 +227,14 @@ def construieste(R):
     for k, e in enumerate(ev):
         nid = e["nod"]
         istoric = pe_nod.setdefault(nid, [])
-        if e["ev"] == "aprobat":
+        if e["ev"] == "aprobat" and (nid != "_sistem" or "iter" in e):
             aprobari[nid] = (k, len(istoric))
         istoric.append(e)
     for r in R.stare.get("jurnal_rupt") or []:  # ancora nepotrivită găsită la o reluare (vezi Rulare.log)
         probleme.append(f"jurnalul evenimentelor, la reluarea din {r.get('t')}: {r.get('mesaj')}")
     noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
-        if nid.startswith("_") or s.get("status") != "aprobat":
+        if nid not in R.noduri or s.get("status") != "aprobat":
             continue
         istoric = pe_nod.get(nid, [])
         aprobare = aprobari.get(nid)
@@ -247,18 +256,35 @@ def construieste(R):
                 lipsa.append("poartă trecută la iterația aprobată")
             if "iesiri" in p and "iesiri" in ev[k] and p["iesiri"] != ev[k]["iesiri"]:
                 lipsa.append("aceleași ieșiri la poartă și la aprobare")
-        crit = [e for e in inainte if e["ev"] in ("critic_aprobat", "critic_0")]
-        d["critic"] = ("critic: 0" if crit and crit[-1]["ev"] == "critic_0" else crit[-1].get("critic")) if crit else None
-        if not crit:
-            lipsa.append("critic aprobat sau `critic: 0` declarat")
-        elif aprobare and crit[-1]["ev"] == "critic_aprobat" and "iter" in ev[k] and crit[-1].get("iter") != ev[k]["iter"]:
-            lipsa.append("critic aprobat la iterația aprobată")
+        d["critic"] = None
+        if aprobare and "nr" in ev[k]:
+            campuri = ("pornire", "nr", "iter")
+            incercare = tuple(ev[k].get(c) for c in campuri)
+            crit = [e for e in inainte if e["ev"] in ("critic_efectiv", "critic_0")
+                    and tuple(e.get(c) for c in campuri) == incercare]
+            if len(crit) == 1 and crit[0]["ev"] == "critic_0":
+                d["critic"] = "critic: 0"
+            elif crit and all(e.get("ok") is True and e.get("total") == len(crit) for e in crit) \
+                    and {e.get("loc") for e in crit} == set(range(len(crit))):
+                d["critic"] = ", ".join(e["critic"] for e in crit)
+            else:
+                lipsa.append("verdict efectiv favorabil pentru fiecare perspectivă la iterația aprobată")
+        else:  # aprobare dintr-un jurnal scris înaintea verdictelor efective
+            crit = [e for e in inainte if e["ev"] in ("critic_aprobat", "critic_0")]
+            if not crit:
+                lipsa.append("critic aprobat sau `critic: 0` declarat")
+            else:
+                d["critic"] = "critic: 0" if crit[-1]["ev"] == "critic_0" else crit[-1].get("critic")
+                if aprobare and crit[-1]["ev"] == "critic_aprobat" and "iter" in ev[k] and crit[-1].get("iter") != ev[k]["iter"]:
+                    lipsa.append("critic aprobat la iterația aprobată")
         if aprobare and "iesiri" not in ev[k]:
             lipsa.append("hash-ul ieșirilor la aprobare")
         elif aprobare:  # un fișier numit în `iesiri` (nu folder, nu tipar) trebuie să existe la aprobare (REPOSITORY_REVIEW.md #3)
             lipsa += [f"ieșirea declarată `{x}` la aprobare (lipsă sau ilizibilă)"
                       for x in iesiri_numite(R, R.noduri.get(nid, {})) if x not in (ev[k].get("iesiri") or {})]
         if aprobare:
+            if "definitie" in ev[k] and ev[k]["definitie"] != _g(R).amprenta(R.noduri.get(nid)):
+                lipsa.append("aprobare pentru definiția efectivă a nodului")
             d["aprobat"] = ev[k]["t"]
             iesiri, vechi = ev[k].get("iesiri"), "iesiri" not in ev[k] and k < granita
             if vechi:  # aprobat de o versiune fără hash-uri: se iau cele de acum, marcate „vechi”
@@ -308,7 +334,9 @@ def _detalii(x):
         return (f"`{_md(x.get('comanda') or '(fără comandă)')}` exit {x.get('exit')}, {x.get('durata')} s, "
                 f"ieșiri {', '.join(f'{_md(k)} {v[:12]}' for k, v in (x.get('iesiri') or {}).items()) or '-'}")
     if x["fel"] == "critic":
-        return f"{_md(x.get('critic') or '-')} ({_md(x.get('perspectiva') or '-')}): {x['verdict']} {_md(x.get('fisier') or '')}"
+        revizuit = " (după a doua opinie)" if x.get("a_doua_opinie") else ""
+        return (f"{_md(x.get('critic') or '-')} ({_md(x.get('perspectiva') or '-')}): "
+                f"{x['verdict']}{revizuit} {_md(x.get('fisier') or '')}")
     if x["ev"] == "meta_plan":
         return "diff de plan:\n\n```diff\n" + _md_bloc(x.get("diff") or "") + "\n```\n"
     rest = {k: v for k, v in x.items() if k not in ("t", "nod", "fel", "ev")}
@@ -366,8 +394,7 @@ def ruleaza_auditorul(R):
     """Agentul auditor: lanțul `judecata`, alt agent decât builderii (și, fără `critic_alt_model`, altă familie)."""
     g = _g(R)
     builderi = ({s.get("agent_final") for s in R.stare["noduri"].values()}
-                | {e.get("agent") for e in evenimente(R) if e["ev"] == "start" and "~" not in e["nod"]
-                   and not e["nod"].startswith("_")}) & set(R.cfg["agenti"])
+                | {e.get("agent") for e in evenimente(R) if e["ev"] == "start" and e["nod"] in R.noduri}) & set(R.cfg["agenti"])
     rc, gc, bc = R.gd / "raspunsuri" / "_audit.md", R.semn("_audit"), R.gd / "briefs" / "_audit.md"
     if rc.exists():
         rc.rename(rc.with_name(f"_audit.{len(list(rc.parent.glob('_audit*')))}.md"))

@@ -11,7 +11,8 @@ import Superboris.GardaMeta
   Codurile: nod `id` -> `n<id>`, agent `i` -> a `i`-a cheie sortată din `agenti.yaml`, tip `i` -> `ROLURI[i]`,
   căi `k` -> `f<k>`, `verificare k` -> `v<k>` (`0` = șirul gol), `fara_verificare k` -> `m<k>` (`0` = gol).
   Chei de nod: i=id t=tip g=agenti d=doar o=iesiri q=protejat v=verificare c=critic e=escaladare k=cvorum
-  f=fara_verificare b=brief (omis dacă = id) m=max_iter n=depinde_de (omis dacă gol) in=intrari rs=resurse.
+  f=fara_verificare b=brief (omis dacă = id) m=max_iter n=depinde_de (omis dacă gol) in=intrari rs=resurse
+  fo=formal mu=mutanti (prag în procente, căile din lista de mutanți devin f<k>.py).
   Acțiune: a=tip (r reia, m modifica, + adauga, / imparte, - sterge, s sablon, u rutare, c continua, ? necunoscută),
   x=nod țintă, N=noduri noi, ro=rol, T=tip rutare, O=ordine, plus cheile de nod pentru câmpuri.
   Brief sau regulă (`rg`) cu codul 9 = text cu date personale (`DP` în test); `pd` = rulare.permite_date_personale;
@@ -219,6 +220,21 @@ def margini : List Caz := [
   mk [.reia 2 { depinde_de := some [3] }],                             -- una scoasă, una adăugată: cere
   mk [.reia 1 { critic := some none }],                                -- critic neconvertibil
   mk [.reia 1 { critic := some (some 0), escaladare := some (some true) }],
+  mk [.reia 1 { critic := some (some 1) }] [{ nX with tip := some 4, critic := some 2 }],
+  mk [.reia 1 { critic := some (some 2) }] [{ nX with tip := some 4, critic := some 3 }],
+  mk [.reia 1 { formal := some (some false), mutanti := some (some .oprit) }]
+    [{ nX with formal := some true, mutanti := some (.configurat 80 40 [1, 2]) }],
+  mk [.modifica 1 { formal := some none }] [{ nX with formal := some true }],
+  mk [.reia 1 { mutanti := some (some (.configurat 50 40 [1, 2])) }]
+    [{ nX with mutanti := some (.configurat 80 40 [1, 2]) }],
+  mk [.reia 1 { mutanti := some (some (.configurat 80 20 [1, 2])) }]
+    [{ nX with mutanti := some (.configurat 80 40 [1, 2]) }],
+  mk [.reia 1 { mutanti := some (some (.configurat 80 40 [2])) }]
+    [{ nX with mutanti := some (.configurat 80 40 [1, 2]) }],
+  mk [.reia 1 { mutanti := some (some (.configurat 80 40 [])) }]
+    [{ nX with mutanti := some (.configurat 80 40 [1, 2]) }],
+  mk [.reia 1 { mutanti := some (some (.configurat 90 40 [1, 2, 3])) }]
+    [{ nX with mutanti := some (.configurat 80 40 [1, 2]) }],
   mk [.reia 1 { doar := some false }] [{ nX with doar := true }, nY],  -- doar scos
   mk [.reia 1 { fv := some 2 }],                                       -- fara_verificare nou
   mk [.reia 1 { cvorum := some (some 1) }],
@@ -238,6 +254,11 @@ def jobj (kv : List (String × String)) : String :=
 def jnats (l : List Nat) : String := jlist (l.map toString)
 def jbool (b : Bool) : String := if b then "true" else "false"
 
+def mutantiJson : Mutanti → String
+  | .oprit => "false"
+  | .configurat prag maxim fisiere =>
+      jobj [("prag", toString prag), ("max", toString maxim), ("fisiere", jnats fisiere)]
+
 /-- Câmp `Option (Option α)` de acțiune: lipsă -> nimic, `some none` -> `null`. -/
 def kv2 {α : Type} (k : String) (v : Option (Option α)) (f : α → String) : List (String × String) :=
   match v with
@@ -256,6 +277,7 @@ def nodJson (n : Nod) : String :=
     ++ (if n.doar then [("d", "true")] else [])
     ++ kv1 "o" n.iesiri jnats ++ kv1 "q" n.protejat jnats
     ++ kv1 "v" n.verificare toString ++ kv1 "c" n.critic toString
+    ++ kv1 "fo" n.formal jbool ++ kv1 "mu" n.mutanti mutantiJson
     ++ kv1 "e" n.escaladare jbool ++ kv1 "k" n.cvorum toString
     ++ (if n.fv = 0 then [] else [("f", toString n.fv)])
     ++ (if n.brief = n.id then [] else [("b", toString n.brief)]) ++ kv1 "m" n.max_iter toString
@@ -267,6 +289,7 @@ def campuriJson (c : Campuri) : List (String × String) :=
   kv2 "t" c.tip toString ++ kv2 "g" c.agenti jnats ++ kv1 "d" c.doar jbool
   ++ kv2 "o" c.iesiri jnats ++ kv2 "q" c.protejat jnats ++ kv2 "v" c.verificare toString
   ++ kv2 "c" c.critic toString ++ kv2 "e" c.escaladare jbool ++ kv2 "k" c.cvorum toString
+  ++ kv2 "fo" c.formal jbool ++ kv2 "mu" c.mutanti mutantiJson
   ++ kv1 "f" c.fv toString ++ kv1 "b" c.brief toString ++ kv2 "m" c.max_iter toString
   ++ kv1 "in" c.intrari jnats ++ kv1 "rs" c.resurse jnats ++ kv1 "n" c.depinde_de jnats
 
@@ -303,6 +326,8 @@ def motivJson : Motiv → String
   | .camp x c => jstr s!"camp:{x}:{campNume c}"
   | .agentiNoi x l => jstr s!"agenti:{x}:{String.intercalate "," (l.map toString)}"
   | .criticScazut x => jstr s!"critic:{x}"
+  | .formalDezactivat x => jstr s!"formal:{x}"
+  | .mutantiSlabiti x => jstr s!"mutanti:{x}"
   | .faraVerificare x => jstr s!"fv:{x}"
   | .doarScos x => jstr s!"doar:{x}"
   | .escaladareRepornita x => jstr s!"esc:{x}"
@@ -314,6 +339,7 @@ def motivJson : Motiv → String
 
 def motivForma : Motiv → String
   | .nodNou _ => "nod" | .camp _ c => "camp" ++ campNume c | .agentiNoi _ _ => "agenti" | .criticScazut _ => "critic"
+  | .formalDezactivat _ => "formal" | .mutantiSlabiti _ => "mutanti"
   | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep" | .rutareScoase _ _ => "rutarescos" | .stergeNod _ => "sterge" | .sablonDirect _ => "sablon"
   | .rutare _ _ => "rutare"
 
@@ -349,6 +375,18 @@ def citireJson : List String :=
     jobj [("cheie", jstr nume), ("aprobare", jbool ap),
           ("rezultat", match citesteAprobareMeta v ap with | none => "null" | some b => jbool b)])
 
+def reluariJson : List String :=
+  let noduri : List Nod := [{id := 1}, {id := 2, depinde_de := [1]}, {id := 3, depinde_de := [2]}, {id := 4}]
+  let cazuri : List (List Nat × List Nat × Nat) := [([3, 4], [], 0), ([], [3], 0), ([], [3], 3), ([2, 3], [4], 0)]
+  cazuri.map fun (aprobate, active, coordonator) =>
+    jobj [("n", jlist (noduri.map nodJson)), ("aprobate", jnats aprobate),
+      ("active", jnats active), ("coordonator", toString coordonator),
+      ("invalideaza", (invalidareReluare noduri [1] aprobate active coordonator).elim "null" jnats)]
+
+def stergeriJson : List String :=
+  ([none, some 1, some 2] : List (Option Nat)).map fun curenta =>
+    jobj [("curenta", curenta.elim "null" toString), ("pastreaza", jbool (pastreazaStergerea 1 curenta))]
+
 /-- Câte cazuri se generează și câte rămân (cel puțin) după deduplicare și subțiere. -/
 def nrGenerate : Nat := 60000
 def tinta : Nat := 975
@@ -374,4 +412,5 @@ def main : IO Unit := do
     if k % pas == 0 then pastrate := pastrate.push j
     k := k + 1
   IO.println (jobj [("generator", jstr "lcg64/20261127"), ("lant", jlist (lantStd.map jnats)),
-                    ("citire", jlist citireJson), ("cazuri", jlist pastrate.toList)])
+                    ("citire", jlist citireJson), ("reluari", jlist reluariJson),
+                    ("stergeri", jlist stergeriJson), ("cazuri", jlist pastrate.toList)])

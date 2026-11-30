@@ -33,7 +33,7 @@ def numele_agentilor(R):
 
 CHEI_NOD = {"t": "tip", "g": "agenti", "d": "doar", "o": "iesiri", "q": "protejat", "v": "verificare", "c": "critic",
             "e": "escaladare", "k": "cvorum", "f": "fv", "b": "brief", "m": "max_iter", "n": "depinde_de",
-            "in": "intrari", "rs": "resurse"}
+            "in": "intrari", "rs": "resurse", "fo": "formal", "mu": "mutanti"}
 
 
 def camp_py(k, v, nume):
@@ -55,6 +55,8 @@ def camp_py(k, v, nume):
         v = DP if v == 9 else f"b{v}"
     elif k == "depinde_de":
         v = [f"n{i}" for i in v]
+    elif k == "mutanti" and isinstance(v, dict):
+        v = {**v, "prag": v["prag"] / 100, "fisiere": [f"f{i}.py" for i in v["fisiere"]]}
     return k, v
 
 
@@ -104,6 +106,10 @@ def motiv_lean(m, nume):
         return f"agenti:{r[1]}:" + ",".join(str(nume.index(g)) for g in r[2].split(", "))
     if (r := re.fullmatch(r"`n(\d+)`: critic scăzut", m)):
         return f"critic:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: formal dezactivat", m)):
+        return f"formal:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: mutanti dezactivat sau slăbit", m)):
+        return f"mutanti:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: fara_verificare", m)):
         return f"fv:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: doar scos \(lanț mai larg\)", m)):
@@ -469,3 +475,38 @@ def test_rutare_care_scoate_agenti_din_lant_cere_aprobare(m):
         lant = R.cfg["rutare"][rol]
         assert cere([{"actiune": "rutare", "tip": rol, "ordine": lant[:1]}]) == (
             [f"rutare `{rol}`: agenți scoși din lanț {', '.join(sorted(lant[1:]))}"] if len(lant) > 1 else [])
+
+
+def test_invalidarea_consumatorilor_ca_in_lean(rulare):
+    R, nume = rulare
+    for v in incarca()["reluari"]:
+        R.noduri = {f"n{n['i']}": nod_py(n, nume) for n in v["n"]}
+        R.stare["noduri_extra"] = []
+        coordonator = v["coordonator"]
+        stari = {i: "asteapta" for i in R.noduri}
+        stari.update({f"n{i}": "aprobat" for i in v["aprobate"]})
+        stari.update({f"n{i}": "coordonare" if i == coordonator else "ruleaza" for i in v["active"]})
+        R.stare["noduri"] = {i: {"status": status, "iter": 0} for i, status in stari.items()}
+        actiuni = [{"actiune": "reia", "nod": "n1"}]
+        if v["invalideaza"] is None:
+            with pytest.raises(ValueError, match="consumatorul"):
+                R.aplica_meta(actiuni, None)
+        else:
+            R.aplica_meta(actiuni, f"n{coordonator}" if coordonator else None)
+        for i in v["invalideaza"] or []:
+            stari[f"n{i}"] = "asteapta"
+        assert {i: s["status"] for i, s in R.stare["noduri"].items()} == stari
+
+
+def test_stergerea_yaml_la_resume_ca_in_lean(m):
+    definitii = {i: {"id": "a", "brief": str(i), "verificare": "true"} for i in (1, 2)}
+    m.scrie([definitii[1]])
+    R = graf.Rulare(m.gfile, descopera=False)
+    assert R.aplica_meta([{"actiune": "sterge", "nod": "a"}], None)
+    R.salveaza()
+    for v in incarca()["stergeri"]:
+        curenta = v["curenta"]
+        m.scrie([definitii[curenta]] if curenta else [])
+        reluata = graf.Rulare(m.gfile, resume=True, descopera=False)
+        assert ("a" in reluata.stare.get("noduri_sterse", {})) is v["pastreaza"]
+        assert ("a" in reluata.noduri) is bool(curenta and not v["pastreaza"])

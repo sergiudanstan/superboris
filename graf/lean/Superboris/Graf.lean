@@ -187,21 +187,17 @@ def stramosiAux (ns : List NodS) (nid : Nat) : Nat → List Nat → List Nat →
 def stramosi (ns : List NodS) (nid : Nat) : List Nat :=
   stramosiAux ns nid ((ns.map (fun m => m.deps.length)).sum + 2) [] [nid]
 
-/-- `ordonati = self.stramosi(nid) | {j ... if nid in self.stramosi(j)}` (graf.py:2815). -/
-def ordonati (ns : List NodS) (nid j : Nat) : Bool :=
-  (stramosi ns nid).contains j || (stramosi ns j).contains nid
-
 /-- Corpul buclei din `atribuire_nesigura` (graf.py:2818-2823); `start` = `get("start") or ""`
 (șirul gol, mai mic decât orice oră, e 0). `true` = `j` a rulat în folderul comun în fereastra lui `nid`. -/
-def concurent (ns : List NodS) (nid start : Nat) (j : NodS) : Bool :=
-  !(j.id == nid || ordonati ns nid j.id || j.izolat || j.copie || asteptare j.status) &&
+def concurent (nid start : Nat) (j : NodS) : Bool :=
+  !(j.id == nid || j.izolat || j.copie || asteptare j.status) &&
     match j.final with
     | none => true                       -- `sj.get("final") is None`: încă în lucru
     | some f => decide (start ≤ f)       -- `sj["final"] >= start`
 
 /-- `atribuire_nesigura(nid)`: id-ul primului nod concurent (motivul), sau `none` (atribuire sigură). -/
 def nesigur (ns : List NodS) (nid start : Nat) : Option Nat :=
-  (ns.find? (concurent ns nid start)).map (·.id)
+  (ns.find? (concurent nid start)).map (·.id)
 
 /-- Înregistrarea e fidelă: o oră `final` din stare e trunchierea sfârșitului real al încercării curente. -/
 def fidel (j : NodS) : Prop :=
@@ -209,20 +205,20 @@ def fidel (j : NodS) : Prop :=
 
 /-- **Corectitudinea respingerii în folderul comun** (partea B). `T` = ora reală (ms) a pornirii lui `nid`,
 iar `start = T / 1000` ce ajunge în stare. Dacă `atribuire_nesigura` zice „sigur” (`none`), orice alt nod
-neînrudit, neizolat și pornit s-a încheiat realmente înaintea lui `T`: nu se pedepsește nodul greșit.
+neizolat și pornit s-a încheiat realmente înaintea lui `T`: nu se pedepsește nodul greșit.
 Trunchierea la secundă nu poate pierde un nod concurent, fiindcă împărțirea la 1000 e monotonă. -/
 theorem atribuire_sigura_sunt_toti_incheiati (ns : List NodS) (nid T : Nat)
     (h : nesigur ns nid (T / 1000) = none) :
-    ∀ j ∈ ns, j.id ≠ nid → ordonati ns nid j.id = false → j.izolat = false → j.copie = false →
+    ∀ j ∈ ns, j.id ≠ nid → j.izolat = false → j.copie = false →
       asteptare j.status = false → fidel j → ∃ e, j.sfarsitReal = some e ∧ e < T := by
-  intro j hj hid hord hiz hcop hast hf
-  have hnone : ∀ x ∈ ns, ¬ concurent ns nid (T / 1000) x = true := by
+  intro j hj hid hiz hcop hast hf
+  have hnone : ∀ x ∈ ns, ¬ concurent nid (T / 1000) x = true := by
     have := List.find?_eq_none.mp (Option.map_eq_none_iff.mp h)
     exact this
   have hc := hnone j hj
   unfold concurent at hc
   have hid' : (j.id == nid) = false := by simpa using hid
-  rw [hid', hord, hiz, hcop, hast] at hc
+  rw [hid', hiz, hcop, hast] at hc
   cases hfin : j.final with
   | none => rw [hfin] at hc; simp at hc
   | some f =>
@@ -231,15 +227,15 @@ theorem atribuire_sigura_sunt_toti_incheiati (ns : List NodS) (nid T : Nat)
     obtain ⟨e, he, hfe⟩ := hf f hfin
     exact ⟨e, he, by omega⟩
 
-/-- Contrapozitivul: dacă un nod neînrudit și neizolat a fost activ în fereastra lui `nid`
+/-- Contrapozitivul: dacă un alt nod neizolat a fost activ în fereastra lui `nid`
 (încă în lucru, sau terminat la `T` ori după), atribuirea e nesigură și `nid` nu e respins. -/
 theorem nod_activ_in_fereastra_nu_se_respinge (ns : List NodS) (nid T : Nat) (j : NodS)
-    (hj : j ∈ ns) (hid : j.id ≠ nid) (hord : ordonati ns nid j.id = false) (hiz : j.izolat = false)
+    (hj : j ∈ ns) (hid : j.id ≠ nid) (hiz : j.izolat = false)
     (hcop : j.copie = false) (hast : asteptare j.status = false) (hf : fidel j)
     (activ : j.sfarsitReal = none ∨ ∃ e, j.sfarsitReal = some e ∧ T ≤ e) :
     nesigur ns nid (T / 1000) ≠ none := by
   intro h
-  obtain ⟨e, he, hlt⟩ := atribuire_sigura_sunt_toti_incheiati ns nid T h j hj hid hord hiz hcop hast hf
+  obtain ⟨e, he, hlt⟩ := atribuire_sigura_sunt_toti_incheiati ns nid T h j hj hid hiz hcop hast hf
   rcases activ with h0 | ⟨e', he', hle⟩
   · rw [h0] at he; cases he
   · rw [he'] at he; cases he; omega
@@ -355,6 +351,26 @@ def clasifica (areIesiri : Bool) (start : Nat) (pana : Option Nat) (areIgnora : 
   else if areIgnora && f.ignorat == some f.mt then (.cunoscut, f.ignorat)  -- `ignora.get(rel) == mt`
   else if f.inIesiri then (.iesire, f.ignorat)                             -- `if not self.in_iesiri(...)`
   else (.raportat, f.ignorat)
+
+/-- O ieșire vecină este plauzibilă doar când vecinul poate scrie în folderul comun și
+mtime intră în fereastra înregistrată. `none` la început înseamnă că nu există o fereastră activă. -/
+def iesireVecina (mt : Nat) (apartine : Bool) (inceput final : Option Nat) : Bool :=
+  apartine && (match inceput with
+  | none => false
+  | some t => decide (t ≤ mt) && (match final with
+    | none => true
+    | some e => decide (mt ≤ e)))
+
+def clasificaCuVecin (areIesiri : Bool) (start : Nat) (pana : Option Nat) (areIgnora : Bool)
+    (f : Fis) (apartine : Bool) (inceput final : Option Nat) : Clasa × Option Nat :=
+  let r := clasifica areIesiri start pana areIgnora f
+  if r.1 == .raportat && !f.deBuilder && iesireVecina f.mt apartine inceput final then
+    (.iesire, r.2)
+  else r
+
+theorem iesire_vecina_inainte_de_pornire (mt start : Nat) (final : Option Nat) (h : mt < start) :
+    iesireVecina mt true (some start) final = false := by
+  simp [iesireVecina, Nat.not_le.mpr h]
 
 /-- Ora de start cum o compara codul de dinainte de reparație: din `s["start"]`, trunchiată la secundă. -/
 def startVechi (T : Nat) : Nat := T / 1000 * 1000
@@ -706,11 +722,11 @@ theorem builder_respins (start p : Nat) (ign gitOk : Bool) (nesigurB copie : Boo
   simp [scris_de_builder_e_raportat start p ign f h1 h2 h3 h4 h5]
 
 /-- **Corectitudinea respingerii, cap la cap**: dacă nodul `nid` e respins în folderul comun (fără copie),
-atunci niciun alt nod neînrudit, neizolat și pornit nu a fost activ în fereastra lui (toate s-au încheiat
+atunci niciun alt nod neizolat și pornit nu a fost activ în fereastra lui (toate s-au încheiat
 realmente înaintea pornirii lui `nid`). Cu copie izolată, respingerea nu depinde de alte noduri: acolo scrie doar nodul. -/
 theorem respins_nu_pedepseste_gresit (strict gitOk : Bool) (g : List FisG) (ns : List NodS) (nid T : Nat)
     (h : verdictNou strict false (nesigur ns nid (T / 1000)).isSome gitOk g = .respins) :
-    ∀ j ∈ ns, j.id ≠ nid → ordonati ns nid j.id = false → j.izolat = false → j.copie = false →
+    ∀ j ∈ ns, j.id ≠ nid → j.izolat = false → j.copie = false →
       asteptare j.status = false → fidel j → ∃ e, j.sfarsitReal = some e ∧ e < T := by
   have h' := (respins_ddaca strict false _ gitOk g).mp h
   obtain ⟨_, hc, _⟩ := h'

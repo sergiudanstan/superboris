@@ -107,8 +107,12 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
     ins = Instante(w)
     R.dir_lucru = lambda nid: R.dir
     nume = {"nu": "x.txt", "ds": ".DS_Store", "log": "run.log", "pyc": "mod.pyc"}
+    def precis(t):
+        return dt.datetime.fromtimestamp(t).isoformat(timespec="microseconds")
+
     rau = []
-    for areIesiri, start, pana, areIgnora, mt, filtru, inIesiri, ignorat, raportat, nou, deBuilder in cazuri("c1"):
+    for (areIesiri, start, pana, areIgnora, mt, filtru, inIesiri, ignorat, raportat, nou, deBuilder,
+         inVecin, inceputVecin, finalVecin) in cazuri("c1"):
         c = dict(areIesiri=areIesiri, start=100_000 + 250 * start, mt=100_000 + 250 * mt, inIesiri=inIesiri,
                  pana=None if pana is None else 100_000 + 250 * pana, areIgnora=areIgnora,
                  ignorat=None if ignorat is None else 100_000 + 250 * ignorat,
@@ -119,7 +123,13 @@ def test_c1_clasificarea_unui_fisier(R, tmp_path):
         ns = int(ins.t0 * 1e9) + (c["mt"] - 100_000) * 1_000_000
         os.utime(p, ns=(ns, ns))
         n = {"id": "a", "iesiri": [f if c["inIesiri"] else "alt.txt"] if c["areIesiri"] else []}
-        R.noduri = {"a": n}  # în folderul comun `iesiri` sunt ale tuturor nodurilor
+        R.noduri = {"a": n, "b": {"iesiri": [f if inVecin else "b.txt"]}}
+        vecin = {"status": "asteapta"}
+        if inceputVecin is not None:
+            vecin.update(status="ruleaza", start=precis(ins(100_000 + 250 * inceputVecin)))
+            if finalVecin is not None:
+                vecin.update(status="aprobat", final=precis(ins(100_000 + 250 * finalVecin)))
+        R.stare["noduri"]["b"] = vecin
         ignora = None
         if c["areIgnora"]:
             ignora = {} if c["ignorat"] is None else {f: ins(c["ignorat"])}

@@ -73,7 +73,7 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
     m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
     m.scrie([nd("a", max_iter=4)])
-    m.run()
+    assert m.run() == 0
     s = m.stare()["noduri"]["a"]
     assert s["status"] == "aprobat" and s["iter"] == 2, "a doua opinie nu a scurtat bucla"
     assert len(m.ev("escaladare", nod="a")) == 1                 # un singur builder schimbat, nu trei
@@ -82,13 +82,16 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     (o,) = m.ev("a_doua_opinie", nod="a")
     assert o["verdict"] == "aprobat" and o["contra"] == "jude" and o["motiv"].strip()
     assert o["critic"] not in ("jude", s["agent_final"])          # alt agent decât criticul și builderul
+    (aprobare,) = m.ev("aprobat", nod="a")
+    (efectiv,) = m.ev("critic_efectiv", nod="a", nr=aprobare["nr"])
+    assert efectiv["ok"] and efectiv["a_doua_opinie"] and efectiv["loc"] == o["loc"] and efectiv["nr"] == o["nr"]
     (b,) = opinii(m)
     text = m.brief(b)
     assert "## A doua opinie, cerută de runner" in text and "`build/prev/p01.png`" in text
     jurnal = (m.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8")
     assert "Previzualizare_proiect.pdf" not in jurnal            # textul criticului nu ajunge în jurnal
     assert m.cli("lant", m.gfile) == 0
-    assert set(s) <= {"agent_final", "agenti", "final", "iter", "nr", "start", "status"}  # nimic persistent nou
+    assert set(s) <= {"agent_final", "agenti", "definitie_aprobata", "final", "iter", "nr", "start", "status"}
 
 
 def test_obiectie_confirmata_ajunge_la_builder_si_nu_cere_alta_opinie(m):
@@ -238,7 +241,8 @@ def test_obiectie_fara_verificare_reala_nu_cere_alta_opinie(m):
     m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
     m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
     m.fals.critici["b"] = [OBIECTIE_1, OBIECTIE_2]
-    m.scrie([nd("a", max_iter=4, verificare=None), nd("b", max_iter=4, verificare="true")], verificare_pe_gol=True)
+    m.scrie([nd("a", max_iter=4, verificare=None), nd("b", max_iter=4, verificare="true", iesiri=["b.txt"])],
+            verificare_pe_gol=True)
     m.run()
     assert m.ev("verificare_trece_pe_gol", nod="b")        # b trece și pe gol
     assert m.ev("obiectie_repetata") == [] and m.fals.brieful("opinie", "a") == m.fals.brieful("opinie", "b") == []

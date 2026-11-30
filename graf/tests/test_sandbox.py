@@ -208,3 +208,16 @@ def test_unu_nu_tine_loc_de_true(m):
     pregateste(m, sandbox=1)
     with pytest.raises(ValueError, match="rulare.sandbox"):
         graf.Rulare(m.gfile)
+
+
+def test_auto_trateaza_flagul_sandbox_ca_alias(m, monkeypatch):
+    apeluri = []
+
+    def auto_intern(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
+        apeluri.append((sarcina, dir_, fara_aprobare, sandbox_strict, permite_dp))
+        return 0
+
+    monkeypatch.setattr(graf, "auto", auto_intern)
+    for optiuni in ([], ["--sandbox"], ["--sandbox=strict"]):
+        assert m.cli("auto", "Scrie un convertor.", m.dir, "--fara-aprobare", "--permite-date-personale", *optiuni) == 0
+    assert apeluri == [("Scrie un convertor.", str(m.dir), True, strict, True) for strict in (False, False, True)]
