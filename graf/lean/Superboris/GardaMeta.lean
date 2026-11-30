@@ -16,7 +16,7 @@
     * nodurile plannerului încă neaprobate (`fragmente_de_autorizat`) nu apar: invariantul le exclude;
     * `aplica` modelează erorile de formă (nod inexistent, `null` în liste, `tip` necunoscut, ciclu, dependențe
       inexistente, `cvorum`, brief cu date personale) și atomicitatea (`none` = nimic nu se schimbă); nu modelează
-      `status` și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
+      `status` (proiecția pentru reluare este în `invalidareReluare`) și `siguranta_perechi` (regula 2): le acceptă, deci teoremele sunt mai tari decât codul (cod ⊆ model);
     * ordinea agenților dintr-un `agenti`/lanț nu contează pentru gardă (se compară ca mulțimi).
 
   Teoreme (demonstrate complet; singurele axiome sunt cele standard ale nucleului Lean):
@@ -356,6 +356,19 @@ def aplicaAcc (rf : Nat → Bool) : Acc → List Actiune → Option Acc
 def ajunge (tot : List Nod) : Nat → List Nat → List Nat
   | 0, fr => fr
   | k + 1, fr => ajunge tot k (fr ++ fr.flatMap (fun d => ((tot.find? (fun n => n.id == d)).map (·.depinde_de)).getD []))
+
+/-- Consumatorii tranzitivi ai nodurilor reluate, prin același graf validat de `aplica_meta`. -/
+def consumatori (tot : List Nod) (surse : List Nat) : List Nat :=
+  (tot.filter (fun n => !(surse.contains n.id)
+    && (ajunge tot tot.length [n.id]).any surse.contains)).map (·.id)
+
+/-- Proiecția stărilor folosite la reluare: aprobat, activ ori în așteptare.
+  Nodul coordonator poate fi invalidat din propriul fir. `none` amână întreaga intervenție. -/
+def invalidareReluare (tot : List Nod) (surse aprobate active : List Nat) (coordonator : Nat) :
+    Option (List Nat) :=
+  let afectati := consumatori tot surse
+  if afectati.any (fun i => i != coordonator && active.contains i) then none
+  else some (afectati.filter (fun i => aprobate.contains i || (i == coordonator && active.contains i)))
 
 /-- py `verifica_graf(tot)`: dependențe către noduri existente, `tip` cunoscut, `cvorum` între 1 și numărul
 dependențelor, fără cicluri. -/

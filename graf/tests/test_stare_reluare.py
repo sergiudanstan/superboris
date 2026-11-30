@@ -48,3 +48,39 @@ def test_1_firul_vechi_nu_aproba_nodul_repornit(m, monkeypatch):
     assert m.run() == 0
     assert apel["n"] == 2
     assert vazut == ["ruleaza"]
+
+
+# ---------- #2: reluarea unui producător invalidează consumatorii ----------
+def _a_b_aprobate(m, **rulare):
+    m.scrie([A, B], **rulare)
+    assert m.run() == 0
+    return graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+
+
+def test_2_reia_invalideaza_consumatorii_aprobati(m):
+    R = _a_b_aprobate(m)
+    assert R.stare["noduri"]["b"]["status"] == "aprobat"
+    assert R.aplica_meta([{"actiune": "reia", "nod": "a"}], None) is True
+    assert R.stare["noduri"]["a"]["status"] == "asteapta"
+    assert R.stare["noduri"]["b"]["status"] == "asteapta"        # consumatorul nu rămâne aprobat pe contractul vechi
+    assert m.ev("consumator_invalidat", nod="b")
+
+
+def test_2_reia_amana_cat_timp_un_consumator_lucreaza(m):
+    R = _a_b_aprobate(m)
+    R.stare["noduri"]["b"]["status"] = "ruleaza"
+    with pytest.raises(ValueError):
+        R.aplica_meta([{"actiune": "reia", "nod": "a"}], None)
+    assert R.stare["noduri"]["a"]["status"] == "aprobat"          # nimic nu s-a schimbat
+
+
+def test_2_resume_dupa_reluare_reface_consumatorul(m):
+    m.scrie([A, B, dict(C, depinde_de=["b"], intrari=["b.txt"])])
+    assert m.run() == 0
+    assert m.R.aplica_meta([{"actiune": "reia", "nod": "a"}], None) is True
+    assert m.R.stare["noduri"]["c"]["status"] == "asteapta"
+    m.R.salveaza()
+    assert m.run("resume") == 0
+    for nid in ("a", "b", "c"):
+        assert m.stare()["noduri"][nid]["status"] == "aprobat"
+        assert len(m.ev("aprobat", nod=nid)) == 2

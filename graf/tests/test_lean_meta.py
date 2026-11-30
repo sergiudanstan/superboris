@@ -469,3 +469,24 @@ def test_rutare_care_scoate_agenti_din_lant_cere_aprobare(m):
         lant = R.cfg["rutare"][rol]
         assert cere([{"actiune": "rutare", "tip": rol, "ordine": lant[:1]}]) == (
             [f"rutare `{rol}`: agenți scoși din lanț {', '.join(sorted(lant[1:]))}"] if len(lant) > 1 else [])
+
+
+def test_invalidarea_consumatorilor_ca_in_lean(rulare):
+    R, nume = rulare
+    for v in incarca()["reluari"]:
+        R.noduri = {f"n{n['i']}": nod_py(n, nume) for n in v["n"]}
+        R.stare["noduri_extra"] = []
+        coordonator = v["coordonator"]
+        stari = {i: "asteapta" for i in R.noduri}
+        stari.update({f"n{i}": "aprobat" for i in v["aprobate"]})
+        stari.update({f"n{i}": "coordonare" if i == coordonator else "ruleaza" for i in v["active"]})
+        R.stare["noduri"] = {i: {"status": status, "iter": 0} for i, status in stari.items()}
+        actiuni = [{"actiune": "reia", "nod": "n1"}]
+        if v["invalideaza"] is None:
+            with pytest.raises(ValueError, match="consumatorul"):
+                R.aplica_meta(actiuni, None)
+        else:
+            R.aplica_meta(actiuni, f"n{coordonator}" if coordonator else None)
+        for i in v["invalideaza"] or []:
+            stari[f"n{i}"] = "asteapta"
+        assert {i: s["status"] for i, s in R.stare["noduri"].items()} == stari
