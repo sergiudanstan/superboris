@@ -182,7 +182,8 @@ def _rulari(radacini=None):
 def reusita(stare):
     """O rulare reușită: încheiată, cu cel puțin un nod și toate nodurile aprobate (ca în `conditii_extragere`)."""
     noduri = {i: n for i, n in (stare.get("noduri") or {}).items() if not i.startswith("_") and isinstance(n, dict)}
-    return bool(stare.get("final")) and bool(noduri) and all(n.get("status") == "aprobat" for n in noduri.values())
+    return (bool(stare.get("final")) and stare.get("rezultat_final") is not False and bool(noduri)
+            and all(n.get("status") == "aprobat" for n in noduri.values()))
 
 
 def text_episoade(eps, g):
@@ -398,12 +399,14 @@ def conditii_extragere(R):
         P.append("noduri neaprobate: " + (", ".join(neaprobate) or "niciun nod"))
     if not R.stare.get("final"):
         P.append("rularea nu e încheiată")
+    elif R.stare.get("rezultat_final") is not True:
+        P.append("lipsește un rezultat final favorabil al rulării")
     if not _json(R.gd / "audit.json", {}).get("complet"):
         P.append("auditul nu e complet (`_graf/audit.json`)")
-    ev = sys.modules[type(R).__module__].evenimente_jurnal(R.gd / "log" / "evenimente.jsonl")
-    sistem = [e for e in ev if e.get("nod") == "_sistem" and e.get("ev") in ("aprobat", "modificari")]
-    if sistem and sistem[-1]["ev"] != "aprobat":
-        P.append("criticul de sistem a cerut modificări")
+    if R.critic_final:
+        verdict = R.stare.get("critic_sistem") or {}
+        if verdict.get("aprobat") is not True or verdict.get("graf") != R.judecat():
+            P.append("criticul de sistem nu are un verdict favorabil și valabil")
     return P
 
 

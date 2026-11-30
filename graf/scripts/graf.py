@@ -4479,6 +4479,7 @@ class Rulare:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
+        self.stare.pop("rezultat_final", None)
         if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
                                        permite=self.permite_dp):
             raise SystemExit(msg)
@@ -4791,6 +4792,7 @@ class Rulare:
         toate = audit.final(self, toate)  # auditul, auditorul și responsabilitatea; exit 0 cere un audit complet
         self.curata_copiile()
         self.stare["final"] = acum()
+        self.stare["rezultat_final"] = toate
         self.salveaza()
         try:  # unitatea de evaluare e skill-ul: fiecare skill folosit își primește rezultatul
             competente.noteaza_rulare(self, toate)
