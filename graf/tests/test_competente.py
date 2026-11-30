@@ -491,6 +491,14 @@ def test_semnatura_nu_intra_in_biblioteca(m, bib):
     assert competente.compune(["scrie-a"], bib / "x")["noduri"]         # hash-ul bibliotecii rămâne valid fără ea
 
 
+def test_skillul_promovat_neschimbat_se_revalideaza_fara_semnatura(m, bib):
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    dest = bib / "biblioteca" / "scrie-a"
+    assert competente.valideaza(dest, graf) == []                       # hash-ul din registru ține locul semnăturii
+    (dest / "exemplu" / "a.txt").write_text("schimbat după promovare\n", encoding="utf-8")
+    assert any("nu e semnat" in p for p in competente.valideaza(dest, graf))
+
+
 # ---------- revizia commit-ului 204bae8 ----------
 def test_cheia_care_nu_se_poate_crea_nu_da_traceback(m, bib, monkeypatch, capsys):
     blocat = bib / "fisier"
