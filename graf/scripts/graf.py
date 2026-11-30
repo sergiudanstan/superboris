@@ -1576,6 +1576,12 @@ class Rulare:
         self.lock = threading.RLock()
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
+        if not resume:  # fragmentele unui planner de dinainte nu sunt ale rulării noi: se mută deoparte, nu se șterg
+            if vechi_fr := list((self.gd / "graf_nou").glob("*.yaml")):
+                arh = self.gd / "graf_nou" / "vechi" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                arh.mkdir(parents=True, exist_ok=True)
+                for f in vechi_fr:
+                    f.rename(arh / f.name)
         self.sf = self.gd / "stare.json"
         vechi = None
         if self.sf.exists():
@@ -2149,7 +2155,9 @@ class Rulare:
                 ale_lui = [t for t, e in reg.items() if (e.get("ws"), e.get("agent")) == (self.ws, a) and t in panouri
                            and bool(e.get("sandbox")) == bool(self.sandbox)]
                 # un tab izolat e legat de folderul în care a pornit: nu se refolosește pentru alt folder
-                bune = ([t for t in ale_lui if reg[t].get("dir") == eu]
+                # același folder: doar tabul acestei rulări sau al uneia încheiate, nu al unei rulări vii de alături
+                bune = ([t for t in ale_lui if reg[t].get("dir") == eu
+                         and (reg[t].get("pid") == os.getpid() or not proces_viu(reg[t].get("pid")))]
                         or [t for t in ale_lui if not self.sandbox and not proces_viu(reg[t].get("pid"))])
                 if bune:
                     luate[a] = bune[0]
@@ -2235,6 +2243,10 @@ class Rulare:
         # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
         herdr("agent", "wait", pane, "--timeout", "120000", check=False)
         time.sleep(2)
+        if (st := self.status_pane(pane, agent)) in ("working", "blocked"):
+            # tura n-a mers până la capăt: golirea ar cădea în ea (codex refuză `/new`), deci tabul moare
+            self.log(nid, "context_negolit", agent=agent, stare=st)
+            return False
         self.trimite(pane, agent, cmd, tura=False)
         time.sleep(4)
         self.log(nid, "context_golit", agent=agent, comanda=cmd)
@@ -2694,7 +2706,10 @@ class Rulare:
             self.stat(agent, tip, "predari")
             self.log(nid, "predare", de_la=agent, motiv=rez)
             self.salveaza()
-            if rez in ("epuizat", "inchis"):  # fără cotă sau ieșit: tabul nu mai e bun la nimic (cerut 27.11.2026)
+            if rez in ("epuizat", "inchis", "tacut", "blocat", "timeout"):
+                # fără cotă sau ieșit: tabul nu mai e bun la nimic (cerut 27.11.2026). Tăcut, blocat sau peste timp:
+                # tura lui n-a fost oprită, deci tabul moare, ca agentul să nu scrie târziu în lucrarea predată
+                # (văzut pe viu, 30.11.2026: criticul Claude deblocat după predare a scris lângă Codex)
                 self.inchide_tab_cazut(agent, nid, tab, rez)
             else:
                 self.elibereaza(tab)
