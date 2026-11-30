@@ -490,3 +490,17 @@ def test_invalidarea_consumatorilor_ca_in_lean(rulare):
         for i in v["invalideaza"] or []:
             stari[f"n{i}"] = "asteapta"
         assert {i: s["status"] for i, s in R.stare["noduri"].items()} == stari
+
+
+def test_stergerea_yaml_la_resume_ca_in_lean(m):
+    definitii = {i: {"id": "a", "brief": str(i), "verificare": "true"} for i in (1, 2)}
+    m.scrie([definitii[1]])
+    R = graf.Rulare(m.gfile, descopera=False)
+    assert R.aplica_meta([{"actiune": "sterge", "nod": "a"}], None)
+    R.salveaza()
+    for v in incarca()["stergeri"]:
+        curenta = v["curenta"]
+        m.scrie([definitii[curenta]] if curenta else [])
+        reluata = graf.Rulare(m.gfile, resume=True, descopera=False)
+        assert ("a" in reluata.stare.get("noduri_sterse", {})) is v["pastreaza"]
+        assert ("a" in reluata.noduri) is bool(curenta and not v["pastreaza"])
