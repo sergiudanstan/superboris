@@ -40,6 +40,7 @@
                                  rulează doar pentru un candidat semnat de `competenta` aici sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
   graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
+  graf.py metrici [--json] [dir...]  pe agent × rol: rata acceptată, timp, minute pe rezultat, predări (din jurnale)
   graf.py biblioteca             skill-urile validate și statisticile lor
   graf.py capabilitati           regenerează indexul L1 (biblioteca/capabilitati.json) și măsoară tokenii pe niveluri L1–L3
 
@@ -85,6 +86,7 @@ import yaml
 import audit        # auditul deciziilor și responsabilitatea (module separate, ca bench.py)
 import verificare   # verificarea formală și mutanții
 import competente   # memoria episodică și biblioteca de skill-uri construite de sistem
+import metrici      # măsurătoarea din jurnale: profilurile agent × rol (docs/planuri/ORCHESTRARE_ADAPTIVA.md)
 
 WINDOWS = os.name == "nt"
 if WINDOWS:
@@ -5589,6 +5591,11 @@ def main(a):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
         print(f"graf compus din {', '.join(a[2:])}: {f} ({len(g['noduri'])} noduri); verifică-l cu `graf.py valideaza`")
+        sys.exit(0)
+    if cmd == "metrici":  # graf.py metrici [--json] [<rădăcină>...]; fără rădăcini: SUPERBORIS_RULARI sau ~/Downloads
+        rad = [x for x in a[1:] if x != "--json"] or competente.radacini_rulari(global_=True)
+        m = metrici.metrici(metrici.jurnale(rad))
+        print(json.dumps(m, ensure_ascii=False, indent=1) if "--json" in a else metrici.tabel(m))
         sys.exit(0)
     if cmd == "biblioteca" and len(a) == 1:
         print(competente.text_biblioteca())
