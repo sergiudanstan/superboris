@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `docs/Orchestrare_agenti_2028.md`: a projection, not a forecast. The governed orchestrator stays the
+  deterministic nucleus. By 2028 a node is a capability; the agent is a temporary execution instance.
+  The journal has to become experience, then a validated skill, then a deterministic algorithm where
+  repetition allows it. Governance principles stay fixed. Cognitive strategies and the harness may
+  change on measured results. No code change.
+
 ## [0.2.59] - 2026-11-29
 
 ### Fixed
