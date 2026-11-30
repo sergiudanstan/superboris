@@ -50,6 +50,7 @@ Regula e impusă de runner, nu de obiceiul agentului.
 | Între sarcini | `/clear` (Codex: `/new`). O iterație nouă a aceluiași nod e tot o sarcină nouă: feedbackul stă în brief, nu în chatul vechi. Cache-ul se rupe o dată. Contextul nou e brief-ul, nu transcriptul de dinainte. |
 | Fără comandă de golire | Tabul moare (`tab_inchis`, motiv `intre_sarcini`) și sarcina următoare naște un tab gol. Azi: hermes și agenții de test. |
 | Memoria | Nu e chatul. `stare_agenti.json`, episoadele, biblioteca și lecțiile rămân și cresc. Adaptarea (cine coboară în lanț, cine preia) citește de acolo. |
+| Dispecerul | Aceeași regulă în sesiunea Claude care pornește graful: `/clear` între sarcini fără legătură, `/compact` înainte de o pauză lungă, cât cache-ul e încă cald. Nu în mijlocul unei rulări. |
 
 Măsura din workshop-ul Claude Code (Lydia Hallie): aceeași trei sarcini, cu `/clear` între ele, au folosit cam jumătate din tokenii unei singure sesiuni care căra sarcina întâi până la a treia. Cache-ul ieftinește prefixul, nu îl face gratuit.
 
