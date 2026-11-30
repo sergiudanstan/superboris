@@ -241,7 +241,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 
 Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (grok, agy/Gemini, Qwen) rămân rezervă la cota epuizată și la escaladare.
 
-**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Codex, `chatgpt`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
+**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Claude, `claude`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
 
 | Tip | Lanțul (primele trepte) |
 |---|---|
