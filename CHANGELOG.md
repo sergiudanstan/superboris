@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.61] - 2026-11-30
+
+### Changed
+- Routing chains keep Claude, Codex, Grok, agy (Gemini) and Qwen. Vibe stays defined for an explicit `agenti:` list and is in no chain. Grok is the last reserve and is not in `rapid`.
+- The first check before analysis or any tab is the quota of those five families, in that order (`epuizat_pana` in `graf/stare_agenti.json`). The order is the inventory, not the strength order of each chain. A family without quota is taken by Claude (`preluare`), not by the next external agent. Agents that share a `cota` key are skipped together.
+
+### Fixed
+- The `graf` skill description is a quoted YAML string. An unquoted colon in the quota sentence stopped the skill from loading.
+
 ## [0.2.60] - 2026-11-30
 
 ### Added
