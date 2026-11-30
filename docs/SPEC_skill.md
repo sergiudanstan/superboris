@@ -182,10 +182,10 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
    ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)). Primul increment e implementat
    ([SPEC_invatare.md](SPEC_invatare.md)): reflecție structurată, memorie negativă guvernată și consolidare/reutilizare
    deterministă (`invata`); al doilea: învățarea automată la final, metamemoria, detectorul de lacune și generalizarea
-   măsurată (SRL 5); al treilea (v0.2.59): corecția și vechimea memoriei negative, asemănarea pe sens (embeddings locale).
+   măsurată (SRL 5); al treilea (v0.2.60): corecția și vechimea memoriei negative, asemănarea pe sens (embeddings locale).
    Rămân: abstractizarea principiilor, calibrarea pragurilor pe mai multe date.
 4. **Criterii de acceptare operaționale** (a treia problemă): retragerea, politica per skill (buget, risc) și SRL 6–7
-   sunt calculate (v0.2.59). Rămân: politici mai bogate (permisiuni, date sensibile), bugete de cost în bani, nu minute.
+   sunt calculate (v0.2.60). Rămân: politici mai bogate (permisiuni, date sensibile), bugete de cost în bani, nu minute.
 5. **Detector de lacune:** `graf.py lacune`, pe cuvinte și pe sens; rămâne declanșarea lui automată.
 6. **Ieșiri rescrise de urmași:** când un nod rescrie ieșirea unui strămoș (memoriul five-bar: `integrare` a rescris
    capitolele lui `doc_model`), verificarea strămoșului nu se mai poate reproduce pe exemplu. Runner-ul ar trebui să

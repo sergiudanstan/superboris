@@ -109,7 +109,7 @@ are noutatea 0, deci nu dovedește generalizarea.
 (2) reușite pe sarcini noi cu rata ≥ `PRAG_SRL5` (0,8) pe ele. Un skill care începe să pice pe sarcini noi coboară singur
 la 4: e prima retrogradare SRL impusă de cod. `graf.py biblioteca` arată coloanele SRL și „pe sarcini noi”.
 
-## 7. Al treilea increment (v0.2.59): corecția memoriei și asemănarea pe sens
+## 7. Al treilea increment (v0.2.60): corecția memoriei și asemănarea pe sens
 
 ### 7.1 Corecția și vechimea memoriei negative
 
