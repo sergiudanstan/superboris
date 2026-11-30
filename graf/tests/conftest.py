@@ -76,6 +76,8 @@ _VERIFICA_ORIG = graf.Rulare.verifica
 
 def _verifica_rapid(self, n, cwd=None, timeout=None):
     cmd = n.get("verificare")
+    if cmd and (refuz := self.refuz_strict(n)):
+        return refuz
     if cmd == "true":
         return True, "Comanda: `true` (exit 0)\n```\n\n```"
     if cmd == "false":

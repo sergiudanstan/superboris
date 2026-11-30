@@ -1476,6 +1476,7 @@ def lant_critic(noduri, durate):
 
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
+    strict_refuzat = frozenset()
     pe_gol_activ = False  # `rulare.verificare_pe_gol`
     max_apeluri = max_minute_agent = None  # `rulare.max_apeluri`, `rulare.max_minute_agent` (opt-in)
     apeluri, sec_agent = 0, 0.0  # consumul acestei porniri: sarcini date agenților și secunde de lucru ale lor
@@ -1517,6 +1518,7 @@ class Rulare:
         # rămân, anunțați în jurnal. false: flagurile de auto-aprobare, fără izolare. strict: cei fără intrare nu pornesc.
         self.sandbox = r.get("sandbox", True)
         self.sandbox_anuntat, self.sandbox_partial_anuntat, self.strict_anuntat = set(), set(), False
+        self.strict_refuzat = set()
         # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
         self.git_start = {}  # nod → SHA-ul HEAD de la pornirea lui (`urmarite_git`); doar în memorie
         self.verificare_obligatorie = r.get("verificare_obligatorie", False)
@@ -3305,6 +3307,8 @@ class Rulare:
                 return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
             for n in noi:
                 self.stare.setdefault("din_fragment", {})[n["id"]] = amprenta(n)  # definiția aplicată, pentru `fragment`
+                if n.get("verificare"):
+                    self.stare.setdefault("verificari_agent", {})[n["id"]] = n["verificare"]
                 self.noduri[n["id"]] = n
                 self.stare["noduri_extra"].append(n)
                 self.stare["noduri"][n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
@@ -3325,11 +3329,32 @@ class Rulare:
         return None
 
     # ---------- un nod ----------
+    def refuz_strict(self, n, strat="verificare"):
+        """Cu `sandbox: strict`, o comandă scrisă sau schimbată de un agent (planner, Meta) și codul scris de un agent
+        pentru proprietățile formale nu rulează: sandboxul agentului nu acoperă procesele pornite de runner, iar o
+        izolare verificabilă a lor nu există încă. `(False, mesaj)` sau None; refuzul intră în jurnal și în retro."""
+        if self.sandbox != "strict":
+            return None
+        if strat == "verificare" and (not n.get("verificare") or
+                                      self.stare.get("verificari_agent", {}).get(n.get("id")) != n["verificare"]):
+            return None
+        mesaj = (f"Sandbox strict: {'comanda de verificare' if strat == 'verificare' else 'verificarea formală'} a nodului "
+                 f"`{n.get('id')}` e scrisă de un agent și nu rulează fără izolare verificabilă a proceselor runner-ului. "
+                 "Scrie comanda în graf.yaml (de om) sau rulează fără `sandbox: strict`.")
+        with self.lock:
+            nou = (n.get("id"), strat) not in self.strict_refuzat
+            self.strict_refuzat.add((n.get("id"), strat))
+        if nou:
+            self.log(n.get("id", "_"), "verificare_refuzata_strict", strat=strat, motiv=mesaj)
+        return False, mesaj
+
     def verifica(self, n, cwd=None, timeout=None):
         """`cwd`, `timeout`: altă copie și altă limită (mutanții, vezi verificare.py)."""
         cmd = n.get("verificare")
         if not cmd:
             return True, ""
+        if refuz := self.refuz_strict(n):
+            return refuz
         timeout = timeout or TIMEOUT_VERIFICARE
         cwd = cwd or self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: poarta judecă munca lui, nu a vecinilor
         # grup de procese propriu: la depășirea timpului se oprește toată verificarea, nu doar shell-ul
@@ -4288,6 +4313,12 @@ class Rulare:
             # aplicare: doar atribuiri, după validarea întregului graf
             self.noduri = tot
             self.stare["noduri_extra"] = extra_nou
+            for a in actiuni:  # comanda pusă de Meta nu e a omului: cu `sandbox: strict` nu rulează (`refuz_strict`)
+                for n in (a.get("noduri") or []) if a.get("actiune") in ("adauga", "imparte") else []:
+                    if n.get("verificare") and n.get("id") in tot:
+                        self.stare.setdefault("verificari_agent", {})[n["id"]] = n["verificare"]
+                if a.get("actiune") in ("reia", "modifica", "imparte") and a.get("verificare") and a.get("nod") in tot:
+                    self.stare.setdefault("verificari_agent", {})[a["nod"]] = a["verificare"]
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
                     st.pop(i)
@@ -5000,6 +5031,9 @@ class Rulare:
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
             if partial:
                 L.append("- fără jail de kernel: " + ", ".join(partial))
+            ref = sorted({f"{e['nod']} ({e['strat']})" for e in ev if e["ev"] == "verificare_refuzata_strict"})
+            if ref:
+                L.append("- verificare refuzată (scrisă de agent, fără izolare verificabilă a runner-ului): " + ", ".join(ref))
         fv = {}
         for e in ev:
             if e["ev"] == "fara_verificare":
