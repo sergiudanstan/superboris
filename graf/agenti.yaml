@@ -66,8 +66,11 @@ preluare:
   analiza:  [claude, claude-sonnet]
   meta:     [claude-opus-xhigh, claude]
 
+# Prima verificare (30.11.2026): familiile și cota lor, în ordine Claude, Codex, Grok, agy (Gemini), Qwen.
+# Ordinea e a inventarului (`epuizat_pana` în stare_agenti.json), nu a lanțurilor de mai jos.
+# O familie fără cotă e preluată de Claude (`preluare`), nu de următorul agent extern.
 # Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
-# la tokeni epuizați preia următorul (REGULA DE PREDARE).
+# la tokeni epuizați preia Claude (`preluare`), nu următorul extern (REGULA DE PREDARE).
 # Claude întâi (cerut de utilizator, 27.11.2026: „am văzut de multe ori că unele taburi stăteau, deci prefer
 # să fie toate pe claude dacă restul doar stau degeaba”). Agenții externi rămân doar rezervă: la cota
 # Claude epuizată sau la escaladare. Criticul e alt model Claude decât builderul (`politica`).
