@@ -111,7 +111,7 @@ def citeste_jurnal(p):
         campuri = ("ev", "t", "nod", "tip", "sec", "rez", "critic", "iter", "declansator",
                    "decizie", "actiuni", "ok", "durata")
         extras = {k: e[k] for k in campuri if k in e}
-        if e["ev"] in ("predare", "preluare_claude"):
+        if e["ev"] in ("predare", "preluare", "preluare_claude"):
             extras["motiv"] = e["motiv"]
         extras["are_fisier"] = bool(e.get("fisier"))
         ev.append(extras)
@@ -195,7 +195,7 @@ def main():
                 predari[categorie(e.get("motiv"), MOTIVE)] += 1
                 if e.get("motiv") == "epuizat":
                     proiecte_epuizate.add(pr)
-            elif tip_ev == "preluare_claude":
+            elif tip_ev in ("preluare", "preluare_claude"):
                 preluare_claude[categorie(e.get("motiv"), MOTIVE)] += 1
             elif tip_ev in ("critic_aprobat", "critic_modificari"):
                 ok = tip_ev == "critic_aprobat"

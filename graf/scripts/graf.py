@@ -2235,7 +2235,7 @@ class Rulare:
         # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
         herdr("agent", "wait", pane, "--timeout", "120000", check=False)
         time.sleep(2)
-        self.trimite(pane, agent, cmd)
+        self.trimite(pane, agent, cmd, tura=False)
         time.sleep(4)
         self.log(nid, "context_golit", agent=agent, comanda=cmd)
         return True
@@ -2372,7 +2372,9 @@ class Rulare:
         # shell-ul nu mai are niciun proces-copil; când nu se poate ști, rămâne ce a spus herdr
         return shell_cu_copii(info.get("shell_pid") or fg[0].get("pid")) is not True
 
-    def trimite(self, pane, agent, text):
+    def trimite(self, pane, agent, text, tura=True):
+        """`tura=False`: comanda nu pornește o tură (`/clear`, `/new`), deci nu se așteaptă activitate; cu `--wait`,
+        herdr ar răspunde `agent_prompt_stalled` abia după 5 s (măsurat pe viu, 30.11.2026)."""
         if self.agent_iesit(pane, agent):
             raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})")
         if self.kind(agent) == "shell":
@@ -2381,6 +2383,8 @@ class Rulare:
             herdr("pane", "send-text", pane, text, raw=True)
             time.sleep(1)
             herdr("pane", "send-keys", pane, "enter", raw=True)
+        elif not tura:
+            herdr("agent", "prompt", pane, text, raw=True)
         else:
             # ca în skill-ul oficial herdr: `--wait` cere ca tura să pornească (working/blocked în 5 s).
             # O tură care încă lucrează când expiră așteptarea scurtă e normală. Un prompt fără activitate
@@ -2576,7 +2580,7 @@ class Rulare:
                     agent = alege(lant, exclude | (self.lenti if tip == "critic" else set()), lista=claude)
                     if agent:
                         preluat = (claude, cazut)
-                        self.log(nid, "preluare_claude", de_la=cazut[0], motiv=cazut[1], agent=agent,
+                        self.log(nid, "preluare", de_la=cazut[0], motiv=cazut[1], agent=agent, lista=claude,
                                  **({"familie_comuna": True} if self.familie(agent) in fara_familii else {}))
                         if n.get("doar") and agent not in lista(n.get("agenti")):
                             self.log(nid, "preluare_in_afara_listei", agent=agent, lista=lista(n.get("agenti")))

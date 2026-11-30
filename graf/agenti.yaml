@@ -59,7 +59,7 @@ sandbox:
   agy:   {nivel: os, scoate: [], adauga: [--sandbox]}
   grok:  {nivel: partial, scoate: [], adauga: [--sandbox, workspace]}
   qwen:  {nivel: partial, scoate: [], adauga: [--sandbox, "true"]}
-  claude: {nivel: permisiuni, scoate: [--dangerously-skip-permissions], adauga: [--permission-mode, acceptEdits]}
+  claude: {nivel: permisiuni, scoate: [--dangerously-skip-permissions], adauga: [--permission-mode, auto]}
 
 # Cine preia imediat când agentul n-a mers (nu pornește, tace, rămâne fără tokeni, se blochează), înaintea
 # lanțului de mai jos. Hotărât de utilizator pe 26.11.2026, după proba pe viu în care grok a tăcut: „să ia
