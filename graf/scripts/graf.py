@@ -2149,14 +2149,14 @@ class Rulare:
                          if v.get("epuizat_pana") else "indisponibil")
                 continue
             if a in luate and not self.cfg["agenti"][a].get("reset"):
-                # fără comandă de golire, conversația veche ar rămâne: tabul se închide, agentul primește unul nou
+                # fără /clear, conversația veche ar rămâne: tabul moare, agentul se naște într-unul nou
                 herdr("tab", "close", luate[a], check=False)
                 registru_echipe(lambda reg: reg.pop(luate[a], None))
                 self.log("_echipa", "tab_inlocuit", agent=a, tab=luate[a])
                 de_pornit.append(a)
                 continue
             if a in luate:
-                # are conversația unei porniri de dinainte: se golește înainte de prima sarcină (vezi ia_tab_echipa)
+                # conversația unei porniri de dinainte moare înainte de prima sarcină (vezi ia_tab_echipa)
                 preluati[a] = {"pane": panouri[luate[a]], "tab": luate[a], "ocupat": None, "ultimul": "(altă pornire)"}
                 self.log("_echipa", "preluat", agent=a, tab=luate[a])
                 continue
@@ -2201,6 +2201,27 @@ class Rulare:
             herdr("tab", "close", intrare["tab"], check=False)
         self.log(nid, "tab_fara_agent", agent=agent, tab=intrare and intrare["tab"], err=str(e)[:200])
 
+    def goleste_context(self, agent, pane, nid):
+        """Între sarcini conversația moare: `/clear`, iar la codex `/new` (`reset` din agenti.yaml).
+
+        Cache-ul de prompt se rupe, și asta e scopul. În interiorul unei sarcini prefixul rămâne
+        (nu se golește la `INTREABA`, nu se schimbă modelul sau efortul pe același tab). Între
+        sarcini, conversația veche s-ar re-plăti la fiecare tură: cache-ul nu e gratuit, iar după
+        pauză fereastra expiră și transcriptul vechi se citește la preț întreg. Brief-ul nou e mic
+        și autonom. Întoarce False dacă agentul nu are comandă: apelantul închide tabul și sarcina
+        următoare naște altul. Nu atinge memoria persistentă (`stare_agenti.json`, episoade,
+        bibliotecă, note): aia se acumulează și adaptează rutarea următoare."""
+        cmd = self.cfg["agenti"][agent].get("reset")
+        if not cmd:
+            return False
+        # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
+        herdr("agent", "wait", pane, "--timeout", "120000", check=False)
+        time.sleep(2)
+        self.trimite(pane, agent, cmd)
+        time.sleep(4)
+        self.log(nid, "context_golit", agent=agent, comanda=cmd)
+        return True
+
     def ia_tab_echipa(self, agent, nid):
         with self.lock:
             e = self.echipa.get(agent)
@@ -2215,15 +2236,12 @@ class Rulare:
         if iesit:
             self.scoate_din_echipa(agent, nid, "agentul a ieșit din tab")
             return None
-        cmd = self.cfg["agenti"][agent].get("reset")
-        if cmd and vechi and vechi != baza:
-            # nod nou în același tab: conversația veche se golește (reluările aceluiași nod o păstrează).
-            # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
-            herdr("agent", "wait", e["pane"], "--timeout", "120000", check=False)
-            time.sleep(2)
-            self.trimite(e["pane"], agent, cmd)
-            time.sleep(4)
-            self.log(nid, "context_golit", agent=agent, comanda=cmd)
+        if not vechi:
+            return e["pane"], e["tab"]
+        # fiecare sarcină, inclusiv o reluare a aceluiași nod: conversația nu se acumulează
+        if not self.goleste_context(agent, e["pane"], nid):
+            self.inchide_tab_cazut(agent, nid, e["tab"], "intre_sarcini")
+            return None
         return e["pane"], e["tab"]
 
     def lista_verificare(self, cheie):
@@ -3762,6 +3780,19 @@ class Rulare:
             self.salveaza()
             brief = self.scrie_brief(nid, it, nr, feedback + text_istoric_builder(istoric_b))
             gata = self.semn(f"{nid}.{nr}")
+            # același agent, sarcină nouă (escaladare oprită): conversația moare, agentul rămâne.
+            # Fără `reset` tabul vechi se închide și același agent se naște gol. Nu se realege:
+            # nodul fără escaladare își repară lucrarea pe același agent.
+            if ses is not None and not self.goleste_context(ses[0], ses[1], nid):
+                agent = ses[0]
+                self.inchide_tab_cazut(agent, nid, ses[2], "intre_sarcini")
+                try:
+                    pane, tab = self.porneste(agent, f"{agent} · {nid}")
+                    ses = (agent, pane, tab)
+                except Exception as e:
+                    self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
+                    self.nu_pornesc.add(agent)
+                    ses = None
             ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
             k = 0
             while ses and citeste_text(gata).strip().upper().startswith("INTREABA") and k < 3:
