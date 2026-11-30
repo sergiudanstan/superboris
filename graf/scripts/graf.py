@@ -5296,11 +5296,10 @@ def main(a):
         sys.exit(0)
     if cmd == "capabilitati" and len(a) == 1:  # indexul L1, regenerat din registru, și măsurarea pe niveluri
         try:
-            reg = competente.registru()
+            reg = competente.reindexeaza()
         except ValueError as e:
             sys.exit(f"capabilitati: {e}")
         if reg:
-            competente.scrie_registru(reg)
             print(f"index: {competente.biblioteca() / 'capabilitati.json'}")
         print(competente.text_lizibilitate(competente.lizibilitate(reg)))
         sys.exit(0)

@@ -49,6 +49,11 @@ def _ramura_ok(ramura):
         raise ValueError("ramura trebuie să fie +1 sau −1")
 
 
+def _unghiuri_finite(q1, q2):
+    if not (math.isfinite(q1) and math.isfinite(q2)):
+        raise ValueError("unghiurile trebuie să fie finite")
+
+
 def _mod_ok(mod):
     if len(mod) != 2 or mod[0] not in (1, -1) or mod[1] not in (1, -1):
         raise ValueError("fiecare componentă a modului trebuie să fie +1 sau −1")
@@ -81,6 +86,7 @@ def in_spatiu_lucru(x, y, p):
 def directa(q1, q2, p, ramura=+1):
     """P = intersecția cercurilor (B1, l2) și (B2, l2). ramura=+1: stânga lui B1→B2."""
     _ramura_ok(ramura)
+    _unghiuri_finite(q1, q2)
     b1, b2 = _coate(p, q1, q2)
     dd = _dist(b1, b2)
     if dd > 2.0 * p.l2 + EPS or dd < EPS:
@@ -114,6 +120,7 @@ def inversa(x, y, p, mod=(+1, -1)):
 def singularitati(q1, q2, p, ramura=+1, tol=1e-9):
     """Submulțime din {serie, paralela}. Coate suprapuse: {paralela}, fără P."""
     _ramura_ok(ramura)
+    _unghiuri_finite(q1, q2)
     a1, a2 = _baze(p)
     b1, b2 = _coate(p, q1, q2)
     if _dist(b1, b2) < EPS:

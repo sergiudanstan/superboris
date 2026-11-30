@@ -20,7 +20,7 @@
      "nota": "Rularea grafului s-a oprit pe 2026-11-29: teste_fivebar_kin esuat din cotă, fivebar_kin blocat. Livrabilele au fost completate după oprire și trec porțile din plan_efectiv. Candidatul nu a fost extras de graf.py competenta și nu e semnat.",
      "rulare": "fivebar_cinematica"
     },
-    "sha256": "007f0430550c5f4085744e04193cf50da6a67b1d51f9c108a999257d569b7697",
+    "sha256": "4880d18b5c1e4330b850261f4ce9bebd47c09e996b49e711631cf88a707efad0",
     "versiune": 1
    }
   ],
