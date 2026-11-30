@@ -1623,7 +1623,7 @@ class Rulare:
         self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
         if reia:
             self.stare["noduri_extra"] = extra
-            for i in editate:  # un nod deja aprobat nu se reia doar pentru că i s-a schimbat definiția
+            for i in editate:
                 aprobat_deja = self.stare["noduri"].get(i, {}).get("status") == "aprobat"
                 self.log(i, "editare_yaml_nod_aprobat" if aprobat_deja else "editare_yaml_preluata")
             for i in [i for i in self.stare["noduri"] if i not in self.noduri]:
@@ -1634,17 +1634,20 @@ class Rulare:
             # un nod aprobat pe cvorum, cu dependențe încă neaprobate, se reface după ele (sinteza unei analize
             # reluate ar păstra altfel „Limitări” pentru o lentilă care a trecut între timp), cu descendenții lui aprobați
             st = self.stare["noduri"]
-            refa = {i for i, n in self.noduri.items() if n.get("cvorum") is not None
-                    and st.get(i, {}).get("status") == "aprobat"
-                    and any(st.get(d, {}).get("status") != "aprobat" for d in lista(n.get("depinde_de")))}
-            while True:
-                noi = {i for i, n in self.noduri.items() if i not in refa and st.get(i, {}).get("status") == "aprobat"
-                       and refa & set(lista(n.get("depinde_de")))}
-                if not noi:
-                    break
-                refa |= noi
-            for i in sorted(refa):
-                self.log(i, "cvorum_refacut")
+            aprobate = {i for i, s in st.items() if s["status"] == "aprobat"
+                        or (s["status"] == "coordonare" and s.get("aprobat_in_asteptare"))}
+            definite = {i for i in aprobate if st[i].get("definitie_aprobata") != amprenta(self.noduri[i])}
+            cvorum = {i for i in aprobate if self.noduri[i].get("cvorum") is not None
+                      and any(st.get(d, {}).get("status") != "aprobat"
+                              for d in lista(self.noduri[i].get("depinde_de")))}
+            refa = definite | cvorum
+            for i in sorted(refa | (consumatori(self.noduri, refa) & aprobate)):
+                if i in definite:
+                    self.log(i, "definitie_reverificata", motiv="amprenta aprobării diferă sau lipsește")
+                elif i in cvorum:
+                    self.log(i, "cvorum_refacut")
+                else:
+                    self.log(i, "consumator_invalidat", motiv="un nod de care depinde se reia la resume")
                 self.trece(i, "asteapta", iter=0)
             for i, s in self.stare["noduri"].items():
                 if s["status"] == "coordonare" and s.get("aprobat_in_asteptare"):
@@ -1748,6 +1751,7 @@ class Rulare:
             if status == "asteapta":
                 s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
                 s.pop("aprobat_in_asteptare", None)
+                s.pop("definitie_aprobata", None)
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
             s.update(status=status, **campuri)
             return True
@@ -4003,12 +4007,13 @@ class Rulare:
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
-            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n))
+            definitie = amprenta(n)
+            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n), definitie=definitie)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             coordoneaza = self.mod_meta == "mereu" and bool(jos)
             if coordoneaza:
-                self.trece(nid, "coordonare")  # nodurile din aval așteaptă verdictul Meta-Agentului
+                self.trece(nid, "coordonare", definitie_aprobata=definitie)  # avalul așteaptă verdictul Meta
                 # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
                 # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
                 s["aprobat_in_asteptare"] = {"agent": ses[0], "final": acum()}
@@ -4022,7 +4027,7 @@ class Rulare:
                 # Dispecerul poate marca nodul rulează înainte să înceapă firul noii execuții.
                 if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
                     return
-                self.trece(nid, "aprobat", final=acum(), agent_final=ses[0])
+                self.trece(nid, "aprobat", final=acum(), agent_final=ses[0], definitie_aprobata=definitie)
             self.salveaza()
             return
         if ses:

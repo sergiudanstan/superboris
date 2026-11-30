@@ -1,6 +1,7 @@
 """Grupul A1 (revizia independentă): stări, reluare, aprobare. Firul vechi nu aprobă un nod repornit (#1), reluarea
 unui producător invalidează consumatorii (#2), `resume` cu altă verificare reia nodul (#3), aprobarea se consumă doar
 după propunerea publicată (#4), un nod șters de Meta nu reapare (#7)."""
+import json
 import time as timp_real
 
 import pytest
@@ -84,3 +85,32 @@ def test_2_resume_dupa_reluare_reface_consumatorul(m):
     for nid in ("a", "b", "c"):
         assert m.stare()["noduri"][nid]["status"] == "aprobat"
         assert len(m.ev("aprobat", nod=nid)) == 2
+
+
+# ---------- #3: aprobarea este legată de definiția efectivă ----------
+@pytest.mark.parametrize("veche", [False, True], ids=["cu-amprenta", "fara-amprenta"])
+def test_3_resume_reverifica_nodul_cu_poarta_editata(m, veche):
+    def gol(ctx):
+        (ctx.dir / "a.txt").touch()
+
+    m.fals.builderi["a"] = gol
+    m.scrie([dict(A, max_iter=1), B])
+    assert m.cli("run", m.gfile) == 0
+    if veche:
+        st = m.stare()
+        for nod in st["noduri"].values():
+            nod.pop("definitie_aprobata", None)
+        (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    m.scrie([dict(A, max_iter=1, verificare="test -s a.txt"), B])
+    assert m.cli("resume", m.gfile) == 2
+    st = m.stare()["noduri"]
+    assert st["a"]["status"] == "esuat"
+    assert st["b"]["status"] == "blocat"
+    assert m.ev("poarta", nod="a")[-1]["ok"] is False
+
+
+def test_3_auditul_refuza_aprobarea_unei_alte_definitii(m):
+    m.scrie([A])
+    assert m.cli("run", m.gfile) == 0
+    m.scrie([dict(A, verificare="test -s a.txt")])
+    assert m.cli("audit", m.gfile) == 1

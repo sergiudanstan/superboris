@@ -259,6 +259,8 @@ def construieste(R):
             lipsa += [f"ieșirea declarată `{x}` la aprobare (lipsă sau ilizibilă)"
                       for x in iesiri_numite(R, R.noduri.get(nid, {})) if x not in (ev[k].get("iesiri") or {})]
         if aprobare:
+            if "definitie" in ev[k] and ev[k]["definitie"] != _g(R).amprenta(R.noduri.get(nid)):
+                lipsa.append("aprobare pentru definiția efectivă a nodului")
             d["aprobat"] = ev[k]["t"]
             iesiri, vechi = ev[k].get("iesiri"), "iesiri" not in ev[k] and k < granita
             if vechi:  # aprobat de o versiune fără hash-uri: se iau cele de acum, marcate „vechi”
