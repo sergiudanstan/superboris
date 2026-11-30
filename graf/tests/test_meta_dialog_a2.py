@@ -21,9 +21,25 @@ def test_a_patra_intrebare_nu_e_livrare(m):
     m.fals.builderi["a"] = builder
     m.scrie([N], echipa=["slab"])
     assert m.run() != 0
-    assert m.ev("dialog_epuizat", nod="a")
+    assert m.ev("dialog_epuizat", nod="a")[0]["intrebari"] == 3
     assert not m.ev("poarta", nod="a")
     assert m.stare()["noduri"]["a"]["status"] != "aprobat"
+
+
+def test_semnal_invalid_nu_deschide_poarta_si_restaureaza_protejatele(m):
+    (m.dir / "contract.txt").write_text("original", encoding="utf-8")
+
+    def builder(ctx):
+        (ctx.dir / "contract.txt").write_text("modificat", encoding="utf-8")
+        (ctx.dir / "a.txt").write_text("ok", encoding="utf-8")
+        return "GATA mai târziu"
+
+    m.fals.builderi["a"] = builder
+    m.scrie([{**N, "protejat": ["contract.txt"]}], echipa=["slab"])
+    assert m.run() != 0
+    assert m.ev("semnal_gata_invalid", nod="a")
+    assert not m.ev("poarta", nod="a")
+    assert (m.dir / "contract.txt").read_text(encoding="utf-8") == "original"
 
 
 def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m):

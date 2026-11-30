@@ -3820,6 +3820,7 @@ class Rulare:
             self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         while s["iter"] < n.get("max_iter", 4):
+            cauza = "max_iter"
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
             s["nr"] = s.get("nr", 0) + 1   # numărul încercării: nu se resetează, deci numele fișierelor nu se repetă
             it, nr = s["iter"], s["nr"]
@@ -3851,13 +3852,13 @@ class Rulare:
             if not ses:
                 cauza = self.fara_agent.get(nid, "cota")
                 break
-            if citeste_text(gata).strip().upper().startswith("INTREABA"):
-                # dialogul s-a epuizat fără semnal GATA: nu e livrare, nodul nu intră în verificare
-                self.log(nid, "dialog_epuizat", iter=it, agent=ses[0], intrebari=k)
-                feedback = (f"## Dialog epuizat la iterația {it}\nAi semnalat INTREABA și după {k} răspunsuri. "
-                            "Decide singur și livrează: creează fișierul gata cu GATA doar când lucrarea e terminată.")
-                istoric_b.append(f"### Iterația {it} ({ses[0]}): dialog\n" + intrare_istoric(feedback))
-                continue
+            semnal = citeste_text(gata).strip().upper()
+            if semnal.startswith("INTREABA"):
+                cauza = "dialog_epuizat"
+                self.log(nid, cauza, iter=it, agent=ses[0], intrebari=k)
+            elif semnal != "GATA":
+                cauza = "semnal_gata_invalid"
+                self.log(nid, cauza, iter=it, agent=ses[0])
             secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
@@ -3876,6 +3877,13 @@ class Rulare:
                 ok, out = False, ("Ai modificat fișiere protejate (teste de acceptare / contracte): "
                                   f"{', '.join(atinse)}. Au fost restaurate. Repară codul, nu testele.")
                 self.log(nid, "fisiere_protejate_modificate", agent=ses[0], fisiere=atinse)
+            elif semnal != "GATA":
+                detaliu = (f"Ai semnalat INTREABA și după {k} răspunsuri. Decide singur și livrează."
+                           if cauza == "dialog_epuizat" else "Semnalul de livrare nu este valid.")
+                feedback = (f"## Livrare incompletă la iterația {it}\n{detaliu} "
+                            "Creează fișierul gata cu GATA când lucrarea e terminată.")
+                istoric_b.append(f"### Iterația {it} ({ses[0]}): livrare\n" + intrare_istoric(feedback))
+                continue
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
                 # ce a scris builderul rămâne al lui, chiar dacă verificarea rescrie fișierul (formatare, `--fix`)
