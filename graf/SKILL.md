@@ -1,6 +1,6 @@
 ---
 name: graf
-description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen, vibe (Mistral) ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
+description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen și grok ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
 ---
 
 # /graf: sarcina ca graf automat de agenți în herdr
@@ -136,7 +136,7 @@ flowchart LR
     M[Meta-Agent] -. adaptează graful / reasignează .-> G
     M -. reguli învățate .-> N & A & B & C
 ```
-- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), vibe. Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), grok. Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
   - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
   - `la_probleme`: doar la eșecuri;
@@ -210,7 +210,7 @@ Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deter
   - claude-haiku / claude-sonnet / claude (opus);
   - codex-luna / codex-terra / codex (sol) / codex-astra;
   - agy-flash / agy (neon) / agy-argon / agy-hydrogen / agy-sonnet / agy-opus. Modelele Claude din agy merg pe cota Google, nu pe a ta.
-  - `vibe` (Mistral Vibe, plan gratuit) rulează modelul activ din `~/.vibe/config.toml`; pornește ca TUI, prin panou (herdr nu are kind `vibe`). agy pornește prin `herdr agent start`, ca ceilalți.
+  - `vibe` (Mistral Vibe) rămâne definit, dar din 30.11.2026 nu mai e în niciun lanț. agy pornește prin `herdr agent start`, ca ceilalți.
 - `stare_agenti.json`, `modele_descoperite.json`, `echipe.json` (taburile de echipă deschise de runner): scrise de runner (nu intră în git).
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `brief_formal`, `brief_audit`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.
 - Jurnalul `log/evenimente.jsonl` e un lanț de hash-uri (`prev` = SHA-256 al rândului anterior, ancora în `stare.json`): `graf.py lant <graf.yaml>` iese cu 0 dacă e întreg, cu 1 dacă un rând a fost modificat, șters, inserat sau coada tăiată. Jurnalul se citește, nu se editează.

@@ -220,7 +220,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 
 ## Agenți și rutare
 
-Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (codex, agy/Gemini, Mistral Vibe, Qwen) rămân rezervă la cota epuizată și la escaladare.
+Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (codex, grok, agy/Gemini, Qwen) rămân rezervă la cota epuizată și la escaladare.
 
 | Tip | Lanțul (primele trepte) |
 |---|---|
@@ -229,8 +229,8 @@ Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de s
 | `continut` | Sonnet → Opus → agy-sonnet → codex → agy-opus |
 | `critic` | Sonnet → Opus → codex → agy-hydrogen → qwen → … |
 | `planner`, `judecata` | Opus → Sonnet → … |
-| `analiza` | Sonnet → Opus → codex → agy-hydrogen → vibe → … |
-| `meta` | Opus (xhigh) → codex-astra → agy-hydrogen → vibe |
+| `analiza` | Sonnet → Opus → codex → agy-hydrogen → … |
+| `meta` | Opus (xhigh) → codex-astra → agy-hydrogen → grok |
 
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
 - **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat; preia întâi Claude, apoi următorul din lanț. La fel când agentul de la rând e deja fără tokeni: dacă grok, codex, qwen, opencode sau agy nu mai au cotă, sarcina trece pe Claude, nu pe alt agent extern. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
