@@ -66,6 +66,7 @@ import errno
 import filecmp
 import hashlib
 import json
+import math
 import locale
 import os
 import posixpath
@@ -1542,6 +1543,12 @@ class Rulare:
         self.timeout_nod = r.get("timeout_nod", 3600)
         # secunde după care un tab de echipă liber se închide (taburi care au terminat și stau degeaba); 0 = niciodată
         self.tab_inactiv = r.get("tab_inactiv", 600)
+        # etapa 2 (docs/planuri/ORCHESTRARE_ADAPTIVA.md): lanțul builderilor după performanța demonstrată; opt-in
+        # până când banca arată câștig. Profilul se calculează o dată, din jurnalele rulărilor (`graf.py metrici`).
+        self.rutare_adaptiva = r.get("rutare_adaptiva", False)
+        if not isinstance(self.rutare_adaptiva, bool):
+            raise ValueError(f"rulare.rutare_adaptiva: {self.rutare_adaptiva!r} (se acceptă true sau false)")
+        self.profil, self.rutare_logata = None, set()
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
         # true (implicit): agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; cei fără intrare
@@ -1968,12 +1975,37 @@ class Rulare:
         tot = rau + s.get("aprobate", 0)
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
+    def ordine_adaptiva(self, baza, tip):
+        """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
+        (tăria 3), plus un bonus de explorare pentru agenții puțin încercați. Sub 3 încercări ponderate decide
+        a priori-ul, deci lanțul. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
+        if self.profil is None:
+            modele = {a: model_din(c.get("args", [])) for a, c in self.cfg["agenti"].items()}
+            self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
+                                          modele={a: m for a, m in modele.items() if m})["profil"]
+        r = {a: self.profil.get(f"{a}|{tip}", {}) for a in baza}
+        total = sum(x.get("incercari_p", 0) for x in r.values())
+
+        def scor(i, a):
+            prior, n, acc = max(0.2, 0.6 - 0.1 * i), r[a].get("incercari_p", 0), r[a].get("acceptate_p", 0)
+            if n < 3:
+                return prior
+            return (acc + 3 * prior) / (n + 3) + 0.1 * math.sqrt(math.log(total + 1) / (n + 1))
+        sc = {a: scor(i, a) for i, a in enumerate(baza)}
+        ordine = sorted(baza, key=lambda a: (-sc[a], baza.index(a)))
+        if ordine != baza and tip not in self.rutare_logata:
+            self.rutare_logata.add(tip)
+            self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine})
+        return ordine
+
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
+        if tip not in ("critic", "analiza", "rapid") and self.rutare_adaptiva and not pref:
+            return self.ordine_adaptiva(baza, tip)
         if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
             return sorted(baza, key=lambda a: self.penalizare(a, tip))
         # modelele nu lucrează la fel de repede: cine e măsurat mult mai lent decât cel mai rapid coleg trece la urmă
@@ -2733,7 +2765,8 @@ class Rulare:
                     a_lucrat=vazut)
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
-            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez)
+            model = model_din(self.cfg["agenti"].get(agent, {}).get("args", []))
+            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez, **({"model": model} if model else {}))
             with self.lock:
                 self.sec_agent += max(0.0, ceas_real() - t_buget)
                 self.buget_verifica()

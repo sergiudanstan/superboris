@@ -1,0 +1,58 @@
+"""Etapa 2 din docs/planuri/ORCHESTRARE_ADAPTIVA.md: rutarea după performanța demonstrată.
+
+Cu `rulare.rutare_adaptiva: true`, lanțul unui builder se ordonează după scor: rata acceptată ponderată în timp,
+netezită cu un a priori din poziția în lanț (puțin încercat = decide lanțul), plus un bonus mic de explorare.
+Implicit, lanțul rămâne cel fix."""
+import json
+
+import graf
+import metrici
+
+A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
+
+
+def profil(**randuri):
+    return {f"{a}|mecanic": {"agent": a, "rol": "mecanic", "incercari_p": i, "acceptate_p": acc}
+            for a, (i, acc) in randuri.items()}
+
+
+def test_agentul_care_reuseste_urca_in_lant(m):
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    R.profil = profil(slab=(10, 0), mediu=(10, 8))
+    assert R.lant(A, "mecanic")[0] == "mediu"
+    assert m.ev("rutare_adaptiva", tip="mecanic")
+
+
+def test_putine_incercari_nu_muta_agentul(m):
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    R.profil = profil(slab=(1, 0), mediu=(1, 1))
+    assert R.lant(A, "mecanic") == ["slab", "mediu", "tare"]
+
+
+def test_implicit_lantul_ramane_fix(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    R.profil = profil(slab=(10, 0), mediu=(10, 8))
+    assert R.lant(A, "mecanic") == ["slab", "mediu", "tare"]
+
+
+def test_tura_noteaza_modelul_iar_metricile_sar_modelul_vechi(tmp_path):
+    """Un model schimbat pornește profil nou: turele altui model nu intră în profilul agentului."""
+    f = tmp_path / "r" / "_graf" / "log" / "evenimente.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("".join(json.dumps(e) + "\n" for e in [
+        {"t": "2026-11-30T10:00:00", "nod": "a", "ev": "tura", "agent": "x", "tip": "cod", "sec": 5, "model": "vechi"},
+        {"t": "2026-11-30T10:01:00", "nod": "b", "ev": "tura", "agent": "x", "tip": "cod", "sec": 5, "model": "nou"},
+        {"t": "2026-11-30T10:02:00", "nod": "c", "ev": "tura", "agent": "x", "tip": "cod", "sec": 5}]), encoding="utf-8")
+    m = metrici.metrici(metrici.jurnale([tmp_path]), modele={"x": "nou"})
+    assert m["profil"]["x|cod"]["incercari"] == 2      # „nou” și tura fără model (jurnal vechi)
+
+
+def test_runner_scrie_modelul_in_tura(m):
+    m.agenti(agenti={"slab": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa",
+                              "args": ["--model", "m1"]}})
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.ev("tura", agent="slab", model="m1")
