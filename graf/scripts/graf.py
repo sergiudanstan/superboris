@@ -5120,7 +5120,7 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
@@ -5129,7 +5129,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "iesiri_stricte": True,
-                    "sandbox": "strict" if sandbox == "strict" else True, "critic_final": True,
+                    "sandbox": "strict" if sandbox_strict else True, "critic_final": True,
                     **({"permite_date_personale": True} if permite_dp else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
@@ -5316,7 +5316,7 @@ def main(a):
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
-                      "strict" if "--sandbox=strict" in a else "--sandbox" in a, "--permite-date-personale" in a))
+                      sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
