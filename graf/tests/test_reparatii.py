@@ -577,14 +577,15 @@ def test_nod_rescris_de_meta_si_apoi_scos_din_yaml_dispare(m):
     assert "b" not in m.stare()["noduri"] and "b" not in m.R.noduri
 
 
-def test_editarea_unui_nod_deja_aprobat_nu_e_anuntata_ca_preluata(m):
+def test_editarea_unui_nod_deja_aprobat_si_rescris_de_meta_reia_nodul(m):
     m.fals.meta = [{"decizie": "adapteaza", "motiv": "test", "actiuni": [
         {"actiune": "modifica", "nod": "b", "verificare": "test -s b.txt"}]}]
     m.scrie([A, B], meta="mereu")
     assert m.run() == 0
     m.scrie([A, dict(B, verificare="grep -q altceva b.txt")], meta="mereu")
-    assert m.run("resume") == 0                            # nodul aprobat nu se reia
-    assert m.ev("editare_yaml_nod_aprobat", nod="b") and not m.ev("editare_yaml_preluata")
+    assert m.run("resume") == 2
+    assert m.ev("definitie_reverificata", nod="b")
+    assert not m.ev("poarta", nod="b")[-1]["ok"]
 
 
 def test_numarul_pornirii_creste_si_la_un_run_nou(m):
