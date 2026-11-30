@@ -145,14 +145,21 @@ def test_plan_implicit_avala_fara_meta_de_rutina(m):
 def test_predare_fara_pauza_dispecerului(m, monkeypatch):
     import threading
 
-    sleep = m.ceas.sleep
+    from unittest.mock import Mock
 
-    def verifica_somn(secunde):
-        if threading.current_thread() is threading.main_thread() and secunde == 2:
-            pytest.fail("Dispecerul așteaptă un interval fix între noduri")
-        sleep(secunde)
+    semnale = []
 
-    monkeypatch.setattr(m.ceas, "sleep", verifica_somn)
+    class Semnal(threading.Event):
+        def wait(self, timeout=None):
+            primit = super().wait(timeout)
+            semnale.append(primit)
+            return primit
+
+    # Instrumentăm doar evenimentul dispecerului, separat de evenimentele interne ale Thread.
+    fire = Mock(wraps=threading)
+    fire.Event = Semnal
+    monkeypatch.setattr(graf, "threading", fire)
     m.scrie(lant(4))
     assert m.run() == 0
     assert len(m.ev("aprobat")) == 4
+    assert semnale and all(semnale)
