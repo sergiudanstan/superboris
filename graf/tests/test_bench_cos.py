@@ -62,3 +62,12 @@ def test_auto_fara_memorie_nu_scrie_nici_memoria(tmp_path, monkeypatch):
     graf.auto("Scrie a.txt", str(tmp_path / "b"), fara_aprobare=True)  # control: implicit, memoria rămâne pornită
     assert "memorie" not in scrise["rulare"]
 
+
+
+def test_compara_nu_amesteca_bratele_experimentului(tmp_path):
+    bench = importlib.import_module("bench")
+    ist = tmp_path / "i.jsonl"
+    rand = lambda v, ok, **k: json.dumps({"versiune": v, "sarcina": "tva_py", "accept": ok, "minute": 1.0, **k})
+    ist.write_text("\n".join([rand("1", True), rand("2", True), rand("2", False, brat="fara_memorie"),
+                               rand("2", False, brat="fara_memorie")]) + "\n", encoding="utf-8")
+    assert bench.compara("1", ist) == 0                                  # brațele fără memorie nu sunt o regresie

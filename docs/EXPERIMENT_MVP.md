@@ -12,7 +12,7 @@ setul de evaluare.
 | Evaluare | sarcina băncii `tva_py` (alt modul, aceeași formă: întâi testele, apoi modulul), dată lui `graf.py auto` cu specificația ei; plannerul construiește graful, runner-ul îl execută; judecă poarta ascunsă `accept.py` |
 | Brațe | `fara_memorie`: plannerul nu primește nimic; `biblioteca`: doar skill-urile validate potrivite; `cos`: tot ce știe sistemul (metamemorie, rulări, memorie negativă, skill-uri) |
 | Separare | memoria vine din `experiment/mem` (`SUPERBORIS_RULARI`, `SUPERBORIS_BIBLIOTECA`), nu din `~/Downloads`; rulările evaluării stau în `experiment/evaluare`, în afara memoriei, deci nu se contaminează între brațe |
-| Comanda rulată | `graf.py bench cos --sarcina tva_py --memorie <exp>/mem --critic-plan 1 --dir <exp>/evaluare --istoric <exp>/istoric.jsonl` (`experiment/ruleaza_evaluare.sh`) |
+| Comanda rulată | `graf.py bench cos --sarcina tva_py --memorie <exp>/mem --dir <exp>/evaluare --istoric <exp>/istoric.jsonl` (`experiment/ruleaza_evaluare.sh`) |
 | Cod | copie înghețată a ramurii `cos/pasi-urmatori`, în `~/code/superboris-experiment` |
 
 ## Rezultate

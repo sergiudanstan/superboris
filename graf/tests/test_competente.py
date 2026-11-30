@@ -938,6 +938,7 @@ def test_binarele_exemplului_stau_in_depozit_nu_in_git(m, bib):
     assert competente.valideaza(d, graf, ruleaza_comenzi=True) == []      # validarea îl pune înapoi din depozit
     (competente.depozit() / man["fig.png"]).unlink()                      # control: fără depozit, validarea o spune
     assert any("lipsește din depozit" in p for p in competente.valideaza(d, graf, ruleaza_comenzi=True))
+    assert competente.compune(["figura"], bib / "x")["noduri"]           # compunerea nu cere depozitul (alt calculator)
 
 
 # ---------- pasul 6: criterii operaționale (retragere, politică, SRL 6–7) ----------
@@ -1075,3 +1076,26 @@ def test_iesirea_rescrisa_de_un_urmas_se_pastreaza_la_aprobare(m, bib):
     import shutil                                                        # control: fără instantaneu, `a` pică
     shutil.rmtree(cand / "exemplu" / competente.NODURI)
     assert any("`a`: verificarea nu trece" in p for p in competente.valideaza(cand, graf, ruleaza_comenzi=True))
+
+
+
+def test_corectia_nu_se_face_pe_sens_apropiat_ci_pe_aceeasi_metoda(bib, monkeypatch):
+    # revizia PR #65: „teste unitare cu mock-uri” și „teste de integrare pe o bază reală” sunt apropiate ca sens, dar
+    # nu sunt aceeași metodă; o corecție greșită ar ascunde lecția pentru totdeauna (corecțiile sunt append-only)
+    rau, bun = "teste unitare cu mock-uri pentru modulul de facturi", "teste de integrare pe o bază de date reală"
+    monkeypatch.setattr(competente, "_vector", lambda t: [1.0, 0.0])      # sens identic pentru orice text
+    R = _rulare_falsa("Testează modulul de facturi", {"a": {"status": "esuat", "cauza": "x"}}, {"a": {"brief": rau}}, final="t1")
+    competente.invata(R, graf)
+    alta = _rulare_falsa("Testează modulul de facturi", {"b": {"status": "aprobat"}}, {"b": {"brief": bun}}, final="t2")
+    assert competente.corecteaza_negative(competente.reflectie(alta)) == 0
+    aceeasi = _rulare_falsa("Testează modulul de facturi", {"a": {"status": "aprobat"}}, {"a": {"brief": rau}}, final="t3")
+    assert competente.corecteaza_negative(competente.reflectie(aceeasi)) == 1   # control: aceeași metodă corectează
+
+
+def test_textul_in_alta_codare_nu_e_binar(tmp_path):
+    f = tmp_path / "date.csv"
+    f.write_bytes("produs;preţ unitar\nşurub cu cap înălţat;2,5\n".encode("cp1250"))
+    assert b"\xe3" in f.read_bytes() or b"\xee" in f.read_bytes()      # chiar e cp1250, nu ASCII
+    assert competente._binar(f) is False
+    (tmp_path / "x.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+    assert competente._binar(tmp_path / "x.png") is True

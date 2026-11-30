@@ -347,7 +347,8 @@ def citeste_istoric(istoric):
 
 def compara(fata_de=None, istoric=None):
     istoric = istoric or ISTORIC
-    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie")]  # ablațiile au raportul lor
+    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie") and not r.get("brat")]  # ablațiile și
+    # brațele experimentului COS (fără memorie, doar bibliotecă) au rate diferite prin construcție: nu se amestecă
     versiuni = sorted({r["versiune"] for r in randuri}, key=cheie_semver)
     if not versiuni:
         print(f"bench compara: fără date ({istoric})")
@@ -371,7 +372,7 @@ def compara_ablatii(versiune_=None, istoric=None):
     versiune: acceptare, minute, iterații. „Schimbă rezultatul” = acceptarea iese din zgomot (vezi `acceptare_scade`)
     sau timpul regresează după `timp_regreseaza`, în oricare sens. Doar informativ: iese cu 0, sau cu 2 fără date."""
     istoric = istoric or ISTORIC
-    randuri = citeste_istoric(istoric)
+    randuri = [r for r in citeste_istoric(istoric) if not r.get("brat")]
     cu = [r for r in randuri if r.get("ablatie") and r["ablatie"] != "completa"]
     if not cu:
         print(f"bench compara --ablatie: nicio rulare cu ablație în {istoric}")

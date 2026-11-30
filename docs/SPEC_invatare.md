@@ -126,7 +126,9 @@ la 4: e prima retrogradare SRL impusă de cod. `graf.py biblioteca` arată coloa
 `paraphrase-multilingual-MiniLM-L12-v2`, rulează pe mașină), cu cosinusul adus pe scara lexicală (0,5 → 0, 0,95 → 1).
 Calibrarea e pe cele 25 de sarcini reale din 29.11.2026: rulările five-bar între ele au cosinus 0,66–0,82 (lexical
 0,04–0,21), perechile fără legătură în jur de 0,26. Fără fastembed sau offline la prima descărcare, rămâne cea lexicală;
-testele o opresc, ca să fie deterministe. `noutate` folosește și sensul: o parafrază a sarcinii de origine nu e nouă.
+testele o opresc, ca să fie deterministe. `fastembed` e în dependențele `graf.py`: prima rulare îl instalează (uv) și,
+la prima asemănare, descarcă modelul (aproximativ 220 MB, în cache-ul local); pe o mașină nouă fără rețea, `uv run --script`
+nu poate rezolva dependența, deci prima rulare cere rețea. `noutate` folosește și sensul: o parafrază a sarcinii de origine nu e nouă.
 
 ## 8. Limite și pași următori
 

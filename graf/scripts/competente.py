@@ -49,11 +49,9 @@ def depozit():
 
 
 def _binar(f):
-    try:
-        Path(f).read_bytes().decode("utf-8")
-        return False
-    except UnicodeDecodeError:
-        return True
+    """Binar = are octeți NUL (PDF, imagini, arhive); un text în altă codare (cp1250, Latin-1) rămâne text."""
+    with open(f, "rb") as h:
+        return b"\0" in h.read(65536)
 
 
 def _scoate_binare(d):
@@ -1017,7 +1015,7 @@ def noteaza_negativa(ref, g=None):
     return len(ref["negative"])
 
 
-PRAG_METODA = 0.5        # asemănarea peste care o metodă reușită e aceeași cu una eșuată
+PRAG_METODA = 0.5        # asemănarea lexicală peste care o metodă reușită e aceeași cu una eșuată
 ZILE_INJUMATATIRE = 90   # după atâtea zile, o lecție negativă cântărește jumătate
 
 
@@ -1046,7 +1044,8 @@ def corecteaza_negative(ref):
             if not isinstance(x.get("negative"), list) or asemanare(ref.get("sarcina") or "", x.get("sarcina") or "") < PRAG_GRUP:
                 continue
             ids = [n.get("id") for n in x["negative"] if isinstance(n, dict) and (x.get("cheie"), n.get("id")) not in deja
-                   and any(asemanare(n.get("metoda") or "", p.get("metoda") or "") >= PRAG_METODA for p in ref["pozitive"])]
+                   and any(asemanare_lexicala(n.get("metoda") or "", p.get("metoda") or "") >= PRAG_METODA
+                           for p in ref["pozitive"])]  # aceeași metodă, pe cuvinte: sensul apropiat nu e aceeași metodă
             if ids:
                 noi.append({"corectie": x.get("cheie"), "noduri": ids, "de": ref.get("provenienta"),
                             "t": dt.datetime.now().isoformat(timespec="seconds")})

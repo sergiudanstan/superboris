@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 - The runner keeps, at approval, a copy of the outputs a later node may rewrite (`_graf/instantanee_aprobare/<node>/`);
   extraction puts them in the example (`exemplu/.noduri/`) and validation restores each node's own version, so a check
   whose files a later node rewrote is reproducible (the five-bar report failed only on this).
+- Negative-memory correction matches the method lexically (same method), not by meaning: two different methods in the
+  same domain no longer hide a lesson for good (review of PR #65).
+- `bench compara` ignores the rows of the COS experiment arms (`brat`), which have different pass rates by design.
+- A binary example file is one with NUL bytes; text in another encoding (cp1250, Latin-1) stays text.
 - Removed `bench cos --critic-plan`: the runner enforces two reviewers on a planner node, so the option was recorded
   but had no effect.
 
