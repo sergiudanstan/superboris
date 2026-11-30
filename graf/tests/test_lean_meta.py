@@ -33,7 +33,7 @@ def numele_agentilor(R):
 
 CHEI_NOD = {"t": "tip", "g": "agenti", "d": "doar", "o": "iesiri", "q": "protejat", "v": "verificare", "c": "critic",
             "e": "escaladare", "k": "cvorum", "f": "fv", "b": "brief", "m": "max_iter", "n": "depinde_de",
-            "in": "intrari", "rs": "resurse"}
+            "in": "intrari", "rs": "resurse", "fo": "formal", "mu": "mutanti"}
 
 
 def camp_py(k, v, nume):
@@ -55,6 +55,8 @@ def camp_py(k, v, nume):
         v = DP if v == 9 else f"b{v}"
     elif k == "depinde_de":
         v = [f"n{i}" for i in v]
+    elif k == "mutanti" and isinstance(v, dict):
+        v = {**v, "prag": v["prag"] / 100, "fisiere": [f"f{i}.py" for i in v["fisiere"]]}
     return k, v
 
 
@@ -104,6 +106,10 @@ def motiv_lean(m, nume):
         return f"agenti:{r[1]}:" + ",".join(str(nume.index(g)) for g in r[2].split(", "))
     if (r := re.fullmatch(r"`n(\d+)`: critic scăzut", m)):
         return f"critic:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: formal dezactivat", m)):
+        return f"formal:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: mutanti dezactivat sau slăbit", m)):
+        return f"mutanti:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: fara_verificare", m)):
         return f"fv:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: doar scos \(lanț mai larg\)", m)):

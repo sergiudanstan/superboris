@@ -58,13 +58,14 @@ def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m):
     assert any(e.get("k") for e in m.ev("meta_sarita_in_asteptare"))
 
 
-def _garda(m, plan, actiuni):
+def _garda(m, plan, actiuni, **automat):
     """`actiuni_peste_plan` pe un plan autorizat dat."""
     import graf
     m.scrie([A], aprobare=True)
     R = graf.Rulare(m.gfile)
     R.stare["plan_autorizat"] = plan
     R.aprobare_meta = True
+    R.automat.update(automat)
     return R.actiuni_peste_plan(actiuni)
 
 
@@ -88,6 +89,15 @@ def test_meta_nu_dezactiveaza_formal_aprobat(m):
     motive = _garda(m, plan, [{"actiune": "reia", "nod": "c", "formal": False}])
     assert motive == ["`c`: formal dezactivat"]
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "formal": True}]) == []
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "formal": None}], formal=True) == []
+
+
+def test_meta_pastreaza_straturile_implicite(m):
+    plan = {"teste_c": {"tip": "cod", "iesiri": ["c.py"], "verificare": "true"}}
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "teste_c", "formal": False, "mutanti": False}],
+                  formal=True, mutanti=True) == [
+        "`teste_c`: formal dezactivat", "`teste_c`: mutanti dezactivat sau slăbit",
+    ]
 
 
 def test_meta_nu_dezactiveaza_sau_slabeste_mutantii_aprobati(m):
@@ -95,6 +105,16 @@ def test_meta_nu_dezactiveaza_sau_slabeste_mutantii_aprobati(m):
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": False}]) == ["`c`: mutanti dezactivat sau slăbit"]
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.5}}]) == ["`c`: mutanti dezactivat sau slăbit"]
     assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.9}}]) == []
+
+
+def test_meta_pastreaza_acoperirea_mutantilor_aprobati(m):
+    plan = {"c": {"tip": "cod", "iesiri": ["c.py"], "verificare": "true",
+                  "mutanti": {"max": 10, "fisiere": ["c.py", "d.py"]}}}
+    for mutanti in ({"max": 9, "fisiere": ["c.py", "d.py"]},
+                    {"max": 10, "fisiere": ["c.py"]}, {"max": 10}):
+        assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": mutanti}])
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c",
+                             "mutanti": {"max": 10, "fisiere": ["c.py", "d.py", "e.py"]}}]) == []
 
 
 def test_retro_imperecheaza_interventiile_suprapuse_dupa_k(m):
