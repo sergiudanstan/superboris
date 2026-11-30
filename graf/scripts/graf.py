@@ -4704,6 +4704,10 @@ class Rulare:
             self.salveaza()
         if self.stare.get("meta_in_asteptare") and self.rezolva_meta_asteptata():
             return self.opreste_pentru_aprobare()
+        gata = {i for i, s in self.stare["noduri"].items() if s["status"] not in PENDING}
+        if erori := siguranta_perechi(self.noduri, self.dir, ignora=gata):
+            self.log("_graf", "paralelism_invalid", erori=erori)
+            raise SystemExit("INVALID: paralelism:\n" + "\n".join(erori))
         if self.interzis_cost:
             self.log("_politica", "fara_credite_api", exclusi=sorted(self.interzis_cost))
         if self.descoperite["adaugate"] or self.invalid:
