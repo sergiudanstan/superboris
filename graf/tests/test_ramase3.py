@@ -148,7 +148,10 @@ def test_m1_cu_graf_yaml_in_folderul_rularii_protejat_tot_ocroteste(m):
     """`graf.yaml` direct în folderul rulării: `_graf` (gd) e chiar folderul rulării, deci nu se poate sări întreg."""
     (m.dir / "a.txt").write_text("a\n", encoding="utf-8")
     g = m.dir / "graf.yaml"
-    g.write_text(yaml.safe_dump({"rulare": {"nume": "t", "dir": str(m.dir), "echipa": [], "meta": "niciodata"},
+    # `_graf` e chiar folderul rulării: sandbox-ul implicit refuză pornirea (zona de scriere nu cuprinde briefurile).
+    # Protecția se probează cu sandbox oprit, singura formă în care acest așezământ mai pornește.
+    g.write_text(yaml.safe_dump({"rulare": {"nume": "t", "dir": str(m.dir), "echipa": [], "meta": "niciodata",
+                                            "sandbox": False},
                                  "noduri": [nd("n")]}), encoding="utf-8")
     R = graf.Rulare(g, descopera=False)
     assert R.gd == R.dir

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DOC = REPO / "docs" / "COS_Limbaje_si_Reprezentare_Cognitiva.md"
+DOC = REPO / "docs" / "planuri" / "COS_Limbaje_si_Reprezentare_Cognitiva.md"
 COD = "\n".join(f.read_text(encoding="utf-8") for f in sorted((REPO / "graf" / "scripts").glob("*.py")))
 
 

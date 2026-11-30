@@ -381,7 +381,7 @@ def main():
     # --- linia de bază cu un agent (docs/ANALIZA.md) și notele utilizatorului
     w("")
     w("## Linia de bază și note")
-    an = REPO / "docs" / "ANALIZA.md"
+    an = REPO / "docs" / "arhiva" / "ANALIZA.md"
     linii = an.read_text(encoding="utf-8", errors="replace").splitlines() if an.is_file() else []
     gasit = None
     for k, linie in enumerate(linii, 1):
@@ -391,10 +391,10 @@ def main():
     if gasit:
         k, linie = gasit
         fr = re.findall(r"(\d+) din (\d+) ori \((\d+)[–-](\d+) s\)", linie)
-        w(f"docs/ANALIZA.md:{k}: agent singur (codex), poarta trecută " +
+        w(f"docs/arhiva/ANALIZA.md:{k}: agent singur (codex), poarta trecută " +
           "; ".join(f"{a} din {b} ori, {c}-{d} s" for a, b, c, d in fr))
     else:
-        w("docs/ANALIZA.md: linia de bază negăsită")
+        w("docs/arhiva/ANALIZA.md: linia de bază negăsită")
     nr = REPO / "graf" / "note_rulari.jsonl"
     note = []
     if nr.is_file():

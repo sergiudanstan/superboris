@@ -46,8 +46,8 @@ def test_conventia_folderului_cu_slash():
 def test_r5_si_r3_in_text():
     p = text("templates", "planner_extra.md")
     s = text("SKILL.md")
-    assert "în afara `iesiri`" in p and "nu respinge automat" in p
-    assert "în afara `iesiri`" in s and "nu respinge automat" in s
+    assert "în afara `iesiri`" in p and "iesiri_stricte: true" in p
+    assert "în afara `iesiri`" in s and "iesiri_stricte: true" in s
     assert "înainte de critici" in p and "înainte de critici" in s
 
 

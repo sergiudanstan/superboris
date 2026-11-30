@@ -22,8 +22,8 @@ COD = r"```[\s\S]*?```|`[^`\n]*`"
 BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
 # descrierea unei mașini nu sunt opțiuni
-FARA_APROBARE = (TIPAR + r"[\s,:;–—-]{0,3}auto(?![\w-])|--auto(?![\w-])|--fara-aprobare(?![\w-])|\bfara aprobare\b"
-                 r"|\b(no|without) approval\b")
+# „auto” și „--auto” nu mai sar aprobarea: erau prea ușor de scris pe un arbore de client.
+FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 

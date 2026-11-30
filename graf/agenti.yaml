@@ -40,21 +40,26 @@ agenti:
   test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
-# Sandbox, pe kind, pentru `rulare.sandbox: true | strict`: `scoate` = flagurile de ocolire care dispar,
-# `adauga` = flagurile de izolare. Probat pe viu pe 24.11.2026 la codex și agy:
-# scrierea în folderul rulării reușește, cea din afara lui e refuzată (la codex, /tmp rămâne permis). Un codex în
-# sandbox nu poate face `git commit` (.git e protejat). La agy, `--add-dir` nu lărgește zona de scriere (probat),
-# de aceea runner-ul cere ca _graf să fie în folderul rulării. Neprobate, deci neacoperite: qwen și gemini (`--sandbox`),
-# grok (`--sandbox <profil>`); claude, vibe și opencode nu au flag de sandbox.
+# Sandbox, pe kind, pentru `rulare.sandbox: true` (implicit) sau `strict`: `scoate` = flagurile de ocolire care dispar,
+# `adauga` = flagurile de izolare. `nivel: os` e un jail de kernel. `nivel: permisiuni` (claude) scoate
+# `--dangerously-skip-permissions` și pune `--permission-mode acceptEdits`: nu e jail, e în jurnal ca `sandbox_partial`.
+# Probat pe viu pe 24.11.2026 la codex și agy: scrierea în folderul rulării reușește, cea din afara lui e refuzată
+# (la codex, /tmp rămâne permis). Un codex în sandbox nu poate face `git commit` (.git e protejat). La agy,
+# `--add-dir` nu lărgește zona de scriere (probat), de aceea runner-ul cere ca _graf să fie în folderul rulării.
+# grok: `--sandbox workspace` (citește peste tot, scrie în cwd, ~/.grok și /tmp). qwen: `--sandbox true`.
+# Neacoperite: gemini, vibe, opencode, hermes (nu sunt în lanțuri).
 sandbox:
 # Rețeaua (revizia externă, 27.11.2026): `-c sandbox_workspace_write.network_access=false` bate `network_access = true`
 # din ~/.codex/config.toml, de unde venea `curl` 200 la proba din 24.11; cheia e cea oficială (config-reference).
 # Neprobat pe viu cu agentul (cota codex epuizată la 27.11); `codex sandbox` nu citește cheia, deci nu e o probă.
 # La agy rețeaua e închisă implicit în sandbox (documentația Antigravity), dar regulile `command(...)` din
 # `permissions.allow` ale utilizatorului rulează comanda în afara sandbox-ului, cu rețea.
-  codex: {scoate: [--dangerously-bypass-approvals-and-sandbox],
+  codex: {nivel: os, scoate: [--dangerously-bypass-approvals-and-sandbox],
           adauga: [--sandbox, workspace-write, -c, sandbox_workspace_write.network_access=false, -a, never]}
-  agy:   {scoate: [], adauga: [--sandbox]}
+  agy:   {nivel: os, scoate: [], adauga: [--sandbox]}
+  grok:  {nivel: os, scoate: [], adauga: [--sandbox, workspace]}
+  qwen:  {nivel: os, scoate: [], adauga: [--sandbox, "true"]}
+  claude: {nivel: permisiuni, scoate: [--dangerously-skip-permissions], adauga: [--permission-mode, acceptEdits]}
 
 # Cine preia imediat când agentul n-a mers (nu pornește, tace, rămâne fără tokeni, se blochează), înaintea
 # lanțului de mai jos. Hotărât de utilizator pe 26.11.2026, după proba pe viu în care grok a tăcut: „să ia

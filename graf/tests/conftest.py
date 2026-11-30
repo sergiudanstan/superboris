@@ -395,8 +395,12 @@ class Mediu:
     def scrie(self, noduri, **rulare):
         # verificarea automată cu agenți (formal, mutanți, auditor) e oprită implicit, ca `critic_final`: o pornesc
         # testele care o urmăresc
+        # Cheile lipsă, în afara testelor, pornesc gărzile (`Rulare`: aprobare, iesiri_stricte, sandbox).
+        # Suita le scrie oprite, ca să rămână pe comportamentul pe care îl descrie fiecare test vechi.
+        # Implicitul real, fără aceste chei, e în `test_guarduri_implicite.py`.
         r = {"nume": "t", "dir": str(self.dir), "echipa": [], "critic_final": False, "meta": "niciodata",
-             "formal": False, "mutanti": False, "auditor": False, **rulare}
+             "formal": False, "mutanti": False, "auditor": False, "aprobare": False,
+             "sandbox": False, "iesiri_stricte": False, **rulare}
         self.gfile.write_text(yaml.safe_dump({"rulare": r, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
         return self.gfile
 
