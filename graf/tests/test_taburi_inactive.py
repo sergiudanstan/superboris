@@ -52,5 +52,6 @@ def test_tab_inactiv_zero_opreste_regula(m):
 
 def test_in_rulare_tabul_de_echipa_nefolosit_se_inchide(m):
     m.scrie([A], echipa=["slab", "mediu"], tab_inactiv=1)   # nodul cere doar `slab`: tabul lui `mediu` stă degeaba
+    m.fals.dupa_prompt = lambda ctx: m.ceas.sleep(10)       # builderul ocupă timpul necesar expirării
     assert m.run() == 0
     assert m.ev("tab_inactiv_inchis", agent="mediu")

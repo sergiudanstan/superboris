@@ -2524,7 +2524,11 @@ class Rulare:
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
-            time.sleep(POLL)
+            # Semnul local e ieftin de citit; consultarea terminalului păstrează cadența de 5 s.
+            for _ in range(POLL):
+                if gata.exists():
+                    return "gata", lucrat
+                time.sleep(1)
             if gata.exists():
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
