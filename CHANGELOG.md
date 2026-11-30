@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.62] - 2026-11-30
+
+### Changed
+- Between tasks the runner clears the agent conversation (`/clear`; Codex uses `/new`). A new iteration of the same node is a new task. A mid-task question (`INTREABA`) does not clear, and the model and effort stay fixed on that tab so the prompt-cache prefix stays warm. An agent with no reset command is killed and the next task is born in a new tab. Episodic memory, the skill library, `stare_agenti.json` and lesson notes are not cleared.
+- grok, agy, opencode and gemini have `reset: /clear`. hermes still has none, so its tab is replaced between tasks.
+
 ## [0.2.61] - 2026-11-30
 
 ### Changed
