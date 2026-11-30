@@ -2946,10 +2946,7 @@ class Rulare:
         builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
-        k_crit = n.get("critic", 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0)
-        k_crit = int(k_crit) if not isinstance(k_crit, bool) else int(k_crit)
-        if tip == "planner":
-            k_crit = max(k_crit, 2)
+        k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
             self.log(nid, "critic_0", motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
         familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
@@ -4577,13 +4574,29 @@ class Rulare:
 
     @staticmethod
     def critici_efectivi(n):
-        """Câți critici judecă nodul (ca în `critici`): `critic` din plan sau implicitul după tip și verificare."""
+        """Câți critici judecă nodul (ca în `critici`): `critic` din plan sau implicitul după tip și verificare;
+        la planner minimum doi. Aceeași funcție în execuție și în garda Meta."""
         tip = n.get("tip", "mecanic")
         impl = 1 if tip in ("cod", "continut", "planner", "judecata") or not n.get("verificare") else 0
         try:
-            return int(n.get("critic", impl))
+            k = int(n.get("critic", impl))
         except (TypeError, ValueError):
-            return impl
+            k = impl
+        return max(k, 2) if tip == "planner" else k
+
+    def mutanti_slabiti(self, vechi, nou):
+        """Stratul de mutanți al nodului dispare sau se slăbește (prag sau număr mai mic, mai puține fișiere)."""
+        c0 = verificare.config_mutanti(self, vechi)
+        if not c0:
+            return False
+        try:
+            c1 = verificare.config_mutanti(self, nou)
+        except (TypeError, ValueError):
+            return True
+        if not c1 or c1["prag"] < c0["prag"] or c1["max"] < c0["max"]:
+            return True
+        f0, f1 = c0["fisiere"], c1["fisiere"]
+        return f1 is not None and (f0 is None or not set(lista(f0)) <= set(lista(f1)))
 
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
@@ -4617,11 +4630,15 @@ class Rulare:
                     motive.append(f"`{x}`: agenti (agenți noi: {', '.join(sorted(set(lista(a['agenti'])) - agenti_plan))})")
                 if "critic" in a:
                     try:
-                        nou = int(a["critic"])
+                        nou = self.critici_efectivi({**p, "critic": int(a["critic"])})
                     except (TypeError, ValueError):
                         nou = -1
                     if nou < self.critici_efectivi(p):
                         motive.append(f"`{x}`: critic scăzut")
+                if "formal" in a and not a["formal"] and verificare.formal_activ(self, {**p, "id": x}):
+                    motive.append(f"`{x}`: formal dezactivat")
+                if "mutanti" in a and self.mutanti_slabiti({**p, "id": x}, {**p, "id": x, "mutanti": a["mutanti"]}):
+                    motive.append(f"`{x}`: mutanti dezactivat sau slăbit")
                 if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):
                     motive.append(f"`{x}`: fara_verificare")
                 if "doar" in a and not a["doar"] and p.get("doar"):

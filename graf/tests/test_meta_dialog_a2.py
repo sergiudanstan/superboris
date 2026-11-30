@@ -37,3 +37,42 @@ def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m):
     assert len(m.fals.brieful("meta", "_meta")) >= 2
     assert len(asteapta) == 1
     assert m.stare()["meta_in_asteptare"]["k"] == asteapta[0]["k"]
+
+
+def _garda(m, plan, actiuni):
+    """`actiuni_peste_plan` pe un plan autorizat dat."""
+    import graf
+    m.scrie([A], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = plan
+    R.aprobare_meta = True
+    return R.actiuni_peste_plan(actiuni)
+
+
+PLANNER = {"tip": "planner", "brief": "x", "iesiri": ["g.yaml"], "verificare": "true", "critic": 2}
+
+
+def test_critic_planner_2_la_1_nu_cere_aprobare(m):
+    """#24: la planner `critici` impune minim doi: execuția rămâne la doi, deci garda nu cere aprobare."""
+    assert _garda(m, {"p": dict(PLANNER)}, [{"actiune": "modifica", "nod": "p", "critic": 1}]) == []
+    assert _garda(m, {"p": dict(PLANNER)}, [{"actiune": "modifica", "nod": "p", "critic": 0}]) == []
+
+
+def test_critic_planner_3_la_2_cere_aprobare(m):
+    assert _garda(m, {"p": {**PLANNER, "critic": 3}}, [{"actiune": "modifica", "nod": "p", "critic": 2}]) \
+        == ["`p`: critic scăzut"]
+
+
+def test_meta_nu_dezactiveaza_formal_aprobat(m):
+    """#22: formal: true -> false dispare un strat de verificare: cere aprobare."""
+    plan = {"c": {"tip": "cod", "brief": "x", "iesiri": ["c.py"], "verificare": "true", "formal": True}}
+    motive = _garda(m, plan, [{"actiune": "reia", "nod": "c", "formal": False}])
+    assert motive == ["`c`: formal dezactivat"]
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "formal": True}]) == []
+
+
+def test_meta_nu_dezactiveaza_sau_slabeste_mutantii_aprobati(m):
+    plan = {"c": {"tip": "cod", "brief": "x", "iesiri": ["c.py"], "verificare": "true", "mutanti": {"prag": 0.8}}}
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": False}]) == ["`c`: mutanti dezactivat sau slăbit"]
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.5}}]) == ["`c`: mutanti dezactivat sau slăbit"]
+    assert _garda(m, plan, [{"actiune": "reia", "nod": "c", "mutanti": {"prag": 0.9}}]) == []

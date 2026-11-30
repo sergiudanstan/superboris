@@ -126,7 +126,10 @@ def agentiAut (P : PlanAutorizat) : List Nat := agentiPlan P.noduri ++ P.agentiE
 def criticiEfectivi (n : Nod) : Int :=
   let tip := n.tip.getD 0
   let impl : Int := if tip = 1 ∨ tip = 2 ∨ tip = 4 ∨ tip = 5 ∨ n.verificare.getD 0 = 0 then 1 else 0
-  n.critic.getD impl
+  if tip = 4 then max (n.critic.getD impl) 2 else n.critic.getD impl
+
+/-- minimul tipului: la planner (4) cel puțin doi critici, ca în `critici_efectivi` din py. -/
+def minTip (tip : Nat) (k : Int) : Int := if tip = 4 then max k 2 else k
 
 inductive Camp where
   | iesiri | protejat | verificare | tip | cvorum
@@ -226,7 +229,8 @@ def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv 
       | none => [])
   -- py: if "critic" in a: nou = int(a["critic"]) (altfel -1); if nou < self.critici_efectivi(p)
   ++ (match c.critic with
-      | some v => if (v.getD (-1)) < criticiEfectivi p then [Motiv.criticScazut x] else []
+      | some v => if (match v with | none => (-1) | some k => minTip (p.tip.getD 0) k) < criticiEfectivi p
+                  then [Motiv.criticScazut x] else []
       | none => [])
   -- py: if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare")
   ++ (match c.fv with
@@ -419,11 +423,12 @@ theorem criticiEfectivi_cong (n m : Nod) (h1 : n.tip = m.tip) (h2 : n.verificare
     (h3 : n.critic = m.critic) : criticiEfectivi n = criticiEfectivi m := by
   unfold criticiEfectivi; rw [h1, h2, h3]
 
-theorem criticiEfectivi_some (n : Nod) (k : Int) (h : n.critic = some k) : criticiEfectivi n = k := by
-  unfold criticiEfectivi; rw [h]; rfl
+theorem criticiEfectivi_some (n : Nod) (k : Int) (h : n.critic = some k) :
+    criticiEfectivi n = minTip (n.tip.getD 0) k := by
+  unfold criticiEfectivi minTip; rw [h]; rfl
 
 theorem criticiEfectivi_none (n : Nod) (h : n.critic = none) : 0 ≤ criticiEfectivi n := by
-  unfold criticiEfectivi; rw [h]; simp only [Option.getD]; split <;> omega
+  unfold criticiEfectivi; rw [h]; simp only [Option.getD]; split <;> split <;> omega
 
 theorem nodIncl_depinde {ap : List Nat} {n p : Nod} (ds : List Nat) (h : nodIncl ap n p)
     (hd : ∀ d ∈ n.depinde_de, d ∈ ds) : nodIncl ap { n with depinde_de := ds } p := by
@@ -519,6 +524,8 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
     | some k =>
       have hc : (aplicaCampuri cx c).critic = some k := by simp [aplicaCampuri, pun, h]
       rw [criticiEfectivi_some _ k hc]
+      have htp : (aplicaCampuri cx c).tip.getD 0 = p.tip.getD 0 := by rw [ht, htip]
+      rw [htp]
       simp at m7
       omega
 
