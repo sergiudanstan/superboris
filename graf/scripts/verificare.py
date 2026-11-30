@@ -644,6 +644,8 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
     rezultatul verificării arătat criticilor la trecere."""
     texte = []
     if formal_activ(R, n):
+        if refuz := R.refuz_strict(n, "formal"):
+            return False, "## Verificarea formală refuzată\n" + refuz[1]
         agent_formal(R, nid, n, builder, nr)
         ok, text, det = formal(R, n)
         gol = ok and not det.get("proprietati")  # fără proprietăți a trecut doar analiza statică: nu e dovadă

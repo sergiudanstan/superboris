@@ -786,10 +786,11 @@ def graf_analiza(gfile):
     experienta = ""
     if scope and sarcina:
         try:  # memoria e un ajutor: o eroare în ea nu oprește analiza
-            rad = competente.radacini_rulari(Path(os.path.expanduser(str(r.get("dir", gfile.parent.parent)))).resolve(),
-                                             global_=scope == "global")
+            proiect = Path(str(r.get("dir", gfile.parent.parent))).expanduser().resolve()
+            rad = competente.radacini_rulari(proiect, global_=scope == "global")
             experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
-                                                       g=sys.modules[__name__], radacini=rad)
+                                                       g=sys.modules[__name__], radacini=rad,
+                                                       proiect=proiect if scope == "proiect" else None)
         except Exception as e:
             print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
@@ -1502,6 +1503,7 @@ def lant_critic(noduri, durate):
 
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
+    strict_refuzat = frozenset()
     pe_gol_activ = False  # `rulare.verificare_pe_gol`
     max_apeluri = max_minute_agent = None  # `rulare.max_apeluri`, `rulare.max_minute_agent` (opt-in)
     apeluri, sec_agent = 0, 0.0  # consumul acestei porniri: sarcini date agenților și secunde de lucru ale lor
@@ -1544,6 +1546,7 @@ class Rulare:
         # rămân, anunțați în jurnal. false: flagurile de auto-aprobare, fără izolare. strict: cei fără intrare nu pornesc.
         self.sandbox = r.get("sandbox", True)
         self.sandbox_anuntat, self.sandbox_partial_anuntat, self.strict_anuntat = set(), set(), False
+        self.strict_refuzat = set()
         # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
         self.git_start = {}  # nod → SHA-ul HEAD de la pornirea lui (`urmarite_git`); doar în memorie
         self.verificare_obligatorie = r.get("verificare_obligatorie", False)
@@ -2990,7 +2993,8 @@ class Rulare:
         tip = n.get("tip", "mecanic")
         k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
-            self.log(nid, "critic_0", motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
+            self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
+                     motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
         familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
         grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
         rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
@@ -3060,9 +3064,12 @@ class Rulare:
         obs = []
         for k in sorted(rez):
             agent, persp, ok, r = rez[k]
+            initial = ok
             if obiectii is not None:
                 ok, r = self.obiectie_repetata(nid, n, builder, it, nr, k, rez[k], out, obiectii,
                                                {*respinsi, *(x[0] for x in rez.values())})
+            self.log(nid, "critic_efectiv", critic=agent, perspectiva=persp, iter=it, nr=nr,
+                     pornire=self.stare.get("porniri"), loc=k, total=k_crit, ok=ok, a_doua_opinie=ok and not initial)
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
@@ -3175,7 +3182,8 @@ class Rulare:
         respins = ok2 and not neintemeiata
         ok2 = ok2 and neintemeiata
         verdict = "aprobat" if ok2 else ("alta_problema" if neintemeiata else "modificari")
-        self.log(nid, "a_doua_opinie", iter=it, critic=cs[0], contra=agent, verdict=verdict, motiv=(
+        self.log(nid, "a_doua_opinie", iter=it, nr=nr, pornire=self.stare.get("porniri"), loc=k, critic=cs[0], contra=agent,
+                 fisier=cale(rc), verdict=verdict, motiv=(
             ("APROBAT fără etichetă: obiecția rămâne" if eticheta is None else
              "răspuns contradictoriu (APROBAT cu obiecția întemeiată): obiecția rămâne") if respins else {
                 "aprobat": "obiecția repetată nu blochează sarcina",
@@ -3344,6 +3352,8 @@ class Rulare:
                 return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
             for n in noi:
                 self.stare.setdefault("din_fragment", {})[n["id"]] = amprenta(n)  # definiția aplicată, pentru `fragment`
+                if n.get("verificare"):
+                    self.stare.setdefault("verificari_agent", {})[n["id"]] = n["verificare"]
                 self.noduri[n["id"]] = n
                 self.stare["noduri_extra"].append(n)
                 self.stare["noduri"][n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
@@ -3364,11 +3374,32 @@ class Rulare:
         return None
 
     # ---------- un nod ----------
+    def refuz_strict(self, n, strat="verificare"):
+        """Cu `sandbox: strict`, o comandă scrisă sau schimbată de un agent (planner, Meta) și codul scris de un agent
+        pentru proprietățile formale nu rulează: sandboxul agentului nu acoperă procesele pornite de runner, iar o
+        izolare verificabilă a lor nu există încă. `(False, mesaj)` sau None; refuzul intră în jurnal și în retro."""
+        if self.sandbox != "strict":
+            return None
+        if strat == "verificare" and (not n.get("verificare") or
+                                      self.stare.get("verificari_agent", {}).get(n.get("id")) != n["verificare"]):
+            return None
+        mesaj = (f"Sandbox strict: {'comanda de verificare' if strat == 'verificare' else 'verificarea formală'} a nodului "
+                 f"`{n.get('id')}` e scrisă de un agent și nu rulează fără izolare verificabilă a proceselor runner-ului. "
+                 "Scrie comanda în graf.yaml (de om) sau rulează fără `sandbox: strict`.")
+        with self.lock:
+            nou = (n.get("id"), strat) not in self.strict_refuzat
+            self.strict_refuzat.add((n.get("id"), strat))
+        if nou:
+            self.log(n.get("id", "_"), "verificare_refuzata_strict", strat=strat, motiv=mesaj)
+        return False, mesaj
+
     def verifica(self, n, cwd=None, timeout=None):
         """`cwd`, `timeout`: altă copie și altă limită (mutanții, vezi verificare.py)."""
         cmd = n.get("verificare")
         if not cmd:
             return True, ""
+        if refuz := self.refuz_strict(n):
+            return refuz
         timeout = timeout or TIMEOUT_VERIFICARE
         cwd = cwd or self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: poarta judecă munca lui, nu a vecinilor
         # grup de procese propriu: la depășirea timpului se oprește toată verificarea, nu doar shell-ul
@@ -4067,7 +4098,8 @@ class Rulare:
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
             definitie = amprenta(n)
-            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n), definitie=definitie)
+            self.log(nid, "aprobat", iter=it, nr=nr, pornire=self.stare.get("porniri"),
+                     agent=ses[0], iesiri=audit.hash_iesiri(self, n), definitie=definitie)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             coordoneaza = self.mod_meta == "mereu" and bool(jos)
@@ -4384,6 +4416,12 @@ class Rulare:
             self.stare["noduri_extra"] = extra_nou
             if sterse or "noduri_sterse" in self.stare:
                 self.stare["noduri_sterse"] = sterse
+            for a in actiuni:  # comanda pusă de Meta nu e a omului: cu `sandbox: strict` nu rulează (`refuz_strict`)
+                for n in (a.get("noduri") or []) if a.get("actiune") in ("adauga", "imparte") else []:
+                    if n.get("verificare") and n.get("id") in tot:
+                        self.stare.setdefault("verificari_agent", {})[n["id"]] = n["verificare"]
+                if a.get("actiune") in ("reia", "modifica", "imparte") and a.get("verificare") and a.get("nod") in tot:
+                    self.stare.setdefault("verificari_agent", {})[a["nod"]] = a["verificare"]
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
                     st.pop(i)
@@ -4540,6 +4578,7 @@ class Rulare:
             raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                              "nici HERDR_WORKSPACE_ID în mediu.")
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
+        self.stare.pop("rezultat_final", None)
         if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
                                        permite=self.permite_dp):
             raise SystemExit(msg)
@@ -4902,6 +4941,7 @@ class Rulare:
         toate = audit.final(self, toate)  # auditul, auditorul și responsabilitatea; exit 0 cere un audit complet
         self.curata_copiile()
         self.stare["final"] = acum()
+        self.stare["rezultat_final"] = toate
         self.salveaza()
         try:  # unitatea de evaluare e skill-ul: fiecare skill folosit își primește rezultatul
             competente.noteaza_rulare(self, toate)
@@ -5156,6 +5196,9 @@ class Rulare:
                   f"- {'excluși din lanțuri și din echipă' if self.sandbox == 'strict' else 'au pornit fără sandbox'}: {', '.join(fara) or 'niciunul'}"]
             if partial:
                 L.append("- fără jail de kernel: " + ", ".join(partial))
+            ref = sorted({f"{e['nod']} ({e['strat']})" for e in ev if e["ev"] == "verificare_refuzata_strict"})
+            if ref:
+                L.append("- verificare refuzată (scrisă de agent, fără izolare verificabilă a runner-ului): " + ", ".join(ref))
         fv = {}
         for e in ev:
             if e["ev"] == "fara_verificare":
@@ -5233,7 +5276,7 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
@@ -5242,7 +5285,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
     gd.mkdir(parents=True, exist_ok=True)
     g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
                     "aprobare": not fara_aprobare, "iesiri_stricte": True,
-                    "sandbox": "strict" if sandbox == "strict" else True, "critic_final": True,
+                    "sandbox": "strict" if sandbox_strict else True, "critic_final": True,
                     **({"permite_date_personale": True} if permite_dp else {})},
          "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
@@ -5429,7 +5472,7 @@ def main(a):
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
-                      "strict" if "--sandbox=strict" in a else "--sandbox" in a, "--permite-date-personale" in a))
+                      sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
@@ -5486,7 +5529,7 @@ def main(a):
     if cmd == "memorie" and len(a) == 2:
         print(competente.context_competente(
             a[1], note=SKILL / "note_rulari.jsonl", g=sys.modules[__name__],
-            radacini=competente.radacini_rulari(Path.cwd())).strip()
+            radacini=competente.radacini_rulari(Path.cwd()), proiect=Path.cwd()).strip()
               or "memorie: nicio rulare anterioară asemănătoare în folderul curent "
                  "(implicit doar proiectul; SUPERBORIS_RULARI, sau memorie: global într-o rulare, pentru ~/Downloads)")
         sys.exit(0)
@@ -5506,7 +5549,8 @@ def main(a):
     if cmd == "lacune" and len(a) in (1, 2):
         rad = competente.radacini_rulari(Path.cwd())
         if len(a) == 2:
-            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad))
+            mm = competente.metamemorie(a[1], eps=competente.episoade(a[1], k=10, radacini=rad),
+                                        neg=competente.negative(a[1], k=10, proiect=Path.cwd()))
             print(f"metamemorie: {mm['stare']}" + (" — trebuie învățat" if mm["invata"] else "")
                   + "".join(f"\n- {m}" for m in mm["motive"]))
         else:
