@@ -49,6 +49,10 @@ Nu mai mulți agenți și nu mai multe reguli: capacitatea de a alege și combin
 
 ## Riscuri cunoscute
 
+- Scorul etapei 2 cântărește doar rata acceptată. Pe jurnalele din 30.11 ar pune Opus înaintea lui Sonnet la `cod`
+  și `continut`, deși Sonnet are mai puține minute pe rezultat acceptat (7,1 față de 10,2). Costul intră în scor doar după
+  ce un experiment din etapa 5 arată cum să fie cântărit.
+
 - Optimizarea indicatorului: un agent evaluat pe rata acceptată poate prefera sarcini ușoare. Rata se compară pe
   același rol și pe sarcini ținute deoparte, nu global.
 - Puține date: un profil cu sub 3 încercări nu mută agentul; decide a priori-ul lanțului.

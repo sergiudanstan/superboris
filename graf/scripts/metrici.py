@@ -40,8 +40,10 @@ def mediana(v):
     return v[len(v) // 2] if v else None
 
 
-def metrici(fisiere, acum=None, injumatatire_zile=30):
+def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
+    """`modele`: agent → modelul de acum; turele notate cu alt model nu intră (un model schimbat pornește profil nou)."""
     acum = acum or dt.datetime.now()
+    modele = modele or {}
     p, durate, rulari, interventii = {}, {}, 0, 0
 
     def greutate(t):
@@ -65,6 +67,9 @@ def metrici(fisiere, acum=None, injumatatire_zile=30):
         rol_nod = {}  # (nod, agent) → rolul ultimei ture: verdictele și predările se atribuie aceluiași rol
         for e in ev:
             tip, agent, nod = e.get("ev"), e.get("agent"), str(e.get("nod", ""))
+            if tip == "tura" and agent and e.get("tip") and e.get("model") and modele.get(agent) \
+                    and e["model"] != modele[agent]:
+                continue
             if tip == "tura" and agent and e.get("tip"):
                 r = rand(agent, e["tip"])
                 r["incercari"] += 1
