@@ -1563,6 +1563,7 @@ class Rulare:
                                                       and self.max_minute_agent > 0):
             raise ValueError(f"rulare.max_minute_agent: {self.max_minute_agent!r} (se acceptă un număr pozitiv)")
         self.apeluri, self.sec_agent, self.buget_80_dat, self.buget_epuizat = 0, 0.0, False, None
+        self.executii = {}  # nod -> numărul execuției curente (doar în memorie): vezi `nod`
         self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
         # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice” (degradarea recursivă la date
         # sintetice, Knowledge-Based Systems 2026) și nu își schimbă singur regulile de bază (cerut de utilizator,
@@ -3804,6 +3805,9 @@ class Rulare:
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
+        # execuția curentă a nodului: un fir vechi (rămas în pasul Meta după o reluare) nu mai are voie să-l aprobe
+        mine = self.executii[nid] = self.executii.get(nid, 0) + 1
+        s.pop("aprobat_in_asteptare", None)
         start_ts = dt.datetime.now().timestamp()  # `start` are precizie de o secundă; vezi `scrieri_in_afara` (doar în memorie)
         self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
@@ -3992,7 +3996,8 @@ class Rulare:
             self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n))
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
-            if self.mod_meta == "mereu" and jos:
+            coordoneaza = self.mod_meta == "mereu" and bool(jos)
+            if coordoneaza:
                 self.trece(nid, "coordonare")  # nodurile din aval așteaptă verdictul Meta-Agentului
                 # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
                 # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
@@ -4000,14 +4005,14 @@ class Rulare:
                 self.salveaza()
                 self.meta("nod_aprobat", nid, f"Nodul `{nid}` a fost aprobat (agent {ses[0]}, iterația {it}). "
                                               f"Urmează nodurile: {', '.join(jos)}.")
-                if s["status"] == "asteapta":
-                    # Meta a reluat chiar acest nod: nu-l marca aprobat, altfel nodurile din aval
-                    # pornesc pe o ieșire veche (bug observat 22.11, fanuc-ur-cell: film → integrare)
-                    s.pop("aprobat_in_asteptare", None)  # nici la un `resume` de după un eșec
-                    self.salveaza()
+            with self.lock:
+                if self.executii.get(nid) != mine:
                     return
-            s.pop("aprobat_in_asteptare", None)
-            self.trece(nid, "aprobat", final=acum(), agent_final=ses[0])
+                s.pop("aprobat_in_asteptare", None)
+                # Dispecerul poate marca nodul rulează înainte să înceapă firul noii execuții.
+                if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
+                    return
+                self.trece(nid, "aprobat", final=acum(), agent_final=ses[0])
             self.salveaza()
             return
         if ses:
