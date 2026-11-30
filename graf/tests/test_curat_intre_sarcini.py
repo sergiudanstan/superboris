@@ -78,3 +78,21 @@ def test_codex_sol_e_rezerva_la_judecata_si_planner():
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     for lant in ("judecata", "planner"):
         assert "codex" in cfg["rutare"][lant], lant
+
+
+def test_rularea_cu_sandbox_isi_inchide_taburile_de_echipa_la_final(m):
+    """Văzut pe viu (30.11.2026): un tab de echipă izolat e legat de folderul lui, deci nicio rulare din alt folder
+    nu-l mai poate lua. Lăsat deschis după final, rămâne orfan în herdr; cu sandbox implicit, la fiecare rulare."""
+    m.agenti(agenti={"slab": CU_RESET})
+    m.scrie([A, B], echipa=["slab"], sandbox=True)
+    assert m.run() == 0
+    assert m.ev("echipa_inchisa", agent="slab")
+    assert not any(t["deschis"] for t in m.fals.taburi.values())
+    assert not m.R.echipa
+
+
+def test_fara_sandbox_tabul_de_echipa_ramane_pentru_rularea_urmatoare(m):
+    m.agenti(agenti={"slab": CU_RESET})
+    m.scrie([A], echipa=["slab"])
+    assert m.run() == 0
+    assert m.R.echipa["slab"] and m.fals.taburi[m.R.echipa["slab"]["tab"]]["deschis"]
