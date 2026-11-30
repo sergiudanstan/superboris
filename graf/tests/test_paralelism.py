@@ -693,3 +693,22 @@ def test_dispecerul_refuza_coliziunile_inainte_de_a_porni_noduri(m, comanda):
     assert "scriu același fișier" in m.cli("valideaza", m.gfile)
     assert "scriu același fișier" in m.cli(comanda, m.gfile)
     assert not m.ev("start")
+
+
+@pytest.mark.parametrize("cvorum, sigur", [(1, False), (2, True), (None, True)])
+def test_ordinea_prin_nod_blocat_inaintea_cvorumului(m, cvorum, sigur):
+    a = nd("a", iesiri=["comun.txt"], verificare="true", critic=0)
+    f = nd("f", iesiri=["f.txt"], verificare="true", critic=0)
+    b = nd("b", ["a", "f"], intrari=["comun.txt", "f.txt"], iesiri=["b.txt"], verificare="true", critic=0)
+    d = nd("d", iesiri=["d.txt"], verificare="true", critic=0)
+    c = nd("c", ["b", "d"], intrari=["b.txt", "d.txt"], iesiri=["comun.txt"], verificare="true", critic=0)
+    if cvorum is not None:
+        c["cvorum"] = cvorum
+    m.scrie([a, f, b, d, c])
+    rezultat = m.cli("valideaza", m.gfile)
+    if sigur:
+        assert rezultat == 0
+    else:
+        assert "a și c pot rula deodată și scriu același fișier" in rezultat
+        assert "a și c pot rula deodată și scriu același fișier" in m.cli("run", m.gfile)
+        assert not m.ev("start")

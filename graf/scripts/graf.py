@@ -77,6 +77,7 @@ import sys
 import threading
 import time
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -1249,10 +1250,10 @@ def probleme_plan(noduri, text_analiza=None, dir=None):
 
 
 def siguranta_perechi(noduri, dir, noi=None, ignora=()):
-    """Regula 2: două noduri neordonate (niciunul strămoșul celuilalt prin `depinde_de`) nu scriu același fișier,
+    """Regula 2: două noduri care pot rula deodată nu scriu același fișier,
     nu își calcă `protejat`, nu citesc unul ce scrie celălalt (`intrari` peste `iesiri`) și nu împart o resursă
     (`resurse`). Întoarce erorile; `noi` = doar perechile care ating un nod din el; `ignora` = noduri care nu mai
-    rulează (aprobate), ale căror perechi nu se judecă, dar prin care ordinea se păstrează."""
+    rulează, ale căror perechi nu se judecă și ale căror stări pot satisface dependențe fără o nouă execuție."""
     nd = {str(i): n for i, n in (noduri or {}).items() if isinstance(n, dict)}
     noi = None if noi is None else {str(n["id"]) if isinstance(n, dict) and "id" in n else str(n) for n in noi}
     ignora = {str(i) for i in ignora}
@@ -1261,20 +1262,36 @@ def siguranta_perechi(noduri, dir, noi=None, ignora=()):
          for i, n in nd.items()}
     memo = {}
 
-    def stram(i, drum=()):
+    def ordine(i, drum=()):
+        """Nodurile garantat încheiate la pornirea lui i, respectiv la orice deznodământ al lui i."""
+        if i in ignora or i in drum:
+            return set(), set()
         if i not in memo:
-            r = set()
+            aprobate, terminale = [], []
             for d in f[i]["dep"]:
                 if d not in drum and d != i:
-                    r |= {d} | stram(d, drum + (i,))
-            memo[i] = r
+                    p, t = ordine(d, drum + (i,))
+                    aprobate.append(p | {d})
+                    terminale.append(t | {d})
+            k = nd[i].get("cvorum")
+            if type(k) is int and 1 <= k <= len(terminale):
+                # Cvorumul așteaptă toate stările terminale. Dintre orice k aprobări, cel puțin una
+                # garantează terminarea lui a dacă a e garantat de mai mult de len(dependențe) - k ramuri.
+                incheiate = set().union(*terminale)
+                frecventa = Counter(a for ramura in aprobate for a in ramura)
+                pornire = incheiate | {a for a, nr in frecventa.items() if nr > len(aprobate) - k}
+            else:
+                # Fără cvorum pornește după toate aprobările, dar se poate bloca după oricare eșec.
+                pornire = set().union(*aprobate)
+                incheiate = set.intersection(*terminale) if terminale else set()
+            memo[i] = pornire, incheiate
         return memo[i]
     E = []
     ids = list(nd)
     for k, a in enumerate(ids):
         for b in ids[k + 1:]:
             if (noi is not None and a not in noi and b not in noi) or a in ignora or b in ignora \
-                    or a in stram(b) or b in stram(a):
+                    or a in ordine(b)[0] or b in ordine(a)[0]:
                 continue
             if any(suprapuse(x, y) for x in f[a]["iesiri"] for y in f[b]["iesiri"]):
                 E.append(f"{a} și {b} pot rula deodată și scriu același fișier (`iesiri` suprapuse): leagă-le cu `depinde_de`")
@@ -4278,8 +4295,9 @@ class Rulare:
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
                 # nodurile aprobate care nu se reiau nu mai rulează: perechile cu ele nu se judecă
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} - atinse
-                vechi = set(siguranta_perechi(self.noduri, self.dir, atinse, gata))  # hazardurile preexistente nu se judecă
-                erori = [e for e in siguranta_perechi(tot, self.dir, atinse, gata) if e not in vechi]
+                # Schimbarea unui intermediar poate desface ordinea dintre două noduri nemodificate.
+                vechi = set(siguranta_perechi(self.noduri, self.dir, ignora=gata))
+                erori = [e for e in siguranta_perechi(tot, self.dir, ignora=gata) if e not in vechi]
                 if erori:
                     raise ValueError("paralelism: " + "; ".join(erori))
             # tot ce poate ridica o excepție se calculează aici, înainte de prima schimbare
