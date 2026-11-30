@@ -821,3 +821,14 @@ Cele 11 teste noi pică pe codul de dinainte (verificat punând înapoi `graf/sc
 
 
 **Revizia independentă a v0.2.59.** Timeout-ul verificării are un tip distinct și la comenzi pe mai multe rânduri, iar o copie curată care nu se poate pregăti oprește măsurarea. Restaurarea urmărește doar fișierele scrise, inclusiv țintele legăturilor simbolice, și păstrează lecția dacă registrul este temporar necitibil. Instalatorul verifică tipul comenzilor și toate destinațiile înainte de legături, inclusiv cu Python optimizat. Matcher-ul folosește granițe Unicode pentru etichete și reconstruiește textul o singură dată. Livrarea recitește baza chiar înainte de merge și verifică dacă acel commit a ajuns în istoricul lui main înainte de etichetare.
+
+**v0.2.60 (30.11.2026): harta COS pe cod, indexul L1 și primul skill.** Documentul despre limbaje și reprezentare (`docs/COS_Limbaje_si_Reprezentare_Cognitiva.md`) spune ce există deja în cod; `tests/test_doc_cos.py` verifică secțiunea. `capabilitati()` scrie indexul L1 din registru, iar `lizibilitate()` măsoară Tokens to Understand (`graf.py capabilitati`). Primul skill validat din bibliotecă este `fivebar-cinematica` v1 (cinematica directă și inversă a unui five-bar plan), promovat de Dan Stan la 2026-11-30T11:53:46. Rularea grafului din 29.11 s-a oprit pe cotă înainte ca `graf.py competenta` să poată semna candidatul; promovarea a rulat comenzile cu `--ruleaza-comenzi`.
+
+| Schimbare | De ce | Cum s-a verificat |
+|---|---|---|
+| index L1 + `lizibilitate` | catalogul competențelor se citește fără folderele întregi | `graf/tests/test_capabilitati.py`, inclusiv `test_indexul_din_repo_corespunde_registrului` |
+| `fivebar-cinematica` în `biblioteca/` | pașii 3 și 4 ai verificării COS cer un skill promovat | `verifica_cos.sh` 4/4; pytest pe exemplul skill-ului, 17 trecute |
+| revalidare după hash-ul registrului | promovarea scoate `.semnatura`, iar verificarea din repo nu trece `--ruleaza-comenzi` | `test_skillul_promovat_neschimbat_se_revalideaza_fara_semnatura`: același folder trece, un fișier schimbat după promovare oprește comenzile |
+| regula criticilor despre `--autotest` | un autotest scris de autor nu e dovada porții | o linie în `graf/templates/reguli_critic.md` |
+
+Un skill promovat se revalidează fără semnătură doar pe calea lui din bibliotecă, cu `stare: validat` și hash-ul egal cu ultima intrare din registru. Un candidat nesemnat din afara bibliotecii tot cere `--ruleaza-comenzi`. `biblioteca/.biblioteca.lock` rămâne în afara git.

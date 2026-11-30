@@ -486,6 +486,25 @@ def semnat(d):
         return False
 
 
+def _in_biblioteca_neschimbat(d):
+    """Skill promovat, pe calea lui din bibliotecă, cu hash-ul din registru. Promovarea scoate `.semnatura` după ce
+    omul a aprobat și comenzile au trecut; revalidarea aceluiași conținut nu cere o semnătură nouă. Un fișier schimbat
+    după promovare nu mai coincide cu hash-ul, deci comenzile nu mai pornesc."""
+    d = Path(d).resolve()
+    try:
+        reg = registru()
+        loc = (biblioteca() / d.name).resolve()
+    except (ValueError, OSError):
+        return False
+    if d != loc:
+        return False
+    x = reg.get(d.name) or {}
+    if x.get("stare") != "validat":
+        return False
+    ist = (x.get("istoric") or [{}])[-1]
+    return bool(ist.get("sha256")) and ist["sha256"] == sha_folder(d)
+
+
 def R_lista(R, v):
     return sys.modules[type(R).__module__].lista(v)
 
@@ -580,7 +599,8 @@ def valideaza(d, g, ruleaza_comenzi=False):
         v = verificari(d)
         if v and os.environ.get("INVATARE_OPRIT") == "1":
             return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
-        if v and not semnat(d) and not ruleaza_comenzi:  # încrederea vine din semnătură, nu din cale (se poate imita)
+        if v and not semnat(d) and not ruleaza_comenzi and not _in_biblioteca_neschimbat(d):
+            # încrederea vine din semnătură sau din hash-ul promovării, nu din cale (se poate imita)
             return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, a fost schimbat "
                         "după, a apărut un fișier nou, de exemplu un `.DS_Store` de la Finder, sau cheia semnăturii lipsește): "
                         "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
