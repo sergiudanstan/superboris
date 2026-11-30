@@ -1,6 +1,9 @@
 """Implicitul unei rulări fără chei: aprobarea oprește, ieșirile stricte resping, sandbox-ul e pornit,
 memoria episodic nu mătură ~/Downloads."""
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -50,6 +53,34 @@ def test_memoria_implicita_nu_citeste_un_proiect_vecin(tmp_path, monkeypatch):
                                               "final": "2026-11-20T10:00:00"}), encoding="utf-8")
     assert competente.episoade("raport de consum energetic lunar") == []
     assert competente.radacini_rulari(tmp_path / "proiectul-meu") == [tmp_path / "proiectul-meu"]
+    # folderul proiectului e chiar rădăcina: `_graf` stă în el, nu cu un nivel mai jos
+    proiect = tmp_path / "proiectul-meu"
+    (proiect / "_graf").mkdir(parents=True)
+    (proiect / "_graf" / "stare.json").write_text(json.dumps({
+        "sarcina": "raport de consum energetic lunar",
+        "noduri": {"a": {"status": "esuat", "cauza": "max_iter"}},
+        "final": "2026-11-20T10:00:00"}), encoding="utf-8")
+    gasit = competente.episoade("raport de consum energetic lunar",
+                                radacini=competente.radacini_rulari(proiect))
+    assert [p.parent.name for _, p, _ in gasit] == ["proiectul-meu"]
+    assert competente.lacune() == []
+
+
+def test_lacune_din_folderul_curent_vede_rulariile_lui(tmp_path, monkeypatch):
+    """`graf.py lacune` fără argumente citește folderul curent, nu discul întreg și nu nimic."""
+    monkeypatch.delenv("SUPERBORIS_RULARI", raising=False)
+    stare = json.dumps({"sarcina": "raport de consum energetic lunar",
+                        "noduri": {"a": {"status": "esuat", "cauza": "max_iter"}},
+                        "final": "2026-11-20T10:00:00"})
+    for nume in ("una", "doua"):
+        gd = tmp_path / nume / "_graf"
+        gd.mkdir(parents=True)
+        (gd / "stare.json").write_text(stare, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "SUPERBORIS_RULARI"}
+    r = subprocess.run([sys.executable, "-B", str(Path(graf.__file__)), "lacune"],
+                       cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "competenta_lipsa" in r.stdout
     assert competente.radacini_rulari(global_=True) == [Path.home() / "Downloads"]
     assert competente.scope_memorie(True) == "proiect" and competente.scope_memorie("global") == "global"
     assert competente.scope_memorie(False) is None

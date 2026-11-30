@@ -41,8 +41,8 @@ agenti:
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
 # Sandbox, pe kind, pentru `rulare.sandbox: true` (implicit) sau `strict`: `scoate` = flagurile de ocolire care dispar,
-# `adauga` = flagurile de izolare. `nivel: os` e un jail de kernel. `nivel: permisiuni` (claude) scoate
-# `--dangerously-skip-permissions` și pune `--permission-mode acceptEdits`: nu e jail, e în jurnal ca `sandbox_partial`.
+# `adauga` = flagurile de izolare. `nivel: os` e un jail de kernel. `nivel: permisiuni` (claude) și `nivel: partial`
+# (grok, qwen) nu sunt jail: jurnalul scrie `sandbox_partial`, iar retro-ul îi enumeră.
 # Probat pe viu pe 24.11.2026 la codex și agy: scrierea în folderul rulării reușește, cea din afara lui e refuzată
 # (la codex, /tmp rămâne permis). Un codex în sandbox nu poate face `git commit` (.git e protejat). La agy,
 # `--add-dir` nu lărgește zona de scriere (probat), de aceea runner-ul cere ca _graf să fie în folderul rulării.
@@ -57,8 +57,8 @@ sandbox:
   codex: {nivel: os, scoate: [--dangerously-bypass-approvals-and-sandbox],
           adauga: [--sandbox, workspace-write, -c, sandbox_workspace_write.network_access=false, -a, never]}
   agy:   {nivel: os, scoate: [], adauga: [--sandbox]}
-  grok:  {nivel: os, scoate: [], adauga: [--sandbox, workspace]}
-  qwen:  {nivel: os, scoate: [], adauga: [--sandbox, "true"]}
+  grok:  {nivel: partial, scoate: [], adauga: [--sandbox, workspace]}
+  qwen:  {nivel: partial, scoate: [], adauga: [--sandbox, "true"]}
   claude: {nivel: permisiuni, scoate: [--dangerously-skip-permissions], adauga: [--permission-mode, acceptEdits]}
 
 # Cine preia imediat când agentul n-a mers (nu pornește, tace, rămâne fără tokeni, se blochează), înaintea

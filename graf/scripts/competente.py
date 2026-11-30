@@ -168,7 +168,10 @@ def _rulari(radacini=None):
     """(dosarul _graf, starea) pentru fiecare rulare de sub rădăcini. Se citește doar `stare.json`; o stare stricată
     (a altei sesiuni) se sare: nu e o experiență de încredere."""
     for r in radacini or radacini_rulari():
-        for st in list(Path(r).glob("*/_graf/stare.json")) + list(Path(r).glob("*/*/_graf/stare.json")):
+        # `_graf` chiar în rădăcină (folderul proiectului) și rulările cu unul sau două niveluri sub ea
+        cai = [Path(r) / "_graf" / "stare.json",
+               *Path(r).glob("*/_graf/stare.json"), *Path(r).glob("*/*/_graf/stare.json")]
+        for st in cai:
             s = _json(st, {})
             noduri = (s.get("noduri") or {}) if isinstance(s, dict) else None
             if not isinstance(noduri, dict) or not all(isinstance(n, dict) for n in noduri.values()):
