@@ -982,6 +982,15 @@ def lista(x):
     return [str(i).strip() for i in x if i is not None and str(i).strip()]
 
 
+def consumatori(noduri, surse):
+    """Descendenții tranzitivi ai surselor, inclusiv prin noduri încă neaprobate."""
+    gasite, front = set(surse), set(surse)
+    while front:
+        front = {i for i, n in noduri.items() if i not in gasite and front & set(lista(n.get("depinde_de")))}
+        gasite.update(front)
+    return gasite - surse
+
+
 def noduri_din_lista(noduri):
     """Nodurile unei liste din yaml ca dicționar `id → nod`. Poziția e a omului care numără în fișier (de la 1): un
     nod fără `id` sau un `id` repetat aruncă `ValueError` cu poziția, în loc să se piardă tăcut."""
@@ -1738,6 +1747,7 @@ class Rulare:
                 return False
             if status == "asteapta":
                 s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
+                s.pop("aprobat_in_asteptare", None)
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
             s.update(status=status, **campuri)
             return True
@@ -4229,8 +4239,8 @@ class Rulare:
                     if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):  # cerințe noi: proprietățile vechi nu mai țin
                         dezghetate.add(x)
                 elif act in ("adauga", "imparte"):
-                    lista = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
-                    for n in lista:
+                    adaugate = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
+                    for n in adaugate:
                         if n.get("id") in tot or not n.get("id"):
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
                         self.verifica_campuri_meta(act, n, n.get("id"))
@@ -4244,7 +4254,7 @@ class Rulare:
                             raise ValueError(f"imparte: nod inexistent {x}")
                         if x != nid and stat(x) in ("ruleaza", "coordonare"):
                             raise ValueError(f"imparte: nodul {x} rulează acum în alt fir; așteaptă să se termine")
-                        tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
+                        tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in adaugate]))
                         tot[x].update(campuri)
                         resetate.add(x)
                         if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):
@@ -4275,8 +4285,13 @@ class Rulare:
             # un nod reluat sau adăugat și apoi șters în aceeași intervenție nu mai există: nu se mai atinge
             resetate = {i for i in resetate if i in tot}
             noi = [n for n in noi if n["id"] in tot]
+            afectati = consumatori(tot, resetate)
+            for c in sorted(afectati):
+                if c != nid and stat(c) in ("ruleaza", "coordonare"):
+                    raise ValueError(f"reia: consumatorul {c} rulează acum în alt fir; așteaptă să se termine")
+            invalidati = {c for c in afectati if stat(c) == "aprobat" or (c == nid and stat(c) == "coordonare")}
             self.verifica_graf(tot)
-            atinse = resetate | {n["id"] for n in noi}
+            atinse = resetate | invalidati | {n["id"] for n in noi}
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
                 # nodurile aprobate care nu se reiau nu mai rulează: perechile cu ele nu se judecă
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} - atinse
@@ -4300,6 +4315,9 @@ class Rulare:
                 st[n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
             for i in resetate:
                 self.trece(i, "asteapta", iter=0)
+            for i in sorted(invalidati):
+                self.trece(i, "asteapta", iter=0)
+                self.log(i, "consumator_invalidat", motiv="un nod de care depinde a fost reluat de Meta")
             for i in dezghetate:  # după validarea întregului graf: o acțiune respinsă nu atinge proprietățile
                 shutil.rmtree(self.gd / "formal" / i, ignore_errors=True)
                 self.log(i, "formal_dezghetat", motiv="Meta a schimbat brieful sau ieșirile nodului")
