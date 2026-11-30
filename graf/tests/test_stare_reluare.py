@@ -114,3 +114,47 @@ def test_3_auditul_refuza_aprobarea_unei_alte_definitii(m):
     assert m.cli("run", m.gfile) == 0
     m.scrie([dict(A, verificare="test -s a.txt")])
     assert m.cli("audit", m.gfile) == 1
+
+
+# ---------- #4: resume consumă doar propunerea publicată ----------
+def test_4_resume_dupa_scriere_esuata_publica_inainte_sa_aprobe(m, monkeypatch):
+    m.scrie([A], aprobare=True, revizie_plan=True)
+    propunere = m.gd / "graf_propus.md"
+    scrie = type(propunere).write_text
+
+    def esueaza(f, *args, **kwargs):
+        if f.name.startswith(propunere.name):
+            raise OSError("scriere eșuată")
+        return scrie(f, *args, **kwargs)
+
+    with monkeypatch.context() as temporar:
+        temporar.setattr(type(propunere), "write_text", esueaza)
+        with pytest.raises(OSError, match="scriere eșuată"):
+            m.cli("run", m.gfile)
+    assert not propunere.exists()
+    assert m.cli("resume", m.gfile) == 3
+    assert propunere.is_file()
+    assert not m.ev("aprobare_umana")
+    assert m.cli("resume", m.gfile) == 0
+
+
+@pytest.mark.parametrize("schimbare", ["plan", "fisier", "actiuni"])
+def test_4_resume_republica_propunerea_schimbata(m, schimbare):
+    if schimbare == "plan":
+        m.scrie([A], aprobare=True, revizie_plan=True)
+        assert m.cli("run", m.gfile) == 3
+        m.scrie([dict(A, brief="Scrie un rezultat mai detaliat.")], aprobare=True, revizie_plan=True)
+    else:
+        m.fals.meta = [{"decizie": "adapteaza", "motiv": "mai trebuie c",
+                        "actiuni": [{"actiune": "adauga", "noduri": [C]}]}]
+        m.scrie([A, B], aprobare=True, meta="mereu")
+        assert m.cli("run", m.gfile) == 3
+        if schimbare == "fisier":
+            (m.gd / "graf_propus.md").write_text("trunchiat", encoding="utf-8")
+        else:
+            st = m.stare()
+            st["meta_in_asteptare"]["actiuni"][0]["noduri"][0]["brief"] = "Scrie un rezultat mai detaliat."
+            (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    assert m.cli("resume", m.gfile) == 3
+    assert not m.ev("aprobare_umana") and not m.ev("meta_aprobata_de_utilizator")
+    assert m.cli("resume", m.gfile) == 0

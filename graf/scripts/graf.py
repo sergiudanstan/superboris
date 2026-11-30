@@ -1502,6 +1502,7 @@ class Rulare:
         g = yaml.safe_load(citeste_text(self.gfile))
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
+        self.configuratie_aprobare = amprenta(r)
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
         # `proiect` (implicit, și `true`): memoria episodic citește doar folderul rulării.
@@ -4528,12 +4529,22 @@ class Rulare:
         """Un graf revizuit sau completat de un planner așteaptă aprobarea utilizatorului."""
         return bool(self.aprobare and self.stare.get("de_aprobat") and not self.stare.get("aprobat"))
 
+    def amprenta_propunere(self, meta):
+        return amprenta({"configuratie": self.configuratie_aprobare, "sarcina": self.stare.get("sarcina"),
+                         "noduri": self.noduri, "meta": self.stare.get("meta_in_asteptare") if meta else None})
+
+    def propunere_publicata(self, meta):
+        publicata = self.stare.get("aprobare_publicata")
+        if not publicata or publicata.get("propunere") != self.amprenta_propunere(meta):
+            return False
+        try:
+            return publicata.get("fisier") == audit.sha256(self.gd / "graf_propus.md")
+        except OSError:
+            return False
+
     def opreste_pentru_aprobare(self):
         p = self.stare.get("meta_in_asteptare")
         meta = bool(p) and not self.cere_aprobare()   # planul nearobat are întâietate
-        # doar după această oprire `resume` înseamnă „aprob” (aprobare_meta: aprobă schimbarea Meta-Agentului)
-        self.stare["oprire"] = "aprobare_meta" if meta else "aprobare"
-        self.salveaza()
         self.scrie_plan_efectiv()
         cerere = ""
         if meta:
@@ -4542,8 +4553,19 @@ class Rulare:
                       + yaml.safe_dump(p["actiuni"], allow_unicode=True, sort_keys=False) + "```\n\n"
                       f"Aprobi: `graf.py resume {cale(self.gfile)}`. Respingi: "
                       f"`graf.py respinge_meta {cale(self.gfile)} \"motiv\"`, apoi `resume`.\n\n")
-        (self.gd / "graf_propus.md").write_text(cerere + self.text_propus() + self.mermaid(), encoding="utf-8")
-        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"), meta=meta)
+        f = self.gd / "graf_propus.md"
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(cerere + self.text_propus() + self.mermaid(), encoding="utf-8")
+            publicata = {"propunere": self.amprenta_propunere(meta), "fisier": audit.sha256(tmp)}
+            inlocuieste(tmp, f)
+        finally:
+            tmp.unlink(missing_ok=True)
+        # Abia după publicarea fișierului complet poate următorul resume să consume aprobarea.
+        self.stare["aprobare_publicata"] = publicata
+        self.stare["oprire"] = "aprobare_meta" if meta else "aprobare"
+        self.log("_graf", "asteapta_aprobare", fisier=str(f), meta=meta)
+        self.salveaza()
         self.notifica("Schimbarea Meta-Agentului așteaptă aprobarea (graf_propus.md)." if meta
                       else "Graful așteaptă aprobarea (graf_propus.md).", "request")
         return 3
@@ -5545,13 +5567,16 @@ def main(a):
     else:
         # `resume` înseamnă „da, aprob” doar dacă runner-ul s-a oprit pentru aprobare (exit 3);
         # după o întrerupere sau un eșec, graful încă neaprobat se oprește din nou la aprobare
-        if cmd == "resume" and R.aprobare and R.stare.get("oprire") == "aprobare":
+        if cmd == "resume" and R.cere_aprobare() and R.stare.get("oprire") == "aprobare" \
+                and R.propunere_publicata(meta=False):
             R.stare["aprobat"] = True
             R.log("_graf", "aprobare_umana", dupa="exit 3", comanda="resume")
         p = R.stare.get("meta_in_asteptare")
-        if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None:
+        if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None \
+                and R.propunere_publicata(meta=True):
             p["decizie"] = "aprobat"
         R.stare.pop("oprire", None)
+        R.stare.pop("aprobare_publicata", None)
         sys.exit(R.run())
 
 
