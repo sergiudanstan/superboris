@@ -1,6 +1,6 @@
 ---
 name: graf
-description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen și grok ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați, sarcina se predă automat altui agent. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
+description: Rulează automat o sarcină ca graf de agenți LLM în herdr. Întâi o echipă de analiști (cerințe, tehnic, risc) scrie analiza, apoi Claude scrie planul din ea, iar runner-ul graf.py deschide singur taburi herdr, cu Claude întâi și codex, agy (Gemini), qwen și grok ca rezervă. Pentru fiecare nod rulează bucla builder → verificare → critic (alt model decât builderul). Lucrarea respinsă urcă automat la un model mai puternic. La tokeni epuizați preia Claude. Prima verificare, înainte de rulare: cota familiilor Claude, Codex, Grok, agy (Gemini) și Qwen. Rularea se încheie cu un critic de sistem. Se folosește la „/graf &lt;sarcina&gt;”, „fă asta cu agenții”, „pune agenții la treabă”, „rulează graful” sau „reia graful”.
 ---
 
 # /graf: sarcina ca graf automat de agenți în herdr
@@ -18,6 +18,10 @@ Principiile pe care se sprijină restul:
 - **Cine verifică nu e autorul.** Criticul e alt model decât builderul: implicit alt model Claude (`politica.critic_alt_model`), iar cu `false` dintr-o altă familie de model.
 - **Un nod își merită locul** doar prin specializare, paralelism care se simte sau verificare independentă. Sarcina mică rămâne un nod sau două.
 - **Fiecare greșeală devine regulă scrisă** (`templates/reguli_*.md`), iar regulile se consolidează când se înmulțesc.
+
+## Prima verificare: familiile și cota
+
+Înainte de analiză, de plan și de orice tab, Claude citește `stare_agenti.json` și spune ce familii sunt și ce cotă au, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor din `rutare`. `epuizat_pana` încă în viitor înseamnă fără cotă; aceeași cheie `cota` marchează tot abonamentul. O familie fără cotă e preluată automat de Claude (secțiunea `preluare`), nu de următorul agent extern. opencode, hermes și vibe nu intră în inventar: rămân definite pentru un `agenti:` explicit.
 
 ## Pasul 0: analiza inițială (echipa de analiști)
 **Când.** Proporțional: la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră). Se sare la sarcinile banale sau pur mecanice. Utilizatorul o poate forța în ambele sensuri: „cu analiză”, „fără analiză”.
@@ -92,6 +96,7 @@ Skill-ul oficial herdr (`~/.claude/skills/herdr`, scris de `herdr --skill`, pus 
 Scris ca atare într-un mesaj, ca „ultrathink”, activează metoda. Hook-ul `UserPromptSubmit` (`~/.claude/skills/superboris/superboris_hook.py`) citește opțiunile din mesaj, iar modul din același folder îl colorează în curcubeu. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale, o formă cu sufix sau un text generat de sistem. Procedura e în skill-ul `superboris`.
 
 ## Ce face Claude
+0. **Prima verificare.** Citește `stare_agenti.json` și spune familiile și cota, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen. O familie fără cotă e preluată de Claude. Abia apoi urmează pașii.
 1. **Analiza** (pasul 0), dacă sarcina o merită. Rulează în fundal (`run_in_background`) și e urmărită pe jurnal, nu doar la ieșire.
 2. **Planul** (pasul 1) și runner-ul, tot în fundal, cu SIGINT ignorat: `( trap '' INT; exec python3 -u …/graf.py run <graf.yaml> > ~/Downloads/<nume_scurt>/runner.out 2>&1 )`. Altfel întreruperea turei lui Claude oprește și runner-ul (văzut pe viu pe 26.11.2026). Ignorarea se moștenește: nici runner-ul, nici verificările pornite de el nu mai răspund la Ctrl+C; runner-ul se oprește cu `kill -TERM <pid>` (procesul `graf.py run|resume`), apoi `resume`.
    - Regulile de proiect din memorie (de exemplu „doar claude/codex/grok” la Adam) se transmit prin `agenti: [...]` plus `doar: true` pe noduri.
@@ -148,7 +153,7 @@ flowchart LR
 
 ## Verificarea încrucișată (gândire critică și sistemică)
 - Un critic care scrie doar marcajul GATA, fără verdict, e înlocuit o dată de alt agent (`critic_fara_verdict`); abia două la rând fără verdict contează ca MODIFICARI.
-- Criticul e întotdeauna **alt agent** decât builderul. Cu `politica.critic_alt_model: true` din `agenti.yaml` (implicit din 27.11.2026, odată cu „Claude întâi”) poate fi din aceeași familie: Opus critică ce a scris Sonnet, iar jurnalul notează `critic_aceeasi_familie`, deci independența mai slabă se vede. Cu `false` revine regula veche: criticul e din altă familie de model, al doilea din a treia. Rezervele lanțului `critic` sunt codex, Gemini și qwen; grok și opencode nu mai sunt în lanțuri din 26.11.2026 (erau lenți).
+- Criticul e întotdeauna **alt agent** decât builderul. Cu `politica.critic_alt_model: true` din `agenti.yaml` (implicit din 27.11.2026, odată cu „Claude întâi”) poate fi din aceeași familie: Opus critică ce a scris Sonnet, iar jurnalul notează `critic_aceeasi_familie`, deci independența mai slabă se vede. Cu `false` revine regula veche: criticul e din altă familie de model, al doilea din a treia. Rezervele lanțului `critic`, după Claude, sunt codex, Gemini (agy) și qwen; grok e ultima rezervă (30.11.2026). opencode nu e în lanțuri. vibe nici el, din aceeași zi.
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.
@@ -198,12 +203,13 @@ Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deter
   Documentul mai conține licențele dependențelor declarate (necunoscută = semnalată), scanerul de secrete, semnalele GDPR (e-mail, telefon, CNP valid; euristic, nimic nu pleacă din mașină) și declarația de conținut generat de AI (AI Act art. 50). Criticul de sistem îl verifică. `graf.py semneaza <graf.yaml> "<nume sau rol>"` înregistrează acceptarea umană: cine, când și hash-urile acceptate. **Înainte să predai utilizatorului un rezultat de rulare ca livrat, `graf.py responsabilitate <graf.yaml>` trebuie să iasă cu 0**: audit complet și o semnătură care acoperă fișierele de acum. Semnătura o dă omul, nu tu. Responsabilitatea pentru livrare rămâne a omului care semnează. `semnaturi.json` e un fișier simplu din `_graf/`: orice proces cu acces la folder poate scrie o semnătură, deci semnătura dovedește acceptarea doar cât folderul e al omului.
 
 ## REGULA DE PREDARE (tokeni epuizați), obligatorie
+- **Prima verificare.** Înainte de rulare se citesc familiile și cota lor, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen (`epuizat_pana` din `stare_agenti.json`). O familie fără cotă e preluată automat de Claude, nu de următorul agent extern. Ordinea inventarului nu reordonează lanțurile.
 - Panoul fiecărui agent e citit la fiecare 5 s. Un mesaj nou de tip quota, credits, limit reached, rate limit sau resets in înseamnă „epuizat”. La fel se tratează „blocat” peste 2 min și „tăcut”: 90 s fără să fi fost văzut lucrând (sarcina nu se retrimite niciodată, ca în skill-ul oficial herdr) sau idle fără fișierul gata după un singur ghiont. Un agent tăcut care are deja pe ecran un mesaj de cotă e tot „epuizat”: rămăsese fără tokeni înainte să primească sarcina.
 - Agentul e marcat epuizat în `stare_agenti.json` până la ora de reset citită din mesaj (implicit 5 h). **Preia imediat Claude** (secțiunea `preluare` din `agenti.yaml`, hotărâtă de utilizator pe 26.11.2026): Sonnet, apoi Opus; la judecată, planner și analiză, Opus întâi; la Meta-Agent, Opus effort xhigh, apoi Opus. Preia și la nodurile cu `doar: true` (eveniment `preluare_in_afara_listei`). Un critic e alt agent decât builderul (din altă familie doar cu `politica.critic_alt_model: false`); dacă ambii Claude sunt epuizați sau ocupați, preia primul agent disponibil din lanț. Preluarea e tot într-un tab nou, cu `log/<nod>.preluare.N.md` (fișierele modificate, ultimele 80 de linii, „continuă, nu reîncepe”).
 - Un agent care era la rând, dar e deja marcat fără tokeni (dintr-o rulare anterioară), e tratat la fel: preia Claude, nu următorul agent extern din lanț (cerut de utilizator pe 29.11.2026); fără secțiunea `preluare`, rămâne lanțul.
 - Tot predare e și înlocuirea unui critic prea lent (motivul `lent`, vezi „Verificarea încrucișată”); în `retro.md` apare la „Predări”.
 - Predarea nu consumă din `max_iter`. Același Claude preia și după o pornire eșuată (`pornire_esuata`). Un agent ieșit din tabul lui de echipă nu e „căzut”: primește un tab nou, iar Claude preia doar dacă nici acolo nu merge. Un Claude oprit ca lent nu preia critici; criticul lent și lucrarea respinsă urcă pe lanțurile lor (`rapid`, escaladarea), nu pe aici. Dacă nici Claude nu poate, rularea se oprește curat și se reia cu `resume`.
-- Regula se aplică și când Claude dispecerizează manual: verifică `stare_agenti.json` înainte și predă imediat, cu context.
+- Regula se aplică și când Claude dispecerizează manual: prima verificare e inventarul de mai sus, apoi predă imediat, cu context.
 
 ## Fișiere
 - `agenti.yaml`: agenții de bază, cu flaguri de auto-aprobare și model, plus lanțurile pe tip, ordonate slab → puternic. Aceeași unealtă apare cu mai multe forțe:
