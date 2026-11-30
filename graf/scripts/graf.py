@@ -2316,6 +2316,17 @@ class Rulare:
             herdr("tab", "close", e["tab"], check=False)
             self.log("_echipa", "tab_inactiv_inchis", agent=a, tab=e["tab"], secunde=int(acum_s - e["liber_de"]))
 
+    def inchide_echipa(self):
+        """La finalul unei rulări cu sandbox, taburile de echipă se închid: un tab izolat e legat de folderul lui,
+        deci nicio rulare din alt folder nu-l mai poate lua, iar lăsat deschis rămâne orfan în herdr (văzut pe viu,
+        30.11.2026). Fără sandbox rămân, pentru rularea următoare; la o oprire pentru aprobare rămân, pentru `resume`."""
+        with self.lock:
+            echipa, self.echipa = dict(self.echipa), {}
+        for a, e in echipa.items():
+            registru_echipe(lambda reg: reg.pop(e["tab"], None))
+            herdr("tab", "close", e["tab"], check=False)
+            self.log("_echipa", "echipa_inchisa", agent=a, tab=e["tab"])
+
     def elibereaza(self, tab, inchide=True):
         """Tabul unui membru al echipei rămâne deschis și devine liber; celelalte taburi se închid
         (`inchide=False`: rămân deschise pentru inspecție, după un eșec)."""
@@ -4755,6 +4766,8 @@ class Rulare:
                 self.log("_graf", "invatare_omisa", err=repr(e)[:300])
             self.salveaza()  # ancora jurnalului din stare.json cuprinde și evenimentul învățării
         self.retro()
+        if self.sandbox:
+            self.inchide_echipa()
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
         return 0 if toate else 2

@@ -83,12 +83,14 @@ def test_o_valoare_necunoscuta_e_refuzata(m):
 
 
 def test_tabul_de_echipa_poarta_eticheta_sandbox(m):
+    import json
     pregateste(m, sandbox=True, echipa=["izo"])
+    vazut = []   # registrul în timpul rulării: la final, cu sandbox, taburile de echipă se închid
+    m.fals.dupa_prompt = lambda ctx: vazut.append(json.loads((m.skill / "echipe.json").read_text(encoding="utf-8")))
     assert m.run() == 0
     assert [t["label"] for t in m.fals.taburi.values() if t["label"].startswith("izo")] == ["izo · sandbox"]
-    import json
-    reg = json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))
-    assert [e["sandbox"] for e in reg.values() if e["agent"] == "izo"] == [True]
+    assert [e["sandbox"] for e in vazut[0].values() if e["agent"] == "izo"] == [True]
+    assert json.loads((m.skill / "echipe.json").read_text(encoding="utf-8")) == {}
 
 
 def test_tabul_de_echipa_pornit_fara_sandbox_nu_e_refolosit_intr_o_rulare_cu_sandbox(m):
