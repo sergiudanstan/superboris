@@ -954,3 +954,29 @@ def test_analiza_filtreaza_memoria_negativa_scrisa_de_alt_proiect(m, bib, monkey
         plan = (m.gd / "analiza" / "graf.yaml").read_text(encoding="utf-8")
         assert "CAUZA_PROPRIE" in plan
         assert ("CAUZA_VECINULUI" in plan) == (scope == "global")
+
+
+def test_rularea_fara_critic_de_sistem_disponibil_nu_da_skill(m, bib, monkeypatch):
+    executa = graf.Rulare.executa
+
+    def fara_critic_de_sistem(R, nid, *args, **kwargs):
+        if nid != "_sistem":
+            return executa(R, nid, *args, **kwargs)
+        return None
+
+    m.scrie([A], critic_final=True, sarcina=SARCINA)
+    with monkeypatch.context() as p:
+        p.setattr(graf.Rulare, "executa", fara_critic_de_sistem)
+        assert m.run() == 2
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+    assert m.stare()["rezultat_final"] is False
+    assert json.loads((m.gd / "audit.json").read_text(encoding="utf-8"))["complet"]
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    with pytest.raises(ValueError, match="criticul de sistem"):
+        competente.extrage(R, "scrie-a")
+    assert not (m.gd / "competente" / "scrie-a").exists()
+
+    assert m.run("resume") == 0
+    assert m.stare()["rezultat_final"] is True
+    R = graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    assert competente.extrage(R, "scrie-a").is_dir()
