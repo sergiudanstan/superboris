@@ -41,6 +41,7 @@
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
   graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
   graf.py biblioteca             skill-urile validate și statisticile lor
+  graf.py capabilitati           regenerează indexul L1 (biblioteca/capabilitati.json) și măsoară tokenii pe niveluri L1–L3
 
 Automatizări:
   Agents   modelele se descoperă la pornire (agy models, cache codex, aliasuri claude); cele noi intră
@@ -5292,6 +5293,15 @@ def main(a):
         sys.exit(0)
     if cmd == "biblioteca" and len(a) == 1:
         print(competente.text_biblioteca())
+        sys.exit(0)
+    if cmd == "capabilitati" and len(a) == 1:  # indexul L1, regenerat din registru, și măsurarea pe niveluri
+        try:
+            reg = competente.reindexeaza()
+        except ValueError as e:
+            sys.exit(f"capabilitati: {e}")
+        if reg:
+            print(f"index: {competente.biblioteca() / 'capabilitati.json'}")
+        print(competente.text_lizibilitate(competente.lizibilitate(reg)))
         sys.exit(0)
     if cmd == "lant" and len(a) == 2:
         gd = Path(a[1]).expanduser().resolve().parent
