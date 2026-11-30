@@ -4935,9 +4935,9 @@ class Rulare:
                         fir.start()
                 activ = bool(fire)
                 ramase = any(s["status"] in PENDING for s in st.values())
+            self.inchide_taburi_inactive()
             if not activ and (not ramase or self.pauza):
                 break
-            self.inchide_taburi_inactive()
             terminat.wait(timeout=2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
