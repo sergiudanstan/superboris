@@ -193,3 +193,16 @@ def test_ghiontul_refuzat_pentru_ca_agentul_e_blocat_nu_opreste_nodul(m):
 
     m.fals._apel = apel
     assert R.asteapta(pane, "lent", gata, 0, a_lucrat=True)[0] == "blocat"
+
+
+def test_clear_se_trimite_fara_wait(m):
+    """Măsurat pe viu (30.11.2026, Claude Haiku): `/clear` nu pornește o tură, deci `agent prompt --wait` cade
+    în `agent_prompt_stalled` după 5,4 s, la fiecare sarcină; fără `--wait` comanda durează 0,3 s, iar
+    conversația se golește la fel. Sarcina însăși pleacă tot cu `--wait`."""
+    m.agenti(agenti={"lent": {**GROK, "reset": "/clear"}}, rutare={"cod": ["lent"]})
+    m.scrie([A, B], echipa=["lent"])
+    assert m.run() == 0
+    clear = [a for a in apeluri(m, "agent", "prompt") if a[3] == "/clear"]
+    sarcini = [a for a in apeluri(m, "agent", "prompt") if a[3] != "/clear"]
+    assert clear and all("--wait" not in a for a in clear)
+    assert sarcini and all("--wait" in a for a in sarcini)

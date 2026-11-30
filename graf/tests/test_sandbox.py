@@ -1,5 +1,5 @@
 """`rulare.sandbox`: agenții al căror kind are intrare în secțiunea `sandbox` din agenti.yaml pornesc izolați;
-ceilalți sunt anunțați (true) sau nu mai pornesc (strict). Fără opțiune, nimic nu se schimbă."""
+ceilalți sunt anunțați (implicit true) sau nu mai pornesc (strict). `false` lasă flagurile de auto-aprobare."""
 import pytest
 
 import graf
@@ -19,8 +19,20 @@ def comenzi(m, agent):
     return [p.get("comanda", "") for p in m.fals.panouri.values() if p["agent"] == agent]
 
 
-def test_fara_optiune_argumentele_sunt_cele_din_agenti_yaml(m):
+def test_fara_optiune_sandboxul_e_pornit(m):
+    import yaml
     pregateste(m)
+    g = yaml.safe_load(m.gfile.read_text(encoding="utf-8"))
+    del g["rulare"]["sandbox"]  # hamul scrie false; cheia lipsă e implicitul
+    m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert graf.Rulare(m.gfile).sandbox is True
+    assert graf.Rulare(m.gfile).args_agent("izo") == ["--model", "x", "--izolat"]
+    assert m.run() == 0
+    assert comenzi(m, "izo") == ["fals --model x --izolat"]
+
+
+def test_sandbox_false_lasa_argumentele_din_agenti_yaml(m):
+    pregateste(m, sandbox=False)
     assert graf.Rulare(m.gfile).args_agent("izo") == ["--fara-frane", "--model", "x"]
     assert m.run() == 0
     assert comenzi(m, "izo") == ["fals --fara-frane --model x"] and not m.ev("sandbox_neacoperit")
@@ -71,12 +83,14 @@ def test_o_valoare_necunoscuta_e_refuzata(m):
 
 
 def test_tabul_de_echipa_poarta_eticheta_sandbox(m):
+    import json
     pregateste(m, sandbox=True, echipa=["izo"])
+    vazut = []   # registrul în timpul rulării: la final, cu sandbox, taburile de echipă se închid
+    m.fals.dupa_prompt = lambda ctx: vazut.append(json.loads((m.skill / "echipe.json").read_text(encoding="utf-8")))
     assert m.run() == 0
     assert [t["label"] for t in m.fals.taburi.values() if t["label"].startswith("izo")] == ["izo · sandbox"]
-    import json
-    reg = json.loads((m.skill / "echipe.json").read_text(encoding="utf-8"))
-    assert [e["sandbox"] for e in reg.values() if e["agent"] == "izo"] == [True]
+    assert [e["sandbox"] for e in vazut[0].values() if e["agent"] == "izo"] == [True]
+    assert json.loads((m.skill / "echipe.json").read_text(encoding="utf-8")) == {}
 
 
 def test_tabul_de_echipa_pornit_fara_sandbox_nu_e_refolosit_intr_o_rulare_cu_sandbox(m):
@@ -102,14 +116,21 @@ def test_tabul_de_echipa_pornit_cu_sandbox_nu_e_refolosit_fara(m):
 def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     import yaml
     cfg = yaml.safe_load((graf.Path(graf.__file__).parent.parent / "agenti.yaml").read_text(encoding="utf-8"))
-    m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("codex", "agy", "grok")}, sandbox=cfg["sandbox"])
+    m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("codex", "agy", "grok", "claude", "qwen")},
+             sandbox=cfg["sandbox"])
     m.scrie([A], sandbox=True)
     R = graf.Rulare(m.gfile, descopera=False)
     # rețeaua închisă explicit: `-c` bate `network_access = true` din ~/.codex/config.toml (revizia externă, 27.11)
     assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write",
                                      "-c", "sandbox_workspace_write.network_access=false", "-a", "never"]
     assert R.args_agent("agy")[-1] == "--sandbox" and "--dangerously-skip-permissions" in R.args_agent("agy")
-    assert R.args_agent("grok") == ["--always-approve"]
+    assert R.args_agent("grok") == ["--always-approve", "--sandbox", "workspace"]
+    assert "--dangerously-skip-permissions" not in R.args_agent("claude")
+    assert R.args_agent("claude")[-2:] == ["--permission-mode", "auto"]
+    assert R.args_agent("qwen")[-2:] == ["--sandbox", "true"]
+    assert cfg["sandbox"]["codex"]["nivel"] == "os" and cfg["sandbox"]["agy"]["nivel"] == "os"
+    assert cfg["sandbox"]["grok"]["nivel"] == "partial" and cfg["sandbox"]["qwen"]["nivel"] == "partial"
+    assert cfg["sandbox"]["claude"]["nivel"] == "permisiuni"
 
 
 def test_strict_tine_si_pentru_agentul_numit_direct_in_nod(m):
@@ -145,10 +166,14 @@ def test_in_pilot_agentul_numit_direct_in_nod_e_si_el_anuntat(m):
     assert [e["agent"] for e in m.ev("sandbox_neacoperit")] == ["slab2"]
 
 
-def test_fara_optiune_niciun_agent_nu_e_exclus_sau_anuntat(m):
+def test_fara_optiune_agentul_fara_intrare_e_anuntat_dar_nu_e_exclus(m):
+    import yaml
     pregateste(m)
+    g = yaml.safe_load(m.gfile.read_text(encoding="utf-8"))
+    del g["rulare"]["sandbox"]
+    m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = graf.Rulare(m.gfile)
-    assert R.disponibil("slab") and not R.fara_sandbox("slab")
+    assert R.disponibil("slab") and R.fara_sandbox("slab") and not R.fara_sandbox("izo")
 
 
 def test_tabul_izolat_al_altui_folder_nu_e_refolosit_nici_cu_procesul_incheiat(m, tmp_path):
@@ -175,8 +200,8 @@ def test_cu_sandbox_graf_trebuie_sa_fie_in_folderul_rularii(m, tmp_path):
     pregateste(m, sandbox=True, dir=str(tmp_path / "altundeva"))
     with pytest.raises(ValueError, match="_graf"):
         graf.Rulare(m.gfile)
-    pregateste(m, dir=str(tmp_path / "altundeva"))
-    graf.Rulare(m.gfile)  # fără sandbox, un _graf în afara folderului rulării rămâne permis
+    pregateste(m, sandbox=False, dir=str(tmp_path / "altundeva"))
+    graf.Rulare(m.gfile)  # sandbox oprit: un _graf în afara folderului rulării rămâne permis
 
 
 def test_unu_nu_tine_loc_de_true(m):

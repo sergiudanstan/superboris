@@ -14,8 +14,8 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 
 | În mesaj | Înseamnă |
 |---|---|
-| nimic | oprire pentru aprobarea grafului; analiză proporțională |
-| `superboris auto …`, `--auto`, „fără aprobare”, „no approval” | fără nicio oprire (`aprobare: false`) |
+| nimic, `superboris auto …`, `--auto` | oprire pentru aprobarea grafului; analiză proporțională |
+| „fără aprobare”, `--fara-aprobare`, „no approval”, „without approval” | fără oprire pentru aprobare (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
 

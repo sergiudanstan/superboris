@@ -44,7 +44,7 @@ except ImportError:  # Python 3.10: pyproject.toml rămâne necitit, semnalat
     tomllib = None
 
 FEL = {
-    "start": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
+    "start": "rutare", "preluare": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
     "critic_aceeasi_familie": "rutare", "preluare_in_afara_listei": "rutare", "niciun_agent_disponibil": "rutare",
     "fara_credite_api": "rutare",
     "poarta": "verificare", "verificare_picata": "verificare", "feedback_ignorat": "verificare", "formal_trecut": "verificare",
@@ -134,7 +134,7 @@ def iesiri_numite(R, n):
 def motiv_rutare(R, n, lant, agent, exclude, fara_familii, lista=None, preluare=None):
     """De ce a primit `agent` sarcina: poziția în lanț și, pentru fiecare agent sărit, motivul."""
     if preluare:
-        return f"preluare Claude după {preluare[0]} ({preluare[1]}), din lista `preluare` a lui agenti.yaml"
+        return f"preluare după {preluare[0]} ({preluare[1]}), din lista `preluare` a lui agenti.yaml"
     ordine = list(lista) if lista is not None else R.lant(n, lant)
     if agent not in ordine:
         return f"{agent}: în afara lanțului {lant}"
@@ -176,9 +176,10 @@ def _intrare(e):
     if fel == "rutare":
         motiv = {"start": e.get("rutare"), "predare": e.get("motiv"),
                  "escaladare": e.get("de_la") and f"lucrare respinsă (verificare sau critic): urcă de la {e['de_la']}",
-                 "preluare_claude": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",
+                 "preluare": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",
+                 "preluare_claude": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",  # jurnale până la 0.3.0
                  "critic_aceeasi_familie": "politica.critic_alt_model: alt model din aceeași familie",
-                 "preluare_in_afara_listei": "preluarea de către Claude trece peste `doar`",
+                 "preluare_in_afara_listei": "preluarea (lista `preluare`) trece peste `doar`",
                  "niciun_agent_disponibil": e.get("motiv") or "toți agenții lanțului sunt excluși sau indisponibili",
                  "fara_credite_api": "politica de cost: fără credite API"}.get(e["ev"])
         return {**x, "agent": e.get("agent") or e.get("de_la"), "motiv": motiv or ""}

@@ -23,8 +23,10 @@ interpreter that has PyYAML. Without it, the analysis tests fail with exit code 
 
 - One branch per change (`<type>/<topic>`), one PR. Never force-push `main`.
 - A fix comes with a test that fails before it. `0 changes` does not prove a code path works.
-- Every shipped change raises the version in `superboris/.claude-plugin/plugin.json` and adds a
-  section to [CHANGELOG.md](CHANGELOG.md) (and to `docs/ANALIZA.md`, see `CLAUDE.md`).
+- The version in `superboris/.claude-plugin/plugin.json` moves when run behavior changes, in one
+  batch, and that same version is a section in [CHANGELOG.md](CHANGELOG.md). Older notes live in
+  [CHANGELOG-archive.md](CHANGELOG-archive.md). `docs/ANALIZA.md` points at the archive; it is not
+  extended on every delivery. `docs/planuri/` holds plans, not measurements.
 - No secrets, no files over 100 MB, no MP4 or other binaries in git.
 - Run state (`graf/stare_agenti.json`, `graf/echipe.json`, `graf/modele_descoperite.json`) is not committed.
 - Workflow actions are pinned to a full commit SHA with the version in a comment.

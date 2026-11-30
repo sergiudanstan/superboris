@@ -1,6 +1,6 @@
 # Specificația formală a skill-ului
 
-**Statut.** Prima problemă de cercetare din direcția COS ([Cognitive_Operating_System.md](Cognitive_Operating_System.md)):
+**Statut.** Prima problemă de cercetare din direcția COS ([Cognitive_Operating_System.md](planuri/Cognitive_Operating_System.md)):
 formalizarea skill-urilor. Aceasta e o specificație **executabilă**: fiecare invariantă și criteriu de acceptare e impus
 de cod determinist (`graf/scripts/competente.py`, `graf/scripts/graf.py`) și probat de un test care pică fără el
 (`graf/tests/test_competente.py`). Nu e o propunere pur conceptuală și nu o demonstrație de noutate științifică.

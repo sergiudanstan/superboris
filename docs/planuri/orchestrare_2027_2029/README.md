@@ -1,6 +1,8 @@
 # Orchestrare 2027–2029
 
-Ieșirile rulării din 30.11.2026. Ancora de cod citată în plan și în `stare_repo.md` este `d768b6e`. Porțile de formă și de citate au ieșit cu 0 în acea zi.
+Plan și corpus dintr-o singură rulare (30.11.2026), nu o bancă repetată și nu un sistem măsurat pe 2027–2029.
+
+Ieșirile acelei rulări. Ancora de cod citată în plan și în `stare_repo.md` este `d768b6e`. Porțile de formă și de citate au ieșit cu 0 în acea zi.
 
 PDF-urile și textul integral al articolelor nu sunt în depozit. Indexul bibliografic este `articole/index.tsv`.
 

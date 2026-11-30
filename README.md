@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.2.62** (`superboris/.claude-plugin/plugin.json`), istoricul în [CHANGELOG.md](CHANGELOG.md), motivele fiecărei schimbări în [docs/ANALIZA.md](docs/ANALIZA.md), recenzia externă a repo-ului în [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md), direcția de dezvoltare în [docs/Cognitive_Operating_System.md](docs/Cognitive_Operating_System.md).
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.3.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Competențe](#competențe-memorie-și-bibliotecă-de-skill-uri) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Măsurare](#măsurare-și-învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
@@ -38,7 +38,7 @@ Repo-ul are trei skill-uri Claude Code și biblioteca:
 5. **Agenții se nasc și mor. Memoria se acumulează.** O sarcină e o conversație. La sarcină nouă runner-ul o șterge (`/clear`; la Codex `/new`), ca tokenii sarcinii vechi să nu se plătească din nou. În interiorul sarcinii conversația rămâne: cache-ul de prefix e ieftin cât modelul și efortul nu se schimbă, iar o întrebare `INTREABA` nu golește. Un agent fără comandă de golire e închis și următoarea sarcină naște altul. Episoadele, biblioteca, statisticile și lecțiile nu stau în chat: cresc și adaptează cine se naște data viitoare. Echipa de pornire rămâne minimă (doar Claude).
 6. **Garanții de producție, proporționale.** Audit, lanț de hash-uri, responsabilitate, bugete, aprobare umană la punctele ireversibile; sarcinile mici rămân mici (analiză proporțională, un nod sau două).
 
-Avantajul unui skill compus față de graful multi-agent nu se presupune: se arată pe bancă (linia de bază cu un agent singur, ablația pe componentă).
+Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` poate intra în git, dar depozitul nu are încă niciun rând: `bench compara` iese cu 2. Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
 
 ## /clear între sarcini
 
@@ -48,7 +48,9 @@ Regula e impusă de runner, nu de obiceiul agentului.
 |---|---|
 | În sarcină | Conversația rămâne. Cache-ul de prefix acoperă ce e identic de la începutul cererii. Nu se trimite `/clear` la `INTREABA`. Modelul și efortul nu se schimbă pe același tab: sunt alese în lanț, înainte de naștere. |
 | Între sarcini | `/clear` (Codex: `/new`). O iterație nouă a aceluiași nod e tot o sarcină nouă: feedbackul stă în brief, nu în chatul vechi. Cache-ul se rupe o dată. Contextul nou e brief-ul, nu transcriptul de dinainte. |
+| Golirea, pe viu | `/clear` pleacă fără `--wait` (nu pornește o tură; cu `--wait`, herdr aștepta 5,4 s la fiecare sarcină) și doar după ce tura veche s-a oprit. Dacă agentul încă lucrează sau stă la un dialog, nu se golește nimic: tabul moare (`context_negolit`) și sarcina următoare naște un tab nou. Probat pe 30.11.2026 cu Claude: după `/clear` sesiunea nouă conține doar brief-ul ei. |
 | Fără comandă de golire | Tabul moare (`tab_inchis`, motiv `intre_sarcini`) și sarcina următoare naște un tab gol. Azi: hermes și agenții de test. |
+| După o predare | Agentul tăcut, blocat sau peste timp nu rămâne în echipă: tabul lui se închide, ca să nu scrie târziu în lucrarea predată altuia. Un `run` nou în același folder mută fragmentele vechi ale plannerului în `_graf/graf_nou/vechi/`, iar tabul de echipă al unei rulări vii din același folder nu se ia. La finalul unei rulări cu sandbox, taburile ei de echipă se închid (`echipa_inchisa`): un tab izolat e legat de folderul lui și ar rămâne orfan. |
 | Memoria | Nu e chatul. `stare_agenti.json`, episoadele, biblioteca și lecțiile rămân și cresc. Adaptarea (cine coboară în lanț, cine preia) citește de acolo. |
 | Dispecerul | Aceeași regulă în sesiunea Claude care pornește graful: `/clear` între sarcini fără legătură, `/compact` înainte de o pauză lungă, cât cache-ul e încă cald. Nu în mijlocul unei rulări. |
 
@@ -97,7 +99,7 @@ flowchart TB
 
 ## Competențe: memorie și bibliotecă de skill-uri
 
-Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md); limbajele, formatele și încărcarea progresivă (L0–L4), cu harta conceptelor pe cod, în [docs/COS_Limbaje_si_Reprezentare_Cognitiva.md](docs/COS_Limbaje_si_Reprezentare_Cognitiva.md).
+Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md); limbajele, formatele și încărcarea progresivă (L0–L4), cu harta conceptelor pe cod, în [docs/planuri/COS_Limbaje_si_Reprezentare_Cognitiva.md](docs/planuri/COS_Limbaje_si_Reprezentare_Cognitiva.md) (plan; secțiunea „Ce există deja” e verificată).
 
 | Pas | Comandă | Ce garantează |
 |---|---|---|
@@ -161,7 +163,7 @@ Runner-ul pornește doar într-un panou herdr (`HERDR_ENV=1`); altfel refuză, c
 
 ### În timpul rulării
 
-- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă primesc sarcini pe rând, tabul unui agent fără cotă se închide, iar un tab de echipă care stă degeaba peste `tab_inactiv` secunde (implicit 600) se închide și el.
+- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă primesc sarcini pe rând, tabul unui agent fără cotă, tăcut, blocat sau peste timp se închide, iar un tab de echipă care stă degeaba peste `tab_inactiv` secunde (implicit 600) se închide și el.
 - **Notificări.** herdr anunță, cu sunet, oprirea pentru aprobare și sfârșitul rulării.
 - **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; fiecare eveniment ajunge în `_graf/log/evenimente.jsonl`.
 - **Aprobarea.** La exit 3, planul e în `_graf/graf_propus.md` și în `plan_efectiv.yaml`. Aprobi cu `resume`; ca să schimbi ceva, editezi `_graf/graf.yaml` (editarea ta câștigă peste rescrierile Meta-Agentului) și apoi dai `resume`.
@@ -217,7 +219,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 |---|---|---|
 | `nume`, `dir`, `sarcina`, `context` | numele, folderul, sarcina și contextul știut | — |
 | `echipa`, `max_taburi`, `workspace` | agenții deschiși la pornire, câte noduri deodată, workspace-ul herdr | `[claude-sonnet, claude]`, 6, al sesiunii |
-| `aprobare`, `revizie_plan` | oprire pentru aprobarea planului / planul trece prin critici și Meta | `false` |
+| `aprobare`, `revizie_plan` | oprire pentru aprobarea planului (revizie sau fragment de planner) / planul trece prin critici și Meta | `true` (cheia lipsă oprește), `false` |
 | `meta`, `max_meta`, `rezerva_meta` | când intervine Meta-Agentul (`mereu`, `la_probleme`, `niciodata`) și bugetul lui | `mereu`, 12, 3 |
 | `aprobare_meta` | schimbările Meta peste planul aprobat așteaptă „da”-ul tău | vezi `graf/SKILL.md` |
 | `critic_final`, `auditor` | criticul de sistem la sfârșit / agentul care citește `audit.md` | `true` |
@@ -225,13 +227,13 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `tab_inactiv` | secunde după care un tab de echipă liber se închide (0 = niciodată); agentul primește un tab nou dacă mai ajunge la rând | 600 |
 | `max_apeluri`, `max_minute_agent` | bugetul de apeluri și de minute de agent; `buget_80` și `buget_epuizat` în jurnal, „Buget și eficiență” în retro | fără buget |
 | `verificare_obligatorie` | fiecare nod are `verificare` sau `fara_verificare` cu motiv | `false` |
-| `iesiri_stricte` | scrierea în afara `iesiri` respinge nodul, nu doar notează | `false` |
+| `iesiri_stricte` | scrierea în afara `iesiri` respinge nodul, nu doar notează; în folderul comun, doar când atribuirea e sigură | `true` |
 | `verificare_pe_gol` | verificarea rulează o dată înaintea builderului, ca să prindă porțile vide | `false` |
-| `sandbox` | `true` / `strict`: agenții pornesc izolați | `false` |
+| `sandbox` | `true` / `strict`: agenții cu intrare în `agenti.yaml` pornesc izolați; `false` lasă auto-aprobarea | `true` |
 | `izolare` | `auto`: nodurile paralele în copii separate (experimental) | `niciuna` |
 | `formal`, `mutanti` | `false` oprește valoarea implicită pe toate nodurile | `true` |
 | `permite_api`, `permite_date_personale` | agenți pe chei API / date personale în sarcină și briefuri (secretele refuză oricum) | `false` |
-| `memorie` | memoria episodică și skill-urile potrivite în briefurile analiștilor | `true` |
+| `memorie` | `proiect` (și `true`): doar folderul rulării; `global`: și `~/Downloads`; `false`: oprită | `proiect` |
 | `competente` | skill-urile din care e compusă rularea (scris de `din_competente`) | — |
 | `max_reguli_meta` | câte reguli scrie Meta-Agentul fără decizia ta | 0 |
 
@@ -362,7 +364,7 @@ Reguli NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`
 
 ## De știut înainte de folosire
 
-- **Implicit, agenții lucrează fără sandbox și fără confirmări.** Cu `sandbox: true`, codex și agy pornesc izolați (la codex și cu rețeaua închisă prin `sandbox_workspace_write.network_access=false`, neprobat încă pe viu); cu `sandbox: strict`, agenții fără sandbox nu mai pornesc deloc.
+- **Implicit, aprobarea oprește** (revizia planului sau un fragment de planner; `superboris auto` și `--auto` nu mai sar peste ea: opt-out-ul e „fără aprobare” sau `--fara-aprobare`). **Sandbox-ul e pornit.** Codex, agy, grok (`--sandbox workspace`) și qwen (`--sandbox true`) au izolare de proces. Claude pierde `--dangerously-skip-permissions` și pornește cu `--permission-mode auto`: clasificatorul Claude Code aprobă sau refuză fiecare acțiune fără să oprească tura; e mod de permisiuni, nu jail de kernel. (`acceptEdits`, folosit întâi, oprea la fiecare comandă bash: criticul a stat 2 min 47 s la dialog și nodul a fost predat.) vibe, opencode, hermes, gemini și shell rămân neacoperiți (`sandbox_neacoperit`). `sandbox: strict` îi lasă pe dinafară; Claude poate porni, iar retro-ul spune că nu e jail. `izolare` rămâne `niciuna`: în folderul comun, o scriere în afara `iesiri` e respinsă doar când se știe cine a scris-o.
 - **Nodurile paralele scriu în același director.** De aceea fiecare fișier are un singur proprietar și testele stau în `protejat`; `izolare: auto` e experimentală.
 - **Verificarea deterministă e opțională pe nod**, dacă nu ceri `verificare_obligatorie: true`.
 - **`/clear` între sarcini, nu în mijlocul lor.** O sesiune lungă re-trimite sarcina veche la fiecare tură. Cache-ul face prefixul ieftin, nu gratuit, și expiră (cam o oră pe abonament, cam cinci minute pe API). După pauză, transcriptul vechi se citește la preț întreg. `/clear` rupe cache-ul o dată, pe un brief mic. În sarcină nu se schimbă modelul și nici efortul: alegerea stă în lanț, înainte de tab. Codex primește `/new`, comanda lui de sesiune nouă. hermes nu are comandă de golire: tabul se închide.

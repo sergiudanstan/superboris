@@ -56,7 +56,10 @@ def test_doua_rulari_pornite_deodata_nu_iau_acelasi_tab_ramas_liber(m, tmp_path)
     for nume in ("unu", "doi"):
         d = tmp_path / nume / "_graf"
         d.mkdir(parents=True)
-        (d / "graf.yaml").write_text(f"rulare: {{nume: {nume}, echipa: [slab], meta: niciodata, critic_final: false}}\nnoduri: []\n", encoding="utf-8")
+        # sandbox pornit nu refolosește un tab din alt folder; proba de cursă e pe opt-out
+        (d / "graf.yaml").write_text(
+            f"rulare: {{nume: {nume}, echipa: [slab], meta: niciodata, critic_final: false, sandbox: false}}\n"
+            "noduri: []\n", encoding="utf-8")
         rulari.append(graf.Rulare(d / "graf.yaml"))
     fire = [threading.Thread(target=R.formeaza_echipa) for R in rulari]
     for f in fire:

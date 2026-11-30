@@ -66,7 +66,7 @@ def test_criticul_planului_cazut_e_preluat_de_claude_chiar_daca_planul_e_al_lui_
     m.fals.epuizati = {"slab"}
     m.scrie([A], revizie_plan=True)
     assert m.run() == 0
-    assert m.ev("preluare_claude", de_la="slab", agent="tare", familie_comuna=True)   # înainte: preluat de `jude`
+    assert m.ev("preluare", de_la="slab", agent="tare", familie_comuna=True)   # înainte: preluat de `jude`
     assert any(e["agent"] == "tare" for e in m.ev("start", nod="_plan~critic0"))
 
 

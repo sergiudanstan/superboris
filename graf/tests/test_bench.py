@@ -265,8 +265,12 @@ def test_sarcina_de_referinta_e_un_graf_mic_si_valid(sarcina, tmp_path):
     assert p.returncode == 0 and "OK" in p.stdout, p.stdout + p.stderr
 
 
-def test_istoricul_bancii_nu_se_comite():
-    assert "graf/bench/istoric.jsonl" in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+def test_istoricul_bancii_poate_fi_comis_si_nu_are_randuri_inventate():
+    """Un rând real de `bench run` poate intra în git. Depozitul nu pornește cu rânduri scrise de mână."""
+    assert "graf/bench/istoric.jsonl" not in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert not (REPO / "graf" / "bench" / "istoric.jsonl").exists()
+    nota = (REPO / "graf" / "bench" / "CITESTE.md").read_text(encoding="utf-8")
+    assert "nu are încă niciun rând" in nota
 
 
 # ---------- bench run, cap-coadă pe herdr-ul fals ----------

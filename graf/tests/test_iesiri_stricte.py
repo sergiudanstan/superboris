@@ -64,8 +64,8 @@ def test_folder_comun_cu_nod_singur_e_respins(m):
 
 
 def test_optiunea_oprita_nu_schimba_comportamentul(m):
-    """Control: implicit nodul cu scriere în afara `iesiri` trece la critic, ca înainte."""
-    m.scrie([nd("a")], izolare="niciuna")
+    """Control: cu `iesiri_stricte: false` scris explicit, nodul cu scriere în afara `iesiri` trece la critic."""
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=False)
     m.fals.builderi["a"] = cu_strain("a")
     assert m.run() == 0
     assert not m.ev("scriere_in_afara_respinsa") and not m.ev("scriere_in_afara_nerespinsa")
