@@ -39,12 +39,12 @@ def biblioteca():
 
 
 def scope_memorie(val):
-    """`proiect` sau `true`: folderul rulării. `global`: rădăcinile largi. `false`: memoria e oprită. Altfel ridică."""
+    """`proiect`, `true` sau gol: folderul rulării. `global`: rădăcinile largi. `false`: memoria e oprită. Altfel ridică."""
     if val is False:
         return None
     if val == "global":
         return "global"
-    if val is True or val == "proiect":
+    if val is None or val is True or val == "proiect":  # `memorie:` fără valoare = implicitul
         return "proiect"
     raise ValueError(repr(val))
 

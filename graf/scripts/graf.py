@@ -1527,7 +1527,8 @@ class Rulare:
             raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
         if self.sandbox and self.dir not in self.gd.resolve().parents:
             # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
-            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir})")
+            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir}). Din 0.3.0 "
+                             "sandbox-ul e pornit implicit: mută _graf în folderul rulării sau scrie `sandbox: false`")
         # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
         # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,

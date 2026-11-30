@@ -96,3 +96,24 @@ def test_fara_sandbox_tabul_de_echipa_ramane_pentru_rularea_urmatoare(m):
     m.scrie([A], echipa=["slab"])
     assert m.run() == 0
     assert m.R.echipa["slab"] and m.fals.taburi[m.R.echipa["slab"]["tab"]]["deschis"]
+
+
+def test_sandbox_implicit_cu_graf_in_afara_folderului_spune_cum_se_repara(m, tmp_path):
+    """Revizia independentă (30.11.2026): un graf.yaml vechi, fără cheia `sandbox`, cu `_graf` în afara lui `dir`,
+    pica la 0.3.0 cu un mesaj care nu spunea că vina e implicitul nou."""
+    import pytest, yaml
+    alt = tmp_path / "proiect"
+    alt.mkdir()
+    m.scrie([A])
+    g = yaml.safe_load(m.gfile.read_text(encoding="utf-8"))
+    g["rulare"].pop("sandbox")
+    g["rulare"]["dir"] = str(alt)
+    m.gfile.write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="sandbox: false"):
+        graf.Rulare(m.gfile)
+
+
+def test_memorie_goala_inseamna_proiect():
+    """Revizia independentă (30.11.2026): `memorie:` fără valoare (None în YAML) ridica ValueError."""
+    import competente
+    assert competente.scope_memorie(None) == "proiect"
