@@ -982,6 +982,15 @@ def lista(x):
     return [str(i).strip() for i in x if i is not None and str(i).strip()]
 
 
+def consumatori(noduri, surse):
+    """Descendenții tranzitivi ai surselor, inclusiv prin noduri încă neaprobate."""
+    gasite, front = set(surse), set(surse)
+    while front:
+        front = {i for i, n in noduri.items() if i not in gasite and front & set(lista(n.get("depinde_de")))}
+        gasite.update(front)
+    return gasite - surse
+
+
 def noduri_din_lista(noduri):
     """Nodurile unei liste din yaml ca dicționar `id → nod`. Poziția e a omului care numără în fișier (de la 1): un
     nod fără `id` sau un `id` repetat aruncă `ValueError` cu poziția, în loc să se piardă tăcut."""
@@ -1493,6 +1502,7 @@ class Rulare:
         g = yaml.safe_load(citeste_text(self.gfile))
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
+        self.configuratie_aprobare = amprenta(r)
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
         # `proiect` (implicit, și `true`): memoria episodic citește doar folderul rulării.
@@ -1563,6 +1573,7 @@ class Rulare:
                                                       and self.max_minute_agent > 0):
             raise ValueError(f"rulare.max_minute_agent: {self.max_minute_agent!r} (se acceptă un număr pozitiv)")
         self.apeluri, self.sec_agent, self.buget_80_dat, self.buget_epuizat = 0, 0.0, False, None
+        self.executii = {}  # nod -> numărul execuției curente (doar în memorie): vezi `nod`
         self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
         # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice” (degradarea recursivă la date
         # sintetice, Knowledge-Based Systems 2026) și nu își schimbă singur regulile de bază (cerut de utilizator,
@@ -1597,6 +1608,9 @@ class Rulare:
             {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
         # `id` lipsă sau repetat: la `run`/`resume` e eroare cu poziția; `status`, `arata` și `verifica` citesc ca înainte
         self.din_yaml = noduri_din_lista(g.get("noduri")) if reia else {n["id"]: n for n in (g.get("noduri") or [])}
+        sterse = {i: h for i, h in self.stare.get("noduri_sterse", {}).items()
+                  if i not in self.din_yaml or h == amprenta(self.din_yaml[i])}
+        yaml_activ = {i: n for i, n in self.din_yaml.items() if i not in sterse}
         # noduri_extra = noduri adăugate la rulare și noduri din yaml rescrise de Meta-Agent. O rescriere ține
         # minte amprenta nodului din yaml de atunci: dacă nodul a fost editat între timp în graf.yaml, editarea câștigă.
         extra, editate = [], []
@@ -1610,10 +1624,12 @@ class Rulare:
                 editate.append(n["id"])  # nod adăugat de Meta, apoi scris de mână în graf.yaml: editarea câștigă
             else:
                 extra.append(n)
-        self.noduri = {**self.din_yaml, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
+        self.noduri = {**yaml_activ, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
         if reia:
+            if "noduri_sterse" in self.stare:
+                self.stare["noduri_sterse"] = sterse
             self.stare["noduri_extra"] = extra
-            for i in editate:  # un nod deja aprobat nu se reia doar pentru că i s-a schimbat definiția
+            for i in editate:
                 aprobat_deja = self.stare["noduri"].get(i, {}).get("status") == "aprobat"
                 self.log(i, "editare_yaml_nod_aprobat" if aprobat_deja else "editare_yaml_preluata")
             for i in [i for i in self.stare["noduri"] if i not in self.noduri]:
@@ -1624,17 +1640,20 @@ class Rulare:
             # un nod aprobat pe cvorum, cu dependențe încă neaprobate, se reface după ele (sinteza unei analize
             # reluate ar păstra altfel „Limitări” pentru o lentilă care a trecut între timp), cu descendenții lui aprobați
             st = self.stare["noduri"]
-            refa = {i for i, n in self.noduri.items() if n.get("cvorum") is not None
-                    and st.get(i, {}).get("status") == "aprobat"
-                    and any(st.get(d, {}).get("status") != "aprobat" for d in lista(n.get("depinde_de")))}
-            while True:
-                noi = {i for i, n in self.noduri.items() if i not in refa and st.get(i, {}).get("status") == "aprobat"
-                       and refa & set(lista(n.get("depinde_de")))}
-                if not noi:
-                    break
-                refa |= noi
-            for i in sorted(refa):
-                self.log(i, "cvorum_refacut")
+            aprobate = {i for i, s in st.items() if s["status"] == "aprobat"
+                        or (s["status"] == "coordonare" and s.get("aprobat_in_asteptare"))}
+            definite = {i for i in aprobate if st[i].get("definitie_aprobata") != amprenta(self.noduri[i])}
+            cvorum = {i for i in aprobate if self.noduri[i].get("cvorum") is not None
+                      and any(st.get(d, {}).get("status") != "aprobat"
+                              for d in lista(self.noduri[i].get("depinde_de")))}
+            refa = definite | cvorum
+            for i in sorted(refa | (consumatori(self.noduri, refa) & aprobate)):
+                if i in definite:
+                    self.log(i, "definitie_reverificata", motiv="amprenta aprobării diferă sau lipsește")
+                elif i in cvorum:
+                    self.log(i, "cvorum_refacut")
+                else:
+                    self.log(i, "consumator_invalidat", motiv="un nod de care depinde se reia la resume")
                 self.trece(i, "asteapta", iter=0)
             for i, s in self.stare["noduri"].items():
                 if s["status"] == "coordonare" and s.get("aprobat_in_asteptare"):
@@ -1737,6 +1756,8 @@ class Rulare:
                 return False
             if status == "asteapta":
                 s.pop("final", None)  # ora de la încercarea veche: reluat, nodul rulează din nou și nu e „încheiat”
+                s.pop("aprobat_in_asteptare", None)
+                s.pop("definitie_aprobata", None)
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
             s.update(status=status, **campuri)
             return True
@@ -3801,6 +3822,9 @@ class Rulare:
         n, s = self.noduri[nid], self.stare["noduri"][nid]
         tip = n.get("tip", "mecanic")
         s["start"] = acum()
+        # execuția curentă a nodului: un fir vechi (rămas în pasul Meta după o reluare) nu mai are voie să-l aprobe
+        mine = self.executii[nid] = self.executii.get(nid, 0) + 1
+        s.pop("aprobat_in_asteptare", None)
         start_ts = dt.datetime.now().timestamp()  # `start` are precizie de o secundă; vezi `scrieri_in_afara` (doar în memorie)
         self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
@@ -4001,25 +4025,27 @@ class Rulare:
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
-            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n))
+            definitie = amprenta(n)
+            self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n), definitie=definitie)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
-            if self.mod_meta == "mereu" and jos:
-                self.trece(nid, "coordonare")  # nodurile din aval așteaptă verdictul Meta-Agentului
+            coordoneaza = self.mod_meta == "mereu" and bool(jos)
+            if coordoneaza:
+                self.trece(nid, "coordonare", definitie_aprobata=definitie)  # avalul așteaptă verdictul Meta
                 # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
                 # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
                 s["aprobat_in_asteptare"] = {"agent": ses[0], "final": acum()}
                 self.salveaza()
                 self.meta("nod_aprobat", nid, f"Nodul `{nid}` a fost aprobat (agent {ses[0]}, iterația {it}). "
                                               f"Urmează nodurile: {', '.join(jos)}.")
-                if s["status"] == "asteapta":
-                    # Meta a reluat chiar acest nod: nu-l marca aprobat, altfel nodurile din aval
-                    # pornesc pe o ieșire veche (bug observat 22.11, fanuc-ur-cell: film → integrare)
-                    s.pop("aprobat_in_asteptare", None)  # nici la un `resume` de după un eșec
-                    self.salveaza()
+            with self.lock:
+                if self.executii.get(nid) != mine:
                     return
-            s.pop("aprobat_in_asteptare", None)
-            self.trece(nid, "aprobat", final=acum(), agent_final=ses[0])
+                s.pop("aprobat_in_asteptare", None)
+                # Dispecerul poate marca nodul rulează înainte să înceapă firul noii execuții.
+                if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
+                    return
+                self.trece(nid, "aprobat", final=acum(), agent_final=ses[0], definitie_aprobata=definitie)
             self.salveaza()
             return
         if ses:
@@ -4240,8 +4266,8 @@ class Rulare:
                     if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):  # cerințe noi: proprietățile vechi nu mai țin
                         dezghetate.add(x)
                 elif act in ("adauga", "imparte"):
-                    lista = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
-                    for n in lista:
+                    adaugate = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
+                    for n in adaugate:
                         if n.get("id") in tot or not n.get("id"):
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
                         self.verifica_campuri_meta(act, n, n.get("id"))
@@ -4255,7 +4281,7 @@ class Rulare:
                             raise ValueError(f"imparte: nod inexistent {x}")
                         if x != nid and stat(x) in ("ruleaza", "coordonare"):
                             raise ValueError(f"imparte: nodul {x} rulează acum în alt fir; așteaptă să se termine")
-                        tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in lista]))
+                        tot[x]["depinde_de"] = list(dict.fromkeys(tot[x].get("depinde_de", []) + [n["id"] for n in adaugate]))
                         tot[x].update(campuri)
                         resetate.add(x)
                         if {"brief", "iesiri", "cerinte", "protejat"} & set(campuri):
@@ -4286,8 +4312,13 @@ class Rulare:
             # un nod reluat sau adăugat și apoi șters în aceeași intervenție nu mai există: nu se mai atinge
             resetate = {i for i in resetate if i in tot}
             noi = [n for n in noi if n["id"] in tot]
+            afectati = consumatori(tot, resetate)
+            for c in sorted(afectati):
+                if c != nid and stat(c) in ("ruleaza", "coordonare"):
+                    raise ValueError(f"reia: consumatorul {c} rulează acum în alt fir; așteaptă să se termine")
+            invalidati = {c for c in afectati if stat(c) == "aprobat" or (c == nid and stat(c) == "coordonare")}
             self.verifica_graf(tot)
-            atinse = resetate | {n["id"] for n in noi}
+            atinse = resetate | invalidati | {n["id"] for n in noi}
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
                 # nodurile aprobate care nu se reiau nu mai rulează: perechile cu ele nu se judecă
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} - atinse
@@ -4301,9 +4332,15 @@ class Rulare:
             for i in resetate | {n["id"] for n in noi}:
                 extra[i] = {**tot[i], "_yaml": amprenta(self.din_yaml[i])} if i in self.din_yaml else tot[i]
             extra_nou = [n for i, n in extra.items() if i in tot]
+            # O ștergere ține cât definiția din YAML rămâne aceeași, inclusiv după o pornire nouă prin resume.
+            sterse = {i: h for i, h in self.stare.get("noduri_sterse", {}).items() if i not in tot}
+            sterse.update({i: amprenta(self.din_yaml[i]) for i in self.noduri.keys() - tot.keys()
+                           if i in self.din_yaml})
             # aplicare: doar atribuiri, după validarea întregului graf
             self.noduri = tot
             self.stare["noduri_extra"] = extra_nou
+            if sterse or "noduri_sterse" in self.stare:
+                self.stare["noduri_sterse"] = sterse
             for i in list(st):
                 if i not in tot and i not in ("_sistem",):
                     st.pop(i)
@@ -4311,6 +4348,9 @@ class Rulare:
                 st[n["id"]] = {"status": "asteapta", "iter": 0, "agenti": []}
             for i in resetate:
                 self.trece(i, "asteapta", iter=0)
+            for i in sorted(invalidati):
+                self.trece(i, "asteapta", iter=0)
+                self.log(i, "consumator_invalidat", motiv="un nod de care depinde a fost reluat de Meta")
             for i in dezghetate:  # după validarea întregului graf: o acțiune respinsă nu atinge proprietățile
                 shutil.rmtree(self.gd / "formal" / i, ignore_errors=True)
                 self.log(i, "formal_dezghetat", motiv="Meta a schimbat brieful sau ieșirile nodului")
@@ -4516,12 +4556,22 @@ class Rulare:
         """Un graf revizuit sau completat de un planner așteaptă aprobarea utilizatorului."""
         return bool(self.aprobare and self.stare.get("de_aprobat") and not self.stare.get("aprobat"))
 
+    def amprenta_propunere(self, meta):
+        return amprenta({"configuratie": self.configuratie_aprobare, "sarcina": self.stare.get("sarcina"),
+                         "noduri": self.noduri, "meta": self.stare.get("meta_in_asteptare") if meta else None})
+
+    def propunere_publicata(self, meta):
+        publicata = self.stare.get("aprobare_publicata")
+        if not publicata or publicata.get("propunere") != self.amprenta_propunere(meta):
+            return False
+        try:
+            return publicata.get("fisier") == audit.sha256(self.gd / "graf_propus.md")
+        except OSError:
+            return False
+
     def opreste_pentru_aprobare(self):
         p = self.stare.get("meta_in_asteptare")
         meta = bool(p) and not self.cere_aprobare()   # planul nearobat are întâietate
-        # doar după această oprire `resume` înseamnă „aprob” (aprobare_meta: aprobă schimbarea Meta-Agentului)
-        self.stare["oprire"] = "aprobare_meta" if meta else "aprobare"
-        self.salveaza()
         self.scrie_plan_efectiv()
         cerere = ""
         if meta:
@@ -4530,8 +4580,19 @@ class Rulare:
                       + yaml.safe_dump(p["actiuni"], allow_unicode=True, sort_keys=False) + "```\n\n"
                       f"Aprobi: `graf.py resume {cale(self.gfile)}`. Respingi: "
                       f"`graf.py respinge_meta {cale(self.gfile)} \"motiv\"`, apoi `resume`.\n\n")
-        (self.gd / "graf_propus.md").write_text(cerere + self.text_propus() + self.mermaid(), encoding="utf-8")
-        self.log("_graf", "asteapta_aprobare", fisier=str(self.gd / "graf_propus.md"), meta=meta)
+        f = self.gd / "graf_propus.md"
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(cerere + self.text_propus() + self.mermaid(), encoding="utf-8")
+            publicata = {"propunere": self.amprenta_propunere(meta), "fisier": audit.sha256(tmp)}
+            inlocuieste(tmp, f)
+        finally:
+            tmp.unlink(missing_ok=True)
+        # Abia după publicarea fișierului complet poate următorul resume să consume aprobarea.
+        self.stare["aprobare_publicata"] = publicata
+        self.stare["oprire"] = "aprobare_meta" if meta else "aprobare"
+        self.log("_graf", "asteapta_aprobare", fisier=str(f), meta=meta)
+        self.salveaza()
         self.notifica("Schimbarea Meta-Agentului așteaptă aprobarea (graf_propus.md)." if meta
                       else "Graful așteaptă aprobarea (graf_propus.md).", "request")
         return 3
@@ -5565,13 +5626,16 @@ def main(a):
     else:
         # `resume` înseamnă „da, aprob” doar dacă runner-ul s-a oprit pentru aprobare (exit 3);
         # după o întrerupere sau un eșec, graful încă neaprobat se oprește din nou la aprobare
-        if cmd == "resume" and R.aprobare and R.stare.get("oprire") == "aprobare":
+        if cmd == "resume" and R.cere_aprobare() and R.stare.get("oprire") == "aprobare" \
+                and R.propunere_publicata(meta=False):
             R.stare["aprobat"] = True
             R.log("_graf", "aprobare_umana", dupa="exit 3", comanda="resume")
         p = R.stare.get("meta_in_asteptare")
-        if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None:
+        if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None \
+                and R.propunere_publicata(meta=True):
             p["decizie"] = "aprobat"
         R.stare.pop("oprire", None)
+        R.stare.pop("aprobare_publicata", None)
         sys.exit(R.run())
 
 

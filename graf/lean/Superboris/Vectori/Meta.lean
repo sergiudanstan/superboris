@@ -375,6 +375,18 @@ def citireJson : List String :=
     jobj [("cheie", jstr nume), ("aprobare", jbool ap),
           ("rezultat", match citesteAprobareMeta v ap with | none => "null" | some b => jbool b)])
 
+def reluariJson : List String :=
+  let noduri : List Nod := [{id := 1}, {id := 2, depinde_de := [1]}, {id := 3, depinde_de := [2]}, {id := 4}]
+  let cazuri : List (List Nat × List Nat × Nat) := [([3, 4], [], 0), ([], [3], 0), ([], [3], 3), ([2, 3], [4], 0)]
+  cazuri.map fun (aprobate, active, coordonator) =>
+    jobj [("n", jlist (noduri.map nodJson)), ("aprobate", jnats aprobate),
+      ("active", jnats active), ("coordonator", toString coordonator),
+      ("invalideaza", (invalidareReluare noduri [1] aprobate active coordonator).elim "null" jnats)]
+
+def stergeriJson : List String :=
+  ([none, some 1, some 2] : List (Option Nat)).map fun curenta =>
+    jobj [("curenta", curenta.elim "null" toString), ("pastreaza", jbool (pastreazaStergerea 1 curenta))]
+
 /-- Câte cazuri se generează și câte rămân (cel puțin) după deduplicare și subțiere. -/
 def nrGenerate : Nat := 60000
 def tinta : Nat := 975
@@ -400,4 +412,5 @@ def main : IO Unit := do
     if k % pas == 0 then pastrate := pastrate.push j
     k := k + 1
   IO.println (jobj [("generator", jstr "lcg64/20261127"), ("lant", jlist (lantStd.map jnats)),
-                    ("citire", jlist citireJson), ("cazuri", jlist pastrate.toList)])
+                    ("citire", jlist citireJson), ("reluari", jlist reluariJson),
+                    ("stergeri", jlist stergeriJson), ("cazuri", jlist pastrate.toList)])

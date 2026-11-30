@@ -188,6 +188,7 @@ def test_aprobare_care_esueaza_se_intoarce_la_meta_si_intra_in_retro(m):
     st = m.stare()
     st["meta_in_asteptare"]["actiuni"][0]["noduri"][0]["id"] = "a"
     (m.gd / "stare.json").write_text(json.dumps(st), encoding="utf-8")
+    assert m.cli("resume", m.gfile) == 3                 # propunerea modificată se publică din nou
     assert m.cli("resume", m.gfile) == 0
     assert m.ev("meta_decizie_invalida")
     assert m.ev("meta_start", declansator="meta_esuat")
