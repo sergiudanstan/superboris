@@ -23,7 +23,7 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
 
 ## Prima verificare
 
-Înainte de pașii de mai jos se citesc familiile și cota lor, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen (`epuizat_pana` din `graf/stare_agenti.json`). O familie fără cotă e preluată automat de Claude (`preluare` din `agenti.yaml`), nu de următorul agent extern. Lanțurile de putere rămân cele din `graf/agenti.yaml`.
+Înainte de pașii de mai jos se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen (`epuizat_pana` din `graf/stare_agenti.json`). O familie fără cotă e preluată automat de Claude (`preluare` din `agenti.yaml`), nu de următorul agent extern. Lanțurile de putere rămân cele din `graf/agenti.yaml`.
 
 ## Pașii
 0. **herdr.** Încarcă skill-ul `herdr` și verifică `HERDR_ENV`, `herdr status` și integrările agenților, ca în skill-ul graf („Herdr: întâi skill-ul oficial”). În afara herdr nu pornești nimic.
