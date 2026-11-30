@@ -238,7 +238,8 @@ def test_obiectie_fara_verificare_reala_nu_cere_alta_opinie(m):
     m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab"]})
     m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
     m.fals.critici["b"] = [OBIECTIE_1, OBIECTIE_2]
-    m.scrie([nd("a", max_iter=4, verificare=None), nd("b", max_iter=4, verificare="true")], verificare_pe_gol=True)
+    m.scrie([nd("a", max_iter=4, verificare=None), nd("b", max_iter=4, verificare="true", iesiri=["b.txt"])],
+            verificare_pe_gol=True)
     m.run()
     assert m.ev("verificare_trece_pe_gol", nod="b")        # b trece și pe gol
     assert m.ev("obiectie_repetata") == [] and m.fals.brieful("opinie", "a") == m.fals.brieful("opinie", "b") == []
