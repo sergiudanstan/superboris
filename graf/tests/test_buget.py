@@ -127,3 +127,39 @@ def test_retro_cu_buget_arata_limitele(m):
     m.run()
     retro = (m.gd / "retro.md").read_text(encoding="utf-8")
     assert "max_apeluri 2" in retro and "buget_epuizat" in retro
+
+
+def test_plan_implicit_avala_fara_meta_de_rutina(m):
+    import yaml
+
+    m.scrie(lant(2))
+    plan = yaml.safe_load(m.gfile.read_text())
+    del plan["rulare"]["meta"]
+    m.gfile.write_text(yaml.safe_dump(plan))
+    assert m.run() == 0
+    assert m.R.mod_meta == "la_probleme"
+    assert m.stare()["noduri"]["b"]["status"] == "aprobat"
+    assert not m.ev("meta_start")
+
+
+def test_predare_fara_pauza_dispecerului(m, monkeypatch):
+    import threading
+
+    from unittest.mock import Mock
+
+    semnale = []
+
+    class Semnal(threading.Event):
+        def wait(self, timeout=None):
+            primit = super().wait(timeout)
+            semnale.append(primit)
+            return primit
+
+    # Instrumentăm doar evenimentul dispecerului, separat de evenimentele interne ale Thread.
+    fire = Mock(wraps=threading)
+    fire.Event = Semnal
+    monkeypatch.setattr(graf, "threading", fire)
+    m.scrie(lant(4))
+    assert m.run() == 0
+    assert len(m.ev("aprobat")) == 4
+    assert any(semnale)

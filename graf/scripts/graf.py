@@ -1580,7 +1580,7 @@ class Rulare:
         self.critic_final = r.get("critic_final", True)
         # verificarea automată (v0.2.31): implicitele pe nod ale lui `formal` și `mutanti`, și agentul auditor
         self.automat = {k: r.get(k, True) for k in ("formal", "mutanti", "auditor")}
-        self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
+        self.mod_meta = r.get("meta", "la_probleme")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
         # bugetul rulării (opt-in): sarcini date agenților și minute de lucru ale lor, numărate pe pornire (un `resume`
@@ -2305,13 +2305,11 @@ class Rulare:
             e = self.echipa.get(agent)
             if not (e and e["ocupat"] is None):
                 return None
-            iesit = self.status_pane(e["pane"], agent) == "inchis"
-            if not iesit:
-                e["ocupat"] = nid
-                e.pop("liber_de", None)
-                baza = nid.split("~")[0]
-                vechi, e["ultimul"] = e.get("ultimul"), baza
-        if iesit:
+            # Rezervarea e atomică; interogarea terminalului poate bloca alte noduri dacă ținem lacătul.
+            e["ocupat"] = nid
+            e.pop("liber_de", None)
+            vechi, e["ultimul"] = e.get("ultimul"), nid.split("~")[0]
+        if self.status_pane(e["pane"], agent) == "inchis":
             self.scoate_din_echipa(agent, nid, "agentul a ieșit din tab")
             return None
         if not vechi:
@@ -2524,7 +2522,11 @@ class Rulare:
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
-            time.sleep(POLL)
+            # Semnul local e ieftin de citit; consultarea terminalului păstrează cadența de 5 s.
+            for _ in range(POLL):
+                if gata.exists():
+                    return "gata", lucrat
+                time.sleep(1)
             if gata.exists():
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
@@ -4200,7 +4202,8 @@ class Rulare:
                 LISTA=self.lista_verificare(f"_plan.critic{k}"),
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
-                "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
+                "ce lipsește pentru a acoperi întreaga sarcină. Arată o ipoteză care ar invalida abordarea și cum o detectează "
+                "planul; urmărește o cerință până la proba de integrare. Fiecare nod își merită locul doar prin specializare "
                 "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
                 "niciuna se contopește cu vecinul." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
@@ -4896,9 +4899,20 @@ class Rulare:
         if self.descoperite["adaugate"] or self.invalid:
             self.log("_modele", "descoperire", adaugate=len(self.descoperite["adaugate"]), invalide=sorted(self.invalid))
         shutil.rmtree(self.gd / "instantanee", ignore_errors=True)  # copii rămase de la un proces oprit; niciun fir încă
-        fire = {}
+        fire = set()
+        terminat = threading.Event()
+
+        def executa_nod(nid):
+            try:
+                self.nod_sigur(nid)
+            finally:
+                with self.lock:
+                    fire.remove(threading.current_thread())
+                    terminat.set()
+
         while True:
             with self.lock:
+                terminat.clear()
                 st = self.stare["noduri"]
                 for nid, n in list(self.noduri.items()):
                     if st[nid]["status"] != "asteapta" or self.pauza:
@@ -4918,14 +4932,15 @@ class Rulare:
                     if k is not None and lipsa:
                         self.log(nid, "cvorum", cerut=k, lipsa=lipsa)
                     if self.trece(nid, "ruleaza"):
-                        fire[nid] = threading.Thread(target=self.nod_sigur, args=(nid,), daemon=True)
-                        fire[nid].start()
-                activ = any(t.is_alive() for t in fire.values())
+                        fir = threading.Thread(target=executa_nod, args=(nid,), daemon=True)
+                        fire.add(fir)
+                        fir.start()
+                activ = bool(fire)
                 ramase = any(s["status"] in PENDING for s in st.values())
+            self.inchide_taburi_inactive()
             if not activ and (not ramase or self.pauza):
                 break
-            self.inchide_taburi_inactive()
-            time.sleep(2)
+            terminat.wait(timeout=2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
