@@ -33,10 +33,10 @@ agenti:
   vibe:     {kind: vibe, lansare: tui, exe: ~/.local/bin/vibe, reset: /clear, args: [--auto-approve, --trust], familie: mistral, cost: "gratuit (plan FREE Mistral)", model: "modelul activ din Vibe", bun_la: "mecanic, cod, critic, analiză"}
   gemini:   {kind: gemini, reset: /clear, args: [--yolo], cost: abonament, model: "Gemini CLI", bun_la: "critic"}
   # Claude: aceeași unealtă, trei forțe
-  claude-haiku:  {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
-  claude-sonnet: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
-  claude:        {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
-  claude-opus-xhigh: {kind: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "meta-agent (rezervă)"}
+  claude-haiku:  {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
+  claude-sonnet: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
+  claude:        {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
+  claude-opus-xhigh: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "meta-agent (rezervă)"}
   test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
