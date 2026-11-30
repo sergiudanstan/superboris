@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
 - The takeover event is `preluare`, with the list the agent came from (`lista`). It was `preluare_claude` even when the `preluare` list held another Grok. The audit and `agrega.py` still read old journals.
 - `/clear` and `/new` go out without `--wait`. They do not start a turn, so herdr answered `agent_prompt_stalled` after 5.4 s on every task (measured on Claude Haiku); without `--wait` the command takes 0.3 s and the conversation empties the same way.
 
+- Clean between tasks (independent Codex review, 30.11): `/clear` is not sent while the agent is still working or blocked; the tab dies instead (`context_negolit`). An agent handed off as silent, blocked or timed out loses its tab, so it cannot write late into the work given to another agent. A live run in the same folder keeps its team tab. A fresh `run` moves the previous planner fragments to `_graf/graf_nou/vechi/` instead of reusing them.
+- `codex` (Sol) is a fallback in the `judecata` and `planner` chains, so the auditor and planner still find an agent when only Claude and Codex have quota.
+
 ### Not in this release
 - No second live run that finishes by itself with a full audit, no signed skill from `graf.py competenta`, and no bench measurement against a single agent. Those still require a real herdr run and quota.
 

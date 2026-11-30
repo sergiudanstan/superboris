@@ -48,7 +48,9 @@ Regula e impusă de runner, nu de obiceiul agentului.
 |---|---|
 | În sarcină | Conversația rămâne. Cache-ul de prefix acoperă ce e identic de la începutul cererii. Nu se trimite `/clear` la `INTREABA`. Modelul și efortul nu se schimbă pe același tab: sunt alese în lanț, înainte de naștere. |
 | Între sarcini | `/clear` (Codex: `/new`). O iterație nouă a aceluiași nod e tot o sarcină nouă: feedbackul stă în brief, nu în chatul vechi. Cache-ul se rupe o dată. Contextul nou e brief-ul, nu transcriptul de dinainte. |
+| Golirea, pe viu | `/clear` pleacă fără `--wait` (nu pornește o tură; cu `--wait`, herdr aștepta 5,4 s la fiecare sarcină) și doar după ce tura veche s-a oprit. Dacă agentul încă lucrează sau stă la un dialog, nu se golește nimic: tabul moare (`context_negolit`) și sarcina următoare naște un tab nou. Probat pe 30.11.2026 cu Claude: după `/clear` sesiunea nouă conține doar brief-ul ei. |
 | Fără comandă de golire | Tabul moare (`tab_inchis`, motiv `intre_sarcini`) și sarcina următoare naște un tab gol. Azi: hermes și agenții de test. |
+| După o predare | Agentul tăcut, blocat sau peste timp nu rămâne în echipă: tabul lui se închide, ca să nu scrie târziu în lucrarea predată altuia. Un `run` nou în același folder mută fragmentele vechi ale plannerului în `_graf/graf_nou/vechi/`, iar tabul de echipă al unei rulări vii din același folder nu se ia. |
 | Memoria | Nu e chatul. `stare_agenti.json`, episoadele, biblioteca și lecțiile rămân și cresc. Adaptarea (cine coboară în lanț, cine preia) citește de acolo. |
 | Dispecerul | Aceeași regulă în sesiunea Claude care pornește graful: `/clear` între sarcini fără legătură, `/compact` înainte de o pauză lungă, cât cache-ul e încă cald. Nu în mijlocul unei rulări. |
 
@@ -161,7 +163,7 @@ Runner-ul pornește doar într-un panou herdr (`HERDR_ENV=1`); altfel refuză, c
 
 ### În timpul rulării
 
-- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă primesc sarcini pe rând, tabul unui agent fără cotă se închide, iar un tab de echipă care stă degeaba peste `tab_inactiv` secunde (implicit 600) se închide și el.
+- **Taburi.** Fiecare agent lucrează în tabul lui, etichetat `<agent> · <nod>`; taburile de echipă primesc sarcini pe rând, tabul unui agent fără cotă, tăcut, blocat sau peste timp se închide, iar un tab de echipă care stă degeaba peste `tab_inactiv` secunde (implicit 600) se închide și el.
 - **Notificări.** herdr anunță, cu sunet, oprirea pentru aprobare și sfârșitul rulării.
 - **Unde e.** `graf.py status <graf.yaml>` arată starea fiecărui nod; fiecare eveniment ajunge în `_graf/log/evenimente.jsonl`.
 - **Aprobarea.** La exit 3, planul e în `_graf/graf_propus.md` și în `plan_efectiv.yaml`. Aprobi cu `resume`; ca să schimbi ceva, editezi `_graf/graf.yaml` (editarea ta câștigă peste rescrierile Meta-Agentului) și apoi dai `resume`.

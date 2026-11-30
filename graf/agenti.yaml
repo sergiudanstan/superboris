@@ -93,8 +93,8 @@ rutare:
   # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`). Rezervele, în
   # ordinea vitezei măsurate pe 24.11.2026: codex 1 min 14 s, Gemini 1 min 01 s pe critică. grok e ultima rezervă.
   critic:   [claude-sonnet, claude, codex, agy-hydrogen, qwen, agy-argon, codex-astra, grok]
-  planner:  [claude, claude-sonnet, codex-astra, agy-opus, grok]
-  judecata: [claude, claude-sonnet, agy-opus, codex-astra, grok]
+  planner:  [claude, claude-sonnet, codex-astra, codex, agy-opus, grok]
+  judecata: [claude, claude-sonnet, agy-opus, codex-astra, codex, grok]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți diferiți:
   # cerințele pe claude-sonnet, partea tehnică pe claude, riscul pe codex. Dacă unul n-are tokeni, lentila lui
   # trece la următorul din lanț (agy-hydrogen), nu la agentul altei lentile.
