@@ -7,11 +7,10 @@ de acceptare independentă de verificarea nodului. Fiecare rulare lasă un rând
   graf.py bench ablatie [--sarcina X] [--componenta C] [--repeta N] [--completa] [--dir D] [--istoric F]
                                                             aceleași sarcini cu câte o componentă oprită (rânduri cu `ablatie: C`)
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  exit 0 fără regresie, 1 la regresie, 2 fără date
-  graf.py bench cos [--sarcina X] [--repeta N] [--memorie M] [--critic-plan K] [--dir D] [--istoric F]
+  graf.py bench cos [--sarcina X] [--repeta N] [--memorie M] [--dir D] [--istoric F]
                                                             experimentul MVP (COS §9): aceeași sarcină prin `auto`, în trei brațe
                                                             (fara_memorie / biblioteca / cos), rânduri cu `brat`; memoria vine din
-                                                            M (`M/rulari`, `M/biblioteca`), separată de evaluare; K = criticii
-                                                            ceruți pentru nodul `plan` din `auto` (implicit 2, runner-ul cere minimum 2)
+                                                            M (`M/rulari`, `M/biblioteca`), separată de evaluare
   graf.py bench compara --ablatie [--versiune V] [--istoric F]  raport pe componentă față de varianta completă (exit 0, 2 fără date)
 
 Pragul de zgomot (agenții nu sunt deterministi, deci o singură rulare nu dovedește o regresie):
@@ -140,7 +139,7 @@ def ruleaza(graf, sarcina, baza, ablatie=None):
 BRATE = {"fara_memorie": False, "biblioteca": "biblioteca", "cos": True}  # brațul → `memorie` din `graf.auto`
 
 
-def ruleaza_cos(graf, sarcina, baza, brat, memorie_dir, critic_plan=2):
+def ruleaza_cos(graf, sarcina, baza, brat, memorie_dir):
     """O rulare a experimentului MVP: sarcina băncii (rulare.sarcina + SPEC.md) dată lui `auto`, plannerul primind
     memoria după braț. Memoria (rulări + bibliotecă) vine din `memorie_dir`, nu din ~/Downloads: experiențele de
     învățare sunt separate de evaluare, iar rularea însăși nu scrie în ea (`memorie: false` pe brațele fără memorie;
@@ -156,7 +155,7 @@ def ruleaza_cos(graf, sarcina, baza, brat, memorie_dir, critic_plan=2):
         os.environ["SUPERBORIS_BIBLIOTECA"] = str(Path(memorie_dir) / "biblioteca")
     print(f"bench cos: {sarcina} / {brat} în {d}", flush=True)
     try:
-        cod = graf.auto(text, str(d), fara_aprobare=True, memorie=BRATE[brat], critic_plan=critic_plan)
+        cod = graf.auto(text, str(d), fara_aprobare=True, memorie=BRATE[brat])
     except SystemExit as e:
         cod = 0 if e.code is None else e.code if isinstance(e.code, int) else 1
     except Exception as e:
@@ -171,10 +170,10 @@ def ruleaza_cos(graf, sarcina, baza, brat, memorie_dir, critic_plan=2):
     ok, out = poarta(sarcina, d)
     print(f"bench cos: {sarcina}/{brat}: runner {cod}, poarta {'TRECE' if ok else 'PICĂ'}", flush=True)
     return {"t": dt.datetime.now().isoformat(timespec="seconds"), "versiune": versiune(), "sarcina": sarcina,
-            "brat": brat, "critic_plan": critic_plan, "accept": ok, "cod": cod, **metrici(d), "dir": str(d)}
+            "brat": brat, "accept": ok, "cod": cod, **metrici(d), "dir": str(d)}
 
 
-def cos(graf, sarcina, dir_, istoric, repeta=1, memorie_dir=None, critic_plan=2):
+def cos(graf, sarcina, dir_, istoric, repeta=1, memorie_dir=None):
     """Experimentul MVP: fiecare sarcină, în fiecare braț, de `repeta` ori; câte un rând de istoric pe rulare."""
     sarcini, err = sarcini_bancii(sarcina)
     if err:
@@ -184,7 +183,7 @@ def cos(graf, sarcina, dir_, istoric, repeta=1, memorie_dir=None, critic_plan=2)
     for s in sarcini:
         for _ in range(repeta):
             for brat in BRATE:
-                rand = ruleaza_cos(graf, s, baza, brat, memorie_dir, critic_plan)
+                rand = ruleaza_cos(graf, s, baza, brat, memorie_dir)
                 with open(istoric, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rand, ensure_ascii=False) + "\n")
     return 0
@@ -447,16 +446,15 @@ def main(a, graf=None):
             if not rest:
                 return ablatie(graf, sarcina, dir_, istoric, repeta, componenta, completa)
     elif cmd == "cos":
-        sarcina, dir_, repeta, mem, cp = opt("--sarcina"), opt("--dir"), opt("--repeta"), opt("--memorie"), opt("--critic-plan")
+        sarcina, dir_, repeta, mem = opt("--sarcina"), opt("--dir"), opt("--repeta"), opt("--memorie")
         try:
             repeta = int(repeta) if repeta is not None else 1
-            cp = int(cp) if cp is not None else 2
         except ValueError:
             repeta = 0
-        if repeta < 1 or cp < 0:
-            return "bench: --repeta cere un număr întreg >= 1, --critic-plan unul >= 0"
+        if repeta < 1:
+            return "bench: --repeta cere un număr întreg >= 1"
         if not rest:
-            return cos(graf, sarcina, dir_, istoric, repeta, mem, cp)
+            return cos(graf, sarcina, dir_, istoric, repeta, mem)
     elif cmd == "compara":
         fata_de, versiune_ = opt("--fata-de"), opt("--versiune")
         abl = "--ablatie" in rest

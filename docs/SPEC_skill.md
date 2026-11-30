@@ -100,7 +100,7 @@ un candidat respins static nu-și rulează comenzile (A10–A12) — codul venit
 | A8 | fără secrete / date personale în orice fișier | `valideaza` → `refuz_date_personale` | `…` (date personale) |
 | A9 | `graf.py valideaza` acceptă șablonul | `valideaza` (subproces) | `test_candidatul_gresit…` |
 | A10 | comenzile rulează doar pentru candidat semnat sau `--ruleaza-comenzi`; niciodată din agent al runner-ului | `valideaza`, `semnat` | `test_candidatul_din_afara_unei_rulari…`, `test_un_agent_pornit_de_runner_nu_ruleaza…` |
-| A11 | fiecare verificare trece pe `exemplu/`, în starea din momentul nodului ei: fără fișierele produse doar de urmași (o verificare „testele pică fără implementare” trece fără implementare); exemplul are și contextul citit sau protejat de noduri; binarele vin din depozit | `valideaza`, `_fisiere_viitoare`, `_pune_binare` | `test_verificarea_ruleaza_pe_starea_din_momentul_nodului`, `test_exemplul_include_contextul_pe_care_il_folosesc_verificarile`, `test_binarele_exemplului_stau_in_depozit_nu_in_git` |
+| A11 | fiecare verificare trece pe `exemplu/`, în starea din momentul nodului ei: fără fișierele produse doar de urmași (o verificare „testele pică fără implementare” trece fără implementare); exemplul are și contextul citit sau protejat de noduri; binarele vin din depozit; versiunile rescrise ulterior vin din instantaneele de la aprobare (`exemplu/.noduri/`) | `valideaza`, `_fisiere_viitoare`, `_pune_binare`, `Rulare.instantaneu_aprobare` | `test_iesirea_rescrisa_de_un_urmas_se_pastreaza_la_aprobare`, `test_verificarea_ruleaza_pe_starea_din_momentul_nodului`, `test_exemplul_include_contextul_pe_care_il_folosesc_verificarile`, `test_binarele_exemplului_stau_in_depozit_nu_in_git` |
 | A12 | măcar o verificare pică pe folder gol (non-vacuitate) | `valideaza` | `…` (verificare vidă) |
 | A13 | promovarea cere un om (`cine`), nu din agent al runner-ului | `promoveaza` | `test_un_agent_pornit_de_runner_nu_poate_promova` |
 | A14 | `scheme` (dacă există): chei = fișiere de graniță, `tip` valid, ieșirile satisfac schema pe exemplu | `valideaza` | `test_schema_care_nu_se_potriveste_cu_exemplul_e_respins`, `test_schema_pentru_un_fisier_care_nu_e_granita_e_respins` |
@@ -187,6 +187,6 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 4. **Criterii de acceptare operaționale** (a treia problemă): retragerea, politica per skill (buget, risc) și SRL 6–7
    sunt calculate (v0.2.60). Rămân: politici mai bogate (permisiuni, date sensibile), bugete de cost în bani, nu minute.
 5. **Detector de lacune:** `graf.py lacune`, pe cuvinte și pe sens; rămâne declanșarea lui automată.
-6. **Ieșiri rescrise de urmași:** când un nod rescrie ieșirea unui strămoș (memoriul five-bar: `integrare` a rescris
-   capitolele lui `doc_model`), verificarea strămoșului nu se mai poate reproduce pe exemplu. Runner-ul ar trebui să
-   păstreze, la aprobare, o copie a ieșirilor pe care le rescrie un urmaș; până atunci, o asemenea rulare nu trece A11.
+6. **Ieșiri rescrise de urmași:** rezolvat în v0.2.61 pentru rulările noi: runner-ul păstrează la aprobare ieșirile pe care
+   le poate rescrie un urmaș (`_graf/instantanee_aprobare/`), iar validarea folosește versiunea nodului. O rulare veche
+   (memoriul five-bar, 28.11) nu are instantanee, deci nu trece A11 fără să fie refăcută.

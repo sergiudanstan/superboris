@@ -3663,6 +3663,24 @@ class Rulare:
                     shutil.copyfile(p, copie[rel])
         return copie
 
+    def instantaneu_aprobare(self, nid):
+        """La aprobare, copia ieșirilor nodului pe care le poate rescrie un urmaș (un nod care depinde de el, direct sau
+        nu, și le declară tot în `iesiri`), în `_graf/instantanee_aprobare/<nod>/`. Fără ea, verificarea nodului nu se
+        mai poate reproduce pe exemplul unui skill extras din rulare (memoriul five-bar, 29.11: `integrare` a rescris
+        capitolele lui `doc_model`). O eroare aici nu oprește rularea; se notează."""
+        try:
+            urmasi = [x for i in self.noduri if nid in self.stramosi(i) for x in lista(self.noduri[i].get("iesiri"))]
+            d = self.gd / "instantanee_aprobare" / nid
+            shutil.rmtree(d, ignore_errors=True)
+            if not urmasi:
+                return
+            for rel in sorted(self.fisiere_iesiri(self.dir, lista(self.noduri[nid].get("iesiri")))):
+                if self.in_iesiri(rel, urmasi) and not (self.dir / rel).is_symlink() and (self.dir / rel).is_file():
+                    (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(self.dir / rel, d / rel)
+        except Exception as e:
+            self.log(nid, "instantaneu_omis", err=repr(e)[:300])
+
     def stramosi(self, nid):
         """Strămoșii nodului prin `depinde_de` (direcți și tranzitivi), cu protecție la cicluri."""
         rez, de_vazut = set(), [nid]
@@ -3910,6 +3928,7 @@ class Rulare:
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
+            self.instantaneu_aprobare(nid)
             self.log(nid, "aprobat", iter=it, agent=ses[0], iesiri=audit.hash_iesiri(self, n))
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
@@ -5002,7 +5021,7 @@ def brief_planner(sarcina, memorie=True):
             + "Construiește graful de lucru pentru ea.")
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False, memorie=True, critic_plan=2):
+def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=False, memorie=True):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
@@ -5013,7 +5032,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, sandbox=False, permite_dp=Fals
                     "aprobare": not fara_aprobare, "critic_final": True, **({"sandbox": sandbox} if sandbox else {}),
                     **({"permite_date_personale": True} if permite_dp else {}),
                     **({} if memorie is True else {"memorie": False})},
-         "noduri": [{"id": "plan", "tip": "planner", "critic": critic_plan, "iesiri": ["_graf/graf_nou/plan.yaml"],
+         "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
                      "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
                      "brief": brief_planner(sarcina, memorie)}]}
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")

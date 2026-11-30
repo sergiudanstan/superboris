@@ -1050,3 +1050,28 @@ def test_verificarea_ruleaza_pe_starea_din_momentul_nodului(m, bib):
     impl.pop("depinde_de"), impl.pop("intrari")                          # control: fără ordinea lor, impl.txt rămâne
     cand = _candidat_cu_graf(m, "doi-pasi", [teste, impl], {}, {"t.txt": "x\n", "impl.txt": "y\n"})
     assert any("`teste`: verificarea nu trece" in p for p in competente.valideaza(cand, graf, ruleaza_comenzi=True))
+
+
+def test_iesirea_rescrisa_de_un_urmas_se_pastreaza_la_aprobare(m, bib):
+    # SPEC_skill §9.6 (memoriul five-bar): `integrare` a rescris capitolele lui `doc_model`, iar verificarea lui
+    # `doc_model` nu se mai putea reproduce pe exemplu
+    a = {"id": "a", "tip": "mecanic", "brief": "scrie x.txt", "iesiri": ["x.txt"], "verificare": "grep -q v1 x.txt"}
+    b = {"id": "b", "tip": "mecanic", "brief": "rescrie x.txt", "iesiri": ["x.txt", "y.txt"], "intrari": ["x.txt"],
+         "depinde_de": ["a"], "verificare": "grep -q v2 x.txt && test -f y.txt"}
+
+    def scrie(text, *alte):
+        def f(ctx):
+            (ctx.dir / "x.txt").write_text(text, encoding="utf-8")
+            for x in alte:
+                (ctx.dir / x).write_text("ok\n", encoding="utf-8")
+        return f
+    m.fals.builderi.update(a=scrie("v1\n"), b=scrie("v2\n", "y.txt"))
+    m.scrie([a, b], sarcina="Scrie x.txt apoi rescrie-l")
+    assert m.run() == 0
+    assert (m.gd / "instantanee_aprobare" / "a" / "x.txt").read_text(encoding="utf-8") == "v1\n"
+    assert not (m.gd / "instantanee_aprobare" / "b").exists()            # b nu are urmași
+    cand = competente.extrage(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False), "doi-scriitori")
+    assert competente.valideaza(cand, graf) == []
+    import shutil                                                        # control: fără instantaneu, `a` pică
+    shutil.rmtree(cand / "exemplu" / competente.NODURI)
+    assert any("`a`: verificarea nu trece" in p for p in competente.valideaza(cand, graf, ruleaza_comenzi=True))

@@ -34,6 +34,7 @@ CAMPURI_AGENT = ("agenti", "doar")   # un skill e independent de model
 LIMITA_EXEMPLU = 2_000_000          # octeți de text în exemplu: textul intră în git, deci rămâne mic
 LIMITA_BINARE = 100_000_000         # octeți binari în exemplu: stau în depozit, în afara git (`depozit()`)
 MANIFEST_BINARE = "exemplu.binare.json"
+NODURI = ".noduri"                  # în exemplu: ieșirile fiecărui nod la aprobare, când un urmaș le-a rescris
 PRAG_ASEMANARE = 0.15
 
 
@@ -491,6 +492,9 @@ def extrage(R, nume):
     for rel in fisiere:
         (d / "exemplu" / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(R.dir / rel, d / "exemplu" / rel)
+    inst = R.gd / "instantanee_aprobare"  # versiunile din momentul aprobării, rescrise apoi de un urmaș
+    if inst.is_dir():
+        shutil.copytree(inst, d / "exemplu" / NODURI, dirs_exist_ok=True)
     sarcina = str(R.stare.get("sarcina") or "").strip()
     analiza = (R.gd / "analiza" / "ANALIZA.md")
     cerinte = sectiune(analiza.read_text(encoding="utf-8"), "Cerințe") if analiza.exists() else ""
@@ -689,13 +693,18 @@ def valideaza(d, g, ruleaza_comenzi=False):
         if v and ((d / "exemplu").is_dir() or (d / MANIFEST_BINARE).is_file()):
             viitoare = _fisiere_viitoare(noduri, _modul_graf(g))
             for nid, cmd in v:  # pe exemplu, în starea din momentul nodului: fiecare verificare trece
-                with tempfile.TemporaryDirectory() as tmp:
+                with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tinst:
                     if (d / "exemplu").is_dir():
                         shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True)
                     if lipsa := _pune_binare(d, tmp):  # binarele din depozit, după manifest
                         return P + lipsa
+                    inst = Path(tinst) / "noduri"  # instantaneele nu fac parte din starea verificată
+                    if (Path(tmp) / NODURI).is_dir():
+                        shutil.move(str(Path(tmp) / NODURI), inst)
                     for rel in viitoare(nid, tmp):
                         (Path(tmp) / rel).unlink()
+                    for rel, src in viitoare.versiuni(nid, inst):
+                        shutil.copy2(src, Path(tmp) / rel)
                     if _ruleaza(cmd, tmp) != 0:
                         P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
             with tempfile.TemporaryDirectory() as tmp:  # pe gol: măcar una pică, altfel verificările nu dovedesc nimic
@@ -728,6 +737,24 @@ def _fisiere_viitoare(noduri, gm):
         R = types.SimpleNamespace(dir=Path(folder))
         toate = [str(x.relative_to(folder)) for x in Path(folder).rglob("*") if x.is_file()]
         return [rel for rel in toate if gm.Rulare.in_iesiri(R, rel, urmasi) and not gm.Rulare.in_iesiri(R, rel, anterioare)]
+
+    def versiuni(nid, inst):
+        """(cale, sursă) pentru fișierele pe care, în momentul nodului, le avea ultimul lor scriitor dintre nod și
+        strămoșii lui, iar un urmaș le-a rescris după: versiunea din instantaneul acelui scriitor."""
+        inst = Path(inst)
+        if not inst.is_dir():
+            return []
+        anc = stramosi(nid) | {nid}
+        ordine = sorted(anc, key=lambda i: (len(stramosi(i)), str(i)))
+        R = types.SimpleNamespace(dir=inst)
+        fis = {str(x.relative_to(inst / w)) for w in anc if (inst / w).is_dir() for x in (inst / w).rglob("*") if x.is_file()}
+        rez = []
+        for rel in sorted(fis):
+            scriitori = [w for w in ordine if gm.Rulare.in_iesiri(R, rel, iesiri.get(w, []))]
+            if scriitori and (inst / scriitori[-1] / rel).is_file():
+                rez.append((rel, inst / scriitori[-1] / rel))
+        return rez
+    f.versiuni = versiuni
     return f
 
 

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.61] - 2026-11-30
+
+### Fixed
+- The runner keeps, at approval, a copy of the outputs a later node may rewrite (`_graf/instantanee_aprobare/<node>/`);
+  extraction puts them in the example (`exemplu/.noduri/`) and validation restores each node's own version, so a check
+  whose files a later node rewrote is reproducible (the five-bar report failed only on this).
+- Removed `bench cos --critic-plan`: the runner enforces two reviewers on a planner node, so the option was recorded
+  but had no effect.
+
 ## [0.2.60] - 2026-11-29
 
 ### Added

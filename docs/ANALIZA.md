@@ -846,3 +846,6 @@ citește ora de reset și consemnează epuizarea atât la tură, cât și la pre
 real și verifică predarea și ora salvată. În [evaluarea COS](EXPERIMENT_MVP.md), toate cele trei brațe s-au oprit la
 planificare, iar `accept.py` a confirmat lipsa livrabilului. Opțiunea `--critic-plan 1` a fost înregistrată ca
 valoare cerută. Revizia efectivă a planului cere minimum doi critici.
+
+**v0.2.61 (30.11.2026): închiderea punctelor rămase deschise.** Cerut de utilizator („rezolvă-le”) după raportul pașilor următori. (1) Runner-ul păstrează la aprobare ieșirile pe care le poate rescrie un urmaș (`Rulare.instantaneu_aprobare`), iar extragerea și validarea le folosesc; `test_iesirea_rescrisa_de_un_urmas_se_pastreaza_la_aprobare` pică fără apelul din runner (contraprobă făcută). Pe memoriul five-bar, cu proiectul vechi refăcut, mai pică doar `doc_model`: rularea din 28.11 nu are instantanee, iar refacerea ei ar costa aproximativ 13 ore de agenți. (2) `bench cos --critic-plan` a fost scoasă: runner-ul impune doi critici pe un nod `planner`, deci opțiunea se înregistra fără efect (greșeala a fost a testului, care verifica doar că valoarea ajunge la `auto`). (3) Experimentul MVP a fost reluat în condiția protocolului (doi critici pe plan), după resetul cotei codex; rezultatul e în [EXPERIMENT_MVP.md](EXPERIMENT_MVP.md).
+
