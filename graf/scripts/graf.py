@@ -4184,9 +4184,9 @@ class Rulare:
                 if schimbat and self.plan_yaml() != noduri:  # auditul: diff-ul de plan al Meta-Agentului
                     self.log(nid or "_meta", "meta_plan", agent=s[0], diff=audit.diff_plan(noduri, self.plan_yaml()))
             except Exception as e:
-                self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300])
+                self.log(nid or "_meta", "meta_decizie_invalida", err=repr(e)[:300], k=k)
                 return False
-            self.log(nid or "_meta", "meta_decizie", agent=s[0], decizie=d.get("decizie"),
+            self.log(nid or "_meta", "meta_decizie", k=k, agent=s[0], decizie=d.get("decizie"),
                      motiv=str(d.get("motiv", ""))[:200], actiuni=[a.get("actiune") for a in d.get("actiuni") or []])
             self.salveaza()
             return schimbat
@@ -4993,17 +4993,20 @@ class Rulare:
             L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
                      if cs else "\nCritic de sistem: nu a rulat")
         # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
-        meta, deschis = {}, None
+        meta, deschise = {}, {}  # intervențiile suprapuse se împerechează după `k` (evenimentele vechi, fără `k`: ultima deschisă)
         for e in ev:
             if e["ev"] == "meta_start":
-                deschis = e
+                deschise[e.get("k", len(deschise) + 1000)] = e
                 meta.setdefault(e["declansator"], {"n": 0, "min": 0.0, "decizii": {}})["n"] += 1
-            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida") and deschis:
+            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida"):
+                cheie = e["k"] if e.get("k") in deschise else (list(deschise)[-1] if deschise and "k" not in e else None)
+                if cheie is None:
+                    continue
+                deschis = deschise.pop(cheie)
                 m = meta[deschis["declansator"]]
                 m["min"] += minute(deschis["t"], e["t"])
                 d = e.get("decizie") or "invalidă"
                 m["decizii"][d] = m["decizii"].get(d, 0) + 1
-                deschis = None
         L.append("\n## Meta-Agent")
         if meta:
             L += ["| declanșator | intervenții | decizii | minute |", "|---|---|---|---|"]
