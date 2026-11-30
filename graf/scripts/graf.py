@@ -4170,6 +4170,7 @@ class Rulare:
         if not s:
             with self.meta_lock:  # niciun agent n-a răspuns: intervenția nu se scade din buget
                 self.stare["n_meta"] = self.stare.get("n_meta", 1) - 1
+            self.log(nid or "_meta", "meta_fara_raspuns", k=k)
             return False
         self.elibereaza(s[2])
         with self.meta_lock:
@@ -5000,20 +5001,24 @@ class Rulare:
         else:
             L.append(f"\nCritic de sistem: {cs['agent']} → {'APROBAT' if cs['aprobat'] else 'MODIFICARI (vezi raspunsuri/_sistem.md)'}"
                      if cs else "\nCritic de sistem: nu a rulat")
-        # costul Meta-Agentului: intervenții, decizii și minute pe declanșator (apelurile sunt serializate)
-        meta, deschise = {}, {}  # intervențiile suprapuse se împerechează după `k` (evenimentele vechi, fără `k`: ultima deschisă)
+        # Costul Meta-Agentului: intervenții, decizii și minute pe declanșator.
+        meta, deschise = {}, {}
+        incheieri = {"meta_decizie": "invalidă", "meta_decizie_invalida": "invalidă",
+                     "meta_sarita_in_asteptare": "sărită", "meta_fara_raspuns": "fără răspuns"}
         for e in ev:
             if e["ev"] == "meta_start":
-                deschise[e.get("k", len(deschise) + 1000)] = e
+                deschise[e.get("k", object())] = e
                 meta.setdefault(e["declansator"], {"n": 0, "min": 0.0, "decizii": {}})["n"] += 1
-            elif e["ev"] in ("meta_decizie", "meta_decizie_invalida"):
-                cheie = e["k"] if e.get("k") in deschise else (list(deschise)[-1] if deschise and "k" not in e else None)
-                if cheie is None:
+            elif e["ev"] in incheieri:
+                cheie = e.get("k")
+                if cheie is None and e["ev"] in ("meta_decizie", "meta_decizie_invalida"):
+                    cheie = next(reversed(deschise), None)  # jurnalele vechi nu aveau `k` la verdict
+                deschis = deschise.pop(cheie, None)
+                if deschis is None:
                     continue
-                deschis = deschise.pop(cheie)
                 m = meta[deschis["declansator"]]
                 m["min"] += minute(deschis["t"], e["t"])
-                d = e.get("decizie") or "invalidă"
+                d = e.get("decizie") or incheieri[e["ev"]]
                 m["decizii"][d] = m["decizii"].get(d, 0) + 1
         L.append("\n## Meta-Agent")
         if meta:
