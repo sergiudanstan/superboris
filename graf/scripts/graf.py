@@ -3854,6 +3854,13 @@ class Rulare:
             if not ses:
                 cauza = self.fara_agent.get(nid, "cota")
                 break
+            if citeste_text(gata).strip().upper().startswith("INTREABA"):
+                # dialogul s-a epuizat fără semnal GATA: nu e livrare, nodul nu intră în verificare
+                self.log(nid, "dialog_epuizat", iter=it, agent=ses[0], intrebari=k)
+                feedback = (f"## Dialog epuizat la iterația {it}\nAi semnalat INTREABA și după {k} răspunsuri. "
+                            "Decide singur și livrează: creează fișierul gata cu GATA doar când lucrarea e terminată.")
+                istoric_b.append(f"### Iterația {it} ({ses[0]}): dialog\n" + intrare_istoric(feedback))
+                continue
             secrete = self.scaneaza_secrete(s["start"], nid)
             fragment_respins = None
             atinse = self.restaureaza(protejate, nid)
