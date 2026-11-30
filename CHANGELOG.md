@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+- Plans now identify decisive assumptions, interface examples and end-to-end acceptance evidence. Initial reviewers trace a requirement through integration and challenge the proposed approach.
+- Runs with no explicit Meta policy use `la_probleme`. Approved dependencies can release downstream work immediately. Select `meta: mereu` to review successful intermediate nodes. This also applies when resuming an existing YAML plan that omits the setting.
+
 ## [0.3.1] - 2026-11-30
 
 The 21 findings left from the independent Codex review of 0.3.0. Each fix came with a test that failed first; the work was split over four Codex agents and merged by hand.
