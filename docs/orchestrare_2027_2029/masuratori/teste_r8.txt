@@ -1,0 +1,4 @@
+# d768b6e, git archive extras într-un director temporar. INVATARE_OPRIT eliminată din mediu.
+# uv 0.9.13 run --offline --no-project --with pytest==9.2.0 --with pyyaml==6.0.4 python -B -m pytest -q -o addopts= -p no:cacheprovider graf/tests/test_buget.py graf/tests/test_ocupare_lant.py
+37 passed in 0.99s
+exit=0

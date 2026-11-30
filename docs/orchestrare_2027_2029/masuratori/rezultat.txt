@@ -1,0 +1,73 @@
+# Măsurători din rulările grafului superboris (agrega.py; cifrele sunt calculate de cod)
+surse: 28 jurnale evenimente.jsonl, 21 retro.md, 28 proiecte, prag mtime 2026-11-29 15:33
+evenimente: 2609 în 28 jurnale; porniri ale runner-ului: 30
+
+## Ture de agent (evenimentul tura)
+ture: 235 în 5 proiecte; minute de agent total 979.0
+minute pe tip cod: 318.4 (32.5%)
+minute pe tip continut: 48.2 (4.9%)
+minute pe tip critic: 303.7 (31.0%)
+minute pe tip judecata: 57.2 (5.8%)
+minute pe tip meta: 251.5 (25.7%)
+ture cu rezultat epuizat: 31 ture, 44.8 min (4.6%)
+ture cu rezultat gata: 193 ture, 895.6 min (91.5%)
+ture cu rezultat lent: 5 ture, 26.9 min (2.7%)
+ture cu rezultat tacut: 6 ture, 11.7 min (1.2%)
+minute pe ture terminate altfel decât gata (cotă, tăcere, lentoare): 83.4 din 979.0 (8.5%)
+minute de agent pe nod de lucru: 42 noduri, mediana 9.2, maxim 70.5, total 602.8
+minute de agent pe pornire: 16 porniri cu ture, mediana 25.8, maxim 191.4
+  proiect_03: 197.8 min de agent
+  proiect_04: 195.9 min de agent
+  proiect_09: 233.2 min de agent
+  proiect_27: 44.6 min de agent
+  proiect_28: 307.5 min de agent
+reluări builder: 221.6 din 366.7 min de builder pe ture urmate de altă tură (60.4%); 23 din 42 noduri au avut peste o tură de builder
+iterații respinse (retro_buget): 165.5 din 979.0 minute de agent (16.9%)
+
+## Meta-Agent
+intervenții meta_start: 84; pe declanșator: critic_sistem 3, nod_aprobat 59, nod_esuat 7, plan_initial 15
+decizii meta: 76; adapteaza 61, continua 15; continua = 19.7%
+decizii după nod_aprobat: 56; fără acțiuni 14, cu modifica 33, cu reia (reluare cerută) 13, cu sablon (reguli) 29
+meta_plan (diff de plan aplicat): 23; meta_limita_atinsa: 19
+minute de agent Meta (ture tip meta): 251.5 din 979.0 (25.7%)
+interval Meta după nod_aprobat (meta_start→meta_decizie): 56 cazuri, mediana 4.5 min, maxim 23.6 min, total 334.4 min
+
+## Predări
+predări: 110; blocat 2, epuizat 67, lent 23, tacut 14, timeout 4; epuizat = 60.9%
+preluare_claude: 11; epuizat 8, tacut 3
+escaladări de calitate: 58; proiecte cu predări pe cotă: 11
+
+## Critici
+verdicte: 209; APROBAT 125, MODIFICARI 84 (40.2% respingeri)
+  critic claude-sonnet: 49 verdicte, APROBAT 30, MODIFICARI 19 (38.8% respingeri)
+  critic agy-hydrogen: 36 verdicte, APROBAT 29, MODIFICARI 7 (19.4% respingeri)
+  critic claude: 27 verdicte, APROBAT 17, MODIFICARI 10 (37.0% respingeri)
+  critic opencode: 21 verdicte, APROBAT 11, MODIFICARI 10 (47.6% respingeri)
+  critic agy~gpt-oss-120b-medium: 19 verdicte, APROBAT 11, MODIFICARI 8 (42.1% respingeri)
+  critic codex: 18 verdicte, APROBAT 1, MODIFICARI 17 (94.4% respingeri)
+  critic agy~gemini-4-hydrogen-medium: 15 verdicte, APROBAT 12, MODIFICARI 3 (20.0% respingeri)
+  critic grok: 11 verdicte, APROBAT 5, MODIFICARI 6 (54.5% respingeri)
+MODIFICARI fără referință la fișierul de verdict: 73 din 84
+iterații cu verdicte împărțite (APROBAT și MODIFICARI la aceeași iterație): 16 din 118 (13.6%)
+critic_aceeasi_familie: 40 în 5 proiecte; din 209 verdicte
+
+## Porți și gărzi
+porți: 69, trecute 62, picate 7; durata mediana 18.4 s, maxim 212.5 s, total 43.5 min
+verificare_picata: 11; eroare_repetata: 1; esuat: 10; aprobat: 144
+scriere_in_afara_iesirilor: 66 în 6 proiecte; protejat_scris_de_nod_paralel: 27
+formal: formal_dezghetat 49, formal_scris 2, formal_trecut 2, formal_inghetat 2
+mutanti: mutanti_sariti 9, mutanti_fara_cod 2; auditor 4
+context_golit: 97; start: 660; forma (valideaza): 73
+
+## retro.md
+noduri în retro: 58; aprobat 58
+noduri cu peste o iterație: 8 din 58 (13.8%); iterații mediana 1.0, maxim 3
+durata nodului în retro: mediana 8.2 min, maxim 422.9 min
+concurență medie pe rulare: 6 retro, mediana 1.4, maxim 2.1; concurență maximă pe rulare: cel mult 4 noduri deodată
+rulare / lanț critic: 2 retro, valori 2.0, 2.0
+
+## Linia de bază și note
+docs/ANALIZA.md:515: agent singur (codex), poarta trecută 2 din 2 ori, 17-39 s; 3 din 3 ori, 65-80 s
+note_rulari.jsonl: 1 note; versiunea 0.2.42 nota 1
+minute de agent pe proiect, cu reluările cumulate: 5 proiecte, mediana 197.8, maxim 307.5
+retro cu numărătoare explicită a respingerilor fără dovadă: 0 din 21
