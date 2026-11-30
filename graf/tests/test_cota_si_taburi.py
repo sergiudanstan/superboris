@@ -45,11 +45,10 @@ def test_agentii_fara_cota_se_incearca_pe_rand(m):
     assert porniti(m, "slab2") and m.stare()["noduri"]["a"]["agent_final"] == "slab2"
 
 
-def test_cota_chatgpt_e_pe_cele_patru_intrari_codex_si_numai_pe_ele():
+def test_fara_codex_nu_mai_ramane_cota_chatgpt():
+    """Codex scos din agenti.yaml (30.11.2026, seara): cota lui comună nu mai apare la niciun agent."""
     A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
-    cu_cota = {a for a, c in A_.items() if c.get("cota") == "chatgpt"}
-    assert cu_cota == {a for a, c in A_.items() if c["kind"] == "codex"} == {"codex-luna", "codex-terra", "codex", "codex-astra"}
-    assert {c["cota"] for a, c in A_.items() if c["kind"] == "codex"} == {"chatgpt"}
+    assert not {a for a, c in A_.items() if c.get("cota") == "chatgpt" or c["kind"] == "codex"}
 
 
 def test_varianta_descoperita_mosteneste_cota_bazei(m, monkeypatch, tmp_path):

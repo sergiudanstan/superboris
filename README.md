@@ -89,7 +89,7 @@ flowchart TB
     R -.-> LA["agenți respinși des, critici fără dovadă:<br/>coboară în lanțuri la rularea următoare"]
 ```
 
-**Prima verificare, înainte de pași.** Familiile și cota lor, în ordine: Claude, Codex, Grok, agy (Gemini), Qwen. O familie fără cotă e preluată automat de Claude. Detaliul e la [Agenți și rutare](#agenți-și-rutare).
+**Prima verificare, înainte de pași.** Familiile și cota lor, în ordine: Claude, Grok, agy (Gemini), Qwen. O familie fără cotă e preluată automat de Claude. Detaliul e la [Agenți și rutare](#agenți-și-rutare).
 
 1. **Memoria și analiza.** Analiștii primesc rulările anterioare asemănătoare (rezultatul, nodurile eșuate cu cauza, feedbackul ignorat, nota ta) și skill-urile validate potrivite. Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza`; raportul cerințelor și sinteza au secțiunea obligatorie „Problema reală”. Sinteza pornește și cu două lentile din trei (`cvorum`), iar lentila lipsă trebuie numită la „## Limitări”. La sarcinile mici analiza se sare.
 2. **Planul.** Claude transformă analiza în `_graf/graf.yaml` (sau compune skill-uri validate cu `graf.py din_competente`): noduri cu fișierele lor (`iesiri`), dependențe și, pe fiecare nod, o `verificare` probată pe o lucrare corectă și pe una greșită dar plauzibilă. `graf.py valideaza` refuză coliziunile de fișiere între noduri paralele și verificările vide.
@@ -239,9 +239,9 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 
 ## Agenți și rutare
 
-Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (codex, grok, agy/Gemini, Qwen) rămân rezervă la cota epuizată și la escaladare.
+Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (grok, agy/Gemini, Qwen) rămân rezervă la cota epuizată și la escaladare.
 
-**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Codex, `chatgpt`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
+**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Codex, `chatgpt`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
 
 | Tip | Lanțul (primele trepte) |
 |---|---|
@@ -254,7 +254,7 @@ Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de s
 | `meta` | Opus (xhigh) → codex-astra → agy-hydrogen → grok |
 
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
-- **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat. Preia Claude (`preluare`), nu următorul agent extern. La fel când agentul de la rând e deja fără tokeni. Familiile verificate sunt Claude, Codex, Grok, agy (Gemini) și Qwen. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
+- **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat. Preia Claude (`preluare`), nu următorul agent extern. La fel când agentul de la rând e deja fără tokeni. Familiile verificate sunt Claude, Grok, agy (Gemini) și Qwen. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
 - **Criticul e alt model.** Cu `politica.critic_alt_model: true` (implicit), după Sonnet critică Opus; cu `false`, criticul vine din altă familie. Obiecția repetată a aceluiași critic primește a doua opinie de la alt critic.
 - **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț; un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă, euristică pe text; aprobări infirmate de alt critic; cel puțin 5 măsurate) coboară în lanțul criticilor și iese din penalizare prin verdicte cu temei; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
 - **Modele noi.** La pornire, runner-ul descoperă modelele disponibile și le pune singur în lanțuri după nume (`graf.py modele`).

@@ -248,10 +248,10 @@ def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
 
 
 def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_agy_sonnet_e_rezerva():
-    """Cele trei lentile pornesc pe claude-sonnet, claude și codex. Prima rezervă e agy-hydrogen (Gemini)."""
+    """Cele trei lentile pornesc pe claude-sonnet, claude și agy-hydrogen (Gemini); Codex e scos (30.11.2026, seara)."""
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
     # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
-    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "codex"}
-    assert lant[3] == "agy-hydrogen"                           # prima rezervă a oricărei lentile
+    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "agy-hydrogen"}
+    assert lant[3] == "agy-sonnet"                             # prima rezervă a oricărei lentile

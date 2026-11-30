@@ -116,7 +116,9 @@ def test_tabul_de_echipa_pornit_cu_sandbox_nu_e_refolosit_fara(m):
 def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
     import yaml
     cfg = yaml.safe_load((graf.Path(graf.__file__).parent.parent / "agenti.yaml").read_text(encoding="utf-8"))
-    m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("codex", "agy", "grok", "claude", "qwen")},
+    # Codex nu mai e în agenti.yaml (30.11.2026, seara); politica pe kind rămâne, deci o probează un codex sintetic
+    codex = {"kind": "codex", "args": ["--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.2-sol"]}
+    m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("agy", "grok", "claude", "qwen")} | {"codex": codex},
              sandbox=cfg["sandbox"])
     m.scrie([A], sandbox=True)
     R = graf.Rulare(m.gfile, descopera=False)
