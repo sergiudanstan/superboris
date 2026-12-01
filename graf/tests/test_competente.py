@@ -989,3 +989,65 @@ def test_compunerea_marcheaza_fiecare_nod_cu_skill_ul_lui(m, bib):
     competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a-bis"), "Dan", graf)
     g = competente.compune(["scrie-a", "scrie-a-bis"], bib / "x")
     assert [n.get("competente") for n in g["noduri"]] == [["scrie-a"], ["scrie-a-bis"]]
+
+
+def test_promovarea_cere_exemplu_executabil(m, bib):
+    import shutil
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    shutil.rmtree(cand / "exemplu")
+    with pytest.raises(ValueError, match="lipsește folderul exemplu"):
+        competente.promoveaza(cand, "Dan", graf, ruleaza_comenzi=True)
+    assert "scrie-a" not in competente.registru()
+
+
+def test_promovarea_publica_doar_copia_verificata(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    validare = competente.valideaza
+
+    def verifica(d, g, acord):
+        probleme = validare(d, g, acord)
+        (cand / "exemplu" / "a.txt").write_text("schimbat între validare și promovare")
+        return probleme
+
+    monkeypatch.setattr(competente, "valideaza", verifica)
+    competente.promoveaza(cand, "Dan", graf)
+    assert (bib / "biblioteca/scrie-a/exemplu/a.txt").read_bytes() != (cand / "exemplu/a.txt").read_bytes()
+
+
+def test_esecul_propune_revizie_fara_promovare(bib):
+    r = _rulare_falsa(SARCINA, {"scrie_a__a": {"status": "esuat", "cauza": "verificare"}},
+                      {"scrie_a__a": {"brief": "scrie a.txt"}}, final="esec")
+    r.competente = ["scrie-a"]
+    competente.invata(r, graf)
+    assert competente.negative(SARCINA)[0][1]["negative"][0]["competenta_de_revizuit"] == "scrie-a"
+    assert competente.registru() == {}
+
+
+def test_radacini_goale_nu_citesc_memoria_configurata(bib):
+    rulare_veche(bib, "energie", SARCINA, {"a": {"status": "aprobat"}})
+    assert competente.episoade(SARCINA)
+    assert competente.episoade(SARCINA, radacini=[]) == []
+
+
+def test_timeout_nu_dovedeste_respingerea_exemplului_gol(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    from pathlib import Path
+    monkeypatch.setattr(competente, "_ruleaza", lambda cmd, cwd: 0 if (Path(cwd) / "a.txt").is_file() else None)
+    with pytest.raises(ValueError, match="întreruptă"):
+        competente.promoveaza(cand, "Dan", graf)
+    assert "scrie-a" not in competente.registru()
+
+
+def test_hmac_valid_cu_potrivire_numerica_nu_este_continut_personal(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    real = graf.refuz_date_personale
+
+    def detecteaza(text, unde, ce):
+        if ce == "`.semnatura`":
+            return "semnatura conține o potrivire numerică"
+        return real(text, unde, ce)
+
+    monkeypatch.setattr(graf, "refuz_date_personale", detecteaza)
+    assert competente.valideaza(cand, graf) == []
+    (cand / ".semnatura").write_text("0" * 64)
+    assert competente.valideaza(cand, graf) == ["semnatura conține o potrivire numerică"]

@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.4.3] - 2026-12-01
+## [0.5.1] - 2026-12-01
 
 Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
 better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTIVA.md`.
@@ -23,16 +23,28 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   (from 3 attempts) wins over the role profile.
 - `bench experiment --a lant --b adaptiv` and `bench compara --experiment A B`: A/B strategies on the same tasks, order
   alternating each repeat; promotion (exit 0) only with no regression on any task and a gain above noise, as a
-  recommendation (the default changes through a PR).
+  recommendation (the default changes through a PR). The profile is frozen when the experiment starts
+  (`SUPERBORIS_PROFIL`), so `adaptiv` does not learn from the experiment's own runs.
 
 ### Changed
-- Meta-Agent: a new node no longer needs approval when it carries no risk (outputs only under `_graf/` or already
-  authorized, agents already authorized, not a planner, no `critic: 0` or below, no `fara_verificare`, an id not in the
-  plan). New deliverables, budget, security, weaker checks and deletions still need approval. The Lean model
-  (`GardaMeta.lean`) carries the weaker invariant, with its proofs redone (461 theorems, standard axioms only).
+- Meta-Agent: a new node no longer needs approval when it carries no risk: only the keys `id`, `tip`, `brief`,
+  `agenti`, `iesiri`, `critic`, `max_iter`, `intrari`, `resurse`, `depinde_de`, `competente` (a `verificare` command
+  or any other key means risk), outputs only under its own `_graf/noduri/<id>/` (or, for `imparte`, the split node's
+  outputs), agents already authorized, not a planner, no `critic` at or below 0, an id not in the plan. The runner's own
+  files under `_graf/` stay out of reach. New deliverables, budget, security, weaker checks and deletions still need
+  approval. The Lean model (`GardaMeta.lean`) carries the weaker invariant, with its proofs redone (461 theorems,
+  standard axioms only); the first version accepted any `verificare` and all of `_graf/`, caught by the independent review.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
+
+## [0.5.0] - 2026-12-01
+
+- Add an opt-in adaptive competency router with a local experience queue, bounded deterministic or DSPy-labeled compilation, held-out evaluation, human approval, shadow canary and monitored rollback. `graf.py cos solve` hands the selected graph to the existing runner with a call budget. See [the experiment protocol](docs/COS_adaptive_learning.md).
+
+- Accelerate plan validation and output discovery for literal paths and globs. Skip prompt cleanup on edits that cannot activate the skill.
+- Quote brief and completion paths with spaces to prevent completed turns being classified as silent.
+- Record failed composed nodes against their source competency for review. Promotion validates a private snapshot with executable positive and negative checks. Explicitly empty memory roots now disable the scan.
 
 ## [0.4.2] - 2026-12-01
 
