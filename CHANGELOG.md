@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-01
+
+### Added
+- Single-coordinator guard on node outputs: when an output changes between the gate and the approval (another
+  process, a critic that rebuilds), the gate is re-run on the current files. If it passes, the approval goes on
+  (`iesiri_schimbate_dupa_poarta`, and the audit sees a gate with the approved hashes); if it fails, the node
+  fails with cause `scriitor_strain` (`tip: iesiri`) and the run stops starting new nodes.
+
 ## [0.5.3] - 2026-12-01
 
 Full-code review (8 parallel reviewers, each finding reproduced); 12 bugs fixed, each with a test that failed first.
