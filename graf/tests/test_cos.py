@@ -1,0 +1,134 @@
+import json
+
+import pytest
+import yaml
+
+import competente
+import cos
+import graf
+from test_competente import bib, rulare_reusita
+
+
+@pytest.fixture
+def history(m, bib, monkeypatch):
+    monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(bib / "cos.key"))
+    c = competente.extrage(rulare_reusita(m), "scrie-a")
+    competente.promoveaza(c, "Operator", graf)
+    path = bib / "cos.db"
+    monkeypatch.setenv("SUPERBORIS_COS_DB", str(path))
+    graph = competente.compune(["scrie-a"], m.dir)
+    for task in ("export inventory warehouse", "warehouse inventory counts"):
+        m.scrie(graph["noduri"], competente=["scrie-a"], versiuni_competente=graph["rulare"]["versiuni_competente"],
+                sarcina=task, memorie=True)
+        assert m.run() == 0
+    return path
+
+
+def suite(prefix):
+    return [{"kind": kind, "task": task + " " + prefix, "expected": expected}
+            for kind, task, expected in [
+                ("security", "unrelated request", None), ("mandatory", "inventory", "scrie-a"),
+                ("regression", "warehouse", "scrie-a"), ("generalization", "warehouse inventory", "scrie-a")]]
+
+
+def test_lifecycle_and_rollback_through_runner(history, m, bib, capsys):
+    def cli(*args):
+        return m.cli("cos", "--db", history, *args)
+
+    with cos.connect(history) as db:
+        assert db.execute("SELECT count(*) FROM experience").fetchone()[0] == 2
+        assert cos.route(db, "warehouse stock") is None
+    assert cli("learn") == 0
+    with cos.connect(history) as db:
+        cid = db.execute("SELECT id FROM candidate").fetchone()[0]
+    assert cli("approve", cid, "--actor", "Owner") != 0
+    file = bib / "suite.json"
+    file.write_text(json.dumps(suite("initial")))
+    assert cli("validate", cid, file, "--actor", "Evaluator") == 0
+    assert cli("approve", cid, "--actor", "evaluator") != 0
+    assert cli("approve", cid, "--actor", "Owner") == 0
+    assert cli("canary", cid, file, "--actor", "Evaluator") != 0
+    file.write_text(json.dumps(suite("shadow")))
+    assert cli("canary", cid, file, "--actor", "Evaluator") == 0
+    assert cli("plan", "warehouse inventory", "--dir", bib / "demo") == 0
+    exported = yaml.safe_load((bib / "demo/_graf/graf.yaml").read_text())
+    assert exported["rulare"]["competente"] == ["scrie-a"]
+    assert cli("plan", "warehouse inventory", "--dir", bib / "demo") != 0
+    failed = suite("observed")
+    failed[1]["expected"] = None
+    file.write_text(json.dumps(failed))
+    assert cli("monitor", cid, file, "--actor", "Evaluator") == 2
+    with cos.connect(history) as db:
+        assert cos.active(db) is None
+        assert cos.load(db, cid)[0]["state"] == "rolled_back"
+        assert db.execute("SELECT count(*) FROM evidence").fetchone()[0] == 3
+
+
+def test_bad_evidence_never_activates(history):
+    with cos.connect(history) as db:
+        cid = cos.learn(db, "nearest", 20)
+        cases = suite("review")
+        cases[1]["task"] = "inventory export warehouse"
+        with pytest.raises(ValueError, match="previously used"):
+            cos.evaluate(db, cid, "validate", cases, "Reviewer")
+        cases[1]["task"] = "invented category"
+        report = cos.evaluate(db, cid, "validate", cases, "Reviewer")
+        assert not report["passed"] and cos.active(db) is None
+        with pytest.raises(ValueError, match="evidence"):
+            cos.authorize(db, cid, "Owner")
+
+
+def test_dspy_compiles_portable_demos(history):
+    pytest.importorskip("dspy")
+    with cos.connect(history) as db:
+        cid = cos.learn(db, "dspy-labeled", 2)
+        _, program = cos.load(db, cid)
+        assert len(program["demos"]) == 2
+        assert cos.evaluate(db, cid, "validate", suite("review"), "Evaluator")["passed"]
+
+
+def test_selection_learns_from_rejection_and_respects_budget(history):
+    with cos.connect(history) as db:
+        with pytest.raises(ValueError, match="budget"):
+            cos.learn(db, "auto", 1)
+        cid = cos.learn(db, "auto", 2)
+        assert cos.load(db, cid)[1]["method"] == "nearest"
+        cases = suite("exploration")
+        cases[1]["expected"] = None
+        assert not cos.evaluate(db, cid, "validate", cases, "Reviewer")["passed"]
+        other = cos.learn(db, "auto", 2)
+        assert cos.load(db, other)[1]["method"] == "positive-only"
+        with pytest.raises(ValueError, match="previously used"):
+            cos.evaluate(db, other, "validate", cases, "Reviewer")
+
+
+def test_stale_catalog_and_corrupted_program_refused(history, monkeypatch):
+    with cos.connect(history) as db:
+        cid = cos.learn(db, "nearest", 2)
+        assert cos.evaluate(db, cid, "validate", suite("reviewed"), "Reviewer")["passed"]
+        monkeypatch.setattr(cos, "catalog", lambda: {})
+        with pytest.raises(ValueError, match="current validated evidence"):
+            cos.authorize(db, cid, "Owner")
+        db.execute("UPDATE candidate SET program='{}' WHERE id=?", (cid,))
+        with pytest.raises(ValueError, match="digest mismatch"):
+            cos.load(db, cid)
+
+
+def test_solve_exports_budgeted_fallback_to_normal_runtime(history, bib):
+    from pathlib import Path
+    from types import SimpleNamespace
+    plan = bib / "routing/_graf/graf.yaml"
+    launched = []
+
+    def runner(path):
+        launched.append(Path(path))
+        return SimpleNamespace(run=lambda: 3)
+
+    runtime = SimpleNamespace(refuz_date_personale=graf.refuz_date_personale,
+                              plan_automat=graf.plan_automat, Rulare=runner)
+    assert cos.cli(["--db", str(history), "solve", "unknown task", "--dir", str(plan.parent.parent),
+                    "--max-calls", "8"], runtime) == 3
+    g = yaml.safe_load(plan.read_text())
+    assert launched == [plan]
+    assert g["rulare"]["aprobare"] and g["rulare"]["max_apeluri"] == 8
+    assert g["noduri"][0]["tip"] == "planner"
