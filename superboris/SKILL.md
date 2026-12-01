@@ -41,7 +41,7 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
 3. **Poarta fiecărui nod** se probează pe o lucrare corectă și pe una greșită dar plauzibilă, înainte de `run`, ca în modul complet.
 4. **Încheierea**: `REZUMAT.md` și `graf.py rezumat`, ca în modul complet.
 
-În bancă, același mod e strategia `rapid` (`graf.py bench experiment --a lant --b rapid`). Devine implicit doar dacă banca arată că trece la fel de des ca modul complet, într-un timp mai scurt.
+În bancă, o aproximare a lui e strategia `rapid` (`graf.py bench experiment --a lant --b rapid`): ea oprește verificarea formală și mutanții pe toate nodurile. Modul real se măsoară cu `/test-ab --mod rapid`. Devine implicit doar dacă banca arată că trece la fel de des ca modul complet, într-un timp mai scurt.
 
 ## Prima verificare
 

@@ -18,7 +18,9 @@ analysis and the gates (superboris caught the R6 trap 2 of 2, plan mode 0 of 2) 
   3 nodes, no plan review, no system critic, formal and mutation testing only on the core module, one critic on the
   last node. Procedure in `superboris/SKILL.md`, „Modul rapid”.
 - Bench strategy `rapid` (`revizie_plan`, `critic_final`, `formal`, `mutanti` off, `meta: la_probleme`), so
-  `graf.py bench experiment --a lant --b rapid` measures it. It becomes the default only if the bench says so.
+  `graf.py bench experiment --a lant --b rapid` measures it. It is an approximation: the bench turns formal and
+  mutation testing off on every node, while the real mode keeps them on the core module; the A/B campaign
+  (`/test-ab --mod rapid`) measures the real mode. It becomes the default only if the measurements say so.
 
 ## [0.6.3] - 2026-12-01
 
