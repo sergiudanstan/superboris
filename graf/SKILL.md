@@ -70,6 +70,7 @@ Lentilele rulează în paralel, fiecare pe alt agent (lanțul `rutare.analiza` d
 
 ## Pașii 3 și 4: investiția, impact/efort și planul
 Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci scrie el nodurile în `graf.yaml`.
+- **Planul îl scrie doar Opus 5.5 pe effort mare** (cerut de utilizator pe 02.12.2026). Îl scrie dispecerul dacă rulează pe Opus 5.5, altfel un subagent Opus cu effort `xhigh`. Sonnet nu scrie planuri, nici ca rezervă: lanțul `planner` e `claude-opus-xhigh → claude`.
 - **Din lista DA.** Fiecare nod pornește de la un element din lista DA a analizei; nimic de pe lista NU nu intră. Numărul de noduri rămâne în „## Investiția”, iar minutele de agent estimate se copiază în `rulare.max_minute_agent`. Fără analiză, Claude face el pașii 3 și 4, pe scurt, în `_graf/analiza/decizii.md`.
 - **Un critic de plan.** `revizie_plan: true` înseamnă din 0.6.0 un critic, care judecă din ambele perspective (corectitudine și sistem); doi critici doar cu `revizie_plan: complet` sau peste 6 noduri (`PRAG_PLAN_MARE`).
 - Înainte citește `templates/planner_extra.md` și `templates/reguli_planner.md` (regulile învățate din rulările anterioare).

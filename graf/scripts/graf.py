@@ -17,6 +17,8 @@
   graf.py verifica <graf.yaml> <nod>  rulează verificarea unui nod exact ca runner-ul (exit 0 / 1); pe Windows,
                                  în Git Bash: așa o poate rula și un agent al cărui shell e PowerShell
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
+  graf.py traseu --livrabile N --module M --minute K [--mod auto|rapid|complet] [--analiza auto|da|nu]
+                                 traseul rulării după mărimea sarcinii: direct, rapid sau complet (JSON)
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
   graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
   graf.py bench run [--sarcina X] [--repeta N] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
@@ -1474,6 +1476,28 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
+PRAG_MINUTE_DIRECT = 30  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
+
+
+def alege_traseu(livrabile, module, minute, mod="auto", analiza="auto"):
+    """Traseul rulării după mărimea sarcinii, estimată de Claude: `direct`, `rapid` (doar cerut) sau `complet`.
+
+    Testul din 02.12.2026 (fișa five-bar): planul a adus +12…+26 puncte, criticul peste un plan bun +1; la un singur
+    livrabil scurt graful costă mai mult decât lucrul. Modul rapid nu se alege automat (secțiunea lui din skill)."""
+    for nume, v in (("livrabile", livrabile), ("module", module), ("minute", minute)):
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            raise ValueError(f"traseu: {nume} = {v!r} (întreg ≥ 1)")
+    if mod not in ("auto", "rapid", "complet") or analiza not in ("auto", "da", "nu"):
+        raise ValueError(f"traseu: mod = {mod!r} (auto, rapid, complet), analiza = {analiza!r} (auto, da, nu)")
+    if mod != "auto":
+        return mod, f"cerut de utilizator (mod {mod})"
+    if analiza == "da":
+        return "complet", "analiza cerută de utilizator"
+    if livrabile == 1 and module == 1 and minute <= PRAG_MINUTE_DIRECT:
+        return "direct", f"un livrabil, un modul, ≤ {PRAG_MINUTE_DIRECT} min de agent: plan → un builder → poartă"
+    motiv = (f"{livrabile} livrabile" if livrabile > 1 else f"{module} module" if module > 1
+             else f"{minute} min de agent > {PRAG_MINUTE_DIRECT}")
+    return "complet", motiv + (" (cu `livrabil_unic`)" if livrabile == 1 else "")
 
 # ieșiri care nu sunt livrabile de produs: teste, configurarea lor și documentele metodei
 _ARTEFACTE_METODA = {"graf_propus.md", "analiza.md", "rezumat.md", "defecte_prinse.md", "plan.md", "log.md"}
@@ -6177,6 +6201,17 @@ def main(a):
             sys.exit("auto: lipsește sarcina (graf.py auto \"<sarcina>\" [folder] [--fara-aprobare])")
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
+    if cmd == "traseu":
+        try:
+            o = dict(zip(a[1::2], a[2::2]))
+            if len(a) % 2 == 0 or set(o) - {"--livrabile", "--module", "--minute", "--mod", "--analiza"}:
+                raise ValueError("argumente: --livrabile N --module M --minute K [--mod M] [--analiza A]")
+            t, motiv = alege_traseu(int(o["--livrabile"]), int(o["--module"]), int(o["--minute"]),
+                                    o.get("--mod", "auto"), o.get("--analiza", "auto"))
+        except (ValueError, KeyError) as e:
+            sys.exit(f"traseu: {e}")
+        print(json.dumps({"traseu": t, "motiv": motiv}, ensure_ascii=False))
+        sys.exit(0)
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))

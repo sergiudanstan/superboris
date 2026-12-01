@@ -29,6 +29,8 @@ CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 # modul rapid (0.6.4): doar forme explicite („superboris rapid”, --rapid, „mod rapid”, „fast mode”); „fă rapid un script”
 # nu e o opțiune. O formă negată („nu în mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
 RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\bmod rapid\b|\bfast mode\b"
+# 0.7.0: fără mod cerut, traseul se alege automat (`graf.py traseu`); „complet” obișnuit („un raport complet”) nu e opțiune
+COMPLET = r"\bsuperboris complet\b|--complet(?![\w-])|\bmod(?:ul)? complet\b|\bfull mode\b"
 
 
 # deschiderile posibile, găsite într-o singură trecere; fără \b: candidații cu granită se aleg per nume,
@@ -176,10 +178,11 @@ def citeste(p):
     f = fara_diacritice(c)
     auto = re.search(FARA_APROBARE, f, re.I)
     nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
-    rapid = re.search(RAPID, f, re.I)
+    rapid, complet = re.search(RAPID, f, re.I), re.search(COMPLET, f, re.I)
     return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
-            "mod": "rapid" if rapid else "complet", "din_mod": rapid[0].strip() if rapid else None}
+            "mod": "rapid" if rapid else "complet" if complet else "auto",
+            "din_mod": (rapid or complet)[0].strip() if rapid or complet else None}
 
 
 def context(o, in_herdr=None):
@@ -191,7 +194,9 @@ def context(o, in_herdr=None):
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "
             f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}"
-            + (f"; mod = rapid (din „{o['din_mod']}”: secțiunea „Modul rapid” din skill)" if o.get("mod") == "rapid" else "")
+            + {"rapid": f"; mod = rapid (din „{o.get('din_mod')}”: secțiunea „Modul rapid” din skill)",
+               "complet": f"; mod = complet (din „{o.get('din_mod')}”)"}.get(
+                o.get("mod"), "; traseu = automat (`graf.py traseu`, secțiunea „Alegerea traseului” din skill)")
             + ". "
             "Dacă mesajul cere o sarcină de executat, verifică întâi că expresia din care a fost citită o opțiune "
             "chiar asta voia să spună; apoi invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu pas, cu "

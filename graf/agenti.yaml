@@ -18,7 +18,7 @@ agenti:
   claude-haiku:  {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
   claude-sonnet: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
   claude:        {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
-  claude-opus-xhigh: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "meta-agent (rezervă)"}
+  claude-opus-xhigh: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "planner, meta-agent"}
   test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
@@ -36,7 +36,7 @@ sandbox:
 preluare:
   implicit: [claude-sonnet, claude]
   judecata: [claude, claude-sonnet]
-  planner:  [claude, claude-sonnet]
+  planner:  [claude-opus-xhigh, claude]
   analiza:  [claude, claude-sonnet]
   meta:     [claude-opus-xhigh, claude]
 
@@ -51,7 +51,8 @@ rutare:
   continut: [claude-sonnet, claude]
   # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`).
   critic:   [claude-sonnet, claude]
-  planner:  [claude, claude-sonnet]
+  # Planul îl scrie doar Opus, pe effort mare (cerut de utilizator pe 02.12.2026): niciodată Sonnet, nici ca rezervă.
+  planner:  [claude-opus-xhigh, claude]
   judecata: [claude, claude-sonnet]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe trei agenți diferiți: cerințele pe
   # claude-sonnet, partea tehnică pe claude, riscul pe claude-opus-xhigh. Dacă unul n-are tokeni, lentila lui

@@ -128,7 +128,8 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 | `cod` | Sonnet → Opus |
 | `continut` | Sonnet → Opus |
 | `critic`, `rapid` | Sonnet → Opus |
-| `planner`, `judecata` | Opus → Sonnet |
+| `planner` | Opus (xhigh) → Opus; niciodată Sonnet (02.12.2026) |
+| `judecata` | Opus → Sonnet |
 | `analiza` | Sonnet → Opus → Opus (xhigh) |
 | `meta` | Opus (xhigh) → Opus |
 
@@ -220,6 +221,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 |---|---|
 | `run` / `resume <graf.yaml>` | rulează un graf / îl reia |
 | `auto "<sarcina>" [dir]` | un planner construiește graful, apoi rulează (`--fara-aprobare`, `--sandbox[=strict]`, `--permite-date-personale`) |
+| `traseu --livrabile N --module M --minute K [--mod …] [--analiza …]` | traseul rulării: `direct`, `rapid` (doar cerut) sau `complet`, în JSON cu motivul |
 | `analiza <graf.yaml>` | doar echipa de analiști |
 | `respinge_meta <graf.yaml> ["motiv"]` | respinge schimbarea Meta care așteaptă aprobarea |
 | `status` / `arata <graf.yaml>` | starea curentă / diagrama și tabelul nodurilor |
