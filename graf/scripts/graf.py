@@ -219,6 +219,39 @@ def python_curent():
     return shlex.quote(cale(sys.executable))
 
 
+def mediu_fara_venv(env=None):
+    """Mediul comenzilor de verificare, fără venv-ul în care rulează runner-ul. Pornit cu `uv run --script`, runner-ul
+    stă într-un venv efemer al lui uv, ale cărui `bin` vin primele în PATH: `python3 -m pytest` din poartă găsea
+    Python-ul lui, fără pytest (A/B calc_py, 01.12.2026). Se scot din PATH `bin` (pe Windows și `Scripts`) al venv-ului
+    curent și al lui VIRTUAL_ENV, iar VIRTUAL_ENV dispare. Comenzile runner-ului care au nevoie de Python-ul lui îl
+    numesc prin cale absolută (`sys.executable`), deci nu depind de PATH."""
+    env = dict(os.environ if env is None else env)
+    venv = set()
+    if sys.prefix != sys.base_prefix:
+        venv.add(sys.prefix)
+    if env.get("VIRTUAL_ENV"):
+        venv.add(env["VIRTUAL_ENV"])
+    if not venv:
+        return env
+    scoase = set()
+    for v in venv:
+        for sub in ("bin", "Scripts", ""):
+            scoase.add(os.path.normcase(os.path.normpath(os.path.join(v, sub))))
+    env["PATH"] = os.pathsep.join(x for x in env.get("PATH", "").split(os.pathsep)
+                                  if os.path.normcase(os.path.normpath(x)) not in scoase)
+    env.pop("VIRTUAL_ENV", None)
+    return env
+
+
+MEDIU_PICAT = re.compile(r"No module named ['\"]?(?:pytest|_pytest)\b|\b(?:python[\d.]*|pytest|pip3?)\b: (?:command )?not found"
+                         r"|command not found: (?:python[\d.]*|pytest)\b")
+
+
+def eroare_de_mediu(out):
+    """Ieșirea unei verificări spune că lipsește unealta (pytest, interpretorul), nu că lucrarea e greșită."""
+    return bool(MEDIU_PICAT.search(str(out)))
+
+
 def cale_exe(exe):
     """Executabilul unui agent din agenti.yaml (~/.local/bin/agy). Dacă acolo nu e nimic, cel cu același nume din
     PATH: pe Windows agy și vibe se instalează în altă parte (agy în %LOCALAPPDATA%\\agy\\bin)."""
@@ -3695,14 +3728,15 @@ class Rulare:
             # spațiu pe prima, se oprea la primul rând): verificarea dădea alt rezultat decât în terminal.
             # PYTHONUTF8: ieșirea e un pipe, pe care Python l-ar scrie în pagina de cod a sistemului
             # (`print('reușită')` dădea UnicodeEncodeError); ce a ales utilizatorul rămâne.
-            mediu = {**os.environ, "GRAF_VERIFICARE": cmd}
+            mediu = {**mediu_fara_venv(), "GRAF_VERIFICARE": cmd}
             mediu.setdefault("PYTHONUTF8", "1")
             p, job = porneste_in_job([bash_windows(), "-c", 'eval "$GRAF_VERIFICARE"'], env=mediu, cwd=cwd,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                      encoding="utf-8")
         else:
             p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, errors="replace", start_new_session=True, encoding="utf-8")
+                                 text=True, errors="replace", start_new_session=True, encoding="utf-8",
+                                 env=mediu_fara_venv())
         try:
             iesire, _ = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -4310,6 +4344,18 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = (f"## Fragmentul de graf e respins la iterația {it}\n{fragment_respins}\n"
                             "Repară fragmentul, apoi rulează `valideaza`.")
+            elif not ok and eroare_de_mediu(out):
+                # unealta de verificare lipsește din mediu: nu e vina builderului, nu numără ca respingere și nu
+                # ajunge la Meta; nodul se oprește cu un mesaj pentru om
+                fel = "mediu"
+                self.log(nid, "mediu", iter=it, agent=ses[0], comanda=n.get("verificare"),
+                         motiv="verificarea nu a putut porni: lipsește pytest sau interpretorul din mediul ei",
+                         iesire=out[-500:])
+                cauza = "mediu"
+                feedback = (f"## MEDIU: verificarea nu poate rula la iterația {it}\n{out}\n"
+                            "Lipsește unealta de verificare (pytest sau interpretorul) din mediul comenzii. "
+                            "Lucrarea nu a fost judecată; repară mediul și reia graful.")
+                break
             elif not ok:
                 fel = "verificare"
                 self.log(nid, "verificare_picata", iter=it, agent=ses[0])
@@ -4442,6 +4488,10 @@ class Rulare:
             self.elibereaza(ses[2], inchide=False)
         self.log(nid, "esuat", iter=s["iter"], tab_ramas_deschis=ses[2] if ses else None, cauza=cauza)
         self.trece(nid, "coordonare", ultim_feedback=feedback[-3000:])
+        if cauza == "mediu":  # defect de mediu: Meta nu-l poate repara scriind graful, decide omul
+            self.trece(nid, "esuat", final=dt.datetime.now().isoformat(timespec="microseconds"), cauza=cauza)
+            self.salveaza()
+            return
         detalii = feedback[-3000:] + (f"\n\nLucrarea nodului e în copia lui izolată: {cale(copie[0])}" if copie else "")
         if self.mod_meta != "niciodata" and self.meta("nod_esuat", nid, detalii) \
                 and s["status"] == "asteapta":
