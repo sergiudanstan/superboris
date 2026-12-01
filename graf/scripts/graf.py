@@ -219,15 +219,21 @@ def python_curent():
     return shlex.quote(cale(sys.executable))
 
 
+def are_pytest(venv):
+    """Venv-ul are pytest instalat (atunci nu e cel efemer al lui uv, care umbrea pytest-ul sistemului)."""
+    v = Path(venv)
+    return any(v.glob("lib/python*/site-packages/pytest")) or (v / "Lib" / "site-packages" / "pytest").is_dir()
+
+
 def mediu_fara_venv(env=None):
     """Mediul comenzilor de verificare, fără venv-ul în care rulează runner-ul. Pornit cu `uv run --script`, runner-ul
     stă într-un venv efemer al lui uv, ale cărui `bin` vin primele în PATH: `python3 -m pytest` din poartă găsea
     Python-ul lui, fără pytest (A/B calc_py, 01.12.2026). Se scot din PATH `bin` (pe Windows și `Scripts`) al venv-ului
-    curent, iar VIRTUAL_ENV dispare doar când e chiar acel venv (un venv activat al proiectului rămâne). Comenzile runner-ului care au nevoie de Python-ul lui îl
+    curent când n-are pytest, iar VIRTUAL_ENV dispare doar când e chiar acel venv (un venv activat al proiectului rămâne). Comenzile runner-ului care au nevoie de Python-ul lui îl
     numesc prin cale absolută (`sys.executable`), deci nu depind de PATH."""
     env = dict(os.environ if env is None else env)
     venv = set()
-    if sys.prefix != sys.base_prefix:
+    if sys.prefix != sys.base_prefix and not are_pytest(sys.prefix):  # runner-ul pornit din venv-ul proiectului îl păstrează
         venv.add(sys.prefix)
     if venv and env.get("VIRTUAL_ENV") and os.path.realpath(env["VIRTUAL_ENV"]) == os.path.realpath(sys.prefix):
         venv.add(env["VIRTUAL_ENV"])  # doar al runner-ului: venv-ul proiectului (cu pytest-ul lui) rămâne
