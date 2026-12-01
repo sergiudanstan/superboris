@@ -14,9 +14,10 @@ All notable changes to this project are documented here. The format follows
   that the critic shares the builder's family. The `critic_efectiv` line is labelled “verdict efectiv” instead of
   reading as a second, file-less approval by the same critic. Found by the auditor on a live `calc_py` bench run.
 - `livrare.py`: `bench run` from the installed copy appends to the tracked `graf/bench/istoric.jsonl`, and the next
-  delivery refused the copy as having uncommitted changes. Appended rows are now tolerated when the delivered branch
-  already contains them; the file is reset before the fast-forward, so the rows arrive through the merge. Removed or
-  changed rows, or rows the branch lacks, still block.
+  delivery refused the copy as having uncommitted changes. Before merge, appended rows are tolerated when the delivered
+  branch already contains them (removed or changed rows, or rows the branch lacks, still block). After merge, the
+  fast-forward keeps the local rows, resets the file, pulls, and appends back any row `main` lacks: none is lost.
+  The same-family warning is one line per critic/builder pair, with its nodes.
 
 ## [0.5.7] - 2026-12-01
 

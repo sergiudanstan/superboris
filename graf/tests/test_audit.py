@@ -650,7 +650,9 @@ def test_criticul_din_aceeasi_familie_e_avertisment_cu_nume_iar_verdictul_efecti
     (fam,) = [x for x in a["cronologie"] if x["ev"] == "critic_aceeasi_familie"]
     assert fam["agent"] == "opus" and "sonnet" in fam["motiv"]
     assert any("aceeași familie" in w and "opus" in w and "sonnet" in w for w in a["avertismente"])
+    assert sum("aceeași familie" in w for w in a["avertismente"]) == 1          # o pereche, un rând
     md = (m.gd / "audit.md").read_text(encoding="utf-8")
-    assert "| -: politica.critic_alt_model" not in md and "## Avertismente" in md
-    critici = [l for l in md.splitlines() if "| critic |" in l and "APROBAT" in l]
-    assert len(critici) == 2 and sum("verdict efectiv" in l for l in critici) == 1
+    assert "## Avertismente" in md and "| opus: politica.critic_alt_model" in md
+    efectiv = [l for l in md.splitlines() if "| critic |" in l and "verdict efectiv" in l]
+    aprobat = [l for l in md.splitlines() if "| critic |" in l and "a.critic0.1.md" in l]
+    assert len(efectiv) == 1 and len(aprobat) == 1 and "verdict efectiv" not in aprobat[0]

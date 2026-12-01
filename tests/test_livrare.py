@@ -115,3 +115,26 @@ def test_copia_instalata_cu_randuri_de_banca_preluate_e_curata(tmp_path):
     assert livrare.instalata_curata(inst, ramura) is None
     (inst / "alt.txt").write_text("x")                              # orice altă schimbare blochează în continuare
     assert "necomise" in livrare.instalata_curata(inst, ramura)
+
+
+def test_aducerea_la_zi_trece_peste_randurile_bancii_si_nu_pierde_niciunul(tmp_path):
+    """Pasul de după merge: fast-forward cu istoricul modificat local. Rândurile pe care `main` le are vin prin merge,
+    cele pe care nu le are (scrise între timp, ori doar în copia instalată) rămân adăugate la coadă, nu se pierd."""
+    remote, inst, alt = tmp_path / "remote.git", tmp_path / "inst", tmp_path / "alt"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    for d in (inst, alt):
+        subprocess.run(["git", "clone", "-q", str(remote), str(d)], check=True, capture_output=True)
+        for c in (["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+            subprocess.run(["git", *c], cwd=d, check=True)
+    (inst / "graf" / "bench").mkdir(parents=True)
+    (inst / livrare.ISTORIC).write_text('{"r": 1}\n')
+    for c in (["checkout", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "x"], ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", *c], cwd=inst, check=True, capture_output=True)
+    subprocess.run(["git", "pull", "-q", "origin", "main"], cwd=alt, check=True, capture_output=True)
+    (alt / livrare.ISTORIC).write_text('{"r": 1}\n{"r": 2}\n')      # merge-ul PR-ului aduce rândul 2
+    for c in (["commit", "-qam", "y"], ["push", "-q", "origin", "HEAD:main"]):
+        subprocess.run(["git", *c], cwd=alt, check=True, capture_output=True)
+    (inst / livrare.ISTORIC).write_text('{"r": 1}\n{"r": 2}\n{"r": 3}\n')   # 3: scris după merge
+    livrare.aduce_la_zi(inst)
+    assert livrare.sh("git", "rev-parse", "HEAD", cwd=inst) == livrare.sh("git", "rev-parse", "origin/main", cwd=inst)
+    assert (inst / livrare.ISTORIC).read_text().splitlines() == ['{"r": 1}', '{"r": 2}', '{"r": 3}']
