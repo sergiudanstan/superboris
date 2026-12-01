@@ -4422,10 +4422,13 @@ class Rulare:
         for c in (*self.CAMPURI_LISTA, "competente"):
             if c in d and d[c] is None:
                 raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
-            if c in d and not isinstance(d[c], list):   # `agenti: "slab"` trecea de `lista()` și cădea în `lant`
-                raise ValueError(f"{act}: câmpul `{c}` nu e listă")
-            if c in ("agenti", "competente") and c in d and not all(isinstance(x, str) and x for x in d[c]):
-                raise ValueError(f"{act}: `{c}` are elemente care nu sunt șiruri")   # ajung în jurnal și în metrici
+        # `agenti: "slab"` trecea de `lista()` și cădea în `lant`; competențele ajung în cheile profilului (`agent|@c`).
+        # Celelalte câmpuri-listă primesc și un șir (`lista()`), ca înainte.
+        for c in ("agenti", "competente"):
+            if c in d and not (isinstance(d[c], list) and all(isinstance(x, str) and x for x in d[c])):
+                raise ValueError(f"{act}: `{c}` trebuie să fie o listă de șiruri")
+            if c == "competente" and c in d and not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) for x in d[c]):
+                raise ValueError(f"{act}: nume de competență invalid în {d[c]}")
         if d.get("brief") is not None:
             if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`", permite=self.permite_dp):
                 raise ValueError(msg)
@@ -4904,7 +4907,8 @@ class Rulare:
             v = n.get(c, [])
             return isinstance(v, list) and (gol_ok or v) and all(isinstance(x, str) and x for x in v)
         if not (intreg("critic", 1, 3) and intreg("max_iter", 1, 8) and siruri("agenti") and siruri("competente")
-                and siruri("iesiri", gol_ok=False)):
+                and siruri("iesiri", gol_ok=False)
+                and all(re.fullmatch(r"[A-Za-z0-9_.-]+", c) for c in n.get("competente", []))):
             return False
         propriu = f"_graf/noduri/{i}/".casefold()
 

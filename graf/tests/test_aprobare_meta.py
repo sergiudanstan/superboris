@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 import graf
+from graf import lista
 
 A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 B = {"id": "b", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"],
@@ -314,7 +315,7 @@ def test_nod_nou_fara_risc_tipuri_si_plafoane(m):
     for v in [4, 10**9, True, "2", 1.5]:
         assert adauga(critic=v) == risc, v
     assert adauga(critic=1) == [] and adauga(critic=3) == []
-    for v in [[1], {"c": 1}, "c"]:
+    for v in [[1], {"c": 1}, "c", ["a|b"]]:
         assert adauga(competente=v) == risc, v
     assert adauga(competente=["c"]) == []
 
@@ -323,10 +324,12 @@ def test_meta_campuri_lista_de_alt_tip_refuzate(m):
     """`agenti: "slab"` pe `modifica` trecea de gardă (`lista()` îl face listă) și cădea în `lant` cu TypeError."""
     m.scrie([A, B], aprobare=False)
     R = graf.Rulare(m.gfile)
-    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("iesiri", "b.txt"), ("depinde_de", "a"),
-                 ("competente", [{"x": 1}]), ("competente", "c"), ("agenti", [1])]:
+    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("competente", [{"x": 1}]), ("competente", "c"),
+                 ("agenti", [1]), ("competente", ["a|b"])]:
         with pytest.raises(ValueError):
             R.aplica_meta([{"actiune": "modifica", "nod": "b", c: v}], "meta")
+    R.aplica_meta([{"actiune": "modifica", "nod": "b", "depinde_de": "a", "iesiri": "b.txt"}], "meta")  # șir = listă
+    assert lista(R.noduri["b"]["depinde_de"]) == ["a"]
 
 
 def test_activarea_formal_cere_aprobare(m):
