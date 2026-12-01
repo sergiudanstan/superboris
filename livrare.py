@@ -82,16 +82,32 @@ def argumente(a):
 
 
 def istoric_nepreluat(inst, ramura=REPO):
-    """None dacă istoricul băncii din copia instalată are doar rânduri adăugate pe care ramura le conține deja;
-    altfel motivul pentru care schimbarea lui blochează livrarea."""
+    """None dacă istoricul băncii din copia instalată are doar rânduri adăugate pe care ramura le conține deja
+    (`ramura=None`, după merge: doar rânduri adăugate); altfel motivul pentru care schimbarea lui blochează livrarea."""
     diff = sh("git", "diff", "-U0", "HEAD", "--", ISTORIC, cwd=inst).splitlines()   # și ce e pus în index
     if any(l.startswith("-") and not l.startswith("--- ") for l in diff):
         return f"{ISTORIC} din copia instalată are rânduri șterse sau schimbate"
     noi = [l[1:] for l in diff if l.startswith("+") and not l.startswith("+++ ")]
+    if ramura is None:
+        return None
     f = Path(ramura) / ISTORIC
     ale_ramurii = set(f.read_text(encoding="utf-8").splitlines()) if f.exists() else set()
     if any(r not in ale_ramurii for r in noi):
         return f"{ISTORIC} din copia instalată are rânduri de bancă pe care ramura nu le are: copiază-le în ramură"
+
+
+def aduce_la_zi(inst):
+    """Fast-forward al copiei instalate peste rândurile adăugate de bancă în istoric: se păstrează, istoricul se pune
+    la HEAD, iar după pull rândurile pe care `main` nu le are se adaugă înapoi la coadă. Niciun rând nu se pierde."""
+    f = Path(inst) / ISTORIC
+    locale = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    sh("git", "checkout", "-q", "HEAD", "--", ISTORIC, cwd=inst)
+    sh("git", "pull", "-q", "--ff-only", cwd=inst)
+    din_main = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    lipsa = [r for r in locale if r not in set(din_main)]
+    if lipsa:
+        with f.open("a", encoding="utf-8") as o:
+            o.write("".join(r + "\n" for r in lipsa))
 
 
 def instalata_curata(inst, ramura=REPO):
@@ -143,14 +159,13 @@ def probleme(pr, tinta):
 def incheie(nr, ramura, tinta):
     """Tot ce vine după merge. Fiecare pas poate fi repetat, deci o livrare oprită la mijloc se termină la a doua rulare."""
     inst = principal()
-    necurata = instalata_curata(inst)
+    necurata = instalata_curata(inst, None)   # rândurile băncii scrise după merge nu mai au cum să fie în ramură
     if necurata:
         sys.exit(f"PR-ul e îmbinat, dar {necurata}. Repară și rulează din nou aceeași comandă.")
     commit = (json.loads(sh("gh", "pr", "view", str(nr), "--json", "mergeCommit"))["mergeCommit"] or {}).get("oid")
     if not commit:
         sys.exit("PR-ul e îmbinat, dar GitHub nu arată încă commit-ul de merge. Rulează din nou aceeași comandă.")
-    sh("git", "checkout", "-q", "HEAD", "--", ISTORIC, cwd=inst)   # rândurile lui adăugate sunt în ramură (instalata_curata)
-    sh("git", "pull", "-q", "--ff-only", cwd=inst)
+    aduce_la_zi(inst)
     sh("git", "merge-base", "--is-ancestor", commit, "main", cwd=inst)
     v = versiune(sh("git", "show", f"{commit}:{MANIFEST}", cwd=inst))
     if not sh("git", "tag", "-l", f"v{v}", cwd=inst):

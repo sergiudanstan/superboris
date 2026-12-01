@@ -214,9 +214,13 @@ def construieste(R):
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
     cron = [_intrare(e) for _, e in alese]
     # criticul nu e independent de builder ca familie: omul care semnează trebuie să-l vadă, nu doar în cronologie
-    avertismente += list(dict.fromkeys(   # se loghează la fiecare iterație: un rând pe pereche, nu pe iterație
-        f"`{e['nod']}`: critic din aceeași familie ({e.get('familie')}) cu builderul: {e.get('critic')} "
-        f"judecă lucrul lui {e.get('builder')}" for _, e in alese if e["ev"] == "critic_aceeasi_familie"))
+    perechi = {}   # un rând pe pereche critic/builder, cu nodurile ei: doar-Claude ar da altfel un rând pe nod
+    for _, e in alese:
+        if e["ev"] == "critic_aceeasi_familie":
+            cheie = (e.get("critic") or "?", e.get("builder") or "?", e.get("familie") or "?")
+            perechi.setdefault(cheie, dict())[e["nod"]] = None
+    avertismente += [f"critic din aceeași familie ({f}) cu builderul: {c} judecă lucrul lui {b} "
+                     f"(noduri: {', '.join(f'`{n}`' for n in noduri)})" for (c, b, f), noduri in perechi.items()]
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
