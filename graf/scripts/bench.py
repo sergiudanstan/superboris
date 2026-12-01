@@ -214,8 +214,9 @@ def experiment(graf, a, b, sarcina=None, dir_=None, istoric=None, repeta=1, rule
     import metrici
     baza.mkdir(parents=True, exist_ok=True)
     inghetat = baza / f"profil-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
-    inghetat.write_text(json.dumps(metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True))),
-                                   ensure_ascii=False), encoding="utf-8")
+    modele = graf.modele_agenti() if graf else {}   # același filtru de model ca `ordine_adaptiva`
+    inghetat.write_text(json.dumps(metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
+                                                   modele=modele), ensure_ascii=False), encoding="utf-8")
     vechi = os.environ.get("SUPERBORIS_PROFIL")
     os.environ["SUPERBORIS_PROFIL"] = str(inghetat)
     try:

@@ -4,6 +4,7 @@
 repetare), iar `bench compara --experiment lant adaptiv` promovează B (exit 0) doar dacă B nu regresează pe nicio
 sarcină (acceptare, timp) și câștigă măsurabil; altfel exit 1; sub 2 rulări pe strategie și sarcină, exit 2."""
 import importlib
+import json
 
 import pytest
 import yaml
@@ -103,3 +104,28 @@ def test_randurile_experimentului_nu_intra_in_compararea_pe_versiuni(bench):
     assert bench.main(["compara"]) == 2                     # 1.0.1 are doar rânduri de experiment: nimic de comparat
     scrie_istoric(bench.ISTORIC, [rand("1.0.0", "s", accept=False, strategie="lant"), rand("1.0.0", "s", ablatie="meta")])
     assert bench.main(["compara", "--ablatie"]) == 2        # baza completă nu vine din experiment
+
+
+def test_profilul_inghetat_sare_turele_altui_model(bench, tmp_path, monkeypatch):
+    """Revizia PR #77: profilul înghețat de experiment se calcula fără filtrul de model din `ordine_adaptiva`."""
+    import metrici
+    primit = {}
+    real = metrici.metrici
+    monkeypatch.setattr(metrici, "metrici", lambda ev, **kw: primit.update(kw) or real(ev, **kw))
+    stub = type("G", (), {"modele_agenti": staticmethod(lambda: {"slab": "m2"})})
+    fals = lambda g, s, b, strategie=None: rand("9", s, strategie=strategie)  # noqa: E731
+    assert bench.experiment(stub, "lant", "adaptiv", istoric=tmp_path / "i.jsonl", dir_=tmp_path / "e", ruleaza_fn=fals) == 0
+    assert primit.get("modele") == {"slab": "m2"}
+
+
+def test_competente_care_nu_sunt_siruri_nu_opresc_metricile(tmp_path):
+    """Revizia PR #77: un rând `tura` cu `competente: [{...}]` oprea `metrici` (TypeError) pentru toate rulările."""
+    import metrici
+    f = tmp_path / "r" / "_graf" / "log" / "evenimente.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("".join(json.dumps(e) + "\n" for e in [
+        {"t": "2026-11-30T10:00:00", "nod": "a", "ev": "tura", "agent": "x", "tip": "cod", "sec": 5,
+         "competente": [{"a": 1}, "bun", 3]},
+        {"t": "2026-11-30T10:01:00", "nod": "a", "ev": "aprobat", "agent": "x"}]), encoding="utf-8")
+    p = metrici.metrici(metrici.jurnale([tmp_path]))["profil"]
+    assert p["x|@bun"]["acceptate"] == 1 and not any("{" in k or k.endswith("@3") for k in p)
