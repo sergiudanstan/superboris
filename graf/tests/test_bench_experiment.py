@@ -138,3 +138,10 @@ def test_experimentul_compara_doar_aceeasi_versiune(bench, tmp_path):
     nou = [rand("1.0.1", "s", strategie=st) for st in ("lant", "lant", "adaptiv", "adaptiv")]
     scrie_istoric(ist, vechi + nou)
     assert bench.compara_experiment("lant", "adaptiv", ist) == 1          # pe 1.0.1: egalitate, rămâne A
+
+
+def test_strategia_rapida_opreste_straturile_scumpe(bench):
+    g = {"rulare": {"nume": "x"}, "noduri": [{"id": "a"}]}
+    r = bench.aplica_strategie(g, "rapid")["rulare"]
+    assert (r["revizie_plan"], r["critic_final"], r["formal"], r["mutanti"], r["meta"]) == (
+        False, False, False, False, "la_probleme")
