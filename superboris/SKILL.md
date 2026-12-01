@@ -32,7 +32,7 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
    - fiecare cerință contradictorie, ambiguă sau imposibilă, cu calculul care o arată;
    - lista DA și lista NU.
 
-   Cât scrie analiza, Claude nu scrie altceva în folderul rulării.
+   Cât scrie analiza, Claude nu scrie altceva în folderul rulării. Garda e mecanism, nu doar regulă: hook-ul `garda_dispecer.py` (PreToolUse, instalat de `install.sh`) refuză scrierile dispecerului în folderul rulării cât un nod lucrează; scrie în scratchpad.
 2. **Planul are cel mult 3 noduri**: testele, implementarea și, dacă e nevoie, integrarea. Opțiunile rulării:
    - `revizie_plan: false`, `critic_final: false`, `meta: la_probleme`;
    - `formal` și `mutanti` doar pe modulul de bază (`formal: false` și `mutanti: false` pe celelalte noduri);
