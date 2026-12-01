@@ -23,6 +23,8 @@
   graf.py bench ablatie [--componenta C] [--repeta N] [--completa]       aceleași sarcini cu câte o componentă oprită
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
   graf.py bench compara --ablatie [--versiune V]            raport pe componentă față de varianta completă
+  graf.py bench experiment --a lant --b adaptiv [--sarcina X] [--repeta N]   A/B între strategii, pe aceleași sarcini
+  graf.py bench compara --experiment A B    exit 0 = se promovează B (prin PR), 1 = rămâne A, 2 = date puține
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
   graf.py formal <graf.yaml> <nod>    proprietățile formale ale nodului și analiza statică (exit 0 / 1)
@@ -40,6 +42,7 @@
                                  rulează doar pentru un candidat semnat de `competenta` aici sau cu --ruleaza-comenzi
   graf.py promoveaza <candidat> "<cine>"   candidatul validat intră în biblioteca/ (doar cu un om care aprobă)
   graf.py din_competente <dir> <nume>...   o rulare nouă compusă din skill-uri validate (scrie <dir>/_graf/graf.yaml)
+  graf.py metrici [--json] [dir...]  pe agent × rol: rata acceptată, timp, minute pe rezultat, predări (din jurnale)
   graf.py biblioteca             skill-urile validate și statisticile lor
   graf.py capabilitati           regenerează indexul L1 (biblioteca/capabilitati.json) și măsoară tokenii pe niveluri L1–L3
 
@@ -66,6 +69,7 @@ import filecmp
 import fnmatch
 import hashlib
 import json
+import math
 import locale
 import os
 import posixpath
@@ -86,6 +90,7 @@ import yaml
 import audit        # auditul deciziilor și responsabilitatea (module separate, ca bench.py)
 import verificare   # verificarea formală și mutanții
 import competente   # memoria episodică și biblioteca de skill-uri construite de sistem
+import metrici      # măsurătoarea din jurnale: profilurile agent × rol (docs/planuri/ORCHESTRARE_ADAPTIVA.md)
 
 WINDOWS = os.name == "nt"
 if WINDOWS:
@@ -974,6 +979,13 @@ def model_din(args):
             return args[i + 1]
 
 
+def modele_agenti(cfg=None):
+    """Modelul de acum al fiecărui agent din agenti.yaml (`--model`), pentru profilul din `metrici`: turele altui model
+    nu intră în profil. Același filtru la rutarea adaptivă și la profilul înghețat de `bench experiment`."""
+    cfg = cfg or yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+    return {a: m for a, c in cfg["agenti"].items() if (m := model_din(c.get("args", [])))}
+
+
 # ---------- poarta de paralelism: fără efecte, pe date ----------
 def lista(x):
     """Câmp de nod ca listă de șiruri: listă, șir sau lipsă (None). Tipurile ciudate nu aruncă."""
@@ -1006,6 +1018,8 @@ def noduri_din_lista(noduri):
             raise ValueError(f"nodul de la poziția {k}: `id` trebuie să fie un șir, nu {type(n['id']).__name__}")
         if n["id"] in rez:
             raise ValueError(f"id duplicat {n['id']} la pozițiile {pozitii[n['id']]} și {k}")
+        if "competente" in n and not (isinstance(n["competente"], list) and all(isinstance(x, str) for x in n["competente"])):
+            raise ValueError(f"nodul `{n['id']}`: `competente` e o listă de nume de skill-uri (șiruri)")
         rez[n["id"]], pozitii[n["id"]] = n, k
     return rez
 
@@ -1554,6 +1568,12 @@ class Rulare:
         self.timeout_nod = r.get("timeout_nod", 3600)
         # secunde după care un tab de echipă liber se închide (taburi care au terminat și stau degeaba); 0 = niciodată
         self.tab_inactiv = r.get("tab_inactiv", 600)
+        # etapa 2 (docs/planuri/ORCHESTRARE_ADAPTIVA.md): lanțul builderilor după performanța demonstrată; opt-in
+        # până când banca arată câștig. Profilul se calculează o dată, din jurnalele rulărilor (`graf.py metrici`).
+        self.rutare_adaptiva = r.get("rutare_adaptiva", False)
+        if not isinstance(self.rutare_adaptiva, bool):
+            raise ValueError(f"rulare.rutare_adaptiva: {self.rutare_adaptiva!r} (se acceptă true sau false)")
+        self.profil, self.rutare_logata = None, set()
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
         # true (implicit): agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; cei fără intrare
@@ -2005,12 +2025,50 @@ class Rulare:
         tot = rau + s.get("aprobate", 0)
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
+    def ordine_adaptiva(self, baza, tip, comp_nod=()):
+        """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
+        (tăria 3), plus un bonus de explorare care scade cu numărul de încercări. Sub 3 încercări ponderate decide
+        doar a priori-ul, deci lanțul, fără bonus. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
+        if self.profil is None and os.environ.get("SUPERBORIS_PROFIL"):  # înghețat de `bench experiment`
+            self.profil = json.loads(Path(os.environ["SUPERBORIS_PROFIL"]).read_text(encoding="utf-8"))["profil"]
+        if self.profil is None:
+            self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
+                                          modele=modele_agenti(self.cfg))["profil"]
+        def rand(a):  # profilul competenței nodului, cu cel puțin 3 încercări, bate profilul rolului (etapa 4)
+            pe_comp = [self.profil[f"{a}|@{c}"] for c in comp_nod if f"{a}|@{c}" in self.profil]
+            pe_comp = [x for x in pe_comp if x.get("incercari_p", 0) >= 3]
+            if pe_comp:
+                return {"incercari_p": sum(x["incercari_p"] for x in pe_comp),
+                        "acceptate_p": sum(x.get("acceptate_p", 0) for x in pe_comp)}
+            return self.profil.get(f"{a}|{tip}", {})
+        r = {a: rand(a) for a in baza}
+        total = sum(x.get("incercari_p", 0) for x in r.values())
+
+        def scor(i, a):
+            prior, n, acc = max(0.2, 0.6 - 0.1 * i), r[a].get("incercari_p", 0), r[a].get("acceptate_p", 0)
+            if n < 3:
+                return prior
+            return (acc + 3 * prior) / (n + 3) + 0.1 * math.sqrt(math.log(total + 1) / (n + 1))
+        sc = {a: scor(i, a) for i, a in enumerate(baza)}
+        ordine = sorted(baza, key=lambda a: (-sc[a], baza.index(a)))
+        cheie = (tip, tuple(comp_nod))
+        if ordine != baza and cheie not in self.rutare_logata:
+            self.rutare_logata.add(cheie)
+            self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine},
+                     **({"competente": list(comp_nod)} if comp_nod else {}))
+        return ordine
+
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
+        # doar builderii: la judecată, „aprobat” măsoară îngăduința, nu calitatea (optimizarea indicatorului)
+        if tip in metrici.BUILDERI and self.rutare_adaptiva and not pref:
+            # penalizarea din rulare (respins acum) rămâne peste profilul din jurnale; sortarea e stabilă
+            return sorted(self.ordine_adaptiva(baza, tip, lista(n.get("competente"))),
+                          key=lambda a: self.penalizare(a, tip))
         if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
             return sorted(baza, key=lambda a: self.penalizare(a, tip))
         # modelele nu lucrează la fel de repede: cine e măsurat mult mai lent decât cel mai rapid coleg trece la urmă
@@ -2772,7 +2830,9 @@ class Rulare:
                     a_lucrat=vazut)
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
-            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez)
+            model = model_din(self.cfg["agenti"].get(agent, {}).get("args", []))
+            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez, **({"model": model} if model else {}),
+                     **({"competente": n["competente"]} if n.get("competente") else {}))
             with self.lock:
                 self.sec_agent += max(0.0, ceas_real() - t_buget)
                 self.buget_verifica()
@@ -2869,7 +2929,7 @@ class Rulare:
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text(encoding="utf-8")) if f.exists() else "")
 
     CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare")
+                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare", "competente")
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
@@ -4359,9 +4419,16 @@ class Rulare:
         """Un câmp `null` unde se așteaptă listă, sau un brief cu date personale, refuză acțiunea (ValueError) înainte
         să se aplice orice. `d` = câmpurile acțiunii sau nodul nou, `nume` = nodul. Brief-urile pleacă la agenți, ca cele din graf.yaml
         (`run`): același detector și aceeași ocolire (`permite_date_personale`)."""
-        for c in self.CAMPURI_LISTA:
+        for c in (*self.CAMPURI_LISTA, "competente"):
             if c in d and d[c] is None:
                 raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
+        # `agenti: "slab"` trecea de `lista()` și cădea în `lant`; competențele ajung în cheile profilului (`agent|@c`).
+        # Celelalte câmpuri-listă primesc și un șir (`lista()`), ca înainte.
+        for c in ("agenti", "competente"):
+            if c in d and not (isinstance(d[c], list) and all(isinstance(x, str) and x for x in d[c])):
+                raise ValueError(f"{act}: `{c}` trebuie să fie o listă de șiruri")
+            if c == "competente" and c in d and not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) for x in d[c]):
+                raise ValueError(f"{act}: nume de competență invalid în {d[c]}")
         if d.get("brief") is not None:
             if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`", permite=self.permite_dp):
                 raise ValueError(msg)
@@ -4395,7 +4462,8 @@ class Rulare:
                 elif act in ("adauga", "imparte"):
                     adaugate = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
                     for n in adaugate:
-                        if n.get("id") in tot or not n.get("id"):
+                        if n.get("id") in tot or not n.get("id") or \
+                                str(n["id"]).casefold() in {str(t).casefold() for t in tot}:   # pe macOS: același dosar
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
                         self.verifica_campuri_meta(act, n, n.get("id"))
                         n.setdefault("depinde_de", [])
@@ -4808,9 +4876,51 @@ class Rulare:
             return f0 != f1
         return not set(lista(f0)) <= set(lista(f1))
 
+    # singurele chei ale unui nod nou fără risc; orice altă cheie (`verificare` = comandă shell, `formal`, `mutanti`,
+    # `protejat`, `cvorum`, `escaladare`, `doar`, `fara_verificare`, `cerinte`…) îl face nod cu risc
+    CHEI_NOD_LIBER = frozenset({"id", "tip", "brief", "agenti", "iesiri", "critic", "max_iter", "intrari", "resurse",
+                                "depinde_de", "competente"})
+
+    def nod_nou_fara_risc(self, n, plan, permise, agenti_plan):
+        """Un nod nou fără risc nu cere aprobare: doar chei din `CHEI_NOD_LIBER`; id valid, care nu începe cu `_` și nu
+        coincide (nici la `casefold`, ca pe macOS) cu al unui nod din plan sau din graful curent; `tip` doar mecanic
+        sau continut (un nod `cod` cu ieșire `.py` ar porni verificarea formală, cod scris de agenți); ieșiri doar sub
+        `_graf/noduri/<id>/` (după `norm`, fără `\\`, `~`, `:` sau cale absolută) sau în `permise` (la `imparte`:
+        ieșirile nodului împărțit), cel puțin una (fără `iesiri`, `scrieri_in_afara` nu are ce verifica); `agenti`,
+        `iesiri` și `competente` liste de șiruri; doar agenți autorizați; `critic` întreg între 1 și 3 și `max_iter`
+        între 1 și 8, dacă apar (fără plafon, un nod liber ar arde cota). Restul lui `_graf/` (starea, graful, jurnalul)
+        nu se scrie fără om."""
+        i = n.get("id")
+        if not isinstance(i, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", i) or i.startswith("_"):
+            return False
+        if i.casefold() in {str(x).casefold() for x in [*plan, *self.noduri]}:
+            return False
+        if not set(n) <= self.CHEI_NOD_LIBER or n.get("tip", "mecanic") not in ("mecanic", "continut"):
+            return False
+        if verificare.formal_activ(self, n):
+            return False
+        def intreg(c, lo, hi):
+            v = n.get(c, lo)
+            return type(v) is int and lo <= v <= hi
+
+        def siruri(c, gol_ok=True):
+            v = n.get(c, [])
+            return isinstance(v, list) and (gol_ok or v) and all(isinstance(x, str) and x for x in v)
+        if not (intreg("critic", 1, 3) and intreg("max_iter", 1, 8) and siruri("agenti") and siruri("competente")
+                and siruri("iesiri", gol_ok=False)
+                and all(re.fullmatch(r"[A-Za-z0-9_.-]+", c) for c in n.get("competente", []))):
+            return False
+        propriu = f"_graf/noduri/{i}/".casefold()
+
+        def in_propriu(o):
+            o = str(o)
+            return (not any(c in o for c in "\\:") and not o.startswith(("~", "/"))
+                    and norm(o).startswith(propriu))
+        return all(o in permise or in_propriu(o) for o in n["iesiri"]) and set(n.get("agenti", [])) <= agenti_plan
+
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
-        nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
+        nu cer aprobare): noduri noi cu risc (vezi `nod_nou_fara_risc`), agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
         scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
         `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate)
         `rutare` care scoate un agent din lanțul curent al rolului (lanțurile autorizate nu se micșorează),
@@ -4830,7 +4940,10 @@ class Rulare:
         for a in actiuni:
             act, x = a.get("actiune"), a.get("nod")
             if act in ("adauga", "imparte"):
-                motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []]
+                # `imparte`: și ieșirile nodului împărțit; `adauga`: doar dosarul propriu al nodului nou
+                permise = lista(plan.get(x, {}).get("iesiri")) if act == "imparte" else []
+                motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []
+                           if not self.nod_nou_fara_risc(n, plan, permise, agenti_plan)]
             if act in ("reia", "modifica", "imparte") and x not in nearobate:
                 p = plan.get(x, {})
                 for c in ("iesiri", "protejat", "verificare", "tip", "cvorum"):
@@ -4849,6 +4962,9 @@ class Rulare:
                     aprobat = {**p, "id": x}
                     if verificare.formal_activ(self, aprobat) and not verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
                         motive.append(f"`{x}`: formal dezactivat")
+                    elif not verificare.formal_activ(self, aprobat) \
+                            and verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
+                        motive.append(f"`{x}`: formal activat")   # cod scris de agenți rulat în procesul runner-ului
                 if "mutanti" in a and self.mutanti_slabiti({**p, "id": x}, {**p, "id": x, "mutanti": a["mutanti"]}):
                     motive.append(f"`{x}`: mutanti dezactivat sau slăbit")
                 if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):
@@ -5676,6 +5792,11 @@ def main(a):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
         print(f"graf compus din {', '.join(a[2:])}: {f} ({len(g['noduri'])} noduri); verifică-l cu `graf.py valideaza`")
+        sys.exit(0)
+    if cmd == "metrici":  # graf.py metrici [--json] [<rădăcină>...]; fără rădăcini: SUPERBORIS_RULARI sau ~/Downloads
+        rad = [x for x in a[1:] if x != "--json"] or competente.radacini_rulari(global_=True)
+        m = metrici.metrici(metrici.jurnale(rad))
+        print(json.dumps(m, ensure_ascii=False, indent=1) if "--json" in a else metrici.tabel(m))
         sys.exit(0)
     if cmd == "biblioteca" and len(a) == 1:
         print(competente.text_biblioteca())

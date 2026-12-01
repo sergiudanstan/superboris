@@ -38,7 +38,7 @@ Repo-ul are trei skill-uri Claude Code și biblioteca:
 5. **Agenții se nasc și mor. Memoria se acumulează.** O sarcină e o conversație. La sarcină nouă runner-ul o șterge (`/clear`; la Codex `/new`), ca tokenii sarcinii vechi să nu se plătească din nou. În interiorul sarcinii conversația rămâne: cache-ul de prefix e ieftin cât modelul și efortul nu se schimbă, iar o întrebare `INTREABA` nu golește. Un agent fără comandă de golire e închis și următoarea sarcină naște altul. Episoadele, biblioteca, statisticile și lecțiile nu stau în chat: cresc și adaptează cine se naște data viitoare. Echipa de pornire rămâne minimă (doar Claude).
 6. **Garanții de producție, proporționale.** Audit, lanț de hash-uri, responsabilitate, bugete, aprobare umană la punctele ireversibile; sarcinile mici rămân mici (analiză proporțională, un nod sau două).
 
-Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` poate intra în git, dar depozitul nu are încă niciun rând: `bench compara` iese cu 2. Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
+Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` are primele rânduri reale: experimentul A/B din 01.12.2026 (`lant` față de `adaptiv`, pe `nota_md`), cu verdictul „rămâne lant” (2 rulări pe parte nu ajung). Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
 
 ## /clear între sarcini
 
@@ -133,7 +133,7 @@ Guvernanța e **built-in**: e în runner, deterministă, și nu depinde de bună
 | Fiecare fișier al rezultatului | al unui singur nod (`iesiri`) | `valideaza` refuză două noduri concurente care scriu același fișier; cu `iesiri_stricte: true`, o scriere în afara `iesiri` respinge nodul direct |
 | Testele de acceptare | ale nimănui dintre builderi (`protejat`) | fotografiate înaintea builderului; o atingere e restaurată și respinge iterația |
 | Starea unui nod | a runner-ului | tabelul `TRANZITII`; orice altceva rămâne în jurnal ca `tranzitie_nepermisa` |
-| Planul aprobat | al tău | oprirea pentru aprobare; cu `aprobare_meta`, o schimbare a Meta-Agentului peste planul aprobat (noduri sau agenți noi, `iesiri`, `protejat`, `verificare`, scoaterea agenților din lanț…) așteaptă din nou „da”-ul tău (`graf.py respinge_meta` la refuz) |
+| Planul aprobat | al tău | oprirea pentru aprobare; cu `aprobare_meta`, o schimbare a Meta-Agentului peste planul aprobat (noduri noi cu risc: orice cheie în afara `id`, `tip`, `brief`, `agenti`, `iesiri`, `critic`, `max_iter`, `intrari`, `resurse`, `depinde_de`, `competente` (de pildă `verificare`, care e o comandă shell), `iesiri` în afara `_graf/noduri/<id>/` (la `imparte`, și ale nodului împărțit; căile cu `\`, `~`, `:` sau absolute au risc), `tip` altul decât `mecanic` sau `continut`, id care începe cu `_` sau coincide la `casefold` cu al unui nod existent, agenți neautorizați, fără `iesiri`, câmpuri-listă care nu sunt liste, `critic` în afara 1..3 sau `max_iter` în afara 1..8; activarea lui `formal` pe un nod existent cere aprobare; `iesiri`, `protejat`, `verificare` schimbate, scoaterea agenților din lanț…) așteaptă din nou „da”-ul tău; un nod nou fără risc se aplică fără aprobare (`graf.py respinge_meta` la refuz) |
 | Regulile și skill-urile | ale tale | Meta-Agentul propune reguli (`max_reguli_meta: 0`), un skill intră în bibliotecă doar prin `promoveaza "<cine>"` |
 | Livrabilul | al agentului și al modelului care l-au produs, apoi al tău | `responsabilitate.md` (hash, agent, model, plată, cerințe acoperite, contribuțiile din afara buclei din `contributii.json`) și semnătura ta cu HMAC |
 
@@ -221,6 +221,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește | toate |
 | `formal` / `mutanti` | proprietăți formale scrise de alt agent / testul cu mutanți (`{prag, max, fisiere}`) | la `cod` cu Python sau JS / `{prag: 0.8, max: 40}` la `teste_*` și `cod` cu teste |
 | `cerinte` | cerințele acoperite (`R1`, `R2`…), pentru acoperire și responsabilitate | id-urile `R…` din brief |
+| `competente` | skill-urile pe care le exercită nodul (listă de nume; `din_competente` le pune singur). Tura le notează, `graf.py metrici` dă profilul agent × competență (`agent|@nume`), iar `rutare_adaptiva` îl folosește când are cel puțin 3 încercări |
 
 ### Opțiunile rulării (`rulare:`)
 
@@ -234,6 +235,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `critic_final`, `auditor` | criticul de sistem la sfârșit / agentul care citește `audit.md` | `true` |
 | `timeout_nod`, `timp_critic` | secunde până la predare / până la înlocuirea unui critic lent | 3600, 300 |
 | `tab_inactiv` | secunde după care un tab de echipă liber se închide (0 = niciodată); agentul primește un tab nou dacă mai ajunge la rând | 600 |
+| `rutare_adaptiva` | lanțul builderilor ordonat după performanța demonstrată (rata acceptată din jurnale, ponderată în timp, cu lanțul ca a priori și un bonus de explorare); sub 3 încercări decide lanțul; decizia apare în jurnal (`rutare_adaptiva`). Opt-in până când banca arată câștig; măsurătoarea: `graf.py metrici` | false |
 | `max_apeluri`, `max_minute_agent` | bugetul de apeluri și de minute de agent; `buget_80` și `buget_epuizat` în jurnal, „Buget și eficiență” în retro | fără buget |
 | `livrabil_unic` | un singur livrabil: fără revizia planului, Meta doar la probleme, fără critic de sistem, buget implicit de 60 de minute de agent; `valideaza` îl propune la ≤ 2 noduri | `false` |
 | `verificare_obligatorie` | fiecare nod are `verificare` sau `fara_verificare` cu motiv | `false` |
@@ -251,7 +253,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 
 Lanțurile stau în [graf/agenti.yaml](graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Toate încep cu Claude; agenții externi (grok, agy/Gemini, Qwen) rămân rezervă la cota epuizată și la escaladare.
 
-**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Codex, `chatgpt`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
+**Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen. Ordinea e a inventarului, nu a lanțurilor de putere de mai jos. Cota e `epuizat_pana` din `graf/stare_agenti.json`; aceeași cheie `cota` marchează tot abonamentul (la Claude, `claude`). O familie fără cotă e preluată automat de Claude (`preluare`), nu de următorul agent extern.
 
 | Tip | Lanțul (primele trepte) |
 |---|---|
@@ -318,6 +320,7 @@ Din orice stare se poate reveni în `asteapta` (reluare, reprogramare Meta, depe
 Pe un lanț de trei noduri cu builderi simulați (două secunde de lucru fiecare), durata execuției a scăzut de la **36,10 s** pe `7eb99c8` la **18,10 s** pe `6d281d3`. Ambele rulări au aprobat toate nodurile, au trimis de două ori `/clear` și au folosit `meta: la_probleme`. Predările, așteptarea semnului de finalizare și resetările au folosit timp real. Restul întârzierilor terminalului au fost simulate. Timpul de planificare, latența modelelor reale și calitatea livrabilului necesită o măsurare separată.
 
 - **Banca de evaluare.** `graf.py bench run [--repeta N]` rulează sarcinile de referință cu agenți reali și o poartă de acceptare ascunsă: trei mici (`calc_py`, `patrulater_html`, `nota_md`) și două pe module (`tva_py`, `plan_py`, cu porți probate pe soluții de referință și pe variante greșite). `bench compara` semnalează o regresie față de versiunea anterioară (exit 1), cu prag de zgomot la repetări; `bench ablatie --componenta critic|formal|mutanti|escaladare|meta` arată ce aduce fiecare strat.
+- **Orchestrare adaptivă (0.5.2, [plan](docs/planuri/ORCHESTRARE_ADAPTIVA.md)).** `graf.py metrici` dă, din jurnalele rulărilor, profilul agent × rol și agent × competență: rata rezultatelor acceptate, timpul median, minutele pe rezultat acceptat, predările, erorile repetate și opririle pentru aprobare. Cu `rulare.rutare_adaptiva: true`, lanțul builderilor se ordonează după profil (rolurile de judecată rămân pe lanț). Meta-Agentul poate adăuga fără aprobare noduri fără risc. `bench experiment --a lant --b adaptiv` și `bench compara --experiment` compară strategiile și recomandă promovarea doar la câștig fără regresie.
 - **Linia de bază.** Pe 28.11.2026, codex singur, cu aceleași briefuri, a trecut toate cele cinci sarcini; graful nu e încă măsurat pe ele. Sarcinile care ar separa graful de un agent singur sunt cele cu specificație incompletă sau multe module care trebuie să se potrivească.
 - **Reguli propuse, nu impuse.** Greșelile repetate devin reguli propuse de Meta-Agent; intră în `graf/templates/reguli_<rol>.md` doar după decizia ta (`graf.py reguli_propuse`). `graf.py reguli` și `/curata-reguli` le țin scurte.
 - **Nota ta.** `graf.py nota <graf.yaml> <1-5> "<o frază>"`, în `graf/note_rulari.jsonl`; memoria episodică o arată rulărilor asemănătoare.
