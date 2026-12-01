@@ -8,7 +8,7 @@ import yaml
 import graf
 
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}
-CLAUDE = ("claude-haiku", "claude-sonnet", "claude", "claude-opus-xhigh")
+CLAUDE = ("claude-haiku", "claude-sonnet", "claude", "claude-opus-high", "claude-opus-xhigh")
 # bucăți, ca să nu declanșeze detectorul runner-ului când un agent citește fișierul
 CONT = "5-hour limit " + "reached ∙ resets 3am"
 PE_MODEL = "Opus limit " + "reached ∙ resets 3am"
@@ -21,7 +21,7 @@ def rulare(m):
     return graf.Rulare(m.gfile, reia=False)
 
 
-def test_agenti_yaml_pune_cota_claude_pe_cele_patru_intrari_claude():
+def test_agenti_yaml_pune_cota_claude_pe_toate_intrarile_claude():
     A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
     assert {a for a, c in A_.items() if c.get("cota") == "claude"} == set(CLAUDE)
     assert {a for a, c in A_.items() if c["kind"] == "claude"} == set(CLAUDE)   # 01.12.2026: agy-sonnet/agy-opus scoși

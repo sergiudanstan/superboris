@@ -23,6 +23,8 @@ on top of a good plan, the critic +1.
 ### Changed
 - The plan is written only by Opus 5.5 at high effort, never by Sonnet (user decision, 02.12.2026): `rutare.planner`
   and `preluare.planner` are `claude-opus-xhigh → claude`.
+- The analysis runs only on Opus as well: new alias `claude-opus-high` (Opus 5.5, effort high); the lenses start on
+  `claude-opus-high`, `claude`, `claude-opus-xhigh`, and `preluare.analiza` is `claude → claude-opus-xhigh`.
 
 ## [0.6.8] - 2026-12-01
 
