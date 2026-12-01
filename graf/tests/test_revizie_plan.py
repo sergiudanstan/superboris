@@ -213,3 +213,17 @@ def test_succes_gol_e_refuzat(m):
     m.scrie([A], sarcina=SARCINA, succes="   ")
     with pytest.raises(ValueError, match="succes"):
         graf.Rulare(m.gfile)
+
+
+def test_cu_aprobare_observatiile_planului_le_aplica_dispecerul_nu_meta(m):
+    """0.6.3 (testele A/B din 01.12.2026: Meta pe planul inițial a costat 10 și 8,5 min înainte de aprobare): când
+    rularea se oprește oricum pentru aprobare, observațiile criticului de plan ajung în graf_propus.md și în
+    observatii_plan.md, iar dispecerul (Claude, deja în sesiune) le aplică în graf.yaml; Meta-Agentul nu pornește."""
+    m.fals.plan = {0: "MODIFICARI\n- OBS_PLAN_DE_APLICAT\n"}
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True, aprobare=True, meta="la_probleme")
+    assert m.run() == 3
+    assert not m.ev("meta_start")
+    assert m.ev("observatii_pentru_dispecer", nod="_plan")
+    assert "OBS_PLAN_DE_APLICAT" in (m.gd / "observatii_plan.md").read_text(encoding="utf-8")
+    propus = (m.gd / "graf_propus.md").read_text(encoding="utf-8")
+    assert "Observațiile criticului de plan" in propus and "OBS_PLAN_DE_APLICAT" in propus

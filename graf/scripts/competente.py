@@ -435,6 +435,10 @@ def extrage(R, nume):
     (d / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     fisiere = sorted({rel for n in g["noduri"] for rel in R.fisiere_iesiri(R.dir, R_lista(R, n.get("iesiri")))
                       if not (R.dir / rel).is_symlink()})  # o legătură poate duce la un fișier privat din afara rulării
+    # intrările externe (citite de noduri, scrise de niciunul, de pildă `picks.csv` pus de dispecer): fără ele,
+    # verificările nu trec pe exemplu și `valideaza_competenta` pică (A/B-ul din 01.12.2026)
+    fisiere = sorted(set(fisiere) | {rel for rel in contract_graf(g)["intrari"]
+                                     if (R.dir / rel).is_file() and not (R.dir / rel).is_symlink()})
     marime = sum((R.dir / rel).stat().st_size for rel in fisiere)
     if marime > LIMITA_EXEMPLU:  # un exemplu trunchiat ar pica validarea fără să spună de ce
         shutil.rmtree(d, ignore_errors=True)

@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-01
+
+Serves T2 in `docs/DECIZIE.md` (first builder within ~8 minutes). Measured in the two A/B runs on `delta_py` of
+01.12.2026: the dispatcher phase took 19 and 13.4 minutes, the Meta-Agent on the initial plan 10 and 8.5 minutes.
+
+### Changed
+- With `aprobare` (the default), the plan critic's observations no longer start a Meta-Agent: they go to
+  `_graf/observatii_plan.md` and to the top of `graf_propus.md` (`observatii_pentru_dispecer` in the log), and the
+  dispatcher, already an Opus session, applies the correct ones in `graf.yaml` before asking for approval. Without
+  approval the Meta-Agent still applies them.
+- `graf/SKILL.md`: the dispatcher does not write into the run folder while the analysis runs (its writes were
+  attributed to the analysts and failed the form check twice); the result root holds only the deliverables and
+  `REZUMAT.md` (the evidence stays in `_graf/`); an input file the dispatcher creates goes into `intrari`.
+
+### Fixed
+- A competence candidate's `exemplu/` now includes the run's external inputs (read by nodes, written by none), so
+  `valideaza_competenta` no longer fails on a missing `picks.csv`.
+
 ## [0.6.2] - 2026-12-01
 
 Serves T2 and T1 in `docs/DECIZIE.md` (the A/B on `delta_py`: this bug cost three rejected iterations before the
