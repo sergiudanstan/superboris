@@ -2015,7 +2015,8 @@ class Rulare:
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
-        if tip not in ("critic", "analiza", "rapid") and self.rutare_adaptiva and not pref:
+        # doar builderii: la judecată, „aprobat” măsoară îngăduința, nu calitatea (optimizarea indicatorului)
+        if tip in metrici.BUILDERI and self.rutare_adaptiva and not pref:
             return self.ordine_adaptiva(baza, tip, lista(n.get("competente")))
         if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
             return sorted(baza, key=lambda a: self.penalizare(a, tip))

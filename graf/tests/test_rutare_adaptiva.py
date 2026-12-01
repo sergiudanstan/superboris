@@ -74,3 +74,13 @@ def test_profilul_se_calculeaza_din_jurnale_la_prima_rutare(m, tmp_path, monkeyp
     m.scrie([{**A, "competente": ["c"]}], rutare_adaptiva=True)
     R = graf.Rulare(m.gfile, reia=False)
     assert R.lant({**A, "competente": ["c"]}, "mecanic")[0] == "mediu"
+
+
+def test_rolurile_de_judecata_raman_pe_lant(m):
+    """Văzut pe viu (01.12.2026): lanțul `judecata` era reordonat după „aprobat”, care la un critic de sistem înseamnă
+    îngăduință, nu calitate. Doar builderii (mecanic, cod, continut) se ordonează după profil."""
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    R.profil = {"tare|judecata": {"incercari_p": 10, "acceptate_p": 10}, "jude|judecata": {"incercari_p": 10, "acceptate_p": 0}}
+    for tip in ("judecata", "planner", "meta"):
+        assert R.lant({}, tip) == R.cfg["rutare"][tip], tip
