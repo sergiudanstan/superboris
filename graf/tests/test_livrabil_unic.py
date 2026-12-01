@@ -1,4 +1,4 @@
-"""Livrabil unic (0.3.3) și garda „un singur coordonator”. Cerute de utilizator pe 30.11.2026 (nota 2): un document de
+"""Livrabil unic (0.4.1) și garda „un singur coordonator”. Cerute de utilizator pe 30.11.2026 (nota 2): un document de
 20 de pagini a consumat o sesiune de 5 h, cu revizia planului, Meta la fiecare nod și criticul de sistem peste criticul
 nodului, iar un al doilea coordonator a scris în jurnal în timpul rulării."""
 import json

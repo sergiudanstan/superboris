@@ -4,7 +4,7 @@
 # dependencies = ["pymupdf"]
 # ///
 """Foi de contact dintr-un PDF: câte 8 pagini pe o imagine PNG, pentru o singură trecere vizuală a criticului
-(0.3.3: trei critici care priveau fiecare 24 de PNG-uri au consumat o sesiune întreagă, 30.11.2026).
+(0.4.1: trei critici care priveau fiecare 24 de PNG-uri au consumat o sesiune întreagă, 30.11.2026).
 Apel: `uv run --script foi_contact.py <document.pdf> <director_iesire> [pagini_pe_foaie]`; tipărește căile foilor."""
 import sys
 from pathlib import Path
