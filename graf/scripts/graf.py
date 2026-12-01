@@ -3051,33 +3051,38 @@ class Rulare:
                           for x in [f] + [f.parent / f"{l}.md" for l in LENTILE])
             if self.analiza_ok is None or self.analiza_ok[0] != cheie:
                 probleme = probleme_analiza_finala(citeste_text(f)) + probleme_limitari(f)
-                self.analiza_ok = (cheie, probleme)
+                # forma 0.6.0 (cei patru pași) sau cea veche, a unei rulări reluate: textele de mai jos o urmează
+                self.analiza_ok = (cheie, probleme, not probleme_analiza(citeste_text(f), "sinteza"))
                 if probleme:
                     self.log("_analiza", "analiza_omisa", fisier=str(f), probleme=probleme)
             if self.analiza_ok[1]:
                 return ""
+            patru_pasi = self.analiza_ok[2]
         unde = f"`{cale(f)}`" + (f", cu răspunsurile și ipotezele adoptate în `{cale(d)}`" if d.exists() else "")
         text = {
-            "builder": f"Starea finală, cerințele (R1, R2…, la „Ce trebuie să fie adevărat”), criteriile de acceptare, "
-                       f"contractele dintre părți și lista NU (ce nu se face) sunt în {unde}. "
-                       "Citește ce privește sarcina ta. Dacă brieful contrazice analiza, nu alege în tăcere: întreabă "
+            "builder": (f"Starea finală, cerințele (R1, R2…, la „Ce trebuie să fie adevărat”), criteriile de acceptare, "
+                        f"contractele dintre părți și lista NU (ce nu se face) sunt în {unde}. " if patru_pasi else
+                        f"Cerințele (R1, R2…), criteriile de acceptare, contractele dintre părți și riscurile sunt în {unde}. ")
+                       + "Citește ce privește sarcina ta. Dacă brieful contrazice analiza, nu alege în tăcere: întreabă "
                        "(vezi mai jos) sau scrie în rezultat ce ai ales și de ce.",
             "critic": f"Cerințele și criteriile de acceptare sunt în {unde}. Judecă lucrarea față de cele care privesc "
-                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea; "
-                      "lucrul de pe lista NU („## Impact / efort”) e în afara scopului.",
+                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea"
+                      + ("; lucrul de pe lista NU („## Impact / efort”) e în afara scopului." if patru_pasi else "."),
             "plan": f"Planul a fost scris pornind de la {unde}. Verifică trasabilitatea: fiecare cerință obligatorie are "
                     "cel puțin un nod care o livrează și o verificare care ar pica dacă cerința n-ar fi îndeplinită; "
-                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating. Fiecare nod "
-                    "pornește de la un element din lista DA („## Impact / efort”); un nod care face ceva de pe lista NU "
-                    "sau care nu se leagă de niciun element DA înseamnă `MODIFICARI`. Investiția planului (noduri, "
-                    "minute) nu depășește fără motiv scris pe cea din „## Investiția”.",
+                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating. "
+                    + ("Fiecare nod pornește de la un element din lista DA („## Impact / efort”); un nod care face ceva "
+                       "de pe lista NU sau care nu se leagă de niciun element DA înseamnă `MODIFICARI`. Investiția "
+                       "planului (noduri, minute) nu depășește fără motiv scris pe cea din „## Investiția”." if patru_pasi
+                       else "Planul nu conține lucru din afara scopului."),
             "sistem": f"Starea finală, cerințele și criteriile de acceptare sunt în {unde}. Spune întâi dacă starea "
                       "finală e atinsă, cu dovada. Pentru fiecare cerință scrie în răspuns "
                       "„îndeplinită” sau „neîndeplinită” și dovada (comanda rulată și ieșirea ei, fișierul, cadrul "
                       "privit). O cerință obligatorie neîndeplinită înseamnă `MODIFICARI`.",
             "meta": f"Cerințele sunt în {unde}. Adaptările tale rămân în ele; dacă schimbi sau lași deoparte o cerință, "
-                    "scrie asta explicit în `motiv`. Un nod nou pornește de la un element din lista DA; ceva de pe lista "
-                    "NU sau din afara ambelor e scop nou: îl propui cu motivul, nu îl adaugi în tăcere.",
+                    "scrie asta explicit în `motiv`."
+                    + (" Un nod nou pornește de la un element din lista DA; ceva de pe lista NU sau din afara ambelor "
+                       "e scop nou: îl propui cu motivul, nu îl adaugi în tăcere." if patru_pasi else ""),
         }[rol]
         return f"\n## Analiza inițială\n{text}\n"
 

@@ -955,7 +955,12 @@ def conditii_nerepetare(R, i, plan, k=2):
     """„Ce trebuie să fie adevărat ca să nu se repete” (0.6.0), din fapte, nu din interpretare: primele obiecții ale
     ultimului critic care a respins nodul; fără critic, verificarea nodului care trebuia să iasă cu 0."""
     d = Path(getattr(R, "gd", "") or ".") / "raspunsuri"
-    raspunsuri = sorted(d.glob(f"{glob.escape(i)}.critic*.md"), key=lambda f: f.stat().st_mtime) if d.is_dir() else []
+    def ora(f):  # un răspuns șters între glob și stat nu oprește reflecția
+        try:
+            return f.stat().st_mtime
+        except OSError:
+            return 0.0
+    raspunsuri = sorted(d.glob(f"{glob.escape(i)}.critic*.md"), key=ora) if d.is_dir() else []
     for f in reversed(raspunsuri):
         try:
             text = f.read_text(encoding="utf-8", errors="replace")

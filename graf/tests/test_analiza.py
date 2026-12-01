@@ -314,3 +314,21 @@ def test_analiza_de_dinainte_de_0_6_ramane_in_briefuri():
     assert graf.probleme_analiza_finala(SINTEZA_V05) == []                       # dar o rulare reluată o păstrează
     assert graf.probleme_analiza_finala(SINTEZA) == []
     assert graf.probleme_analiza_finala("## Rezumat\nnimic\n")                    # nici una, nici alta: respinsă
+
+
+def test_rularea_reluata_pe_analiza_veche_nu_primeste_fraze_despre_da_si_nu(m):
+    """Revizia PR #91: o analiză de dinainte de 0.6.0 nu are listele DA/NU; criticul de plan nu le poate cere."""
+    from mostre import SINTEZA_V05
+    m.scrie([{"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}],
+            sarcina=SARCINA)
+    ad = m.gd / "analiza"
+    ad.mkdir(parents=True, exist_ok=True)
+    (ad / "ANALIZA.md").write_text(SINTEZA_V05, encoding="utf-8")
+    R = graf.Rulare(m.gfile)
+    vechi = {rol: R.ref_analiza(rol) for rol in ("plan", "meta", "critic", "builder")}
+    assert all(vechi.values()) and not any("lista DA" in t or "lista NU" in t for t in vechi.values())
+    (ad / "ANALIZA.md").write_text(SINTEZA, encoding="utf-8")          # control: forma nouă le primește
+    import os
+    os.utime(ad / "ANALIZA.md", (2_000_000_000, 2_000_000_000))       # mtime nou: verificarea se reface
+    R = graf.Rulare(m.gfile)
+    assert "lista DA" in R.ref_analiza("plan") and "lista NU" in R.ref_analiza("critic")
