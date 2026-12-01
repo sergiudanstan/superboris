@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.4.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.5.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Competențe](#competențe-memorie-și-bibliotecă-de-skill-uri) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Măsurare](#măsurare-și-învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
@@ -99,6 +99,14 @@ flowchart TB
 5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcină. Runner-ul scrie auditul și documentul de responsabilitate; rularea iese cu 0 doar cu auditul complet. `retro.md` arată nodurile, escaladările, predările, ocuparea agenților, eșecurile pe cauză, bugetul, evaluabilitatea cerințelor și calitatea criticilor. Urmează nota ta (`graf.py nota`), semnătura ta peste livrabile (`graf.py semneaza`) și, dacă rularea o merită, un skill nou.
 
 ## Competențe: memorie și bibliotecă de skill-uri
+
+Experimentul opțional de rutare adaptivă are coadă de experiențe, compilare deterministă și promovare după evaluare separată. [Comenzi și protocol de testare](docs/COS_adaptive_learning.md).
+
+
+**Execute → Verify → Remember → Learn → Optimize → Compile → Validate → Evolve.** Runner-ul execută planul și consemnează porțile, deciziile și rezultatul auditului. Memoria păstrează dovezile rulării. Modelul poate propune o metodă reutilizabilă după o reușită sau o corecție după un eșec. Dacă nodul eșuat provine dintr-o competență compusă, memoria negativă identifică acea competență pentru revizie. O corecție se pregătește ca versiune candidată, în afara bibliotecii active.
+
+Validarea reexecută verificările într-un director temporar, pe exemplul candidatului, și cere o probă negativă pe un director gol. Un timeout la proba negativă lasă candidatul neverificat. Promovarea cere o decizie umană și publică o copie a candidatului verificat. Pentru o revizie, evaluatorul trebuie să verifice și cazul concret care a motivat schimbarea. Identitatea independentă a evaluatorului și adecvarea acelui caz se verifică prin revizie umană.
+
 
 Codul e în [graf/scripts/competente.py](graf/scripts/competente.py); procedura pentru Claude, în [graf/SKILL.md](graf/SKILL.md), secțiunea „Competențe”; specificația formală a skill-ului (identitate, contract de fișiere, criterii de acceptare), în [docs/SPEC_skill.md](docs/SPEC_skill.md); mecanismul de învățare (memorie negativă + consolidare), în [docs/SPEC_invatare.md](docs/SPEC_invatare.md); limbajele, formatele și încărcarea progresivă (L0–L4), cu harta conceptelor pe cod, în [docs/planuri/COS_Limbaje_si_Reprezentare_Cognitiva.md](docs/planuri/COS_Limbaje_si_Reprezentare_Cognitiva.md) (plan; secțiunea „Ce există deja” e verificată).
 
