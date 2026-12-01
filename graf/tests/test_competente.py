@@ -1027,3 +1027,18 @@ def test_timeout_nu_dovedeste_respingerea_exemplului_gol(m, bib, monkeypatch):
     with pytest.raises(ValueError, match="întreruptă"):
         competente.promoveaza(cand, "Dan", graf)
     assert "scrie-a" not in competente.registru()
+
+
+def test_hmac_valid_cu_potrivire_numerica_nu_este_continut_personal(m, bib, monkeypatch):
+    cand = competente.extrage(rulare_reusita(m), "scrie-a")
+    real = graf.refuz_date_personale
+
+    def detecteaza(text, unde, ce):
+        if ce == "`.semnatura`":
+            return "semnatura conține o potrivire numerică"
+        return real(text, unde, ce)
+
+    monkeypatch.setattr(graf, "refuz_date_personale", detecteaza)
+    assert competente.valideaza(cand, graf) == []
+    (cand / ".semnatura").write_text("0" * 64)
+    assert competente.valideaza(cand, graf) == ["semnatura conține o potrivire numerică"]
