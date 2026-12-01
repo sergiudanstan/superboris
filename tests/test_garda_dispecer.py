@@ -86,7 +86,7 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
     r = rulare(tmp_path)
     (r / "src").mkdir()
     for cmd in ("cp src/a.py /tmp/copie.py", "sed -i 's/x/y/' _graf/foo.txt", "chmod 755 /tmp/x", "grep -r mv src",
-                "mv src/a.py /tmp/b.py", "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):
+                "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):   # mv-ul surselor: vezi testul de mai jos
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
                 "cd /tmp && touch src2 ; mkdir -p src/x", "sudo cp /tmp/a src/a"):
@@ -99,4 +99,29 @@ def test_redirectionarile_cu_descriptor_nu_ascund_tinta(tmp_path):
     for cmd in (f"cp a.txt {r}/src/b 2>&1", f"mv /tmp/a {r}/src/a >&2", f"touch {r}/src/x 2>/dev/null"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}}), cmd
     for cmd in ("cp a /tmp/x 2>&1", "echo hi >&2", "ls 2>&1 | tail", "cat < src/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+
+
+def test_dd_truncate_mv_si_tinta_explicita(tmp_path):
+    """Revizia PR #96 (rundele 3 și 4): la dd doar `of=` e țintă; valoarea lui `truncate -s` nu e cale; sursa lui mv
+    (ștearsă din folder) e scriere; `cp -t DIR` scrie în DIR; `>|` e o redirecționare."""
+    r = rulare(tmp_path)
+    for cmd in ("dd if=src/a.img of=/tmp/b.img bs=1M", "truncate -s 0 /tmp/x.log", "cp -t /tmp/d src/a.py src/b.py",
+                "truncate --size=0 /tmp/x", "touch -t 202612011200 /tmp/x"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+    for cmd in ("dd if=/tmp/a of=src/b.img", "truncate -s 0 src/a.py", "mv src/a.py /tmp/a.py",
+                "cp -t src /tmp/a.py /tmp/b.py", "echo x >| src/a.py", "sed -i '' 's/x/y/' src/a.py",
+                "touch -t 202612011200 src/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+
+
+def test_formele_lipite_ale_flagurilor_si_pipe_ul_cu_stderr(tmp_path):
+    """Revizia PR #99: `--target-directory=DIR`, `-rt DIR`, `-tDIR`, `sed --expression=… -i`, `sed -ni`, `|& tee`."""
+    r = rulare(tmp_path)
+    for cmd in ("cp --target-directory=src /tmp/a", "cp -rt src /tmp/a", "cp -tsrc /tmp/a", "mv -ft src /tmp/a",
+                "sed --expression=s/x/y/ -i src/a.py", "sed -ni 's/x/y/p' src/a.py", "sed -ne 's/x/y/p' -i src/a.py",
+                "ls |& tee src/f"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    for cmd in ("cp -rt /tmp/d src/a.py", "cp --target-directory=/tmp/d src/a.py", "sed -ne 's/x/y/p' src/a.py",
+                "ls |& tee /tmp/f"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
