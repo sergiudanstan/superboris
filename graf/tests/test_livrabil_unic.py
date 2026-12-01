@@ -122,3 +122,41 @@ def test_fara_schimbare_dupa_poarta_nicio_reverificare(m):
     m.scrie([nd_critic("a")])
     assert m.run() == 0
     assert m.ev("iesiri_schimbate_dupa_poarta") == [] and not any(e.get("reverificare") for e in m.ev("poarta"))
+
+
+def _plan_calc(m, **rul):
+    """Planul din A/B calc_py (01.12.2026): teste -> modul + document al metodei, dispecerul a scris `false`."""
+    teste = nd("teste_calc", iesiri=["test_calc.py", "pytest.ini"], verificare="true")
+    calc = nd("calc", depinde_de=["teste_calc"], intrari=["test_calc.py"], iesiri=["calc.py"], verificare="true")
+    doc = nd("doc_graf", iesiri=["graf_propus.md"], verificare="true")
+    m.scrie([teste, calc, doc], **rul)
+    return graf.Rulare(m.gfile)
+
+
+def test_testele_si_documentul_metodei_nu_sunt_livrabile_de_produs(m):
+    R = _plan_calc(m, livrabil_unic=False, revizie_plan=True, meta="mereu", critic_final=True)
+    assert graf.livrabile_de_produs(R.noduri) == ["calc"]
+    assert R.livrabil_unic is True
+    assert (R.revizie_plan, R.mod_meta, R.critic_final) == (False, "la_probleme", False)
+    assert "suprascris" in R.livrabil_unic_schimbat
+
+
+def test_doua_livrabile_de_produs_raman_neschimbate(m):
+    m.scrie([nd("a", iesiri=["a.py"]), nd("b", iesiri=["b.py"]), nd("t", iesiri=["test_a.py"])],
+            livrabil_unic=False, revizie_plan=True, meta="mereu")
+    R = graf.Rulare(m.gfile)
+    assert R.livrabil_unic is False and R.revizie_plan is True and R.mod_meta == "mereu"
+    assert R.livrabil_unic_schimbat == {}
+
+
+def test_modul_complet_doar_cu_citatul_utilizatorului(m):
+    with pytest.raises(ValueError, match="modul_complet_cerut"):
+        _plan_calc(m, livrabil_unic="complet")
+    R = _plan_calc(m, livrabil_unic="complet", modul_complet_cerut="vreau toate etapele", revizie_plan=True)
+    assert R.livrabil_unic is False and R.revizie_plan is True
+
+
+def test_valideaza_avertizeaza_la_false_peste_un_singur_livrabil(m, capsys):
+    _plan_calc(m, livrabil_unic=False)
+    assert m.cli("valideaza", m.gfile) == 0
+    assert "suprascris" in capsys.readouterr().out

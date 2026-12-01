@@ -51,8 +51,8 @@ def test_valideaza_tipareste_avertismentele_si_iese_cu_0(m, capsys):
     m.scrie([nd("a", iesiri=["a.py"], verificare="true")])
     assert m.cli("valideaza", m.gfile) == 0
     assert "AVERTISMENT" in capsys.readouterr().out
-    # `livrabil_unic: false`: testul urmărește avertismentele linterului, nu propunerea pentru un nod
-    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=False, succes="a.py există")
+    # `livrabil_unic: true`: testul urmărește avertismentele linterului, nu propunerea pentru un nod
+    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=True, succes="a.py există")
     assert m.cli("valideaza", m.gfile) == 0
     assert "AVERTISMENT" not in capsys.readouterr().out
 
@@ -66,9 +66,9 @@ def test_planul_exemplu_nu_primeste_avertismente_de_verificare():
 
 def test_valideaza_cere_starea_finala_ca_avertisment(m, capsys):
     """Pasul 1 (0.6.0): fără `rulare.succes`, `valideaza` avertizează, dar nu oprește planul."""
-    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=False)
+    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=True)
     assert m.cli("valideaza", m.gfile) == 0
     assert "lipsește `rulare.succes`" in capsys.readouterr().out
-    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=False, succes="a.py există")
+    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=True, succes="a.py există")
     assert m.cli("valideaza", m.gfile) == 0
     assert "rulare.succes" not in capsys.readouterr().out
