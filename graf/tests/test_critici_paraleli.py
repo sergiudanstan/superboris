@@ -160,3 +160,40 @@ def test_critic_alt_model_false_exclude_familia_builderului_la_preluare(m):
     assert m.run() == 0
     assert m.ev("preluare", nod="a~critic0", agent="tare")
     assert "slab2" not in verdicte(m).values()
+
+
+def test_un_loc_de_critic_fara_agent_nu_respinge_verdictul_celuilalt_si_avertizeaza_in_audit(m):
+    """0.6.2 (testul A/B din 01.12.2026, nodul `porti`): `critic: 2` cu un singur critic posibil (celălalt e builderul)
+    respingea automat fiecare iterație, iar nodul își epuiza lanțul fără niciun defect real. Acum contează verdictele
+    date; lipsa celuilalt e o garanție slăbită, deci intră în jurnal și în avertismentele auditului."""
+    import audit
+    m.agenti(rutare={"critic": ["slab", "mediu"]})   # builderul (slab) e exclus: un singur critic posibil
+    m.scrie([dict(A2, max_iter=1)])
+    assert m.run() == 0
+    assert m.ev("niciun_agent_disponibil", nod="a~critic1")
+    (e,) = m.ev("critici_insuficienti", nod="a")
+    assert (e["ceruti"], e["disponibili"]) == (2, 1)
+    eff = m.ev("critic_efectiv", nod="a")
+    assert [(x["loc"], x["total"], x["ok"]) for x in eff] == [(0, 1, True)]
+    a = audit.scrie_audit(graf.Rulare(m.gfile, resume=True))
+    assert a["complet"], a["probleme"]
+    assert any("`a`" in x and "2 critici ceruți" in x and "1 disponibil" in x for x in a["avertismente"]), a["avertismente"]
+
+
+def test_un_critic_lipsa_din_cota_nu_coboara_garda(m):
+    """Revizia PR #93: lanțul are destui critici (mediu, tare), dar `tare` e fără cotă. Lipsa e trecătoare, nu
+    structurală: nodul se respinge ca înainte, fără `critici_insuficienti`."""
+    import json
+    m.agenti(rutare={"critic": ["slab", "mediu", "tare"]})
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"tare": {"epuizat_pana": "2099-01-01T00:00:00"}}),
+                                               encoding="utf-8")
+    m.scrie([dict(A2, max_iter=1, escaladare=False)])
+    assert m.run() == 2
+    assert not m.ev("critici_insuficienti") and not m.ev("aprobat", nod="a")
+
+
+def test_critic_2_fara_niciun_critic_posibil_ramane_respins(m):
+    m.agenti(rutare={"critic": ["slab"]})            # doar builderul: niciun critic
+    m.scrie([dict(A2, max_iter=1, escaladare=False)])
+    assert m.run() == 2
+    assert not m.ev("critici_insuficienti") and not m.ev("aprobat", nod="a")
