@@ -23,7 +23,7 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
 
 ## Prima verificare
 
-Înainte de pașii de mai jos se citesc familiile și cota lor, adică cota familiei Claude, singura din 0.5.4 (`epuizat_pana` din `graf/stare_agenti.json`; grupul `cota: claude`). Un agent fără cotă e preluat de alt model Claude (`preluare` din `agenti.yaml`). Lanțurile de putere rămân cele din `graf/agenti.yaml`.
+Înainte de pașii de mai jos se citesc familiile și cota lor, adică cota familiei Claude, singura din 0.5.5 (`epuizat_pana` din `graf/stare_agenti.json`; grupul `cota: claude`). Un agent fără cotă e preluat de alt model Claude (`preluare` din `agenti.yaml`). Lanțurile de putere rămân cele din `graf/agenti.yaml`.
 
 ## Pașii
 0. **herdr.** Încarcă skill-ul `herdr` și verifică `HERDR_ENV`, `herdr status` și integrările agenților, ca în skill-ul graf („Herdr: întâi skill-ul oficial”). În afara herdr nu pornești nimic.
@@ -39,6 +39,6 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
    - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 
-Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.4 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
+Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.5 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
 
 Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.
