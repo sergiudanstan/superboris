@@ -179,3 +179,11 @@ def test_al_doilea_rand_cauza_valid_ajunge(tmp_path):
 def test_optiuni_in_lista_cu_liniuta(tmp_path):
     text = BUN.replace("\n1. ", "\n- 1. ").replace("\n2. ", "\n- 2. ").replace("\n3. ", "\n- 3. ").replace("\n4. ", "\n- 4. ")
     assert graf.probleme_rezumat(text, dovezi(tmp_path)) == []
+
+
+def test_abrevieri_obisnuite_in_verdict(tmp_path):
+    d = dovezi(tmp_path)
+    for v in ("Verdict: Cauza e X. Fix-ul ia aprox. 2 ore.", "Verdict: Cauza e X. Durează min. 5 ore.",
+              "Verdict: Merge, e.g. așa. Clar."):
+        text = "\n".join(v if l.startswith("Verdict") else l for l in BUN.splitlines())
+        assert graf.probleme_rezumat(text, d) == [], v
