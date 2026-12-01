@@ -19,6 +19,24 @@ Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by
   `-e`/`-f` make every positional a file. `sed -l 80 -i 's/x/y/' /tmp/a` is no longer refused.
 - Dispatcher guard: for `chmod`, a dash argument made only of mode characters (`-x`, `-rwx`, `-x,g+w`) is the mode,
   not a flag, so `chmod -x src/a.sh` is now seen as a write.
+- Dispatcher guard: newlines separate commands (a `cp` on the second line of a multi-line command was not seen);
+  `cd`/`pushd` move the base of relative targets (shell semantics) and `( … )` keeps its own cwd; `bash -c`/`sh -c` and
+  heredocs given to a shell are parsed recursively; compound commands (`if … then`, `for … do`, `{ …; }`, `!`) keep the
+  next word in command position; the command path is reduced to its name (`/usr/bin/cp` = `cp`).
+- Dispatcher guard, inline interpreter code (`python3 -c`, `python3 - <<EOF`, `node -e`, `ruby -e`, `perl -e`,
+  `perl -i`): the targets are the literal target arguments of the write calls (`open(p, 'w')`, `write_text`,
+  `shutil.copy` destination, `os.rename` both ends, `fs.writeFileSync`, `File.write`, perl `open(F, '>', p)`, …), and the
+  commands it launches (`os.system`, `subprocess`, `execSync`, `system`, backticks) are parsed as Bash. Only a target
+  held in a variable falls back to every path-like literal. Reading a file of the run and writing elsewhere is no longer
+  refused. Script files (`python3 script.py`) are not read.
+- Dispatcher guard, more commands that write: `unlink`, `install -d`, `mktemp`, `awk -i inplace`, `curl -o/-O`,
+  `wget`, `tar x/c`, `unzip`, `patch` (the tree, `-o`), `git` subcommands that change the work tree (checkout, switch,
+  restore, reset, clean, stash, apply, pull, merge, rebase, worktree, submodule, …; `-C DIR`), and the commands that run
+  other commands (`eval`, `xargs`, `find -delete/-exec`, `timeout`, `nice`, `stdbuf`, `watch`, `flock`).
+- Dispatcher guard: the hook stays linear on pathological input (10 000 unclosed `open(` in 14 ms, a 200 KB cap); as a
+  process it takes about 37 ms per call (29 ms before).
+- Dispatcher guard: `sed -I` (BSD) is in place like `-i`, and the macOS separate suffix (`sed -i .bak …`, `-i ''`) is
+  neither the expression nor a file; `chmod --reference F` (with a space) reads `F`, it does not write it.
 
 ## [0.6.8] - 2026-12-01
 
