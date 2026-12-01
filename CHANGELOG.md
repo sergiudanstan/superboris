@@ -31,6 +31,19 @@ hidden gate, but superboris took ~50 min of work and ~43% of the 5h quota agains
   writes into a run folder (outside `_graf/`) while an agent works there. The dispatcher's fixtures written during
   the analysis had been attributed to the analyst, whose analysis was rejected twice. Registered by `install.sh`.
 
+### Fixed (independent review of PR #96)
+- Gate environment: only the runner's own venv is removed; a project venv in `VIRTUAL_ENV` (with its pytest) stays.
+- `mediu` is not declared when pytest printed its summary line: the message then comes from a test, not the tool.
+- Dispatcher guard: write targets are taken in command position only; for `cp`/`mv`/`ln`/`install`/`rsync` the target
+  is the last argument, `sed -i` skips its expression and `chmod` its mode. It stays a heuristic: writes from an
+  interpreter (`python3 -c …`) and relative targets after a `cd` pass it.
+- Mutant counts: „2 din 17 mutanți au supraviețuit” is no longer read as 2/17 killed.
+- `livrare.py` tests no longer read the real `~/.claude/superboris-fixat.json` (they failed while a `/test-ab` ran).
+
+### Known limits
+- A plan without the `livrabil_unic` key only gets a warning from `valideaza`; making it mandatory would change
+  ~50 existing tests and older graphs. Plans expanded by a `planner` node are not recomputed.
+
 ## [0.6.4] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. Both A/B runs on `delta_py` (01.12.2026) show the value comes from the

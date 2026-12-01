@@ -12,6 +12,12 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import livrare  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _fara_fixarea_reala(tmp_path, monkeypatch):
+    """Cât rulează un `/test-ab`, `~/.claude/superboris-fixat.json` există; testele nu-l citesc (revizia PR #96)."""
+    monkeypatch.setattr(livrare, "FIXARE", tmp_path / "superboris-fixat.json")
+
 SHA, MERGE = "a" * 40, "c" * 40
 MAN = livrare.MANIFEST
 PYTEST = f"{sys.executable} -B -m pytest"

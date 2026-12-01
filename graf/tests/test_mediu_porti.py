@@ -59,3 +59,18 @@ def test_eroare_de_mediu_nu_prinde_teste_picate():
     assert graf.eroare_de_mediu("ModuleNotFoundError: No module named 'pytest'")
     assert not graf.eroare_de_mediu("FAILED test_x.py::t - assert 1 == 2\n1 failed")
     assert not graf.eroare_de_mediu("ModuleNotFoundError: No module named 'numpy'")
+
+
+def test_venv_ul_proiectului_ramane(tmp_path, monkeypatch):
+    """Revizia PR #96: un VIRTUAL_ENV al proiectului (nu al runner-ului) rămâne, cu pytest-ul lui."""
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "runner"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "baza"))
+    proiect = str(tmp_path / "p" / ".venv")
+    env = graf.mediu_fara_venv({"PATH": os.pathsep.join([os.path.join(proiect, "bin"), "/usr/bin"]), "VIRTUAL_ENV": proiect})
+    assert env["PATH"] == os.pathsep.join([os.path.join(proiect, "bin"), "/usr/bin"]) and env["VIRTUAL_ENV"] == proiect
+
+
+def test_mesajul_de_mediu_dintr_un_test_rulat_nu_e_eroare_de_mediu():
+    """Revizia PR #96: pytest a rulat (are linie de sumar), deci unealta există; textul vine dintr-un test."""
+    assert not graf.eroare_de_mediu("bash: python3: command not found\nFAILED t.py::a - assert 1\n1 failed, 3 passed in 0.12s")
+    assert not graf.eroare_de_mediu("----- Captured stderr -----\nNo module named pytest\n==== 2 passed in 1.01s ====")

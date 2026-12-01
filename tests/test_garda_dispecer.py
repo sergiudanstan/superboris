@@ -79,3 +79,15 @@ def test_hook_ca_proces_refuza_cu_json_pretool(tmp_path):
     assert p.returncode == 0 and o["hookEventName"] == "PreToolUse" and o["permissionDecision"] == "deny"
     p = subprocess.run([sys.executable, "-B", str(HOOK)], input="nu e json", capture_output=True, text=True)
     assert p.returncode == 0 and p.stdout == ""                         # intrare stricată: nu blochează
+
+
+def test_bash_numara_doar_tintele_reale(tmp_path):
+    """Revizia PR #96: sursa lui cp, expresia lui sed -i, modul lui chmod și cuvintele din argumente nu sunt ținte."""
+    r = rulare(tmp_path)
+    (r / "src").mkdir()
+    for cmd in ("cp src/a.py /tmp/copie.py", "sed -i 's/x/y/' _graf/foo.txt", "chmod 755 /tmp/x", "grep -r mv src",
+                "mv src/a.py /tmp/b.py", "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+    for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
+                "cd /tmp && touch src2 ; mkdir -p src/x", "sudo cp /tmp/a src/a"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
