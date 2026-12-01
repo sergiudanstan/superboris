@@ -4537,7 +4537,12 @@ class Rulare:
         for f in fire:
             f.join()
         obs = [obs[k] for k in sorted(obs)]
-        if obs and self.mod_meta != "niciodata":
+        if obs and self.aprobare:
+            # rularea se oprește oricum pentru aprobare: observațiile le aplică dispecerul (Claude, deja în sesiune) în
+            # graf.yaml, înainte de „da”; un Meta-Agent nou a costat 10 și 8,5 min pe planul inițial (A/B, 01.12.2026)
+            (self.gd / "observatii_plan.md").write_text("\n\n".join(obs) + "\n", encoding="utf-8")
+            self.log("_plan", "observatii_pentru_dispecer", n=len(obs), fisier=cale(self.gd / "observatii_plan.md"))
+        elif obs and self.mod_meta != "niciodata":
             self.meta("plan_initial", None, "Planul scris de Claude a fost revizuit. Aplică observațiile corecte "
                                             "(nu pe cele de gust); păstrează ce e bun.\n\n" + "\n\n".join(obs))
         self.stare["plan_revizuit"] = True
@@ -5721,11 +5726,15 @@ class Rulare:
     def text_propus(self):
         """Primele rânduri din graf_propus.md: lățimea și avertismentele, ca utilizatorul să le vadă la aprobare."""
         r = self.raport_forma()
-        if not r:
-            return ""
-        L = [f"Lățime pe nivel: {r['latime']}"]
-        L += [f"- eroare: {e}" for e in r["erori"]] + [f"- avertisment: {w}" for w in r["avertismente"]]
-        return "\n".join(L) + "\n\n"
+        L = []
+        if r:
+            L = [f"Lățime pe nivel: {r['latime']}"]
+            L += [f"- eroare: {e}" for e in r["erori"]] + [f"- avertisment: {w}" for w in r["avertismente"]]
+        fo = self.gd / "observatii_plan.md"
+        if fo.is_file() and not self.stare.get("aprobat"):
+            L += ["", "## Observațiile criticului de plan (le aplică dispecerul în graf.yaml, înainte de aprobare)", "",
+                  citeste_text(fo).strip()]
+        return "\n".join(L) + "\n\n" if L else ""
 
     def mermaid(self):
         L = ["```mermaid", "flowchart LR"]
