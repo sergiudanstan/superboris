@@ -6,6 +6,10 @@ The experimental controller learns which published competency to propose for a t
 
 Choose a private SQLite file in an existing directory and set `SUPERBORIS_COS_DB` to its absolute path for runs that should contribute experience. With memory enabled, the runner records eligible completed single-competency executions. New graphs produced by `din_competente` pin the source competency digest. Unpinned historical graphs, multi-skill outcomes with ambiguous credit, tasks rejected by the existing data guard and successes without a complete execution audit do not supply training labels. The queue retains normalized task words, the skill version, outcome, an execution fingerprint, agent calls, agent seconds for this runner invocation and elapsed run seconds. Treat the DB and evaluation files as private operator data.
 
+### Seed a new database
+
+An empty queue needs two independently checked uses of the same competency version on distinct task descriptions. To collect them, choose two real requests that the published graph already satisfies without changing its node briefs or checks. For each request, use a separate directory and run `python3 graf/scripts/graf.py din_competente <directory> <skill>`. In its generated `_graf/graf.yaml`, set `rulare.sarcina` to the actual request and `rulare.critic_final: true`. Keep the generated node definitions, competency name and version pin. Run `graf.py run <graf.yaml>`, approve and resume as usual. The runner compares the effective graph against the published graph and requires a favorable task-bound final critic verdict plus complete audit. Inspect the deliverable for each request before treating the examples as labels. Check the queue count with `cos status` before learning. Requests requiring different work go through planning and cannot seed that competency directly.
+
 Run the learner separately when the queue has accumulated examples. The following commands use the same local database. Replace CID with the candidate identifier printed by `learn`.
 
 ```sh

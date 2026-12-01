@@ -23,11 +23,14 @@ def history(m, bib, monkeypatch):
     competente.promoveaza(c, "Operator", graf)
     path = bib / "cos.db"
     monkeypatch.setenv("SUPERBORIS_COS_DB", str(path))
-    graph = competente.compune(["scrie-a"], m.dir)
-    for task in ("export inventory warehouse", "warehouse inventory counts"):
-        m.scrie(graph["noduri"], competente=["scrie-a"], versiuni_competente=graph["rulare"]["versiuni_competente"],
-                sarcina=task, memorie=True, critic_final=True)
-        assert m.run() == 0
+    from conftest import Mediu
+    for i, task in enumerate(("export inventory warehouse", "warehouse inventory counts")):
+        seed = Mediu(bib / f"seed-{i}", m.fals, m.skill)
+        assert seed.cli("din_competente", seed.dir, "scrie-a") == 0
+        graph = yaml.safe_load(seed.gfile.read_text())
+        graph["rulare"].update(sarcina=task, memorie=True, critic_final=True)
+        seed.scrie(graph["noduri"], **graph["rulare"])
+        assert seed.cli("run", seed.gfile) == 0
     return path
 
 
