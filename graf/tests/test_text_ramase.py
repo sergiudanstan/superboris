@@ -53,7 +53,8 @@ def test_r5_si_r3_in_text():
 
 def test_motivul_scrierii_in_serie_e_fisierul_comun_din_iesiri():
     """Regula 1 din `graf.py` cere fișierul în `iesiri` ale ambelor noduri, nu un motiv scris în brief."""
-    for f in (("templates", "planner_extra.md"), ("SKILL.md",), ("templates", "brief_meta.md"), ("..", "README.md")):
+    # din 0.6.1 regulile planului stau în referință (`docs/REFERINTA.md`), nu în README
+    for f in (("templates", "planner_extra.md"), ("SKILL.md",), ("templates", "brief_meta.md"), ("..", "docs", "REFERINTA.md")):
         t = text(*f)
         assert "în serie" in t and "`iesiri`" in t, f
         assert "în serie” după primul" not in t and "motiv scris în brief" not in t, f

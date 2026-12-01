@@ -1,6 +1,6 @@
 # Changelog archive
 
-Versions through 0.2.58. Current notes are in [CHANGELOG.md](CHANGELOG.md).
+Versions through 0.2.58. Current notes are in [CHANGELOG.md](../../CHANGELOG.md).
 This file is history. It is not the product you should read to learn today's defaults.
 
 ## [0.2.58] - 2026-11-29
@@ -1112,5 +1112,5 @@ owner's standard for project hygiene.
 ## Earlier versions
 
 `v0.2.0` through `v0.2.10+8` were tagged on 2026-11-24 before this changelog existed and have no
-GitHub release. What changed and why is recorded in [docs/ANALIZA.md](docs/ANALIZA.md) and in the
+GitHub release. What changed and why is recorded in [docs/ANALIZA.md](../ANALIZA.md) and in the
 git history (`git tag -l`, `git log`).

@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-01
+
+Documentation and layout only; runs behave as in 0.6.0.
+
+### Added
+- `docs/DECIZIE.md`: the repo's own decision sheet in the four steps (end state: beat Claude Code plan mode on the
+  bench's hidden gate at no more than 1.5× its median time by 01.03.2027; conditions T1–T5; investment; impact vs
+  effort with the DA and NU lists). The adaptive skill router (`cos.py`) stays an active direction by the user's
+  decision. `CLAUDE.md` states the end state and asks every PR to name the DA item it serves.
+- `docs/REFERINTA.md`: the reference half of the README (`/clear` between tasks, competences step by step, node
+  fields and `rulare:` options, agents and routing, verification and audit, measurement, what stays on disk,
+  commands, Windows, development), with links rewritten for its folder.
+
+### Changed
+- README: 57 KB → 26 KB; it keeps the summary, principles, the run diagram, governance, a short competences section,
+  installation, usage, policy and caveats, and links to the reference.
+- `CHANGELOG-archive.md` moved to `docs/arhiva/`; links in README, CONTRIBUTING and the archive itself updated.
+- `/livrare` step 1 no longer asks for a `docs/ANALIZA.md` entry (it contradicted `CLAUDE.md`): the CHANGELOG entry
+  and the DA item named in the PR replace it.
+
+### Removed
+- The five “Mutat” pointer stubs in `docs/` (`Cognitive_Operating_System.md`, `COS_Importanta_memoriei.md`,
+  `COS_Limbaje_si_Reprezentare_Cognitiva.md`, `orchestrare_2027_2029.md`, `PLAN_articole_2026-11-28.md`); the links
+  that used them (`docs/REFERINTE.md`, `docs/SPEC_skill.md`, `docs/arhiva/ANALIZA.md`) point into `docs/planuri/`.
+
 ## [0.6.0] - 2026-12-01
 
 The four steps of fast decision making (begin with the end, what must be true, the investment, impact vs effort with
