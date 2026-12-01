@@ -36,7 +36,7 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
 4. **Rularea.** `uv run --script ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi în workspace-ul herdr al sesiunii: implicit claude-sonnet și claude; ceilalți agenți Claude din lanț primesc tab doar când ajung la rând. Între sarcini trimite `/clear`; un agent fără comandă (azi doar agenții shell de test) e închis și se naște altul. În sarcină conversația rămâne. Memoria persistentă (episoade, bibliotecă, statistici) se acumulează. Doi critici pe agenți diferiți (al doilea alt agent Claude) și Meta-Agentul revizuiesc planul.
 5. **Codurile de ieșire.**
    - 3: arată `_graf/plan_efectiv.yaml` și `_graf/graf_propus.md`; după „da”, `graf.py resume <graf.yaml>`.
-   - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
+   - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi scrie `REZUMAT.md` și raportează doar conținutul lui (forma și `graf.py rezumat` în `graf/SKILL.md`, pasul 6).
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 
 Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.5 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.

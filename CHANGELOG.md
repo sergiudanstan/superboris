@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-01
+
+### Added
+- `REZUMAT.md`, the compressed end-of-run summary the dispatcher writes and the only thing it reports in chat: a
+  `Verdict:` in 1–2 sentences, the main risk's cause with a confidence percentage, exactly 4 numbered options and the
+  evidence as bare paths, at most 120 words. `graf.py rezumat <graf.yaml>` checks the form (exit 0 / 1) and regenerates
+  the audit; a malformed summary becomes an audit warning (`REZUMAT.md: …`). Reading speed is the bottleneck: the rest
+  of the run is evidence.
+- `retro.md`: “Bucle pe nod” (builder turns, failed checks, critic rejections, escalations, repeated errors, ignored
+  feedback per node), the realized parallelism against the planned width (“realizat X din Y planificate în paralel”)
+  and “Memorie”: every memory file written since the run started, its format and where it stands in git (tracked,
+  modified and uncommitted, intentionally ignored, new, outside the repo). `graf.stare_git` gives that status.
+- Bench task `delta_py`: a delta-robot pick-and-place module (kinematics, S-curve, cycle time, CLI with an SVG map),
+  stdlib only, with an incomplete specification and two unannounced traps (a per-pick requirement that is impossible at
+  the workspace edge, an ambiguous “maximum speed”). The hidden gate is proven on a reference solution and four plausible
+  wrong variants.
+
 ## [0.5.10] - 2026-12-01
 
 ### Changed
