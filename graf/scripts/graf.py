@@ -1344,6 +1344,7 @@ def concurenta(evenimente, ids):
             "medie": minute_nod / minute_activ if minute_activ else "-"}
 
 
+MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
@@ -1580,7 +1581,7 @@ class Rulare:
         self.critic_final = r.get("critic_final", True)
         # verificarea automată (v0.2.31): implicitele pe nod ale lui `formal` și `mutanti`, și agentul auditor
         self.automat = {k: r.get(k, True) for k in ("formal", "mutanti", "auditor")}
-        self.mod_meta = r.get("meta", "mereu")          # mereu | la_probleme | niciodata
+        self.mod_meta = r.get("meta", "la_probleme")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
         self.max_meta = r.get("max_meta", 12)
         # bugetul rulării (opt-in): sarcini date agenților și minute de lucru ale lor, numărate pe pornire (un `resume`
@@ -1593,6 +1594,23 @@ class Rulare:
                                                       and self.max_minute_agent > 0):
             raise ValueError(f"rulare.max_minute_agent: {self.max_minute_agent!r} (se acceptă un număr pozitiv)")
         self.apeluri, self.sec_agent, self.buget_80_dat, self.buget_epuizat = 0, 0.0, False, None
+        # livrabil unic (0.4.1, cerut de utilizator pe 30.11.2026, nota 2: un document a consumat sesiunea de 5 h):
+        # la un singur livrabil, revizia planului, Meta-Agentul la fiecare nod și criticul de sistem dublează
+        # criticul nodului; opt-in, scris de Claude în `rulare` (garda din `valideaza` îl propune la ≤ 2 noduri)
+        self.livrabil_unic = r.get("livrabil_unic", False)
+        if not isinstance(self.livrabil_unic, bool):
+            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true sau false)")
+        self.livrabil_unic_schimbat = {}
+        if self.livrabil_unic:
+            if self.revizie_plan:
+                self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
+            if self.mod_meta == "mereu":
+                self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
+            if self.critic_final:
+                self.critic_final = self.livrabil_unic_schimbat["critic_final"] = False
+            if self.max_minute_agent is None:
+                self.max_minute_agent = self.livrabil_unic_schimbat["max_minute_agent"] = MINUTE_LIVRABIL_UNIC
+        self.oprit_strain = False  # alt proces a scris în jurnal în timpul rulării: un singur coordonator
         self.executii = {}  # nod -> numărul execuției curente (doar în memorie): vezi `nod`
         self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
         # regulile scrise de Meta-Agent din propriile rulări sunt „date sintetice” (degradarea recursivă la date
@@ -1802,11 +1820,19 @@ class Rulare:
                 if self.jurnal["linii"] and not f.read_bytes().endswith(b"\n"):
                     with open(f, "a", encoding="utf-8") as fh:  # rândul rupt de o oprire bruscă rămâne rândul lui
                         fh.write("\n")
+            elif f.exists() and getattr(self, "jurnal_marime", None) not in (None, f.stat().st_size):
+                # un alt proces (alt coordonator, un script) a scris în jurnal după ultima noastră scriere: lanțul
+                # e rupt de el; rularea se oprește curat, ca un singur coordonator să decidă (văzut pe 30.11.2026)
+                inainte = self.jurnal["linii"]
+                self.jurnal = capat_jurnal(f)
+                self.oprit_strain = True
+                randuri.append(("_graf", "scriitor_strain", {"randuri_straine": self.jurnal["linii"] - inainte}))
             for n, e, k in randuri + [(nid, ev, kw)]:
                 rand = json.dumps({"t": acum(), "nod": n, "ev": e, **k, "prev": self.jurnal["h"]}, ensure_ascii=False)
                 with open(f, "a", encoding="utf-8") as fh:
                     fh.write(rand + "\n")
                 self.jurnal = {"linii": self.jurnal["linii"] + 1, "h": hash_rand(rand)}
+            self.jurnal_marime = f.stat().st_size
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
 
     def buget_verifica(self):
@@ -2305,13 +2331,11 @@ class Rulare:
             e = self.echipa.get(agent)
             if not (e and e["ocupat"] is None):
                 return None
-            iesit = self.status_pane(e["pane"], agent) == "inchis"
-            if not iesit:
-                e["ocupat"] = nid
-                e.pop("liber_de", None)
-                baza = nid.split("~")[0]
-                vechi, e["ultimul"] = e.get("ultimul"), baza
-        if iesit:
+            # Rezervarea e atomică; interogarea terminalului poate bloca alte noduri dacă ținem lacătul.
+            e["ocupat"] = nid
+            e.pop("liber_de", None)
+            vechi, e["ultimul"] = e.get("ultimul"), nid.split("~")[0]
+        if self.status_pane(e["pane"], agent) == "inchis":
             self.scoate_din_echipa(agent, nid, "agentul a ieșit din tab")
             return None
         if not vechi:
@@ -2524,7 +2548,11 @@ class Rulare:
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
-            time.sleep(POLL)
+            # Semnul local e ieftin de citit; consultarea terminalului păstrează cadența de 5 s.
+            for _ in range(POLL):
+                if gata.exists():
+                    return "gata", lucrat
+                time.sleep(1)
             if gata.exists():
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
@@ -4200,7 +4228,8 @@ class Rulare:
                 LISTA=self.lista_verificare(f"_plan.critic{k}"),
                 PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
-                "ce lipsește ca rezultatul să rezolve sarcina. Fiecare nod își merită locul doar prin specializare "
+                "ce lipsește pentru a acoperi întreaga sarcină. Arată o ipoteză care ar invalida abordarea și cum o detectează "
+                "planul; urmărește o cerință până la proba de integrare. Fiecare nod își merită locul doar prin specializare "
                 "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
                 "niciuna se contopește cu vecinul." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
@@ -4593,6 +4622,8 @@ class Rulare:
         # închide segmentele rămase deschise ale unui runner oprit (vezi `concurenta`); `audit: 1` marchează versiunea
         # care scrie evenimentele auditului: ce e dinaintea ei nu se judecă după ele (revizia PR #45)
         self.log("_graf", "pornire", audit=1)
+        if self.livrabil_unic_schimbat:
+            self.log("_graf", "livrabil_unic", schimbat=self.livrabil_unic_schimbat)
         if self.memorie_scope == "global":
             self.log("_memorie", "memorie_globala",
                      mesaj="memoria episodic citește toate rădăcinile, nu doar folderul rulării")
@@ -4896,9 +4927,20 @@ class Rulare:
         if self.descoperite["adaugate"] or self.invalid:
             self.log("_modele", "descoperire", adaugate=len(self.descoperite["adaugate"]), invalide=sorted(self.invalid))
         shutil.rmtree(self.gd / "instantanee", ignore_errors=True)  # copii rămase de la un proces oprit; niciun fir încă
-        fire = {}
+        fire = set()
+        terminat = threading.Event()
+
+        def executa_nod(nid):
+            try:
+                self.nod_sigur(nid)
+            finally:
+                with self.lock:
+                    fire.remove(threading.current_thread())
+                    terminat.set()
+
         while True:
             with self.lock:
+                terminat.clear()
                 st = self.stare["noduri"]
                 for nid, n in list(self.noduri.items()):
                     if st[nid]["status"] != "asteapta" or self.pauza:
@@ -4914,18 +4956,22 @@ class Rulare:
                     if self.buget_epuizat:  # nodurile în lucru se termină; cele care n-au pornit nu mai pornesc
                         self.trece(nid, "blocat", cauza="buget")
                         continue
+                    if self.oprit_strain:  # alt coordonator scrie în aceeași rulare: nu pornim noduri noi
+                        self.trece(nid, "blocat", cauza="scriitor_strain")
+                        continue
                     lipsa = [d for d in n.get("depinde_de", []) if st[d]["status"] != "aprobat"]
                     if k is not None and lipsa:
                         self.log(nid, "cvorum", cerut=k, lipsa=lipsa)
                     if self.trece(nid, "ruleaza"):
-                        fire[nid] = threading.Thread(target=self.nod_sigur, args=(nid,), daemon=True)
-                        fire[nid].start()
-                activ = any(t.is_alive() for t in fire.values())
+                        fir = threading.Thread(target=executa_nod, args=(nid,), daemon=True)
+                        fire.add(fir)
+                        fir.start()
+                activ = bool(fire)
                 ramase = any(s["status"] in PENDING for s in st.values())
+            self.inchide_taburi_inactive()
             if not activ and (not ramase or self.pauza):
                 break
-            self.inchide_taburi_inactive()
-            time.sleep(2)
+            terminat.wait(timeout=2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
         toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
@@ -5679,6 +5725,12 @@ def main(a):
                                   else citeste_text(fa), dir_)
                 r["erori"] += p["erori"]
                 r["avertismente"] += p["avertismente"]
+                de_lucru = [i for i, n in din_yaml.items() if n.get("tip") != "planner"]
+                if "livrabil_unic" not in rul and len(de_lucru) == len(din_yaml) <= 2:
+                    r["avertismente"].append(
+                        f"livrabil unic: {len(de_lucru)} noduri; scrie `livrabil_unic: true` în `rulare` (fără revizia "
+                        "planului, Meta doar la probleme, fără critic de sistem, buget de "
+                        f"{MINUTE_LIVRABIL_UNIC} minute de agent) sau `livrabil_unic: false` dacă rularea cere toate etapele")
                 mesaj = f"OK: {len(din_yaml)} noduri valide: {list(din_yaml)}"
             else:
                 R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)
