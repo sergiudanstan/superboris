@@ -6,20 +6,27 @@ import yaml
 import competente
 import cos
 import graf
-from test_competente import bib, rulare_reusita
+from test_competente import bib
 
 
 @pytest.fixture
 def history(m, bib, monkeypatch):
     monkeypatch.setenv("SUPERBORIS_CHEIE_SEMNATURA", str(bib / "cos.key"))
-    c = competente.extrage(rulare_reusita(m), "scrie-a")
+    def inventory(ctx):
+        (ctx.dir / "inventory.txt").write_text("stock=12")
+    m.fals.builderi["export"] = m.fals.builderi["scrie_a__export"] = inventory
+    m.scrie([{"id": "export", "tip": "cod", "brief": "Export item counts to inventory.txt",
+              "iesiri": ["inventory.txt"], "verificare": "grep -qx stock=12 inventory.txt"}],
+            sarcina="Export item counts")
+    assert m.run() == 0
+    c = competente.extrage(m.R, "scrie-a")
     competente.promoveaza(c, "Operator", graf)
     path = bib / "cos.db"
     monkeypatch.setenv("SUPERBORIS_COS_DB", str(path))
     graph = competente.compune(["scrie-a"], m.dir)
     for task in ("export inventory warehouse", "warehouse inventory counts"):
         m.scrie(graph["noduri"], competente=["scrie-a"], versiuni_competente=graph["rulare"]["versiuni_competente"],
-                sarcina=task, memorie=True)
+                sarcina=task, memorie=True, critic_final=True)
         assert m.run() == 0
     return path
 
@@ -54,7 +61,7 @@ def test_lifecycle_and_rollback_through_runner(history, m, bib, capsys):
     exported = yaml.safe_load((bib / "demo/_graf/graf.yaml").read_text())
     planner = exported["noduri"][0]
     assert planner["tip"] == "planner"
-    assert "warehouse inventory" in planner["brief"] and "scrie_a__a" in planner["brief"]
+    assert "warehouse inventory" in planner["brief"] and "scrie_a__export" in planner["brief"]
     assert not exported["rulare"].get("competente")
     assert cli("plan", "warehouse inventory", "--dir", bib / "demo") != 0
     failed = suite("observed")
@@ -147,6 +154,41 @@ def test_promotion_between_selection_and_composition_blocks_plan(history, bib, m
 
     monkeypatch.setattr(competente, "compune", changed)
     with pytest.raises(ValueError, match="version changed"):
-        cos.cli(["--db", str(history), "plan", "Scrie fișierul a.txt cu un salut",
+        cos.cli(["--db", str(history), "plan", "Export item counts",
                  "--dir", str(bib / "changed")], graf)
     assert not (bib / "changed/_graf/graf.yaml").exists()
+
+
+def test_successor_canary_and_rollback_have_one_active_row(history):
+    with cos.connect(history) as db:
+        parent = cos.learn(db, "nearest", 2)
+        assert cos.evaluate(db, parent, "validate", suite("first"), "R")["passed"]
+        cos.authorize(db, parent, "A")
+        assert cos.evaluate(db, parent, "canary", suite("second"), "R")["passed"]
+        registry = cos.catalog()
+        db.execute("INSERT INTO experience VALUES(?,?,?,?,?,?,?,?,?)",
+                   ("new", cos.encode(["invoice", "ledger"]), "scrie-a",
+                    registry["scrie-a"]["sha"], 1, "new", 1, 1, 1))
+        child = cos.learn(db, "nearest", 3)
+        def improved(label):
+            cases = suite(label)
+            cases[1]["task"] = "invoice ledger " + label
+            return cases
+        assert cos.evaluate(db, child, "validate", improved("third"), "R")["passed"]
+        cos.authorize(db, child, "A")
+        assert cos.evaluate(db, child, "canary", improved("fourth"), "R")["passed"]
+        assert cos.load(db, parent)[0]["state"] == "superseded"
+        cases = improved("fifth")
+        cases[1]["expected"] = None
+        assert not cos.evaluate(db, child, "monitor", cases, "R")["passed"]
+        assert cos.active(db) == parent and cos.load(db, parent)[0]["state"] == "active"
+
+
+def test_edited_graph_cannot_supply_skill_credit(history, m):
+    graph = competente.compune(["scrie-a"], m.dir)
+    graph["noduri"][0]["brief"] += " Different method."
+    m.scrie(graph["noduri"], competente=["scrie-a"], versiuni_competente=graph["rulare"]["versiuni_competente"],
+            sarcina="independent example", memorie=True, critic_final=True)
+    assert m.run() == 0
+    with cos.connect(history) as db:
+        assert db.execute("SELECT COUNT(*) FROM experience").fetchone()[0] == 2
