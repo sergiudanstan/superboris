@@ -14,7 +14,9 @@ Repository cleanup: the two stale open PRs are finished here instead of left ope
 - `aprobare: true` stops before the first node even without plan review (`revizie_plan: false`, and so every
   `livrabil_unic` run): `de_aprobat` was set only by the plan review, so those runs started without the approval
   stop and without a message (run `test_minim_superboris`, 30.11). A graph with a planner still stops once, after the
-  planner fragment. From PR #76 (0.4.3), rebased on 0.6.5 with its test `test_aprobare_fara_revizie.py`.
+  planner fragment. From PR #76 (0.4.3), rebased on 0.6.5 with its test `test_aprobare_fara_revizie.py`. This also
+  applies to `cos solve` on a composed skill (its graph has no `aprobare` key, so the default `true` holds): it now
+  stops for approval before the first node, like the planner path of `cos solve` already did.
 
 ### Added
 - The first real bench row, `calc_py` on 0.5.0 (accepted in 4.25 min, one iteration, no handoffs), from PR #80, appended
