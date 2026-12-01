@@ -62,6 +62,19 @@ def test_compara_experimentul(bench, tmp_path):
 
 def test_cli(bench, tmp_path):
     ist = tmp_path / "i.jsonl"
-    scrie_istoric(ist, [rand("9", "s", minute=10.0, strategie="lant") for _ in range(2)]
-                  + [rand("9", "s", minute=4.0, strategie="adaptiv") for _ in range(2)])
+    scrie_istoric(ist, [rand("9", "s", minute=10.0, strategie="lant") for _ in range(3)]
+                  + [rand("9", "s", minute=4.0, strategie="adaptiv") for _ in range(3)])
     assert bench.main(["compara", "--experiment", "lant", "adaptiv", "--istoric", str(ist)]) == 0
+
+
+def test_castigul_doar_de_timp_cere_trei_rulari_si_intervale_separate(bench, tmp_path):
+    """Experimentul real din 01.12.2026: 2 rulări pe strategie, una `lant` întârziată de auditor (agenți fără cotă).
+    Pe 2 rulări, timpul nu dovedește nimic: câștigul doar de timp cere n ≥ 3 pe ambele părți și intervale
+    interquartile care nu se suprapun (oglinda regulii de regresie)."""
+    ist = tmp_path / "i.jsonl"
+    scrie_istoric(ist, [rand("9", "s", minute=m, strategie="lant") for m in (10.9, 2.5)]
+                  + [rand("9", "s", minute=m, strategie="adaptiv") for m in (1.4, 1.5)])
+    assert bench.compara_experiment("lant", "adaptiv", ist) == 1
+    scrie_istoric(ist, [rand("9", "s", minute=m, strategie="lant") for m in (2.0, 2.5, 9.0)]
+                  + [rand("9", "s", minute=m, strategie="adaptiv") for m in (1.0, 1.5, 3.0)])
+    assert bench.compara_experiment("lant", "adaptiv", ist) == 1                # intervalele se suprapun

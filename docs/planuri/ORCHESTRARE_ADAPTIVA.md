@@ -58,3 +58,16 @@ Nu mai mulți agenți și nu mai multe reguli: capacitatea de a alege și combin
 - Puține date: un profil cu sub 3 încercări nu mută agentul; decide a priori-ul lanțului.
 - Critic din alt model ≠ independență: se măsoară cât prinde criticul peste poartă, nu se presupune.
 - Jurnalul cu hash-uri dovedește integritatea lanțului, nu adevărul evenimentelor.
+
+## Starea la 01.12.2026 (0.4.0)
+
+| Etapa | Stare | Dovada |
+|---|---|---|
+| 1. Măsurătoarea | gata | `graf.py metrici` pe jurnalele reale: 40 de rulări, 16 opriri pentru aprobare; pe `cod`, Opus 0,50 acceptat la 10,2 min/rezultat, Sonnet 0,44 la 7,1 min |
+| 2. Profiluri și rutare | gata, opt-in | proba vie a4: `rutare_adaptiva` a pus Opus primul la `continut`; două defecte prinse pe viu și reparate (modulul ascuns de un parametru, rolurile de judecată reordonate după îngăduință) |
+| 3. Graf pe niveluri de risc | gata | garda + modelul Lean refăcut (461 de teoreme, axiome standard), vectori regenerați (1074 de cazuri, 197 cu noduri noi) |
+| 4. Competențe | cod gata; bucla aproape | proba vie a4 (EXIT 0, audit fără anomalii) → `graf.py competenta` → `valideaza_competenta --ruleaza-comenzi` valid; promovarea așteaptă semnătura utilizatorului |
+| 5. Experimente | gata; primul experiment real neconcludent | `nota_md`, 2 × `lant`, 2 × `adaptiv`, toate acceptate. Diferența de timp venea din auditorul unei rulări `lant` care a încercat agenți fără cotă (stare de worktree goală), nu din strategie. Regula a fost înăsprită (câștig doar de timp: n ≥ 3 și intervale separate), deci verdictul e „rămâne lant” |
+
+Următorul pas măsurabil: un experiment cu `--repeta 3` sau mai mult pe sarcinile cu module (`tva_py`, `plan_py`), rulat din
+copia instalată (starea cotelor reală), și costul introdus în scor doar după ce experimentul arată cum să fie cântărit.
