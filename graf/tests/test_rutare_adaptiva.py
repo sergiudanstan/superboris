@@ -117,3 +117,29 @@ def test_turele_de_judecata_nu_intra_in_profilul_competentei(tmp_path):
     p = metrici.metrici(metrici.jurnale([tmp_path]))["profil"]
     assert (p["x|@c"]["incercari"], p["x|@c"]["acceptate"]) == (1, 1)
     assert p["x|critic"]["incercari"] == 2
+
+
+def test_aprobat_repetat_fara_tura_noua_nu_se_numara_de_doua_ori(tmp_path):
+    """Revizia PR #77: un `aprobat` repetat (reluare) fără tură nouă ducea `acceptate` peste `incercari`."""
+    f = tmp_path / "r" / "_graf" / "log" / "evenimente.jsonl"
+    f.parent.mkdir(parents=True)
+    ev = [{"t": "2026-11-30T10:00:00", "nod": "a", "ev": "tura", "agent": "x", "tip": "mecanic", "sec": 5, "competente": ["c"]},
+          {"t": "2026-11-30T10:01:00", "nod": "a", "ev": "aprobat", "agent": "x"},
+          {"t": "2026-11-30T10:02:00", "nod": "a", "ev": "aprobat", "agent": "x"}]
+    f.write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
+    p = metrici.metrici(metrici.jurnale([tmp_path]))["profil"]
+    assert (p["x|mecanic"]["incercari"], p["x|mecanic"]["acceptate"]) == (1, 1)
+    assert p["x|@c"]["acceptate"] == 1
+
+
+def test_profil_inghetat_invalid_cade_pe_profilul_viu(m, tmp_path, monkeypatch):
+    """Revizia PR #77: un `SUPERBORIS_PROFIL` fără cheia `profil` (sau rămas după un experiment oprit) dădea KeyError
+    în `lant`, deci în firul nodului."""
+    rau = tmp_path / "p.json"
+    rau.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("SUPERBORIS_PROFIL", str(rau))
+    monkeypatch.setattr(metrici, "metrici", lambda *a, **k: {"profil": profil(slab=(10, 0), mediu=(10, 8))})
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    assert R.lant(A, "mecanic")[0] == "mediu"
+    assert m.ev("profil_inghetat_invalid")

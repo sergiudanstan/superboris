@@ -129,3 +129,12 @@ def test_competente_care_nu_sunt_siruri_nu_opresc_metricile(tmp_path):
         {"t": "2026-11-30T10:01:00", "nod": "a", "ev": "aprobat", "agent": "x"}]), encoding="utf-8")
     p = metrici.metrici(metrici.jurnale([tmp_path]))["profil"]
     assert p["x|@bun"]["acceptate"] == 1 and not any("{" in k or k.endswith("@3") for k in p)
+
+
+def test_experimentul_compara_doar_aceeasi_versiune(bench, tmp_path):
+    """Revizia PR #77: rândurile unei strategii din altă versiune a codului intrau în același A/B."""
+    ist = tmp_path / "i.jsonl"
+    vechi = [rand("1.0.0", "s", accept=False, strategie="lant") for _ in range(4)]
+    nou = [rand("1.0.1", "s", strategie=st) for st in ("lant", "lant", "adaptiv", "adaptiv")]
+    scrie_istoric(ist, vechi + nou)
+    assert bench.compara_experiment("lant", "adaptiv", ist) == 1          # pe 1.0.1: egalitate, rămâne A

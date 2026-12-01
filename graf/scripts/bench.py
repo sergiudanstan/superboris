@@ -242,8 +242,15 @@ def _experiment(graf, a, b, sarcini, baza, istoric, repeta, ruleaza_fn):
 def compara_experiment(a, b, istoric=None):
     """0: B se promovează (nicio sarcină nu regresează la acceptare sau timp, iar B câștigă: rata mai mare peste zgomot
     sau, la aceeași rată, mediana timpului sub 0,8 × cea a lui A, cu n ≥ 3 și intervale interquartile separate); 1: rămâne A; 2: sub 2 rulări pe strategie și sarcină.
+    Se compară doar rândurile celei mai noi versiuni în care au rulat ambele strategii.
     Promovarea e o recomandare: implicitul (`STRATEGII`, `rutare_adaptiva`) se schimbă doar prin PR."""
     r = citeste_istoric(istoric or ISTORIC)
+    # doar cea mai nouă versiune a codului în care au rulat ambele strategii: altfel A/B amestecă două coduri
+    comun = {x.get("versiune") for x in r if x.get("strategie") == a} & {x.get("versiune") for x in r if x.get("strategie") == b}
+    if comun:
+        v = max(comun, key=lambda x: cheie_semver(str(x)))
+        r = [x for x in r if x.get("versiune") == v]
+        print(f"experiment {a} / {b} pe versiunea {v}")
     ra, rb = rezumat([x for x in r if x.get("strategie") == a]), rezumat([x for x in r if x.get("strategie") == b])
     comune = sorted(set(ra) & set(rb))
     if not comune or any(ra[s]["n"] < 2 or rb[s]["n"] < 2 for s in comune):
