@@ -209,3 +209,36 @@ def test_fara_aprobarea_grafului_nodurile_plannerului_sunt_plan_de_la_inceput(m)
     assert m.run() == 0
     assert set(m.stare()["plan_autorizat"]) == {"plan", "x", "y"}
     assert not m.ev("meta_asteapta_aprobare")
+
+
+def test_nod_nou_fara_risc_nu_cere_aprobare(m):
+    """Etapa 3: un nod nou cere aprobare doar dacă are risc (ieșiri noi, agenți noi, planner, critic 0 / fără verificare)."""
+    m.scrie([dict(A, agenti=["slab"]), B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    nou = {"id": "n", "tip": "mecanic", "brief": "x", "verificare": "true"}
+
+    def adauga(**c):
+        return cere([{"actiune": "adauga", "noduri": [dict(nou, **c)]}])
+
+    assert adauga() == []                                              # fără ieșiri: fără risc
+    assert adauga(iesiri=["_graf/n.txt"]) == []                        # sub _graf/
+    assert adauga(iesiri=["a.txt", "b.txt"]) == []                     # ieșiri ale oricărui nod din plan
+    assert adauga(agenti=["slab"]) == []                               # agent autorizat
+    assert adauga(critic=1) == []
+    assert adauga(iesiri=["n.txt"]) == ["nod nou `n`"]                 # ieșire nouă
+    assert adauga(iesiri=["_graf/../n.txt"]) == ["nod nou `n`"]        # _graf/ doar după normalizare
+    assert adauga(iesiri=["a.txt", "n.txt"]) == ["nod nou `n`"]
+    assert adauga(agenti=["mediu"]) == ["nod nou `n`"]                 # agent neautorizat
+    assert adauga(tip="planner") == ["nod nou `n`"]
+    assert adauga(critic=0) == ["nod nou `n`"]
+    assert adauga(fara_verificare="motiv") == ["nod nou `n`"]
+    assert adauga(id="a") == ["nod nou `a`"]                           # id din plan: nu e „nou”
+    # `imparte`: doar ieșirile nodului împărțit
+    imp = lambda **c: cere([{"actiune": "imparte", "nod": "a", "noduri": [dict(nou, **c)]}])  # noqa: E731
+    assert imp(iesiri=["a.txt"]) == []
+    assert imp(iesiri=["b.txt"]) == ["nod nou `n`"]                    # ale lui `b`, nu ale lui `a`
+    assert imp(iesiri=["_graf/n.txt"]) == []
+    # un nod cu risc și unul fără, în aceeași acțiune: doar cel cu risc cere
+    assert cere([{"actiune": "adauga", "noduri": [dict(nou, id="p"), dict(nou, id="q", tip="planner")]}]) == ["nod nou `q`"]
