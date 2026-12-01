@@ -1092,3 +1092,17 @@ def test_intrarile_externe_ale_rularii_intra_in_exemplu(m, bib):
     assert (cand / "exemplu" / "in.txt").read_text(encoding="utf-8") == "date\n"
     assert (cand / "exemplu" / "a.txt").is_file()
     assert competente.valideaza(cand, graf, ruleaza_comenzi=True) == []
+
+
+def test_intrarile_din_afara_rularii_nu_intra_in_exemplu(m, bib, tmp_path):
+    """Revizia PR #94: o intrare absolută sau cu `..` nu se copiază (SameFileError, fișier privat în bibliotecă)."""
+    privat = tmp_path / "privat.txt"
+    privat.write_text("secret de proiect\n", encoding="utf-8")
+    (m.dir / "in.txt").write_text("date\n", encoding="utf-8")
+    m.scrie([{"id": "a", "tip": "cod", "brief": "Copiază in.txt în a.txt.", "iesiri": ["a.txt"],
+              "intrari": ["in.txt", str(privat), "../privat.txt"], "verificare": "test -f a.txt"}],
+            sarcina="Copiază in.txt în a.txt")
+    assert m.run() == 0
+    cand = competente.extrage(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False), "copiaza-in")
+    assert (cand / "exemplu" / "in.txt").is_file()
+    assert not any("privat" in p.name for p in cand.rglob("*"))
