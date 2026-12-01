@@ -1,6 +1,6 @@
 # Security Policy
 
-`superboris` is a pair of Claude Code skills. The `graf` runner starts coding agents (since 0.5.4 only
+`superboris` is a pair of Claude Code skills. The `graf` runner starts coding agents (since 0.5.5 only
 Claude agents: any other agent kind is refused at routing and at launch, `KINDS_PERMISE` in `graf.py`) in herdr tabs and, by default, lets them work **without a
 sandbox and without confirmations** (see "De știut înainte de folosire" in the README). Its
 security posture is therefore worth stating.

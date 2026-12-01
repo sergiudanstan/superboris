@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.4] - 2026-12-01
+## [0.5.5] - 2026-12-01
 
 ### Changed
 - Claude only, by the user's decision of 01.12.2026: `graf/agenti.yaml` defines just `claude-haiku`, `claude-sonnet`,
@@ -20,6 +20,14 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - The analysis synthesis node got an empty agent list on a Claude-only chain: it picked only non-Claude agents.
   It now falls back to the strongest Claude agents (`claude-opus-xhigh`, `claude`).
+
+## [0.5.4] - 2026-12-01
+
+### Added
+- Single-coordinator guard on node outputs: when an output changes between the gate and the approval (another
+  process, a critic that rebuilds), the gate is re-run on the current files. If it passes, the approval goes on
+  (`iesiri_schimbate_dupa_poarta`, and the audit sees a gate with the approved hashes); if it fails, the node
+  fails with cause `scriitor_strain` (`tip: iesiri`) and the run stops starting new nodes.
 
 ## [0.5.3] - 2026-12-01
 
