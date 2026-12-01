@@ -2020,8 +2020,8 @@ class Rulare:
 
     def ordine_adaptiva(self, baza, tip, comp_nod=()):
         """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
-        (tăria 3), plus un bonus de explorare pentru agenții puțin încercați. Sub 3 încercări ponderate decide
-        a priori-ul, deci lanțul. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
+        (tăria 3), plus un bonus de explorare care scade cu numărul de încercări. Sub 3 încercări ponderate decide
+        doar a priori-ul, deci lanțul, fără bonus. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
         if self.profil is None and os.environ.get("SUPERBORIS_PROFIL"):  # înghețat de `bench experiment`
             self.profil = json.loads(Path(os.environ["SUPERBORIS_PROFIL"]).read_text(encoding="utf-8"))["profil"]
         if self.profil is None:
@@ -2060,7 +2060,9 @@ class Rulare:
         baza = list(dict.fromkeys((pref or []) + glob))
         # doar builderii: la judecată, „aprobat” măsoară îngăduința, nu calitatea (optimizarea indicatorului)
         if tip in metrici.BUILDERI and self.rutare_adaptiva and not pref:
-            return self.ordine_adaptiva(baza, tip, lista(n.get("competente")))
+            # penalizarea din rulare (respins acum) rămâne peste profilul din jurnale; sortarea e stabilă
+            return sorted(self.ordine_adaptiva(baza, tip, lista(n.get("competente"))),
+                          key=lambda a: self.penalizare(a, tip))
         if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
             return sorted(baza, key=lambda a: self.penalizare(a, tip))
         # modelele nu lucrează la fel de repede: cine e măsurat mult mai lent decât cel mai rapid coleg trece la urmă
@@ -4414,6 +4416,8 @@ class Rulare:
         for c in self.CAMPURI_LISTA:
             if c in d and d[c] is None:
                 raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
+            if c in d and not isinstance(d[c], list):   # `agenti: "slab"` trecea de `lista()` și cădea în `lant`
+                raise ValueError(f"{act}: câmpul `{c}` nu e listă")
         if d.get("brief") is not None:
             if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`", permite=self.permite_dp):
                 raise ValueError(msg)
@@ -4871,8 +4875,10 @@ class Rulare:
         coincide (nici la `casefold`, ca pe macOS) cu al unui nod din plan sau din graful curent; `tip` doar mecanic
         sau continut (un nod `cod` cu ieșire `.py` ar porni verificarea formală, cod scris de agenți); ieșiri doar sub
         `_graf/noduri/<id>/` (după `norm`, fără `\\`, `~`, `:` sau cale absolută) sau în `permise` (la `imparte`:
-        ieșirile nodului împărțit); doar agenți autorizați; fără `critic` explicit ≤ 0. Restul lui `_graf/` (starea,
-        graful, jurnalul) nu se scrie fără om."""
+        ieșirile nodului împărțit), cel puțin una (fără `iesiri`, `scrieri_in_afara` nu are ce verifica); `agenti`,
+        `iesiri` și `competente` liste de șiruri; doar agenți autorizați; `critic` întreg între 1 și 3 și `max_iter`
+        între 1 și 8, dacă apar (fără plafon, un nod liber ar arde cota). Restul lui `_graf/` (starea, graful, jurnalul)
+        nu se scrie fără om."""
         i = n.get("id")
         if not isinstance(i, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", i) or i.startswith("_"):
             return False
@@ -4882,18 +4888,23 @@ class Rulare:
             return False
         if verificare.formal_activ(self, n):
             return False
-        try:
-            critic_ok = "critic" not in n or int(n["critic"]) > 0
-        except (TypeError, ValueError):
-            critic_ok = False
+        def intreg(c, lo, hi):
+            v = n.get(c, lo)
+            return type(v) is int and lo <= v <= hi
+
+        def siruri(c, gol_ok=True):
+            v = n.get(c, [])
+            return isinstance(v, list) and (gol_ok or v) and all(isinstance(x, str) and x for x in v)
+        if not (intreg("critic", 1, 3) and intreg("max_iter", 1, 8) and siruri("agenti") and siruri("competente")
+                and siruri("iesiri", gol_ok=False)):
+            return False
         propriu = f"_graf/noduri/{i}/".casefold()
 
         def in_propriu(o):
             o = str(o)
             return (not any(c in o for c in "\\:") and not o.startswith(("~", "/"))
                     and norm(o).startswith(propriu))
-        return (critic_ok and all(o in permise or in_propriu(o) for o in lista(n.get("iesiri")))
-                and set(lista(n.get("agenti"))) <= agenti_plan)
+        return all(o in permise or in_propriu(o) for o in n["iesiri"]) and set(n.get("agenti", [])) <= agenti_plan
 
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =

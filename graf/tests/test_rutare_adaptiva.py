@@ -93,3 +93,13 @@ def test_profilul_inghetat_bate_jurnalele(m, tmp_path, monkeypatch):
     m.scrie([A], rutare_adaptiva=True)
     R = graf.Rulare(m.gfile, reia=False)
     assert R.lant(A, "mecanic")[0] == "mediu"
+
+
+def test_penalizarea_din_rulare_ramane_peste_profil(m):
+    """Revizia PR #77: calea adaptivă ieșea înaintea penalizării; un agent respins în această rulare își păstra locul."""
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    R.profil = profil(slab=(10, 8), mediu=(10, 2))
+    assert R.lant(A, "mecanic")[0] == "slab"
+    R.sa.setdefault("slab", {}).setdefault("recente", {})["mecanic"] = [0, 0, 0]
+    assert R.lant(A, "mecanic")[-1] == "slab"

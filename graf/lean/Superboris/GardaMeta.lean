@@ -158,13 +158,16 @@ def subGraf (o : Nat) : Bool := decide (100 ≤ o ∧ o < 200)
 `adaugaNoduri`); `tip` doar mecanic (0) sau continut (2): `cod` ar porni verificarea formală; doar cheile permise (fără `verificare`,
 `protejat`, `cvorum`, `formal`, `mutanti`, `escaladare`, `doar`, `fara_verificare`); toate ieșirile în dosarul propriu
 sau în `permis` (la `imparte`: ieșirile nodului împărțit; la `adauga`: nimic); toți agenții autorizați; nu `planner`
-; fără `critic` explicit ≤ 0. Căile cu `\\`, `~`, `:` sau absolute sunt codurile ≥ 200 (risc). -/
+; cel puțin o ieșire (fără ele, scrierile nodului n-au dosar verificat); `critic` explicit între 1 și 3 și
+`max_iter` între 1 și 8 (plafon de cotă). Căile cu `\\`, `~`, `:` sau absolute sunt codurile ≥ 200 (risc). -/
 def nodFaraRisc (P : PlanAutorizat) (permis : List Nat) (n : Nod) : Bool :=
   decide (n.id ≠ 0 ∧ n.id < 2000) && !(P.noduri.any (fun p => cf p.id == cf n.id))
+  && !(n.iesiri.getD []).isEmpty
   && (n.iesiri.getD []).all (fun o => subGraf o || permis.contains o)
   && (n.agenti.getD []).all (fun g => (agentiAut P).contains g)
   && (n.tip == none || n.tip == some 0 || n.tip == some 2)
-  && (match n.critic with | some k => decide (0 < k) | none => true)
+  && (match n.critic with | some k => decide (0 < k ∧ k ≤ 3) | none => true)
+  && (match n.max_iter with | some k => decide (1 ≤ k ∧ k ≤ 8) | none => true)
   && decide (n.fv = 0)
   && n.verificare.isNone && n.protejat.isNone && n.cvorum.isNone && n.formal.isNone && n.mutanti.isNone
   && n.escaladare.isNone && !n.doar
@@ -789,7 +792,7 @@ theorem nodFaraRisc_liber {P : PlanAutorizat} {perm : List Nat} {n : Nod}
   unfold nodFaraRisc at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq,
     List.contains_iff_mem, Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hnp⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hnp⟩, _⟩, h1⟩, h2⟩, h3⟩, h4⟩, _⟩, h5⟩, h6⟩, h7⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
   have h0 : P.noduri.any (fun p => p.id == n.id) = false := by
     refine Bool.eq_false_iff.mpr (fun hc => ?_)
     obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hc
@@ -806,7 +809,8 @@ theorem nodFaraRisc_liber {P : PlanAutorizat} {perm : List Nat} {n : Nod}
     · exact Or.inr (Or.inl (beq_iff_eq.mp h))
     · exact Or.inr (Or.inr (beq_iff_eq.mp h))
   · intro k hk
-    simpa [hk] using h4
+    simp [hk] at h4
+    exact h4.1
 
 /-- Un `modif` cu un `f` care păstrează relația pe nodul `x` păstrează invariantul nodurilor. -/
 theorem inv_modif {P : PlanAutorizat} {tot : List Nod} {x : Nat} {f : Nod → Nod}
@@ -1628,7 +1632,7 @@ example : motive (pl [nodX]) (fun _ => [5]) [.rutare 1 [5, 1]] = [] := by decide
 
 /-- `imparte` cu un nod nou cu risc (agent neautorizat) cere aprobare; fără risc, nu. -/
 example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3, agenti := some [9] }] {}] = [Motiv.nodNou 3] := by decide
-example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3 }] {}] = [] := by decide
+example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3, iesiri := some [100] }] {}] = [] := by decide
 
 /-- Nod nou: ieșirile sub `_graf/` (cod ≥ 100) sau din plan sunt libere; o ieșire nouă, un `planner`, `critic: 0`,
 `fara_verificare` sau un id din plan cer. -/
@@ -1646,18 +1650,24 @@ example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, formal := some t
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [6] }]] = [Motiv.nodNou 2] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 4 }]] = [Motiv.nodNou 2] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 0 }]] = [Motiv.nodNou 2] := by decide
-example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 1 }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100], critic := some 1 }]] = [] := by decide
+/-- Fără ieșiri (scrieri fără dosar verificat), `critic` peste 3 sau `max_iter` în afara 1..8: risc. -/
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100], critic := some 4 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100], max_iter := some 9 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100], max_iter := some 0 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100], max_iter := some 8 }]] = [] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, fv := 3 }]] = [Motiv.nodNou 2] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1 }]] = [Motiv.nodNou 1] := by decide
 /-- `cod` (1) ar porni verificarea formală implicită (cod scris de agenți, rulat în procesul runner-ului): risc;
 mecanic (0) și continut (2): liber. -/
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 1 }]] = [Motiv.nodNou 2] := by decide
-example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 0 }]] = [] := by decide
-example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 2 }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 0, iesiri := some [100] }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 2, iesiri := some [100] }]] = [] := by decide
 /-- Id rezervat (`_n…`, cod ≥ 2000) sau egal la `casefold` cu al unui nod din plan (`N1` ~ `n1`, cod 1001 ~ 1): risc. -/
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2002 }]] = [Motiv.nodNou 2002] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1001 }]] = [Motiv.nodNou 1001] := by decide
-example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1002 }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1002, iesiri := some [100] }]] = [] := by decide
 /-- Căile cu `\\`, `~`, `:` sau absolute (cod ≥ 200 în vectori) nu sunt în dosarul propriu: risc (cod 300 ca 200). -/
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [300] }]] = [Motiv.nodNou 2] := by decide
 /-- **Activarea lui `formal` cere aprobare** (nu doar dezactivarea): cod scris de agenți rulat de runner. -/

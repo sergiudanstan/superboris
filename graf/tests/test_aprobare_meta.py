@@ -225,11 +225,11 @@ def test_nod_nou_fara_risc_nu_cere_aprobare(m):
         return cere([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
 
     risc = ["nod nou `n`"]
-    assert adauga() == []                                              # fără ieșiri: fără risc
+    assert adauga() == risc                                            # fără ieșiri: scrierile n-au dosar verificat
     assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []               # doar sub `_graf/noduri/<id>/`
     assert adauga(iesiri=["_graf/noduri/n/../n/o.txt"]) == []
     assert adauga(agenti=["slab"], critic=1, max_iter=2, intrari=["a"], resurse=[], depinde_de=["a"],
-                  competente=["x"]) == []                              # cheile permise
+                  competente=["x"], iesiri=["_graf/noduri/n/o.txt"]) == []                              # cheile permise
     assert adauga(iesiri=["_graf/stare.json"]) == risc                 # restul lui `_graf/`: risc
     assert adauga(iesiri=["_graf/graf.yaml"]) == risc
     assert adauga(iesiri=["_graf/log/evenimente.jsonl"]) == risc
@@ -256,8 +256,8 @@ def test_nod_nou_fara_risc_nu_cere_aprobare(m):
     assert imp(iesiri=["_graf/stare.json"]) == risc
     assert imp(verificare="true") == risc
     # un nod cu risc și unul fără, în aceeași acțiune: doar cel cu risc cere
-    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "p"}, {**nou, "id": "q", "tip": "planner"}]}]) \
-        == ["nod nou `q`"]
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "p", "iesiri": ["_graf/noduri/p/o.txt"]},
+                                                   {**nou, "id": "q", "tip": "planner"}]}]) == ["nod nou `q`"]
 
 
 def test_nod_nou_fara_risc_ocoliri_inchise(m):
@@ -279,13 +279,53 @@ def test_nod_nou_fara_risc_ocoliri_inchise(m):
     assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []
     assert adauga(tip="cod", iesiri=["_graf/noduri/n/o.py"]) == risc    # formal implicit: cod scris de agent rulat
     assert adauga(tip="cod") == risc                                     # `cod`: doar cu aprobare
-    assert adauga(tip="continut") == [] and adauga(tip="mecanic") == []
+    propriu = ["_graf/noduri/n/o.txt"]
+    assert adauga(tip="continut", iesiri=propriu) == [] and adauga(tip="mecanic", iesiri=propriu) == []
     assert adauga(tip="judecata") == risc and adauga(tip="critic") == risc
     for i in ["_sistem", "_x", "_"]:
         assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": i}]}]) == [f"nod nou `{i}`"], i
     assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "A"}]}]) == ["nod nou `A`"]   # casefold ca `a`
     R.noduri["zz"] = {"id": "zz"}                                        # nod din graful curent, nu din plan
     assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "ZZ"}]}]) == ["nod nou `ZZ`"]
+
+
+def test_nod_nou_fara_risc_tipuri_si_plafoane(m):
+    """Revizia a treia a PR #77: un nod fără `iesiri` nu are dosar de scriere verificat (`scrieri_in_afara` îl sare),
+    tipurile greșite trec de `lista()` și cad apoi în firul nodului, iar `max_iter`/`critic` fără plafon ard cota."""
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    propriu = ["_graf/noduri/n/o.txt"]
+    nou = {"id": "n", "tip": "mecanic", "brief": "x", "iesiri": propriu}
+
+    def adauga(**c):
+        return R.actiuni_peste_plan([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
+
+    risc = ["nod nou `n`"]
+    assert adauga() == []
+    assert R.actiuni_peste_plan([{"actiune": "adauga", "noduri": [{"id": "n", "brief": "x"}]}]) == risc
+    for v in [[], "", " ", propriu[0], [1], [""]]:
+        assert adauga(iesiri=v) == risc, v
+    for v in ["slab", {"slab": 1}, [1]]:
+        assert adauga(agenti=v) == risc, v
+    for v in ["x", True, -1, 0, 9, 10**9, 2.5]:
+        assert adauga(max_iter=v) == risc, v
+    assert adauga(max_iter=1) == [] and adauga(max_iter=8) == []
+    for v in [4, 10**9, True, "2", 1.5]:
+        assert adauga(critic=v) == risc, v
+    assert adauga(critic=1) == [] and adauga(critic=3) == []
+    for v in [[1], {"c": 1}, "c"]:
+        assert adauga(competente=v) == risc, v
+    assert adauga(competente=["c"]) == []
+
+
+def test_meta_campuri_lista_de_alt_tip_refuzate(m):
+    """`agenti: "slab"` pe `modifica` trecea de gardă (`lista()` îl face listă) și cădea în `lant` cu TypeError."""
+    m.scrie([A, B], aprobare=False)
+    R = graf.Rulare(m.gfile)
+    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("iesiri", "b.txt"), ("depinde_de", "a")]:
+        with pytest.raises(ValueError):
+            R.aplica_meta([{"actiune": "modifica", "nod": "b", c: v}], "meta")
 
 
 def test_activarea_formal_cere_aprobare(m):
