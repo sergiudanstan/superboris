@@ -103,3 +103,17 @@ def test_penalizarea_din_rulare_ramane_peste_profil(m):
     assert R.lant(A, "mecanic")[0] == "slab"
     R.sa.setdefault("slab", {}).setdefault("recente", {})["mecanic"] = [0, 0, 0]
     assert R.lant(A, "mecanic")[-1] == "slab"
+
+
+def test_turele_de_judecata_nu_intra_in_profilul_competentei(tmp_path):
+    """Revizia PR #77: turele de critic pe un nod cu `competente` numărau încercări pe `@c` fără să poată fi acceptate."""
+    f = tmp_path / "r" / "_graf" / "log" / "evenimente.jsonl"
+    f.parent.mkdir(parents=True)
+    ev = [{"t": "2026-11-30T10:00:00", "nod": "a", "ev": "tura", "agent": "x", "tip": "mecanic", "sec": 5, "competente": ["c"]},
+          {"t": "2026-11-30T10:01:00", "nod": "a", "ev": "aprobat", "agent": "x"}]
+    ev += [{"t": "2026-11-30T10:02:00", "nod": n, "ev": "tura", "agent": "x", "tip": "critic", "sec": 5, "competente": ["c"]}
+           for n in ("b", "d")]
+    f.write_text("".join(json.dumps(e) + "\n" for e in ev), encoding="utf-8")
+    p = metrici.metrici(metrici.jurnale([tmp_path]))["profil"]
+    assert (p["x|@c"]["incercari"], p["x|@c"]["acceptate"]) == (1, 1)
+    assert p["x|critic"]["incercari"] == 2

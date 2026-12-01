@@ -49,6 +49,8 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   `_.-`) is refused, and `metrici` skips
   such competence names in old journals: one `competente: [{...}]` line used to stop `graf.py metrici` and every
   adaptive run. The profile frozen by `bench experiment` now drops turns of another model, like live routing.
+- The competence profile (`agent|@name`) counts only builder turns: critic turns on a competence node were attempts
+  that could never be accepted, which demoted any agent that also judged those nodes.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).

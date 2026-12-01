@@ -80,7 +80,9 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
                 r["secunde"] += int(e.get("sec") or 0)
                 durate.setdefault(f"{agent}|{e['tip']}", []).append(int(e.get("sec") or 0))
                 rol_nod[(nod, agent)] = e["tip"]
-                for c in e.get("competente") or []:  # etapa 4: profilul agent × competență, rânduri `agent|@nume`
+                # etapa 4: profilul agent × competență, rânduri `agent|@nume`; doar turele builderilor, singurele care
+                # pot fi acceptate (o tură de critic pe nodul competenței ar coborî agentul la rutare)
+                for c in (e.get("competente") or []) if e["tip"] in BUILDERI else []:
                     if not isinstance(c, str) or not c:  # un rând stricat nu oprește profilul tuturor rulărilor
                         continue
                     rc = rand(agent, f"@{c}")
