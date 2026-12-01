@@ -223,14 +223,14 @@ def mediu_fara_venv(env=None):
     """Mediul comenzilor de verificare, fără venv-ul în care rulează runner-ul. Pornit cu `uv run --script`, runner-ul
     stă într-un venv efemer al lui uv, ale cărui `bin` vin primele în PATH: `python3 -m pytest` din poartă găsea
     Python-ul lui, fără pytest (A/B calc_py, 01.12.2026). Se scot din PATH `bin` (pe Windows și `Scripts`) al venv-ului
-    curent și al lui VIRTUAL_ENV, iar VIRTUAL_ENV dispare. Comenzile runner-ului care au nevoie de Python-ul lui îl
+    curent, iar VIRTUAL_ENV dispare doar când e chiar acel venv (un venv activat al proiectului rămâne). Comenzile runner-ului care au nevoie de Python-ul lui îl
     numesc prin cale absolută (`sys.executable`), deci nu depind de PATH."""
     env = dict(os.environ if env is None else env)
     venv = set()
     if sys.prefix != sys.base_prefix:
         venv.add(sys.prefix)
-    if env.get("VIRTUAL_ENV"):
-        venv.add(env["VIRTUAL_ENV"])
+    if venv and env.get("VIRTUAL_ENV") and os.path.realpath(env["VIRTUAL_ENV"]) == os.path.realpath(sys.prefix):
+        venv.add(env["VIRTUAL_ENV"])  # doar al runner-ului: venv-ul proiectului (cu pytest-ul lui) rămâne
     if not venv:
         return env
     scoase = set()
@@ -239,7 +239,8 @@ def mediu_fara_venv(env=None):
             scoase.add(os.path.normcase(os.path.normpath(os.path.join(v, sub))))
     env["PATH"] = os.pathsep.join(x for x in env.get("PATH", "").split(os.pathsep)
                                   if os.path.normcase(os.path.normpath(x)) not in scoase)
-    env.pop("VIRTUAL_ENV", None)
+    if env.get("VIRTUAL_ENV") in venv:
+        env.pop("VIRTUAL_ENV")
     return env
 
 
@@ -249,7 +250,8 @@ MEDIU_PICAT = re.compile(r"No module named ['\"]?(?:pytest|_pytest)\b|\b(?:pytho
 
 def eroare_de_mediu(out):
     """Ieșirea unei verificări spune că lipsește unealta (pytest, interpretorul), nu că lucrarea e greșită."""
-    return bool(MEDIU_PICAT.search(str(out)))
+    out = str(out)  # o linie de sumar pytest („1 failed, 3 passed in 0.12s”) arată că unealta a rulat: textul vine dintr-un test
+    return bool(MEDIU_PICAT.search(out)) and not re.search(r"\b\d+ (?:passed|failed|errors?)\b.* in [\d.]+s", out)
 
 
 def cale_exe(exe):
@@ -6095,8 +6097,8 @@ def probleme_cifre_mutanti(text, radacina):
         if str(e["ev"]).startswith("mutanti_") and isinstance(e.get("omorati"), int) and isinstance(e.get("total"), int):
             ultim[e.get("nod")] = (e["omorati"], e["total"])
     t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
-    cer = {(int(m.group(1)), int(m.group(2)))
-           for m in re.finditer(r"(\d+)\s*(?:/|din)\s*(\d+)\s+(?:de\s+)?mutan", t, re.I)}
+    cer = {(int(m.group(1)), int(m.group(2)))  # „2 din 17 mutanți au supraviețuit” nu e o cifră de omorâți
+           for m in re.finditer(r"(\d+)\s*(?:/|din)\s*(\d+)\s+(?:de\s+)?mutan\w*\b(?!\s+(?:au\s+)?(?:supravietu|scap|ramas|survive))", t, re.I)}
     cer |= {(int(m.group(1)), int(m.group(2)))
             for m in re.finditer(r"mutan\w*\s+(?:omor\w+\s+)?[:(]?\s*(\d+)\s*/\s*(\d+)", t, re.I)}
     ok = set(ultim.values())

@@ -218,3 +218,10 @@ def test_mutanti_fara_eveniment_e_abatere_iar_fara_graf_nu_se_aplica(tmp_path):
     (d / "_graf" / "log" / "evenimente.jsonl").unlink()
     (d / "_graf" / "log").rmdir()
     assert not any("mutanți" in x for x in graf.probleme_rezumat(text, d))
+
+
+def test_mutantii_supravietuitori_nu_sunt_cifra_de_omorati(tmp_path):
+    """Revizia PR #96: „2 din 17 mutanți au supraviețuit” nu afirmă 2/17 omorâți."""
+    d = jurnal_mutanti(dovezi(tmp_path), omorati=15, total=17)
+    for f in ("2 din 17 mutanți au supraviețuit", "2/17 mutanți supraviețuiesc", "2 din 17 mutanți scapă"):
+        assert graf.probleme_rezumat(BUN.replace("Celula", f + "; celula", 1), d) == [], f

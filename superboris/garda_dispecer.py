@@ -9,6 +9,7 @@ nu sunt atinși. Ocolire intenționată: SUPERBORIS_DISPECER_LIBER=1.
 
 Doar biblioteca standard. Orice excepție sau intrare neînțeleasă dă ieșire 0, fără nimic (hook-ul nu blochează din eroare).
 Pentru Bash garda e euristică: se uită la comenzi care scriu (redirecționări, tee, cp, mv, mkdir, touch, rm, sed -i, …).
+Nu vede scrierile din interpretoare (`python3 -c …`) și nici țintele relative după un `cd`: refuzul ei e o plasă, nu o garanție.
 """
 import json
 import os
@@ -57,24 +58,49 @@ def radacina_rularii(p):
 
 
 def tinte_bash(cmd, cwd):
-    """Căile (absolute) pe care o comandă Bash pare să le scrie: țintele redirecționărilor și argumentele comenzilor care scriu."""
+    """Căile (absolute) pe care o comandă Bash pare să le scrie: țintele redirecționărilor și argumentele comenzilor care
+    scriu, luate doar în poziția de comandă. La cp/mv/ln/install/rsync ținta e ultimul argument; la sed -i și chmod
+    primul argument (expresia, modul) nu e cale."""
     try:
         lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>")
         lx.whitespace_split = True
         t = list(lx)
     except ValueError:
         return []
-    tinte, scrie = [], False
+    tinte, cmd_poz, grup = [], True, None  # grup = [comanda, argumente] a comenzii care scrie, în curs
     for i, x in enumerate(t):
         if x in (";", "&&", "||", "|", "&", "(", ")"):
-            scrie = False
-        elif re.fullmatch(r">+", x) and i + 1 < len(t):
+            tinte += tinte_comanda(grup)
+            cmd_poz, grup = True, None
+        elif re.fullmatch(r"[<>&]*>+", x) and i + 1 < len(t):
             tinte.append(t[i + 1])
-        elif x in SCRIE or (x == "sed" and any(a.startswith("-i") for a in t[i + 1:i + 4])):
-            scrie = True
-        elif scrie and not x.startswith("-") and not re.fullmatch(r"[<>&]+", x):
-            tinte.append(x)
-    return [str(Path(cwd, os.path.expanduser(x))) for x in tinte if x]
+        elif re.fullmatch(r"[<>&]+", x) or (i and re.fullmatch(r"[<>&]*>+", t[i - 1])):
+            pass
+        elif cmd_poz:
+            if x in ("sudo", "env", "command", "nohup") or re.fullmatch(r"\w+=.*", x):
+                continue
+            cmd_poz = False
+            if x in SCRIE or x == "sed":
+                grup = [x, []]
+        elif grup and not x.startswith("-"):
+            grup[1].append(x)
+        elif grup and grup[0] == "sed" and x.startswith("-i"):
+            grup.append("i")
+    return [str(Path(cwd, os.path.expanduser(x))) for x in tinte + tinte_comanda(grup) if x]
+
+
+def tinte_comanda(grup):
+    """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei fără flaguri."""
+    if not grup:
+        return []
+    nume, arg = grup[0], grup[1]
+    if nume == "sed":
+        return arg[1:] if len(grup) > 2 else []
+    if nume in ("cp", "mv", "ln", "install", "rsync"):
+        return arg[-1:] if len(arg) > 1 else []
+    if nume == "chmod":
+        return arg[1:]
+    return arg
 
 
 def decide(inp, acum=None):
