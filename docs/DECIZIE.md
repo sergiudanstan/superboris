@@ -1,0 +1,52 @@
+# superboris — foaia de decizie a repo-ului
+
+Cei patru pași de decizie (aceiași pe care îi urmează o rulare, vezi [README](../README.md#principii)), aplicați direcției repo-ului. Fiecare PR numește elementul din lista DA pe care îl servește; ce nu servește niciunul intră pe lista NU. Foaia se reface când starea finală se atinge sau când datele o contrazic.
+
+## 1. Starea finală
+
+Acceptată de utilizator pe 01.12.2026, până la 01.03.2027:
+
+> Pe banca superboris, judecat de poarta ascunsă a băncii (`/test-ab`), superboris trece mai des decât plan mode din Claude Code, în cel mult 1,5× timpul lui median.
+
+Măsura: 6 sarcini (`calc_py`, `tva_py`, `plan_py`, `delta_py`, `nota_md`, `patrulater_html`), cel puțin 2 rulări pe parte și pe sarcină. Decid numerele dintr-o singură tabelă de scor, nu impresia.
+
+Problema reală: până azi nicio măsurătoare nu arată că superboris bate un agent singur. În A/B-ul din 01.12.2026 pe `delta_py`, plan mode a terminat în ~23 de minute, iar superboris a pornit primul builder abia la minutul 37 (trei analiști, doi critici de plan, Meta-Agentul).
+
+## 2. Ce trebuie să fie adevărat
+
+| | Condiția | Unde e azi |
+|---|---|---|
+| T1 | O tabelă de scor care se completează singură: fiecare A/B adaugă un rând (sarcina, partea, versiunea, poarta ascunsă, timpul total, timpul până la primul builder, rundele de revizie, nota). | `/test-ab` scrie `EVALUARE_auto.md` pe fiecare rulare; nimic nu le adună. |
+| T2 | Primul builder pornește în cel mult ~8 minute pe o sarcină de mărimea lui `delta_py`. | 0.6.0: un analist de decizie și un critic de plan, implicit. Nemăsurat încă pe viu. |
+| T3 | Rularea decide în cei patru pași: stare finală, condiții cu poartă, investiție, DA/NU. | 0.6.0, livrat. |
+| T4 | Fiecare strat își merită locul: ablațiile arată ce aduc criticul, verificarea formală cu mutanții și revizia planului. | Fără rânduri de ablație. |
+| T5 | Repo-ul e ieftin de schimbat: README scurt, referința separată, fără indicii moarte, fără proceduri care se contrazic. | 0.6.1. |
+
+## 3. Investiția
+
+| Lucrare | Cod | Cotă și timp |
+|---|---|---|
+| T1 tabela de scor + A/B-ul din 01.12 încheiat (poarta ascunsă și evaluatorul orb pe ambele părți) | ~o jumătate de sesiune | ~20 min de agenți |
+| T2 un `/test-ab` pe `delta_py` cu 0.6.x | — | ~1 h pe pereche |
+| T4 campania pe bancă (24 de rulări) + ablațiile | aproape deloc | cel mai mare cost: ~1 h pe pereche, în loturi, pe săptămâni |
+
+## 4. Impact / efort
+
+| | efort mic | efort mare |
+|---|---|---|
+| **impact mare** | T1 tabela de scor; A/B-ul pe 0.6.x | campania pe bancă și ablațiile |
+| **impact mic** | curățenia documentelor (0.6.1) | împărțirea lui `graf.py`, contopirea arborilor de teste și a proiectelor Lean |
+
+### DA
+- T1: tabela de scor și încheierea A/B-ului din 01.12.2026.
+- T2: un `/test-ab` pe `delta_py` cu 0.6.x, ca să se vadă timpul până la primul builder.
+- T4: campania pe bancă, în loturi, cu ablații; după 12 rânduri, dacă superboris nu conduce la rata de trecere, se revine la pasul 1 cu datele.
+- Rutarea adaptivă între skill-uri (`graf/scripts/cos.py`, [COS_adaptive_learning.md](COS_adaptive_learning.md)) rămâne direcție activă, prin decizia utilizatorului din 01.12.2026. Prima treaptă: o bază `SUPERBORIS_COS_DB` și două folosiri verificate ale aceluiași skill, pe sarcini diferite.
+
+### NU
+- Împărțirea lui `graf.py` în module.
+- Contopirea lui `tests/` cu `graf/tests/` și a lui `lean/` cu `graf/lean/`.
+- Gărzi, evenimente de audit sau teoreme Lean noi peste ce cere `CLAUDE.md` când se schimbă o funcție păzită.
+- Pista de articole (`planuri/PLAN_articole_2026-11-28.md`).
+- Întoarcerea la agenți din alte familii decât Claude.
+- Mai mult de o rundă de revizie pe lot.
