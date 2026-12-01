@@ -135,6 +135,13 @@ def agentiPlan (P : List Nod) : List Nat := P.flatMap (fun n => n.agenti.getD []
 /-- py: `agenti_autorizati()` = agenții nodurilor planului plus `stare["agenti_autorizati"]`. -/
 def agentiAut (P : PlanAutorizat) : List Nat := agentiPlan P.noduri ++ P.agentiExtra
 
+/-- Id-urile sunt coduri: `i < 1000` = `n<i>`, `1000 ≤ i < 2000` = `N<i-1000>` (același dosar ca `n<i-1000>` la
+`casefold`, pe macOS), `i ≥ 2000` = `_n<i>` (id rezervat, începe cu `_`). `cf` = clasa la `casefold` (py: `id.casefold()`). -/
+def cf (i : Nat) : Nat := if i < 2000 then i % 1000 else i
+
+/-- py: `str(n["id"]).casefold() in {str(t).casefold() for t in tot}` (coliziunea la `casefold` cu un nod existent). -/
+def existaCf (tot : List Nod) (x : Nat) : Bool := tot.any (fun n => cf n.id == cf x)
+
 /-- Ieșirile nodurilor planului autorizat (py: `permise` din `actiuni_peste_plan` la `adauga`). -/
 def permisAdauga (P : PlanAutorizat) : List Nat := P.noduri.flatMap (fun n => n.iesiri.getD [])
 
@@ -146,15 +153,17 @@ vectori, codurile 100..199 sunt `_graf/noduri/<id>/f<i>`; codurile ≥ 200 sunt 
 jurnalul: risc, ca orice cale în afara planului). -/
 def subGraf (o : Nat) : Bool := decide (100 ≤ o ∧ o < 200)
 
-/-- **Nod nou fără risc** (py: `nod_nou_fara_risc`): id care nu e în plan; doar cheile permise (fără `verificare`,
+/-- **Nod nou fără risc** (py: `nod_nou_fara_risc`): id valid, nerezervat (nu începe cu `_`) și care nu coincide la
+`casefold` cu al unui nod din plan (în Python și cu graful curent: `aplica` refuză oricum coliziunea cu graful, vezi
+`adaugaNoduri`); `tip` doar mecanic (0) sau continut (2): `cod` ar porni verificarea formală; doar cheile permise (fără `verificare`,
 `protejat`, `cvorum`, `formal`, `mutanti`, `escaladare`, `doar`, `fara_verificare`); toate ieșirile în dosarul propriu
 sau în `permis` (la `imparte`: ieșirile nodului împărțit; la `adauga`: nimic); toți agenții autorizați; nu `planner`
-(tip 4); fără `critic` explicit ≤ 0. -/
+; fără `critic` explicit ≤ 0. Căile cu `\\`, `~`, `:` sau absolute sunt codurile ≥ 200 (risc). -/
 def nodFaraRisc (P : PlanAutorizat) (permis : List Nat) (n : Nod) : Bool :=
-  !(P.noduri.any (fun p => p.id == n.id))
+  decide (n.id ≠ 0 ∧ n.id < 2000) && !(P.noduri.any (fun p => cf p.id == cf n.id))
   && (n.iesiri.getD []).all (fun o => subGraf o || permis.contains o)
   && (n.agenti.getD []).all (fun g => (agentiAut P).contains g)
-  && decide (n.tip ≠ some 4)
+  && (n.tip == none || n.tip == some 0 || n.tip == some 2)
   && (match n.critic with | some k => decide (0 < k) | none => true)
   && decide (n.fv = 0)
   && n.verificare.isNone && n.protejat.isNone && n.cvorum.isNone && n.formal.isNone && n.mutanti.isNone
@@ -184,6 +193,8 @@ inductive Motiv where
   /-- py: `` `x`: critic scăzut `` -/
   | criticScazut (x : Nat)
   | formalDezactivat (x : Nat)
+  /-- py: `` `x`: formal activat `` -/
+  | formalActivat (x : Nat)
   | mutantiSlabiti (x : Nat)
   /-- py: `` `x`: fara_verificare `` -/
   | faraVerificare (x : Nat)
@@ -283,7 +294,8 @@ def motivCampuri (ap : List Nat) (x : Nat) (p : Nod) (c : Campuri) : List Motiv 
                   then [Motiv.criticScazut x] else []
       | none => [])
   ++ (match c.formal with
-      | some v => if p.formal = some true ∧ v ≠ some true then [Motiv.formalDezactivat x] else []
+      | some v => if p.formal = some true ∧ v ≠ some true then [Motiv.formalDezactivat x]
+                  else if p.formal ≠ some true ∧ v = some true then [Motiv.formalActivat x] else []
       | none => [])
   ++ (match c.mutanti with
       | some v => if mutantiSlabiti p v then [Motiv.mutantiSlabiti x] else []
@@ -364,6 +376,7 @@ def modif (tot : List Nod) (x : Nat) (f : Nod → Nod) : List Nod :=
 
 def existaNod (tot : List Nod) (x : Nat) : Bool := tot.any (fun n => n.id == x)
 
+
 /-- Acumulatorul buclei: `tot` și `rutare` (cele mai noi întâi; py: dict, ultima atribuire câștigă). -/
 abbrev Acc := List Nod × List (Nat × List Nat)
 
@@ -377,7 +390,7 @@ structure Cfg where
 `ValueError` (`verifica_campuri_meta`); `n.setdefault("depinde_de", [])`; `tot[n["id"]] = n`. -/
 def adaugaNoduri (rf : Nat → Bool) : List Nod → List Nod → Option (List Nod)
   | tot, [] => some tot
-  | tot, n :: r => if n.id = 0 ∨ existaNod tot n.id ∨ rf n.brief = true then none else adaugaNoduri rf (tot ++ [n]) r
+  | tot, n :: r => if n.id = 0 ∨ existaCf tot n.id ∨ rf n.brief = true then none else adaugaNoduri rf (tot ++ [n]) r
 
 /-- py `verifica_campuri_meta`: `null` unde se așteaptă listă (`agenti`, `iesiri`, `protejat`) sau `tip: null`
 (`tip necunoscut`) și brief cu date personale refuză acțiunea. -/
@@ -480,7 +493,8 @@ def liber (P : PlanAutorizat) (c : Nod) : Prop :=
   P.noduri.any (fun p => p.id == c.id) = false
   ∧ (∀ o ∈ c.iesiri.getD [], subGraf o = true ∨ o ∈ iesiriAut P)
   ∧ (∀ g ∈ c.agenti.getD [], g ∈ agentiAut P)
-  ∧ c.tip ≠ some 4 ∧ (∀ k, c.critic = some k → 0 < k) ∧ c.fv = 0 ∧ c.verificare = none ∧ c.protejat = none
+  ∧ (c.tip = none ∨ c.tip = some 0 ∨ c.tip = some 2) ∧ (∀ k, c.critic = some k → 0 < k) ∧ c.fv = 0
+  ∧ c.verificare = none ∧ c.protejat = none ∧ c.id < 2000
 
 /-- Autoritatea unui nod: cel mult cea a nodului din plan, sau nod nou fără risc. -/
 def inclSauLiber (P : PlanAutorizat) (c : Nod) : Prop :=
@@ -635,11 +649,11 @@ păstrează fără risc. -/
 theorem liber_campuri {P : PlanAutorizat} {x : Nat} {c : Nod} {cx : Campuri}
     (hl : liber P c) (hm : motivCampuri (agentiAut P) x { id := x } cx = []) :
     liber P (aplicaCampuri cx c) := by
-  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ := hl
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8⟩ := hl
   unfold motivCampuri at hm
   simp only [List.append_eq_nil_iff] at hm
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, _⟩, _⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
-  refine ⟨by simpa [aplicaCampuri] using h0, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨by simpa [aplicaCampuri] using h0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · cases h : cx.iesiri with
     | none => simpa [aplicaCampuri, pun, h] using h1
     | some v =>
@@ -702,6 +716,7 @@ theorem liber_campuri {P : PlanAutorizat} {x : Nat} {c : Nod} {cx : Campuri}
       cases v with
       | none => simp [aplicaCampuri, pun, h]
       | some l => simp at m2
+  · simpa [aplicaCampuri] using h8
 
 /-! ## Invariantul buclei din `aplica_meta` -/
 
@@ -774,13 +789,22 @@ theorem nodFaraRisc_liber {P : PlanAutorizat} {perm : List Nat} {n : Nod}
   unfold nodFaraRisc at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq,
     List.contains_iff_mem, Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, _⟩, _⟩, _⟩, _⟩ := h
-  refine ⟨h0, ?_, ?_, h3, ?_, h5, h6, h7⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hnp⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+  have h0 : P.noduri.any (fun p => p.id == n.id) = false := by
+    refine Bool.eq_false_iff.mpr (fun hc => ?_)
+    obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hc
+    have hpe' : p.id = n.id := by simpa using hpe
+    exact List.any_eq_false.mp hnp p hp (by simp [hpe'])
+  refine ⟨h0, ?_, ?_, ?_, ?_, h5, h6, h7, hid.2⟩
   · intro o ho
     rcases h1 o ho with h | h
     · exact Or.inl h
     · exact Or.inr (hperm o h)
   · exact h2
+  · rcases h3 with (h | h) | h
+    · exact Or.inl (beq_iff_eq.mp h)
+    · exact Or.inr (Or.inl (beq_iff_eq.mp h))
+    · exact Or.inr (Or.inr (beq_iff_eq.mp h))
   · intro k hk
     simpa [hk] using h4
 
@@ -1625,6 +1649,26 @@ example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 0
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 1 }]] = [] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, fv := 3 }]] = [Motiv.nodNou 2] := by decide
 example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1 }]] = [Motiv.nodNou 1] := by decide
+/-- `cod` (1) ar porni verificarea formală implicită (cod scris de agenți, rulat în procesul runner-ului): risc;
+mecanic (0) și continut (2): liber. -/
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 1 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 0 }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 2 }]] = [] := by decide
+/-- Id rezervat (`_n…`, cod ≥ 2000) sau egal la `casefold` cu al unui nod din plan (`N1` ~ `n1`, cod 1001 ~ 1): risc. -/
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2002 }]] = [Motiv.nodNou 2002] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1001 }]] = [Motiv.nodNou 1001] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1002 }]] = [] := by decide
+/-- Căile cu `\\`, `~`, `:` sau absolute (cod ≥ 200 în vectori) nu sunt în dosarul propriu: risc (cod 300 ca 200). -/
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [300] }]] = [Motiv.nodNou 2] := by decide
+/-- **Activarea lui `formal` cere aprobare** (nu doar dezactivarea): cod scris de agenți rulat de runner. -/
+theorem formal_activat_cere (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat) (p : Nod) (ap : List Nat)
+    (hf : p.formal ≠ some true) :
+    motivCampuri ap x p { formal := some (some true) } = [Motiv.formalActivat x] := by
+  simp [motivCampuri, hf]
+example : motive (pl [{ id := 1, formal := some false }]) (fun _ => []) [.reia 1 { formal := some (some true) }]
+    = [Motiv.formalActivat 1] := by decide
+example : motive (pl [{ id := 1, formal := some true }]) (fun _ => []) [.reia 1 { formal := some (some true) }] = [] := by decide
+example : motive (pl [{ id := 1 }]) (fun _ => []) [.reia 1 { formal := some (some false) }] = [] := by decide
 /-- La `imparte` contează doar ieșirile nodului împărțit, nu ale altor noduri din plan. -/
 example : motive (pl [nodO, { id := 7, iesiri := some [8] }]) (fun _ => [])
     [.imparte 1 [{ id := 2, iesiri := some [8] }] {}] = [Motiv.nodNou 2] := by decide

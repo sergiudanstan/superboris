@@ -36,6 +36,15 @@ CHEI_NOD = {"t": "tip", "g": "agenti", "d": "doar", "o": "iesiri", "q": "proteja
             "in": "intrari", "rs": "resurse", "fo": "formal", "mu": "mutanti"}
 
 
+def id_py(i):
+    """Codul de id din vectori: `<1000` = `n<i>`, `1000..1999` = `N<i-1000>` (aceeași clasă la casefold), `≥2000` = `_n<i>`."""
+    return f"n{i}" if i < 1000 else f"N{i - 1000}" if i < 2000 else f"_n{i}"
+
+
+def id_cod(s):
+    return int(s[2:]) if s.startswith("_n") else 1000 + int(s[1:]) if s[0] == "N" else int(s[1:])
+
+
 def camp_py(k, v, nume, nid=0):
     """Un câmp din vectori (cheie scurtă, cod) -> perechea (cheie, valoare) ca în graf.yaml."""
     k = CHEI_NOD[k]
@@ -45,8 +54,9 @@ def camp_py(k, v, nume, nid=0):
         v = ROLURI[v]
     elif k == "agenti":
         v = [nume[i] for i in v]
-    elif k == "iesiri":   # 100..199: dosarul propriu al nodului (`subGraf`), ≥ 200: altă cale din `_graf/`
-        v = [f"_graf/noduri/n{nid}/f{i}" if 100 <= i < 200 else f"_graf/f{i}" if i >= 200 else f"f{i}" for i in v]
+    elif k == "iesiri":   # 100..199: dosarul propriu al nodului (`subGraf`), 200..299: altă cale din `_graf/`, ≥ 300: cu `\\` (risc)
+        v = [f"_graf/noduri/{id_py(nid)}/f{i}" if 100 <= i < 200 else f"_graf/f{i}" if 200 <= i < 300
+             else f"_graf/noduri/{id_py(nid)}/..\\..\\f{i}" if i >= 300 else f"f{i}" for i in v]
     elif k == "protejat":
         v = [f"f{i}" for i in v]
     elif k == "verificare":
@@ -64,7 +74,7 @@ def camp_py(k, v, nume, nid=0):
 
 def nod_py(j, nume, cu_id=True):
     """Nodul din vectori -> dict Python ca în graf.yaml. `brief` lipsă înseamnă `b<id>`, `depinde_de` lipsă = []."""
-    n = {"id": f"n{j['i']}"} if cu_id else {}
+    n = {"id": id_py(j["i"])} if cu_id else {}
     n["brief"] = (DP if j["b"] == 9 else f"b{j['b']}") if "b" in j else f"b{j['i']}"
     n["depinde_de"] = []
     for k, v in j.items():
@@ -100,8 +110,8 @@ def actiune_py(j, nume):
 
 def motiv_lean(m, nume):
     """Motivul Python (text) -> jetonul din vectori."""
-    if (r := re.fullmatch(r"nod nou `n(\d+)`", m)):
-        return f"nod:{r[1]}"
+    if (r := re.fullmatch(r"nod nou `([nN]\d+|_n\d+)`", m)):
+        return f"nod:{id_cod(r[1])}"
     if (r := re.fullmatch(r"`n(\d+)`: (iesiri|protejat|verificare|tip|cvorum) schimbat", m)):
         return f"camp:{r[1]}:{r[2]}"
     if (r := re.fullmatch(r"`n(\d+)`: agenti \(agenți noi: (.*)\)", m)):
@@ -110,6 +120,8 @@ def motiv_lean(m, nume):
         return f"critic:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: formal dezactivat", m)):
         return f"formal:{r[1]}"
+    if (r := re.fullmatch(r"`n(\d+)`: formal activat", m)):
+        return f"formal+:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: mutanti dezactivat sau slăbit", m)):
         return f"mutanti:{r[1]}"
     if (r := re.fullmatch(r"`n(\d+)`: fara_verificare", m)):
@@ -169,6 +181,7 @@ def test_actiuni_peste_plan_ca_in_lean(rulare):
     for i, c in enumerate(v["cazuri"]):
         R.aprobare_meta = c.get("am", True)
         R.stare["plan_autorizat"] = None if c.get("pn") else {f"n{n['i']}": nod_py(n, nume, cu_id=False) for n in c["p"]}
+        R.noduri = {f"n{n['i']}": nod_py(n, nume) for n in c["p"]}   # graful curent = planul (modelul vede doar planul)
         R.stare["agenti_autorizati"] = [nume[g] for g in c.get("x", [])]
         R.max_reguli_meta, R.stare["reguli_meta"] = (1, []) if c.get("dr") else (0, [])
         R.sa["_rutare_meta"] = lanturi(c, v, nume)
@@ -225,7 +238,7 @@ def test_aplica_meta_ca_in_lean(rulare):
             tip_nul_reparat += 1
             continue
         noduri_lean = lean.get("n", c["p"])   # fără `n`: nodurile n-au fost schimbate
-        asteptat = {f"n{n['i']}": normal(nod_py(n, nume, cu_id=False)) for n in noduri_lean}
+        asteptat = {id_py(n["i"]): normal(nod_py(n, nume, cu_id=False)) for n in noduri_lean}
         real = {k: normal({f: x[f] for f in campuri if f in x}) for k, x in R.noduri.items()}
         asteptat = {k: {f: x for f, x in n.items() if f in campuri} for k, n in asteptat.items()}
         assert real == asteptat, f"cazul {i}: noduri diferite\nPython {real}\nLean   {asteptat}\n{json.dumps(c)}"

@@ -258,3 +258,41 @@ def test_nod_nou_fara_risc_nu_cere_aprobare(m):
     # un nod cu risc și unul fără, în aceeași acțiune: doar cel cu risc cere
     assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "p"}, {**nou, "id": "q", "tip": "planner"}]}]) \
         == ["nod nou `q`"]
+
+
+def test_nod_nou_fara_risc_ocoliri_inchise(m):
+    """Revizia PR #77: căi cu `\\`, `tip: cod` cu ieșire `.py` (verificare formală implicită), id-uri rezervate sau
+    egale la casefold cu un nod existent."""
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    nou = {"id": "n", "tip": "mecanic", "brief": "x"}
+
+    def adauga(**c):
+        return cere([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
+
+    risc = ["nod nou `n`"]
+    for o in ["_graf/noduri/n/..\\..\\stare.json", "_graf\\noduri\\n\\o.txt", "_graf/noduri/n/o:x", "~/x",
+              "/etc/x", "C:/x", "_graf/noduri/N/o.txt/..\\..\\x"]:
+        assert adauga(iesiri=[o]) == risc, o
+    assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []
+    assert adauga(tip="cod", iesiri=["_graf/noduri/n/o.py"]) == risc    # formal implicit: cod scris de agent rulat
+    assert adauga(tip="cod") == risc                                     # `cod`: doar cu aprobare
+    assert adauga(tip="continut") == [] and adauga(tip="mecanic") == []
+    assert adauga(tip="judecata") == risc and adauga(tip="critic") == risc
+    for i in ["_sistem", "_x", "_"]:
+        assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": i}]}]) == [f"nod nou `{i}`"], i
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "A"}]}]) == ["nod nou `A`"]   # casefold ca `a`
+    R.noduri["zz"] = {"id": "zz"}                                        # nod din graful curent, nu din plan
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "ZZ"}]}]) == ["nod nou `ZZ`"]
+
+
+def test_activarea_formal_cere_aprobare(m):
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    cere = R.actiuni_peste_plan
+    assert cere([{"actiune": "reia", "nod": "b", "formal": True}]) == ["`b`: formal activat"]
+    assert cere([{"actiune": "reia", "nod": "b", "formal": False}]) == []
+    assert cere([{"actiune": "reia", "nod": "b", "formal": None}]) == []
