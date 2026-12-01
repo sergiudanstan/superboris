@@ -23,7 +23,8 @@ method. Each step sits on the mechanism that already did part of its job; only t
 - `ANALIZA.md` follows the four steps in both modes: `## Starea finală` (with the real problem), `## Ce trebuie să
   fie adevărat` (the R blocks, unchanged), `## Investiția`, `## Impact / efort` (2×2, `### DA`, `### NU`).
   `verifica_analiza` rejects a sheet without a DA or a NU list holding at least one item. An analysis in the
-  pre-0.6.0 shape stays valid for a resumed run (`probleme_analiza_finala`).
+  pre-0.6.0 shape stays valid for a resumed run (`probleme_analiza_finala`), and the briefs of such a run keep the old
+  wording, without DA/NU sentences that would point at sections it does not have.
 - Failure conditions (step “so it does not happen again”): a failed or blocked node's negative-memory entry gets
   `conditii`, the first objections of the last critic that rejected it, or its gate command when no critic did.
   They reach the next similar run's analyst and appear in `retro.md` under “Ce trebuie să fie adevărat ca să nu se
@@ -32,7 +33,8 @@ method. Each step sits on the mechanism that already did part of its job; only t
 ### Changed
 - Plan review: `revizie_plan: true` now means one plan critic that judges from both perspectives (correctness and
   system); two critics only with `revizie_plan: complet` or above 6 nodes (`PRAG_PLAN_MARE`). Values other than
-  `true`, `false` and `complet` are refused.
+  `true`, `false` and `complet` are refused: a `graf.yaml` with a string such as `"da"` or `"true"`, which used to run
+  as truthy, now stops at load with a `ValueError` naming the key.
 - Briefs: the planner builds nodes only from the DA list; the plan critic, the Meta-Agent and the auditor treat work
   from the NU list as out of scope; the system critic and `REZUMAT.md` say first whether the end state was reached.
 - The analysis graph sets `livrabil_unic: false` explicitly, so `valideaza` no longer proposes it there.
