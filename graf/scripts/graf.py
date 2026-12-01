@@ -219,6 +219,47 @@ def python_curent():
     return shlex.quote(cale(sys.executable))
 
 
+def are_pytest(venv):
+    """Venv-ul are pytest instalat (atunci nu e cel efemer al lui uv, care umbrea pytest-ul sistemului)."""
+    v = Path(venv)
+    return any(v.glob("lib/python*/site-packages/pytest")) or (v / "Lib" / "site-packages" / "pytest").is_dir()
+
+
+def mediu_fara_venv(env=None):
+    """Mediul comenzilor de verificare, fără venv-ul în care rulează runner-ul. Pornit cu `uv run --script`, runner-ul
+    stă într-un venv efemer al lui uv, ale cărui `bin` vin primele în PATH: `python3 -m pytest` din poartă găsea
+    Python-ul lui, fără pytest (A/B calc_py, 01.12.2026). Se scot din PATH `bin` (pe Windows și `Scripts`) al venv-ului
+    curent când n-are pytest, iar VIRTUAL_ENV dispare doar când e chiar acel venv (un venv activat al proiectului rămâne). Comenzile runner-ului care au nevoie de Python-ul lui îl
+    numesc prin cale absolută (`sys.executable`), deci nu depind de PATH."""
+    env = dict(os.environ if env is None else env)
+    venv = set()
+    if sys.prefix != sys.base_prefix and not are_pytest(sys.prefix):  # runner-ul pornit din venv-ul proiectului îl păstrează
+        venv.add(sys.prefix)
+    if venv and env.get("VIRTUAL_ENV") and os.path.realpath(env["VIRTUAL_ENV"]) == os.path.realpath(sys.prefix):
+        venv.add(env["VIRTUAL_ENV"])  # doar al runner-ului: venv-ul proiectului (cu pytest-ul lui) rămâne
+    if not venv:
+        return env
+    scoase = set()
+    for v in venv:
+        for sub in ("bin", "Scripts", ""):
+            scoase.add(os.path.normcase(os.path.normpath(os.path.join(v, sub))))
+    env["PATH"] = os.pathsep.join(x for x in env.get("PATH", "").split(os.pathsep)
+                                  if os.path.normcase(os.path.normpath(x)) not in scoase)
+    if env.get("VIRTUAL_ENV") in venv:
+        env.pop("VIRTUAL_ENV")
+    return env
+
+
+MEDIU_PICAT = re.compile(r"No module named ['\"]?(?:pytest|_pytest)\b|\b(?:python[\d.]*|pytest|pip3?)\b: (?:command )?not found"
+                         r"|command not found: (?:python[\d.]*|pytest)\b")
+
+
+def eroare_de_mediu(out):
+    """Ieșirea unei verificări spune că lipsește unealta (pytest, interpretorul), nu că lucrarea e greșită."""
+    out = str(out)  # o linie de sumar pytest („1 failed, 3 passed in 0.12s”) arată că unealta a rulat: textul vine dintr-un test
+    return bool(MEDIU_PICAT.search(out)) and not re.search(r"\b\d+ (?:passed|failed|errors?)\b.* in [\d.]+s", out)
+
+
 def cale_exe(exe):
     """Executabilul unui agent din agenti.yaml (~/.local/bin/agy). Dacă acolo nu e nimic, cel cu același nume din
     PATH: pe Windows agy și vibe se instalează în altă parte (agy în %LOCALAPPDATA%\\agy\\bin)."""
@@ -1433,6 +1474,32 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
+
+# ieșiri care nu sunt livrabile de produs: teste, configurarea lor și documentele metodei
+_ARTEFACTE_METODA = {"graf_propus.md", "analiza.md", "rezumat.md", "defecte_prinse.md", "plan.md", "log.md"}
+_CONFIG_TEST = {"pytest.ini", "conftest.py", "tox.ini", ".coveragerc"}
+
+
+def livrabil_de_produs(cale):
+    """False pentru fișiere de test, configurări de test și documente ale metodei."""
+    c = str(cale).replace("\\", "/").rstrip("/")
+    nume = c.rsplit("/", 1)[-1]
+    if nume.lower() in _ARTEFACTE_METODA or nume in _CONFIG_TEST:
+        return False
+    if "/_graf/" in "/" + c or c.startswith("_graf/"):
+        return False
+    if nume.startswith("test_") or re.fullmatch(r".+_test\.[A-Za-z0-9]+", nume) or nume.endswith((".test.js", ".spec.js", ".test.ts", ".spec.ts")):
+        return False
+    return not any(p in ("tests", "test", "__tests__") for p in c.split("/")[:-1])
+
+
+def livrabile_de_produs(noduri):
+    """Nodurile de lucru cu cel puțin o ieșire de produs; un singur nod = `livrabil_unic` (fără planner în graf)."""
+    if any(n.get("tip") == "planner" for n in noduri.values()):
+        return []
+    return [i for i, n in noduri.items()
+            if n.get("tip") != "planner" and any(livrabil_de_produs(x) for x in lista(n.get("iesiri")))]
+
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
@@ -1703,19 +1770,16 @@ class Rulare:
         # livrabil unic (0.4.1, cerut de utilizator pe 30.11.2026, nota 2: un document a consumat sesiunea de 5 h):
         # la un singur livrabil, revizia planului, Meta-Agentul la fiecare nod și criticul de sistem dublează
         # criticul nodului; opt-in, scris de Claude în `rulare` (garda din `valideaza` îl propune la ≤ 2 noduri)
+        # calculat din ieșirile planului (`livrabile_de_produs`), nu ales de dispecer; `complet` (doar cu
+        # `modul_complet_cerut`, citatul utilizatorului) păstrează toate etapele
         self.livrabil_unic = r.get("livrabil_unic", False)
-        if not isinstance(self.livrabil_unic, bool):
-            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true sau false)")
+        if not (isinstance(self.livrabil_unic, bool) or self.livrabil_unic == "complet"):
+            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true, false sau complet)")
+        if self.livrabil_unic == "complet" and not str(r.get("modul_complet_cerut") or "").strip():
+            raise ValueError("rulare.livrabil_unic: complet cere `modul_complet_cerut` (citatul utilizatorului care "
+                             "a cerut toate etapele); dispecerul nu îl poate alege singur")
         self.livrabil_unic_schimbat = {}
-        if self.livrabil_unic:
-            if self.revizie_plan:
-                self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
-            if self.mod_meta == "mereu":
-                self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
-            if self.critic_final:
-                self.critic_final = self.livrabil_unic_schimbat["critic_final"] = False
-            if self.max_minute_agent is None:
-                self.max_minute_agent = self.livrabil_unic_schimbat["max_minute_agent"] = MINUTE_LIVRABIL_UNIC
+        self.livrabil_unic_cerut = self.livrabil_unic
         self.oprit_strain = False  # alt proces a scris în jurnal în timpul rulării: un singur coordonator
         self.executii = {}  # nod -> numărul execuției curente (doar în memorie): vezi `nod`
         self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
@@ -1771,6 +1835,23 @@ class Rulare:
             else:
                 extra.append(n)
         self.noduri = {**yaml_activ, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
+        if self.livrabil_unic != "complet":
+            # cheia lipsă rămâne ce e (`valideaza` o propune); un `false` scris explicit nu trece peste un plan cu un singur livrabil
+            self.livrabil_unic = self.livrabil_unic is True or (
+                "livrabil_unic" in r and len(livrabile_de_produs(self.noduri)) == 1)
+        else:
+            self.livrabil_unic = False
+        if self.livrabil_unic:
+            if self.revizie_plan:
+                self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
+            if self.mod_meta == "mereu":
+                self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
+            if self.critic_final:
+                self.critic_final = self.livrabil_unic_schimbat["critic_final"] = False
+            if self.max_minute_agent is None:
+                self.max_minute_agent = self.livrabil_unic_schimbat["max_minute_agent"] = MINUTE_LIVRABIL_UNIC
+            if self.livrabil_unic_cerut is False:
+                self.livrabil_unic_schimbat["suprascris"] = "livrabil_unic: false; planul are un singur livrabil de produs"
         if reia:
             if "noduri_sterse" in self.stare:
                 self.stare["noduri_sterse"] = sterse
@@ -3695,14 +3776,15 @@ class Rulare:
             # spațiu pe prima, se oprea la primul rând): verificarea dădea alt rezultat decât în terminal.
             # PYTHONUTF8: ieșirea e un pipe, pe care Python l-ar scrie în pagina de cod a sistemului
             # (`print('reușită')` dădea UnicodeEncodeError); ce a ales utilizatorul rămâne.
-            mediu = {**os.environ, "GRAF_VERIFICARE": cmd}
+            mediu = {**mediu_fara_venv(), "GRAF_VERIFICARE": cmd}
             mediu.setdefault("PYTHONUTF8", "1")
             p, job = porneste_in_job([bash_windows(), "-c", 'eval "$GRAF_VERIFICARE"'], env=mediu, cwd=cwd,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                      encoding="utf-8")
         else:
             p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, errors="replace", start_new_session=True, encoding="utf-8")
+                                 text=True, errors="replace", start_new_session=True, encoding="utf-8",
+                                 env=mediu_fara_venv())
         try:
             iesire, _ = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -4310,6 +4392,18 @@ class Rulare:
                 self.stat(ses[0], tip, "verificari_picate")
                 feedback = (f"## Fragmentul de graf e respins la iterația {it}\n{fragment_respins}\n"
                             "Repară fragmentul, apoi rulează `valideaza`.")
+            elif not ok and eroare_de_mediu(out):
+                # unealta de verificare lipsește din mediu: nu e vina builderului, nu numără ca respingere și nu
+                # ajunge la Meta; nodul se oprește cu un mesaj pentru om
+                fel = "mediu"
+                self.log(nid, "mediu", iter=it, agent=ses[0], comanda=n.get("verificare"),
+                         motiv="verificarea nu a putut porni: lipsește pytest sau interpretorul din mediul ei",
+                         iesire=out[-500:])
+                cauza = "mediu"
+                feedback = (f"## MEDIU: verificarea nu poate rula la iterația {it}\n{out}\n"
+                            "Lipsește unealta de verificare (pytest sau interpretorul) din mediul comenzii. "
+                            "Lucrarea nu a fost judecată; repară mediul și reia graful.")
+                break
             elif not ok:
                 fel = "verificare"
                 self.log(nid, "verificare_picata", iter=it, agent=ses[0])
@@ -4442,6 +4536,10 @@ class Rulare:
             self.elibereaza(ses[2], inchide=False)
         self.log(nid, "esuat", iter=s["iter"], tab_ramas_deschis=ses[2] if ses else None, cauza=cauza)
         self.trece(nid, "coordonare", ultim_feedback=feedback[-3000:])
+        if cauza == "mediu":  # defect de mediu: Meta nu-l poate repara scriind graful, decide omul
+            self.trece(nid, "esuat", final=dt.datetime.now().isoformat(timespec="microseconds"), cauza=cauza)
+            self.salveaza()
+            return
         detalii = feedback[-3000:] + (f"\n\nLucrarea nodului e în copia lui izolată: {cale(copie[0])}" if copie else "")
         if self.mod_meta != "niciodata" and self.meta("nod_esuat", nid, detalii) \
                 and s["status"] == "asteapta":
@@ -5993,7 +6091,31 @@ def probleme_rezumat(text, radacina):
                                         else Path(radacina) / x).exists()]
         if lipsa:
             P.append("dovezi care nu există: " + ", ".join(lipsa))
+    P += probleme_cifre_mutanti(text, radacina)
     return P
+
+
+def probleme_cifre_mutanti(text, radacina):
+    """Cifrele despre mutanți din REZUMAT („17/17 mutanți”, „omoară 6 din 6 mutanți”, „mutanți omorâți 6/6”) față de
+    ultimul eveniment `mutanti_*` cu `omorati`/`total` al fiecărui nod din `<radacina>/_graf/log/evenimente.jsonl`:
+    afirmația trebuie să se potrivească cu un nod sau cu suma pe noduri. Fără jurnal, nu se aplică."""
+    jurnal = Path(radacina) / "_graf" / "log" / "evenimente.jsonl"
+    if not jurnal.is_file():
+        return []
+    ultim = {}
+    for e in evenimente_jurnal(jurnal):
+        if str(e["ev"]).startswith("mutanti_") and isinstance(e.get("omorati"), int) and isinstance(e.get("total"), int):
+            ultim[e.get("nod")] = (e["omorati"], e["total"])
+    t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    cer = {(int(m.group(1)), int(m.group(2)))  # „2 din 17 mutanți au supraviețuit” nu e o cifră de omorâți
+           for m in re.finditer(r"(\d+)\s*(?:/|din)\s*(\d+)\s+(?:de\s+)?mutan\w*\b(?!\s+(?:au\s+)?(?:supravietu|scap|ramas|survive))", t, re.I)}
+    cer |= {(int(m.group(1)), int(m.group(2)))
+            for m in re.finditer(r"mutan\w*\s+(?:omor\w+\s+)?[:(]?\s*(\d+)\s*/\s*(\d+)", t, re.I)}
+    ok = set(ultim.values())
+    if ultim:
+        ok.add((sum(o for o, _ in ultim.values()), sum(n for _, n in ultim.values())))
+    jur = ", ".join(f"{k}: {o}/{n}" for k, (o, n) in ultim.items()) or "niciun eveniment `mutanti_*` cu cifre"
+    return [f"REZUMAT spune {o}/{n} mutanți, jurnalul are {jur}" for o, n in sorted(cer) if (o, n) not in ok]
 
 
 def stare_git(f, repo):
@@ -6278,7 +6400,20 @@ def main(a):
                 r["erori"] += p["erori"]
                 r["avertismente"] += p["avertismente"]
                 de_lucru = [i for i, n in din_yaml.items() if n.get("tip") != "planner"]
-                if "livrabil_unic" not in rul and len(de_lucru) == len(din_yaml) <= 2:
+                prod = livrabile_de_produs(din_yaml)
+                if len(prod) == 1 and rul.get("livrabil_unic") != "complet":
+                    if rul.get("livrabil_unic") is False:
+                        r["avertismente"].append(
+                            f"livrabil unic: un singur livrabil de produs ({prod[0]}); testele, configurarea lor și "
+                            "documentele metodei nu se numără, deci `livrabil_unic: false` e suprascris la rulare cu "
+                            "`true` (fără revizia planului, Meta doar la probleme, fără critic de sistem); modul "
+                            "complet îl poate cere doar utilizatorul: `livrabil_unic: complet` + `modul_complet_cerut: \"<citat>\"`")
+                    elif "livrabil_unic" not in rul:
+                        r["avertismente"].append(
+                            f"livrabil unic: un singur livrabil de produs ({prod[0]}); scrie `livrabil_unic: true` "
+                            f"(fără revizia planului, Meta doar la probleme, fără critic de sistem, buget de "
+                            f"{MINUTE_LIVRABIL_UNIC} minute de agent)")
+                if "livrabil_unic" not in rul and len(prod) != 1 and len(de_lucru) == len(din_yaml) <= 2:
                     r["avertismente"].append(
                         f"livrabil unic: {len(de_lucru)} noduri; scrie `livrabil_unic: true` în `rulare` (fără revizia "
                         "planului, Meta doar la probleme, fără critic de sistem, buget de "

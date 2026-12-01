@@ -187,3 +187,41 @@ def test_abrevieri_obisnuite_in_verdict(tmp_path):
               "Verdict: Merge, e.g. așa. Clar."):
         text = "\n".join(v if l.startswith("Verdict") else l for l in BUN.splitlines())
         assert graf.probleme_rezumat(text, d) == [], v
+
+
+# ---------- cifrele despre mutanți față de jurnal (0.6.7) ----------
+def jurnal_mutanti(d, omorati=6, total=6):
+    (d / "_graf" / "log").mkdir(parents=True, exist_ok=True)
+    e = {"t": "2026-12-01T22:40:43", "nod": "calc", "ev": "mutanti_trecut", "omorati": omorati, "total": total}
+    (d / "_graf" / "log" / "evenimente.jsonl").write_text(json.dumps(e) + "\n", encoding="utf-8")
+    return d
+
+
+def test_cifra_de_mutanti_care_nu_e_in_jurnal_e_abatere(tmp_path):
+    d = jurnal_mutanti(dovezi(tmp_path))
+    p = graf.probleme_rezumat(BUN.replace("Celula", "Testele omoară 17/17 mutanți; celula", 1), d)
+    assert len(p) == 1 and "17/17" in p[0] and "calc: 6/6" in p[0]
+
+
+def test_cifra_de_mutanti_potrivita_trece(tmp_path):
+    d = jurnal_mutanti(dovezi(tmp_path))
+    for f in ("omoară 6/6 mutanți", "omoară 6 din 6 mutanți", "mutanți omorâți 6/6"):
+        assert graf.probleme_rezumat(BUN.replace("Celula", f + "; celula", 1), d) == [], f
+
+
+def test_mutanti_fara_eveniment_e_abatere_iar_fara_graf_nu_se_aplica(tmp_path):
+    d = dovezi(tmp_path)
+    text = BUN.replace("Celula", "Testele omoară 17/17 mutanți; celula", 1)
+    (d / "_graf" / "log").mkdir()
+    (d / "_graf" / "log" / "evenimente.jsonl").write_text("", encoding="utf-8")
+    assert any("17/17" in x for x in graf.probleme_rezumat(text, d))
+    (d / "_graf" / "log" / "evenimente.jsonl").unlink()
+    (d / "_graf" / "log").rmdir()
+    assert not any("mutanți" in x for x in graf.probleme_rezumat(text, d))
+
+
+def test_mutantii_supravietuitori_nu_sunt_cifra_de_omorati(tmp_path):
+    """Revizia PR #96: „2 din 17 mutanți au supraviețuit” nu afirmă 2/17 omorâți."""
+    d = jurnal_mutanti(dovezi(tmp_path), omorati=15, total=17)
+    for f in ("2 din 17 mutanți au supraviețuit", "2/17 mutanți supraviețuiesc", "2 din 17 mutanți scapă"):
+        assert graf.probleme_rezumat(BUN.replace("Celula", f + "; celula", 1), d) == [], f
