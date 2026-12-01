@@ -45,6 +45,9 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   agent rejected now, over the profile from the journals.
 - `bench compara` and the full baseline of `bench compara --ablatie` leave out `bench experiment` rows (`strategie`),
   half of which ran with another routing; before, they could flip the version-to-version gate.
+- A Meta action whose `agenti` or `competente` holds anything but non-empty strings is refused, and `metrici` skips
+  such competence names in old journals: one `competente: [{...}]` line used to stop `graf.py metrici` and every
+  adaptive run. The profile frozen by `bench experiment` now drops turns of another model, like live routing.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).

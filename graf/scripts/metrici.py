@@ -81,6 +81,8 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
                 durate.setdefault(f"{agent}|{e['tip']}", []).append(int(e.get("sec") or 0))
                 rol_nod[(nod, agent)] = e["tip"]
                 for c in e.get("competente") or []:  # etapa 4: profilul agent × competență, rânduri `agent|@nume`
+                    if not isinstance(c, str) or not c:  # un rând stricat nu oprește profilul tuturor rulărilor
+                        continue
                     rc = rand(agent, f"@{c}")
                     rc["incercari"] += 1
                     rc["incercari_p"] += greutate(e.get("t"))

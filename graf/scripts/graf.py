@@ -979,6 +979,13 @@ def model_din(args):
             return args[i + 1]
 
 
+def modele_agenti(cfg=None):
+    """Modelul de acum al fiecărui agent din agenti.yaml (`--model`), pentru profilul din `metrici`: turele altui model
+    nu intră în profil. Același filtru la rutarea adaptivă și la profilul înghețat de `bench experiment`."""
+    cfg = cfg or yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+    return {a: m for a, c in cfg["agenti"].items() if (m := model_din(c.get("args", [])))}
+
+
 # ---------- poarta de paralelism: fără efecte, pe date ----------
 def lista(x):
     """Câmp de nod ca listă de șiruri: listă, șir sau lipsă (None). Tipurile ciudate nu aruncă."""
@@ -2025,9 +2032,8 @@ class Rulare:
         if self.profil is None and os.environ.get("SUPERBORIS_PROFIL"):  # înghețat de `bench experiment`
             self.profil = json.loads(Path(os.environ["SUPERBORIS_PROFIL"]).read_text(encoding="utf-8"))["profil"]
         if self.profil is None:
-            modele = {a: model_din(c.get("args", [])) for a, c in self.cfg["agenti"].items()}
             self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
-                                          modele={a: m for a, m in modele.items() if m})["profil"]
+                                          modele=modele_agenti(self.cfg))["profil"]
         def rand(a):  # profilul competenței nodului, cu cel puțin 3 încercări, bate profilul rolului (etapa 4)
             pe_comp = [self.profil[f"{a}|@{c}"] for c in comp_nod if f"{a}|@{c}" in self.profil]
             pe_comp = [x for x in pe_comp if x.get("incercari_p", 0) >= 3]
@@ -4413,11 +4419,13 @@ class Rulare:
         """Un câmp `null` unde se așteaptă listă, sau un brief cu date personale, refuză acțiunea (ValueError) înainte
         să se aplice orice. `d` = câmpurile acțiunii sau nodul nou, `nume` = nodul. Brief-urile pleacă la agenți, ca cele din graf.yaml
         (`run`): același detector și aceeași ocolire (`permite_date_personale`)."""
-        for c in self.CAMPURI_LISTA:
+        for c in (*self.CAMPURI_LISTA, "competente"):
             if c in d and d[c] is None:
                 raise ValueError(f"{act}: câmpul `{c}` e null (se așteaptă o listă)")
             if c in d and not isinstance(d[c], list):   # `agenti: "slab"` trecea de `lista()` și cădea în `lant`
                 raise ValueError(f"{act}: câmpul `{c}` nu e listă")
+            if c in ("agenti", "competente") and c in d and not all(isinstance(x, str) and x for x in d[c]):
+                raise ValueError(f"{act}: `{c}` are elemente care nu sunt șiruri")   # ajung în jurnal și în metrici
         if d.get("brief") is not None:
             if msg := refuz_date_personale(str(d["brief"]), "meta", f"brief-ul nodului `{nume}`", permite=self.permite_dp):
                 raise ValueError(msg)

@@ -323,7 +323,8 @@ def test_meta_campuri_lista_de_alt_tip_refuzate(m):
     """`agenti: "slab"` pe `modifica` trecea de gardă (`lista()` îl face listă) și cădea în `lant` cu TypeError."""
     m.scrie([A, B], aprobare=False)
     R = graf.Rulare(m.gfile)
-    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("iesiri", "b.txt"), ("depinde_de", "a")]:
+    for c, v in [("agenti", "slab"), ("agenti", {"slab": 1}), ("iesiri", "b.txt"), ("depinde_de", "a"),
+                 ("competente", [{"x": 1}]), ("competente", "c"), ("agenti", [1])]:
         with pytest.raises(ValueError):
             R.aplica_meta([{"actiune": "modifica", "nod": "b", c: v}], "meta")
 
