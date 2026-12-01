@@ -53,3 +53,13 @@ def test_ultimul_nod_care_scrie_starea_nu_iese_cu_0(m):
     m.scrie([nd("a")])
     assert m.run() == 2
     assert m.stare().get("stare_runner_modificata")             # urma rămâne în stare, nu doar în jurnal
+
+
+def test_graf_necitibil_se_noteaza_o_singura_data(m):
+    m.scrie([nd("a")])
+    R = __import__("graf").Rulare(m.gfile)
+    R.salveaza()
+    R.gfile = m.gd / "lipsa" / "graf.yaml"          # necitibil: OSError la fiecare salvare
+    for _ in range(3):
+        R.salveaza()
+    assert len(m.ev("stare_runner_modificata")) == 1

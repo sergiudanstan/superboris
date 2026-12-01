@@ -1794,7 +1794,8 @@ class Rulare:
                 inlocuieste(tmp, self.gfile)  # atomic, ca starea: planul autorizat nu rămâne tăiat
         except OSError as e:
             straine.append(f"{cale(self.gfile)} ({e})")
-        if straine:
+        if straine and not (self.stare_atinsa and straine == self.stare.get("stare_runner_modificata", [{}])[-1].get("fisiere")
+                            and any("(" in x for x in straine)):   # graful necitibil: o singură dată, nu la fiecare salvare
             self.stare_atinsa = True
             self.stare.setdefault("stare_runner_modificata", []).append({"t": acum(), "fisiere": straine})
             self.log("_graf", "stare_runner_modificata", fisiere=straine)
