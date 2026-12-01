@@ -26,7 +26,8 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
-# modul rapid (0.6.4): doar lipit de cuvântul magic, ca flag sau „mod rapid”; „fă rapid un script” nu e o opțiune
+# modul rapid (0.6.4): doar forme explicite („superboris rapid”, --rapid, „mod rapid”, „fast mode”); „fă rapid un script”
+# nu e o opțiune. O formă negată („nu în mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
 RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\bmod rapid\b|\bfast mode\b"
 
 
