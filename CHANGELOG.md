@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-01
+
+Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by round 2 of the review of PR #99.
+
+### Fixed
+- Dispatcher guard: abbreviated GNU long options count as the full option when the prefix is unique among the
+  command's known long options (`cp --target=src`, `--targ src`, `sed --in-pl`, `sed --expr=…`, `chmod --ref=F`,
+  `truncate --si 0`, `touch --da DATE`). Only for the getopt_long commands (cp, mv, ln, install, truncate, sed, touch,
+  patch, chmod), not rsync. Before, `cp --target=src /tmp/a` passed and `cp --target=/tmp/d src/a.py` was refused.
+- Dispatcher guard: the value of `sed -l N` (`-lN`, `--line-length=N`) is neither a path nor the expression; only
+  `-e`/`-f` make every positional a file. `sed -l 80 -i 's/x/y/' /tmp/a` is no longer refused.
+- Dispatcher guard: for `chmod`, a dash argument made only of mode characters (`-x`, `-rwx`, `-x,g+w`) is the mode,
+  not a flag, so `chmod -x src/a.sh` is now seen as a write.
+
 ## [0.6.8] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. The items left for the next PR by the review of PR #96 (rounds 3 and 4).

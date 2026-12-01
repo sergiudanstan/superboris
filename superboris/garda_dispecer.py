@@ -26,8 +26,25 @@ _TINTA = {"-t", "--target-directory"}
 # flagurile urmate de o valoare care nu e țintă (`truncate -s 0`, `sed -e EXPR`); `-t DIR` e ținta lui cp/mv/ln/install
 VALORI = {"cp": _TINTA | {"-S", "--suffix"}, "mv": _TINTA | {"-S", "--suffix"}, "ln": _TINTA | {"-S", "--suffix"},
           "install": _TINTA | {"-m", "-o", "-g", "-S", "--mode", "--owner", "--group", "--suffix"},
-          "truncate": {"-s", "-r", "--size", "--reference"}, "sed": {"-e", "-f", "--expression", "--file"},
+          "truncate": {"-s", "-r", "--size", "--reference"},
+          "sed": {"-e", "-f", "--expression", "--file", "-l", "--line-length"},
           "rsync": {"-e", "--rsh"}, "touch": {"-t", "-d", "-r", "--date", "--reference"}, "patch": {"-i", "--input", "-p", "-d", "--directory"}}
+EXPR = {"-e", "-f", "--expression", "--file"}  # sed: expresia dată prin flag (atunci toate poziționalele sunt fișiere)
+# comenzile GNU cu getopt_long, care acceptă orice prefix unic al unei opțiuni lungi (`--targ` = `--target-directory`);
+# rsync (popt) nu face abrevieri. Opțiunile lungi cunoscute: cele din VALORI, plus cele de mai jos (fără valoare separată)
+GNU = {"cp", "mv", "ln", "install", "truncate", "sed", "touch", "patch", "chmod"}
+LUNGI = {"sed": {"--in-place"}, "chmod": {"--reference"}}
+MOD = re.compile(r"-[rwxXstugoa0-7,+=-]+")  # chmod: `-x`, `-rwx`, `-x,g+w` sunt modul, nu flaguri
+
+
+def lung_intreg(nume, lung):
+    """Opțiunea lungă întreagă pe care o abreviază `lung` (`cp --targ` → `--target-directory`), dacă e prefixul unei
+    singure opțiuni cunoscute a comenzii GNU `nume`; altfel `lung` neschimbat (un prefix ambiguu GNU îl refuză oricum)."""
+    cunoscute = {f for f in VALORI.get(nume, ()) if f.startswith("--")} | LUNGI.get(nume, set())
+    if nume not in GNU or lung in cunoscute or len(lung) < 3:
+        return lung
+    potrivite = [f for f in cunoscute if f.startswith(lung)]
+    return potrivite[0] if len(potrivite) == 1 else lung
 
 
 def stari_rulare(radacina):
@@ -98,14 +115,17 @@ def tinte_bash(cmd, cwd):
 def tinte_comanda(grup):
     """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei. La dd doar `of=`; la cp/ln/install/
     rsync ținta e `-t DIR` (și `-rt DIR`, `-tDIR`, `--target-directory=DIR`) sau ultimul argument; la mv și sursele
-    (dispar din folder); la sed doar cu `-i` (și `-ni`), fără expresie; la chmod fără mod."""
+    (dispar din folder); la sed doar cu `-i` (și `-ni`), fără expresie (afară de `-e`/`-f`) și fără valoarea lui `-l N`;
+    la chmod fără mod (primul pozițional, sau `-x`, `-rwx`, `-x,g+w`, care sunt modul, nu flaguri; cu un mod dat așa
+    ori cu `--reference`, toate poziționalele sunt fișiere). La comenzile GNU (vezi GNU) o opțiune lungă abreviată
+    (`--targ`, `--expr=`, `--in-pl`, `--ref=`) contează ca opțiunea întreagă, dacă prefixul e unic (`lung_intreg`)."""
     if not grup:
         return []
     nume, a = grup
     if nume == "dd":
         return [x[3:] for x in a if x.startswith("of=")]
     poz, flaguri, tinta, i = [], [], [], 0
-    expr = pe_loc = False   # sed: expresia dată prin -e/-f (atunci toate poziționalele sunt fișiere); -i prezent
+    expr = pe_loc = mod = False   # sed: expresia dată prin -e/-f; -i prezent; chmod: modul dat ca `-x`
     val_ok = VALORI.get(nume, ())
     while i < len(a):
         x = a[i]
@@ -114,15 +134,18 @@ def tinte_comanda(grup):
             break
         if not (x.startswith("-") and len(x) > 1):
             poz.append(x)
-        elif x.startswith("--"):   # flag lung: `--nume=valoare` sau `--nume valoare`
-            flaguri.append(x)
+        elif nume == "chmod" and not x.startswith("--") and MOD.fullmatch(x):
+            mod = True
+        elif x.startswith("--"):   # flag lung: `--nume=valoare` sau `--nume valoare`, poate abreviat (`--targ`)
             lung, egal, val = x.partition("=")
+            lung = lung_intreg(nume, lung)
+            flaguri.append(lung)
             pe_loc |= lung == "--in-place"
             if lung in val_ok and not egal and i + 1 < len(a):
                 i += 1
                 val = a[i]
             if lung in val_ok:
-                expr |= nume == "sed"
+                expr |= lung in EXPR
                 if lung in _TINTA:
                     tinta.append(val)
         else:                      # flaguri scurte lipite (`-rt DIR`, `-tDIR`, `-ni`): primul care cere o valoare
@@ -138,7 +161,7 @@ def tinte_comanda(grup):
                     if not val and i + 1 < len(a):
                         i += 1
                         val = a[i]
-                    expr |= nume == "sed"
+                    expr |= "-" + c in EXPR
                     if "-" + c in _TINTA:
                         tinta.append(val)
                     break
@@ -150,7 +173,7 @@ def tinte_comanda(grup):
     if nume in ("cp", "ln", "install", "rsync"):
         return tinta or (poz[-1:] if len(poz) > 1 else [])
     if nume == "chmod":
-        return poz if any(f.startswith("--reference") for f in flaguri) else poz[1:]
+        return poz if mod or "--reference" in flaguri else poz[1:]
     return poz
 
 
