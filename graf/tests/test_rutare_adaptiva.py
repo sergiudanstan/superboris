@@ -56,3 +56,21 @@ def test_runner_scrie_modelul_in_tura(m):
     m.scrie([A])
     assert m.run() == 0
     assert m.ev("tura", agent="slab", model="m1")
+
+
+def test_profilul_se_calculeaza_din_jurnale_la_prima_rutare(m, tmp_path, monkeypatch):
+    """Văzut pe viu (01.12.2026): cu profilul necalculat, prima rutare cădea (parametrul `competente` ascundea modulul).
+    Calea reală: profilul vine din jurnalele din SUPERBORIS_RULARI, cu competențele nodului."""
+    rul = tmp_path / "rulari" / "r" / "_graf" / "log"
+    rul.mkdir(parents=True)
+    rul.joinpath("evenimente.jsonl").write_text("".join(json.dumps(e) + "\n" for e in (
+        [{"t": "2026-11-30T10:00:00", "nod": f"n{i}", "ev": "tura", "agent": "slab", "tip": "mecanic", "sec": 9,
+          "competente": ["c"]} for i in range(5)]
+        + [{"t": "2026-11-30T10:00:00", "nod": f"m{i}", "ev": "tura", "agent": "mediu", "tip": "mecanic", "sec": 9,
+            "competente": ["c"]} for i in range(5)]
+        + [{"t": "2026-11-30T10:01:00", "nod": f"m{i}", "ev": "aprobat", "agent": "mediu"} for i in range(5)])),
+        encoding="utf-8")
+    monkeypatch.setenv("SUPERBORIS_RULARI", str(tmp_path / "rulari"))
+    m.scrie([{**A, "competente": ["c"]}], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    assert R.lant({**A, "competente": ["c"]}, "mecanic")[0] == "mediu"
