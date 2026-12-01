@@ -12,6 +12,13 @@ Scrie subsarcinile în `{{GRAF_NOU}}` ca listă YAML. Fiecare nod are câmpurile
 - opțional `protejat`: glob-uri (un folder se scrie cu `/` la sfârșit: `folder/` ocrotește tot folderul) cu fișierele pe care builderul nu are voie să le modifice, de exemplu `[tests/test_calc*]`. Runner-ul le restaurează și respinge lucrarea dacă sunt atinse. Nu pune `tests/**` sau `src/**` cât rulează noduri paralele; `protejat` doar interzice scrierea, nu justifică o muchie;
 - opțional `critic`: 0, 1 sau 2. Implicit e 1 la cod, conținut și judecată. Pune 2 unde o greșeală costă mult.
 
+Înainte de a fixa graful, compară abordările plauzibile din analiză pe cerința decisivă.
+Consemnează alegerea și ipoteza care ar schimba-o în brief-ul nodului afectat.
+Dacă o ipoteză critică e încă deschisă, pune proba ieftină înaintea muncii care depinde de ea.
+Descrie ce rezultat permite continuarea și ce rezultat cere revizuirea planului.
+Pentru fiecare interfață comună dă un exemplu de intrare și ieșire în briefurile ambelor părți.
+La integrare leagă cerințele utilizatorului de dovezile observabile în produsul asamblat.
+
 Gândește sistemic:
 - împarte după interfețe clare: fiecare nod produce fișiere pe care le consumă altele, iar formatul se fixează în brief;
 - paralelizează ce e independent: nodurile cu `iesiri` disjuncte rulează deodată, în același folder (fără izolare, implicit), deci fișierele temporare și build-urile lor au nume proprii; cu `izolare: auto` fiecare are copia lui. Un lanț se justifică doar printr-un fișier consumat (sau o resursă comună), nu prin teama de conflicte;

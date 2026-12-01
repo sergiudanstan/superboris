@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-01
+## [0.4.3] - 2026-12-01
 
 Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
 better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTIVA.md`.
@@ -34,11 +34,35 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
 
-## [0.3.2] - 2026-11-30
+## [0.4.2] - 2026-12-01
 
 ### Removed
 - Codex is out of `agenti.yaml`: the four entries (`codex-luna`, `codex-terra`, `codex`, `codex-astra`), their `chatgpt` quota and every place in the chains. The user no longer has Codex, and the account had already started refusing `gpt-6.2-sol` and `gpt-6.2-astra`. With no Codex agent left, model discovery from `~/.codex/models_cache.json` adds nothing either, since it needs a base agent of that kind. The risk lens of the analysis starts on `agy-hydrogen`. Runner support for the `codex` kind stays (sandbox policy, `/new`, folder trust), so an entry added back works again.
 - The lost prompt seen right after `/new` (twice, on Codex) goes away with Codex. Claude's `/clear` delivered the next brief in both live probes of 30.11.
+## [0.4.1] - 2026-12-01
+
+Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session
+plus other models' quota (analysts, two plan critics and the Meta-Agent, a gate with one fixture per criterion,
+three full visual passes over 24 pages, and a second coordinator writing into the journal).
+
+### Added
+- `rulare.livrabil_unic: true`: no plan review, Meta-Agent only on problems, no system critic, and a default
+  budget of 60 agent-minutes when `max_minute_agent` is absent; the `livrabil_unic` event lists what changed.
+  `graf.py valideaza` suggests it for graphs of at most 2 nodes that don't set it.
+- Single-coordinator guard: a line written into `log/evenimente.jsonl` by another process during the run logs
+  `scriitor_strain`, blocks the nodes not yet started (cause `scriitor_strain`) and stops the run cleanly.
+- `graf/scripts/foi_contact.py`: contact sheets (8 pages per PNG) for one visual pass.
+
+### Changed
+- Critics look at documents once, on contact sheets; the system critic no longer repeats the page-by-page pass.
+- Planner rule „Sarcină mică”: a single deliverable (any document length) skips the analysis and gets a gate of
+  at most 7 checks with one correct and one wrong fixture.
+## [0.4.0] - 2026-12-01
+
+- Agent completion markers are checked immediately and then every second. Terminal status checks for distinct reserved team tabs can run concurrently.
+- Dependency dispatch wakes on worker completion. The previous two-second polling interval remains the upper bound for periodic housekeeping.
+- Plans now identify decisive assumptions, interface examples and end-to-end acceptance evidence. Initial reviewers trace a requirement through integration and challenge the proposed approach.
+- Runs with no explicit Meta policy use `la_probleme`. Approved dependencies can release downstream work immediately. Select `meta: mereu` to review successful intermediate nodes. This also applies when resuming an existing YAML plan that omits the setting.
 
 ## [0.3.1] - 2026-11-30
 

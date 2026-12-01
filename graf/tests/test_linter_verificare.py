@@ -51,7 +51,8 @@ def test_valideaza_tipareste_avertismentele_si_iese_cu_0(m, capsys):
     m.scrie([nd("a", iesiri=["a.py"], verificare="true")])
     assert m.cli("valideaza", m.gfile) == 0
     assert "AVERTISMENT" in capsys.readouterr().out
-    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")])
+    # `livrabil_unic: false`: testul urmărește avertismentele linterului, nu propunerea pentru un nod
+    m.scrie([nd("a", iesiri=["a.py"], verificare="test -f a.py")], livrabil_unic=False)
     assert m.cli("valideaza", m.gfile) == 0
     assert "AVERTISMENT" not in capsys.readouterr().out
 
