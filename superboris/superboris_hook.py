@@ -165,7 +165,7 @@ def fara_diacritice(s):
 
 def citeste(p):
     """None dacă mesajul nu activează metoda; altfel opțiunile citite din el, cu expresia care le-a dat."""
-    if "[SYSTEM NOTIFICATION - NOT USER INPUT]" in p:
+    if not re.search("superboris", p, re.I) or "[SYSTEM NOTIFICATION - NOT USER INPUT]" in p:
         return None
     c = curata(p)
     if not re.search(TIPAR, c, re.I):
