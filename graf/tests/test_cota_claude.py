@@ -47,3 +47,21 @@ def test_limita_contului_care_pomeneste_un_model_ramane_comuna(m):
     R = rulare(m)
     R.marcheaza_epuizat("claude-sonnet", "Weekly limit " + "reached; try Opus or Sonnet later ∙ resets 3am")
     assert all("epuizat_pana" in R.sa[a] for a in CLAUDE)
+
+
+# forma reală din 01.12.2026 (banca 0.4.1): fără „reached”, cu „hit your 5-hour limit”; fără recunoaștere, agentul
+# era clasat „tăcut”, cota nu se marca, iar nodul eșua cu `niciun_agent_disponibil`
+HIT = "  ⎿  You've " + "hit your 5-hour limit · resets 2:50pm (Europe/Bucharest)"
+
+
+def test_hit_your_5_hour_limit_e_mesaj_de_cota():
+    assert graf.QUOTA.search(HIT)
+    assert graf.QUOTA.search("You've " + "hit your weekly limit · resets Dec 3 at 12pm")
+    assert not graf.QUOTA.search("Testul acoperă limita de 5 ore a sesiunii.")
+
+
+def test_hit_your_5_hour_limit_epuizeaza_contul_pana_la_ora_din_mesaj(m):
+    R = rulare(m)
+    R.marcheaza_epuizat("claude-sonnet", HIT)
+    assert all("epuizat_pana" in R.sa[a] for a in CLAUDE)
+    assert R.sa["claude"]["epuizat_pana"][11:16] == "14:50"

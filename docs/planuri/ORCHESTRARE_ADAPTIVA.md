@@ -59,7 +59,7 @@ Nu mai mulți agenți și nu mai multe reguli: capacitatea de a alege și combin
 - Critic din alt model ≠ independență: se măsoară cât prinde criticul peste poartă, nu se presupune.
 - Jurnalul cu hash-uri dovedește integritatea lanțului, nu adevărul evenimentelor.
 
-## Starea la 01.12.2026 (0.5.1)
+## Starea la 01.12.2026 (0.5.2)
 
 | Etapa | Stare | Dovada |
 |---|---|---|
