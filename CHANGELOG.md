@@ -43,6 +43,8 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   1..8 (no cap meant a free node could burn quota). Any Meta action with a non-list list field (`agenti: "slab"`) is
   refused instead of crashing the node thread in `lant`. With `rutare_adaptiva`, the in-run penalty still sinks an
   agent rejected now, over the profile from the journals.
+- `bench compara` and the full baseline of `bench compara --ablatie` leave out `bench experiment` rows (`strategie`),
+  half of which ran with another routing; before, they could flip the version-to-version gate.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).

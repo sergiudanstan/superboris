@@ -94,3 +94,12 @@ def test_experimentul_ingheata_profilul_la_pornire(bench, tmp_path, monkeypatch)
     assert bench.experiment(None, "lant", "adaptiv", istoric=tmp_path / "i.jsonl", dir_=tmp_path / "exp", ruleaza_fn=fals) == 0
     assert len(set(vazute)) == 1 and vazute[0] and "profil" in json.loads(open(vazute[0]).read())
     assert "SUPERBORIS_PROFIL" not in os.environ
+
+
+def test_randurile_experimentului_nu_intra_in_compararea_pe_versiuni(bench):
+    """Revizia PR #77: rândurile `bench experiment` (jumătate cu `rutare_adaptiva`) intrau în poarta pe versiuni și în
+    baza raportului de ablație."""
+    scrie_istoric(bench.ISTORIC, [rand("1.0.0", "s"), rand("1.0.1", "s", accept=False, strategie="adaptiv")])
+    assert bench.main(["compara"]) == 2                     # 1.0.1 are doar rânduri de experiment: nimic de comparat
+    scrie_istoric(bench.ISTORIC, [rand("1.0.0", "s", accept=False, strategie="lant"), rand("1.0.0", "s", ablatie="meta")])
+    assert bench.main(["compara", "--ablatie"]) == 2        # baza completă nu vine din experiment
