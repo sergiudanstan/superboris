@@ -380,7 +380,8 @@ def citeste_istoric(istoric):
 
 def compara(fata_de=None, istoric=None):
     istoric = istoric or ISTORIC
-    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie")]  # ablațiile au raportul lor
+    # ablațiile și experimentele (`strategie`, jumătate pe altă rutare) au raportul lor
+    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie") and not r.get("strategie")]
     versiuni = sorted({r["versiune"] for r in randuri}, key=cheie_semver)
     if not versiuni:
         print(f"bench compara: fără date ({istoric})")
@@ -410,7 +411,7 @@ def compara_ablatii(versiune_=None, istoric=None):
         print(f"bench compara --ablatie: nicio rulare cu ablație în {istoric}")
         return 2
     v = versiune_ or sorted({r["versiune"] for r in cu}, key=cheie_semver)[-1]
-    baza = [r for r in randuri if r["versiune"] == v and r.get("ablatie") in (None, "completa")]
+    baza = [r for r in randuri if r["versiune"] == v and r.get("ablatie") in (None, "completa") and not r.get("strategie")]
     if not baza:
         print(f"bench compara --ablatie: {v} n-are varianta completă (`bench run` sau `bench ablatie --completa`)")
         return 2
