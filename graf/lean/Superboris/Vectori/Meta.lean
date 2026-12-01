@@ -69,13 +69,14 @@ def genNod (id : Nat) : G Nod := do
   let protejat ← maybe 15 (sample caiPool 2)
   let verificare ← maybe 50 (nat 3)
   let critic ← maybe 25 (do pure (Int.ofNat (← nat 3)))
+  let formal ← maybe 8 (pct 50)
   let escaladare ← maybe 25 (do pure (!(← pct 75)))
   let fv ← (do if (← pct 12) then pure (1 + (← nat 2)) else pure 0)
   let dep ← sample (List.range id |>.filter (· > 0)) 2
   let dep := dep.eraseDups
   -- un plan valid: `cvorum` între 1 și numărul dependențelor
   let cvorum ← (do if dep.isEmpty then pure none else maybe 30 (do pure (1 + (← nat dep.length))))
-  return { id, tip, agenti, doar, iesiri, protejat, verificare, critic, escaladare, cvorum, fv,
+  return { id, tip, agenti, doar, iesiri, protejat, verificare, critic, formal, escaladare, cvorum, fv,
            brief := id, depinde_de := dep }
 
 /-- Un nod nou (`adauga`/`imparte`): de multe ori fără risc (ieșiri sub `_graf/` = coduri ≥ 100, sau din plan; agenți
@@ -83,7 +84,7 @@ puțini; rar `planner`, `critic` 0 ori `fara_verificare`), ca să apară și nod
 def genNodNou (id : Nat) : G Nod := do
   let tip ← maybe 15 (nat 8)
   let agenti ← maybe 30 (do let l ← sample [0, 1, 2] 2; pure (if l.isEmpty then [0] else l))
-  let iesiri ← maybe 55 (sample (caiPool ++ [100, 101, 100, 101, 200]) 2)
+  let iesiri ← maybe 55 (sample (caiPool ++ [100, 101, 100, 101, 200, 300]) 2)
   let critic ← maybe 15 (do pure (Int.ofNat (← nat 3)))
   let fv ← (do if (← pct 6) then pure 1 else pure 0)
   -- rar, o cheie în afara listei sigure (`verificare` e o comandă shell): nodul are risc
@@ -112,6 +113,7 @@ def genCampuri (p : Nod) : G Campuri := do
   let protejat ← campOpt p.protejat (sample caiPool 2)
   let verificare ← campOpt p.verificare (nat 4)
   let critic ← campOpt (some (criticiEfectivi p)) (do pure (Int.ofNat (← nat 4)))
+  let formal ← maybe 10 (do if (← pct 80) then pure (some (← pct 60)) else pure none)
   let escaladare ← campOpt p.escaladare (pct 50)
   let cvorum ← campOpt p.cvorum (do pure (1 + (← nat 2)))
   let fv ← maybe 15 (do if (← pct 40) then pure p.fv else pure (← nat 3))
@@ -119,7 +121,7 @@ def genCampuri (p : Nod) : G Campuri := do
   let max_iter ← campOpt p.max_iter (nat 5)
   let depinde_de ← maybe 18 (do if (← pct 40) then pure (p.depinde_de ++ (← sample [3, 4] 1)).eraseDups
                                 else if (← pct 40) then pure p.depinde_de else sample [1, 2, 3, 4] 2)
-  return { tip, agenti, doar, iesiri, protejat, verificare, critic, escaladare, cvorum, fv, brief, max_iter, depinde_de }
+  return { tip, agenti, doar, iesiri, protejat, verificare, critic, formal, escaladare, cvorum, fv, brief, max_iter, depinde_de }
 
 def genActiune (plan : List Nod) : G Actiune := do
   let k ← nat 100
@@ -130,7 +132,7 @@ def genActiune (plan : List Nod) : G Actiune := do
   else if k < 42 then return .modifica x (← genCampuri p)
   else if k < 50 then
     let n ← nat 2
-    return .adauga (← many (1 + n) (do genNodNou (← pick [1, 2, 5, 6, 7, 5, 6, 7])))
+    return .adauga (← many (1 + n) (do genNodNou (← pick [1, 2, 5, 6, 7, 5, 6, 7, 1001, 1002, 1005, 1006, 2005])))
   else if k < 58 then
     return .imparte x (← many (← nat 3) (do genNodNou (← pick [5, 6, 7]))) (← genCampuri p)
   else if k < 65 then return .sterge x
@@ -224,6 +226,16 @@ def margini : List Caz := [
   mk [.adauga [{ id := 3, fv := 1 }]],                                 -- fara_verificare: cere
   mk [.adauga [{ id := 3 }, { id := 4, tip := some 4 }, { id := 5 }]],  -- doar cel cu risc cere
   mk [.adauga [{ id := 1 }]],                                          -- id din plan: cere
+  mk [.adauga [{ id := 1001 }]],                                       -- N1 ~ n1 la casefold: cere
+  mk [.adauga [{ id := 1005 }]],                                       -- N5: fără coliziune: liber
+  mk [.adauga [{ id := 2005 }]],                                       -- id rezervat (_n…): cere
+  mk [.adauga [{ id := 5 }, { id := 1005 }]],                          -- coliziune în aceeași acțiune: aplica refuză
+  mk [.adauga [{ id := 3, tip := some 1 }]],                           -- cod: cere (formal implicit)
+  mk [.adauga [{ id := 3, tip := some 0 }, { id := 4, tip := some 2 }]],
+  mk [.adauga [{ id := 3, iesiri := some [300] }]],                    -- cale cu backslash: cere
+  mk [.reia 1 { formal := some (some true) }],                         -- formal activat: cere
+  mk [.reia 1 { formal := some (some true) }] [{ nX with formal := some true }, nY],   -- deja activ: liber
+  mk [.reia 1 { formal := some (some false) }],
   mk [.reia 1 { brief := some 3 }] [{ nX with escaladare := some false }, nY],   -- brief nou pe escaladare:false: liber
   mk [.reia 1 { escaladare := some (some true) }] [{ nX with escaladare := some false }, nY],  -- repornește: cere
   mk [.reia 2 {}, .sterge 2],                                          -- reia + sterge: atomic, nodul dispare
@@ -371,6 +383,7 @@ def motivJson : Motiv → String
   | .agentiNoi x l => jstr s!"agenti:{x}:{String.intercalate "," (l.map toString)}"
   | .criticScazut x => jstr s!"critic:{x}"
   | .formalDezactivat x => jstr s!"formal:{x}"
+  | .formalActivat x => jstr s!"formal+:{x}"
   | .mutantiSlabiti x => jstr s!"mutanti:{x}"
   | .faraVerificare x => jstr s!"fv:{x}"
   | .doarScos x => jstr s!"doar:{x}"
@@ -383,7 +396,7 @@ def motivJson : Motiv → String
 
 def motivForma : Motiv → String
   | .nodNou _ => "nod" | .camp _ c => "camp" ++ campNume c | .agentiNoi _ _ => "agenti" | .criticScazut _ => "critic"
-  | .formalDezactivat _ => "formal" | .mutantiSlabiti _ => "mutanti"
+  | .formalDezactivat _ => "formal" | .formalActivat _ => "formal+" | .mutantiSlabiti _ => "mutanti"
   | .faraVerificare _ => "fv" | .doarScos _ => "doar" | .escaladareRepornita _ => "esc" | .depScoase _ => "dep" | .rutareScoase _ _ => "rutarescos" | .stergeNod _ => "sterge" | .sablonDirect _ => "sablon"
   | .rutare _ _ => "rutare"
 

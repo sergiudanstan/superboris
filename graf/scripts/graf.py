@@ -4447,7 +4447,8 @@ class Rulare:
                 elif act in ("adauga", "imparte"):
                     adaugate = [dict(n) for n in a.get("noduri") or []]   # copii: acțiunea rămâne cum a venit
                     for n in adaugate:
-                        if n.get("id") in tot or not n.get("id"):
+                        if n.get("id") in tot or not n.get("id") or \
+                                str(n["id"]).casefold() in {str(t).casefold() for t in tot}:   # pe macOS: același dosar
                             raise ValueError(f"id lipsă sau duplicat {n.get('id')}")
                         self.verifica_campuri_meta(act, n, n.get("id"))
                         n.setdefault("depinde_de", [])
@@ -4865,24 +4866,33 @@ class Rulare:
     CHEI_NOD_LIBER = frozenset({"id", "tip", "brief", "agenti", "iesiri", "critic", "max_iter", "intrari", "resurse",
                                 "depinde_de", "competente"})
 
-    @classmethod
-    def nod_nou_fara_risc(cls, n, plan, permise, agenti_plan):
-        """Un nod nou fără risc nu cere aprobare: doar chei din `CHEI_NOD_LIBER`, id valid care nu e în plan, ieșiri
-        doar sub `_graf/noduri/<id>/` (după normalizare) sau în `permise` (la `imparte`: ieșirile nodului împărțit),
-        doar agenți autorizați, nu `planner`, fără `critic` explicit ≤ 0. Restul lui `_graf/` (starea, graful, jurnalul)
-        nu se scrie fără om."""
+    def nod_nou_fara_risc(self, n, plan, permise, agenti_plan):
+        """Un nod nou fără risc nu cere aprobare: doar chei din `CHEI_NOD_LIBER`; id valid, care nu începe cu `_` și nu
+        coincide (nici la `casefold`, ca pe macOS) cu al unui nod din plan sau din graful curent; `tip` doar mecanic
+        sau continut (un nod `cod` cu ieșire `.py` ar porni verificarea formală, cod scris de agenți); ieșiri doar sub
+        `_graf/noduri/<id>/` (după `norm`, fără `\\`, `~`, `:` sau cale absolută) sau în `permise` (la `imparte`:
+        ieșirile nodului împărțit); doar agenți autorizați; fără `critic` explicit ≤ 0. Restul lui `_graf/` (starea,
+        graful, jurnalul) nu se scrie fără om."""
         i = n.get("id")
-        if not isinstance(i, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", i) or i in plan:
+        if not isinstance(i, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", i) or i.startswith("_"):
             return False
-        if not set(n) <= cls.CHEI_NOD_LIBER:
+        if i.casefold() in {str(x).casefold() for x in [*plan, *self.noduri]}:
+            return False
+        if not set(n) <= self.CHEI_NOD_LIBER or n.get("tip", "mecanic") not in ("mecanic", "continut"):
+            return False
+        if verificare.formal_activ(self, n):
             return False
         try:
             critic_ok = "critic" not in n or int(n["critic"]) > 0
         except (TypeError, ValueError):
             critic_ok = False
-        propriu = f"_graf/noduri/{i}/"
-        return (critic_ok and n.get("tip") != "planner"
-                and all(posixpath.normpath(o).startswith(propriu) or o in permise for o in lista(n.get("iesiri")))
+        propriu = f"_graf/noduri/{i}/".casefold()
+
+        def in_propriu(o):
+            o = str(o)
+            return (not any(c in o for c in "\\:") and not o.startswith(("~", "/"))
+                    and norm(o).startswith(propriu))
+        return (critic_ok and all(o in permise or in_propriu(o) for o in lista(n.get("iesiri")))
                 and set(lista(n.get("agenti"))) <= agenti_plan)
 
     def actiuni_peste_plan(self, actiuni):
@@ -4929,6 +4939,9 @@ class Rulare:
                     aprobat = {**p, "id": x}
                     if verificare.formal_activ(self, aprobat) and not verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
                         motive.append(f"`{x}`: formal dezactivat")
+                    elif not verificare.formal_activ(self, aprobat) \
+                            and verificare.formal_activ(self, {**aprobat, "formal": a["formal"]}):
+                        motive.append(f"`{x}`: formal activat")   # cod scris de agenți rulat în procesul runner-ului
                 if "mutanti" in a and self.mutanti_slabiti({**p, "id": x}, {**p, "id": x, "mutanti": a["mutanti"]}):
                     motive.append(f"`{x}`: mutanti dezactivat sau slăbit")
                 if a.get("fara_verificare") and a["fara_verificare"] != p.get("fara_verificare"):
