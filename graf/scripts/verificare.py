@@ -554,7 +554,7 @@ def mutanti(R, n, cfg=None, durata=None):
     cfg = cfg or config_mutanti(R, n) or {"prag": PRAG, "max": MAX, "fisiere": None}
     w = Path(R.dir_lucru(n["id"]))
     # nodul de teste judecă codul dependențelor lui directe; un nod `cod` cu teste proprii, doar codul lui
-    fisiere = cfg.get("fisiere") or fisiere_cod(R, n, cu_stramosi=str(n["id"]).startswith("teste_"))
+    fisiere = [str(x) for x in _g(R).lista(cfg.get("fisiere"))] or fisiere_cod(R, n, cu_stramosi=str(n["id"]).startswith("teste_"))
     radacina = w.resolve()
     # o cale absolută sau cu `../` (din graf.yaml sau de la Meta) ar muta fișierul original, în afara copiei
     fisiere = [f for f in fisiere if f.endswith(COD) and not Path(f).is_absolute() and not str(f).startswith(("/", "\\"))
