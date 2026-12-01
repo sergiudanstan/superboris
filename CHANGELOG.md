@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-01
+
+### Added
+- `invatare/hook_repetare.py`, lesson L60 at level 3 (the user's approval, 01.12.2026): a `PreToolUse` hook on Bash and
+  Agent denies a second full test-suite run, or a second review round, on exactly the same code (same HEAD, same
+  uncommitted diff and untracked files with their content) in the same session, since it can no longer change the
+  decision. Only a command that actually runs pytest with no selection counts: `-k`, `-m`, `--lf`, `--collect-only` or
+  any positional path is a targeted run; `pip install pytest` or a commit message mentioning it is not a run. A review
+  is an Agent/Task call whose description says so; parallel reviewers with different descriptions both pass.
+  `SUPERBORIS_REPETA=1` lets an intentional repeat through. State is locked per session and pruned after 7 days.
+  Installed by `install.sh` (matcher `Bash|Agent|Task`); any error exits 0 without output.
+
 ## [0.5.8] - 2026-12-01
 
 ### Fixed
