@@ -26,6 +26,8 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
+# modul rapid (0.6.4): doar lipit de cuvântul magic, ca flag sau „mod rapid”; „fă rapid un script” nu e o opțiune
+RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\bmod rapid\b|\bfast mode\b"
 
 
 # deschiderile posibile, găsite într-o singură trecere; fără \b: candidații cu granită se aleg per nume,
@@ -173,8 +175,10 @@ def citeste(p):
     f = fara_diacritice(c)
     auto = re.search(FARA_APROBARE, f, re.I)
     nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
+    rapid = re.search(RAPID, f, re.I)
     return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
-            "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None}
+            "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
+            "mod": "rapid" if rapid else "complet", "din_mod": rapid[0].strip() if rapid else None}
 
 
 def context(o, in_herdr=None):
@@ -185,7 +189,9 @@ def context(o, in_herdr=None):
     analiza = {"auto": "proporțională (decizi tu după mărimea sarcinii)", "da": f"da (din „{o['din_analiza']}”)",
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "
-            f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}. "
+            f"oprire pentru aprobare = {aprobare}; analiză inițială = {analiza}"
+            + (f"; mod = rapid (din „{o['din_mod']}”: secțiunea „Modul rapid” din skill)" if o.get("mod") == "rapid" else "")
+            + ". "
             "Dacă mesajul cere o sarcină de executat, verifică întâi că expresia din care a fost citită o opțiune "
             "chiar asta voia să spună; apoi invocă skill-ul `superboris` (Skill tool) și urmează-l pas cu pas, cu "
             "aceste opțiuni" + (", iar înainte de orice comandă herdr din rulare încarcă și skill-ul `herdr` (Skill "

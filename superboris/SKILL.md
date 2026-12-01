@@ -18,8 +18,30 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 | „fără aprobare”, `--fara-aprobare`, „no approval”, „without approval” | fără oprire pentru aprobare (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
+| „superboris rapid”, `--rapid`, „mod rapid”, „fast mode” | **modul rapid** (secțiunea de mai jos) |
 
 Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale, pur mecanice sau cu un singur livrabil (un document, oricât de lung, un script, o pagină). La un singur livrabil, `graf.yaml` are `livrabil_unic: true` (vezi skill-ul graf).
+
+## Modul rapid (0.6.4)
+
+E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3 module. Valoarea măsurată a metodei vine din analiză și din porți, nu din graful lat. În A/B-urile din 01.12.2026, superboris a prins capcana R6 de 2 ori din 2, dar a fost de 2–5 ori mai lent decât plan mode. Ținta e cel mult 1,5 ori timpul lui plan mode, cu primul builder în cel mult 8 minute.
+
+1. **Analiza o scrie Claude, fără analiști**, în cel mult 5 minute, în `_graf/analiza/ANALIZA.md`. Conține:
+   - starea finală;
+   - „Problema reală”;
+   - fiecare cerință contradictorie, ambiguă sau imposibilă, cu calculul care o arată;
+   - lista DA și lista NU.
+
+   Cât scrie analiza, Claude nu scrie altceva în folderul rulării.
+2. **Planul are cel mult 3 noduri**: testele, implementarea și, dacă e nevoie, integrarea. Opțiunile rulării:
+   - `revizie_plan: false`, `critic_final: false`, `meta: la_probleme`;
+   - `formal` și `mutanti` doar pe modulul de bază (`formal: false` și `mutanti: false` pe celelalte noduri);
+   - `critic: 0` pe nodurile cu poartă probată, iar un singur critic pe ultimul nod, care judecă tot rezultatul față de analiză;
+   - `aprobare`, ca în mesaj.
+3. **Poarta fiecărui nod** se probează pe o lucrare corectă și pe una greșită dar plauzibilă, înainte de `run`, ca în modul complet.
+4. **Încheierea**: `REZUMAT.md` și `graf.py rezumat`, ca în modul complet.
+
+În bancă, același mod e strategia `rapid` (`graf.py bench experiment --a lant --b rapid`). Devine implicit doar dacă banca arată că trece la fel de des ca modul complet, într-un timp mai scurt.
 
 ## Prima verificare
 

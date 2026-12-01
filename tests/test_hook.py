@@ -163,3 +163,17 @@ def test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in
     assert "înainte de orice comandă herdr" in text, text
     # în afara herdr, hook-ul (nu modelul) decide: fraza nu apare deloc
     assert "herdr" not in hook.context(hook.citeste("superboris fă un dashboard"), in_herdr=False)
+
+
+@pytest.mark.parametrize("mesaj,mod", [
+    ("superboris rapid fă pachetul delta/", "rapid"),
+    ("superboris --rapid: un modul cu teste", "rapid"),
+    ("superboris în mod rapid, fă X", "rapid"),
+    ("superboris fast mode: build X", "rapid"),
+    ("superboris fă rapid un script de 20 de linii", "complet"),   # „rapid” obișnuit nu schimbă metoda
+    ("superboris fă X", "complet"),
+])
+def test_modul_rapid_se_citeste_doar_din_forme_explicite(mesaj, mod):
+    o = hook.citeste(mesaj)
+    assert o["mod"] == mod
+    assert (f"mod = rapid" in hook.context(o, in_herdr=False)) == (mod == "rapid")
