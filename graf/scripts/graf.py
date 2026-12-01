@@ -5828,39 +5828,54 @@ REZUMAT_MAX_CUVINTE = 120
 def probleme_rezumat(text, radacina):
     """Abaterile lui REZUMAT.md de la forma comprimată: cel mult 120 de cuvinte; `Verdict:` în 1–2 propoziții;
     `Cauza…: … (încredere: N%)` cu N între 0 și 100; exact 4 opțiuni numerotate după `Opțiuni:`; `Dovezi:` cu
-    căi care există (relative la folderul rulării, absolute sau cu `~`). Viteza de citire a omului e strangularea:
-    restul rulării e dovadă, deschisă doar când rezumatul trimite acolo."""
-    P, linii = [], [l.strip() for l in text.splitlines()]
+    căi care există (relative la folderul rulării; o cale cu spații stă între backticks). Viteza de citire a omului
+    e strangularea: restul rulării e dovadă, deschisă doar când rezumatul trimite acolo. Formele scrise des de un
+    model trec: eticheta îngroșată, fără diacritice, numerotarea `1)`, punctul după ultima cale, abrevierile."""
+    import unicodedata
+
+    def simplu(l):  # eticheta fără marcaje Markdown și fără diacritice, pentru comparație
+        l = l.strip().lstrip("#>*_ ").replace("**", "").replace("__", "")
+        return "".join(c for c in unicodedata.normalize("NFKD", l) if not unicodedata.combining(c))
+
+    P, linii = [], [simplu(l) for l in text.splitlines()]
     n = len(text.split())
     if n > REZUMAT_MAX_CUVINTE:
         P.append(f"{n} cuvinte, peste {REZUMAT_MAX_CUVINTE}")
-    v = next((l for l in linii if l.lower().startswith("verdict:")), None)
+
+    def rand(eticheta):
+        return next((l[len(eticheta):].strip() for l in linii if l.lower().startswith(eticheta)), None)
+    v = rand("verdict:")
     if v is None:
         P.append("lipsește rândul `Verdict:`")
-    else:
-        prop = [s for s in re.split(r"[.!?]+(?:\s+|$)", v[len("verdict:"):].strip()) if s.strip()]
+    else:  # o propoziție nouă începe cu majusculă: „cf. raport” sau „3.5 s” nu taie verdictul
+        prop = [x for x in re.split(r"[.!?]+\s+(?=[A-Z])", v) if x.strip(" .!?")]
         if not 1 <= len(prop) <= 2:
             P.append(f"verdictul are {len(prop)} propoziții, nu 1–2")
-    c = re.search(r"^cauza[^:\n]*:[^\n]*\S[^\n]*\(încredere:\s*(\d{1,3})\s*%\)", text, re.M | re.I)
+    c = next((re.search(r"\S.*\(increderes?:\s*(\d{1,3})\s*%\)", l[l.index(":") + 1:], re.I)
+              for l in linii if l.lower().startswith("cauza") and ":" in l), None)
     if not c:
         P.append("lipsește rândul `Cauza …: … (încredere: N%)`")
     elif int(c.group(1)) > 100:
         P.append(f"încredere {c.group(1)}%, peste 100%")
-    k = next((i for i, l in enumerate(linii) if l.lower().startswith("opțiuni:")), None)
+    k = next((i for i, l in enumerate(linii) if l.lower().startswith("optiuni:")), None)
     optiuni = 0
     if k is not None:
         for l in linii[k + 1:]:
-            if re.match(r"\d+\.\s+\S", l):
+            if re.match(r"\d+[.)]\s+\S", l):
                 optiuni += 1
             elif l:
                 break
     if optiuni != 4:
         P.append(f"{optiuni} opțiuni numerotate după `Opțiuni:`, nu 4")
-    d = next((l for l in linii if l.lower().startswith("dovezi:")), None)
+    d = next((l.strip()[len("dovezi:"):] for l in text.splitlines()
+              if simplu(l).lower().startswith("dovezi:")), None)
     if d is None:
         P.append("lipsește rândul `Dovezi:`")
     else:
-        cai = [x.strip("`'\" ") for x in re.split(r"[,;]\s*|\s+", d[len("dovezi:"):].strip()) if x.strip("`'\" ")]
+        d = d.replace("**", "")
+        cai = re.findall(r"`([^`]+)`", d)
+        cai += [x.strip("'\" ").rstrip(".,;:") for x in re.split(r"[,;]\s*|\s+", re.sub(r"`[^`]*`", " ", d))]
+        cai = [x for x in cai if x]
         if not cai:
             P.append("`Dovezi:` fără nicio cale")
         lipsa = [x for x in cai if not (Path(os.path.expanduser(x)) if os.path.isabs(os.path.expanduser(x))
@@ -6091,6 +6106,10 @@ def main(a):
         sys.exit(nota_rulare(a[1], a[2], a[3] if len(a) == 4 else ""))
     if cmd == "rezumat" and len(a) == 2:  # forma lui REZUMAT.md; abaterile intră în avertismentele auditului
         R = Rulare(a[1], resume=True, descopera=False, reia=False)
+        if not R.stare.get("final"):  # auditul se rescrie: nu în timp ce runner-ul scrie în aceeași rulare
+            print("rezumat: rularea nu s-a încheiat (lipsește `final` în stare.json); rezumatul vine după final",
+                  file=sys.stderr)
+            sys.exit(2)
         f = R.dir / "REZUMAT.md"
         P = probleme_rezumat(citeste_text(f), R.dir) if f.is_file() else [f"lipsește {cale(f)}"]
         audit.scrie_audit(R)

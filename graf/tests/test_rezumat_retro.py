@@ -126,3 +126,31 @@ def test_starea_git_a_unui_fisier_de_memorie(tmp_path):
     subprocess.run(git + ["add", "biblioteca/vechi.md"], check=True)
     subprocess.run(git + ["commit", "-qm", "c"], check=True)
     assert graf.stare_git(repo / "biblioteca" / "vechi.md", repo) == "în git"
+
+
+# ---------- revizia PR #90: forme scrise des de un LLM ----------
+def test_dovezi_cu_punct_final_si_cale_cu_spatiu_intre_backticks(tmp_path):
+    d = dovezi(tmp_path)
+    (d / "raport final.md").write_text("x", encoding="utf-8")
+    text = BUN.replace("Dovezi: raport.md, _graf/retro.md", "Dovezi: `raport final.md`, _graf/retro.md.")
+    assert graf.probleme_rezumat(text, d) == []
+
+
+def test_eticheta_ingrosata_fara_diacritice_si_numerotare_cu_paranteza(tmp_path):
+    text = (BUN.replace("Verdict:", "**Verdict:**").replace("Opțiuni:", "Optiuni:")
+            .replace("1. ", "1) ").replace("2. ", "2) ").replace("3. ", "3) ").replace("4. ", "4) "))
+    assert graf.probleme_rezumat(text, dovezi(tmp_path)) == []
+
+
+def test_abrevierile_nu_sunt_propozitii(tmp_path):
+    text = BUN.replace("Strangularea sunt", "Cf. raport, strangularea sunt")
+    assert graf.probleme_rezumat(text, dovezi(tmp_path)) == []
+
+
+def test_rezumat_refuzat_cat_rularea_nu_s_a_incheiat(m):
+    m.scrie([nd("a", iesiri=["a.txt"], verificare="test -f a.txt", critic=0)])
+    assert m.run() == 0
+    s = m.stare()
+    s.pop("final", None)
+    (m.gd / "stare.json").write_text(__import__("json").dumps(s), encoding="utf-8")
+    assert m.cli("rezumat", m.gfile) == 2
