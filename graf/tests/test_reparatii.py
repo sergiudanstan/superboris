@@ -265,34 +265,25 @@ def _cfg():
     return yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
 
 
-def test_o_lanturile_au_doar_familiile_alese_de_utilizator():
-    """Hotărât de utilizator pe 30.11.2026: în lanțuri rămân claude, codex, grok, agy (Gemini) și qwen.
-    vibe, opencode și hermes rămân definite, pentru noduri care îi cer explicit cu `agenti: [...]`."""
+def test_o_lanturile_au_doar_claude():
+    """Hotărât de utilizator pe 01.12.2026: „să lași doar cu claude”. Niciun alt agent nu mai e definit."""
     cfg = _cfg()
     for tip, lant in cfg["rutare"].items():
-        kinds = {cfg["agenti"][a]["kind"] for a in lant}
-        assert kinds <= {"claude", "codex", "grok", "agy", "qwen"}, (tip, kinds)
-        assert "vibe" not in lant, tip
-    assert {"vibe", "grok", "opencode", "hermes"} <= set(cfg["agenti"])
-    assert "grok" in cfg["rutare"]["meta"]
+        assert {cfg["agenti"][a]["kind"] for a in lant} == {"claude"}, (tip, lant)
+    assert not {"codex", "agy", "agy-hydrogen", "grok", "qwen", "vibe", "gemini", "opencode", "hermes"} & set(cfg["agenti"])
+    assert set(cfg["sandbox"]) == {"claude"}
 
 
-def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
-    """Hotărât de utilizator pe 24.11.2026, după măsurători: o critică durează în medie 1 min 14 s la codex,
-    1 min 01 s la Gemini și sub un minut la vibe."""
-    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). Criticul e alt model Claude decât builderul; codex, Gemini și qwen rămân rezerve.
-    lant = _cfg()["rutare"]["critic"]
-    assert lant[:2] == ["claude-sonnet", "claude"]
-    assert lant[2:4] == ["agy-hydrogen", "qwen"]   # Codex scos (30.11.2026, seara)
+def test_o_criticul_e_alt_model_claude():
+    assert _cfg()["rutare"]["critic"] == ["claude-sonnet", "claude"]
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
-    """Opus 5.5 din Claude-ul utilizatorului primul, apoi agy (Gemini), grok. vibe și Codex sunt scoși din 30.11.2026."""
+    """Opus 5.5 effort xhigh primul, apoi Opus (01.12.2026: doar Claude)."""
     cfg = _cfg()
-    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "agy-hydrogen", "grok"]
+    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "claude"]
     opus = cfg["agenti"]["claude-opus-xhigh"]
-    assert opus["kind"] == "claude" and "opus" in opus["args"]         # Opus din abonamentul Claude, nu prin agy
-    assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
+    assert opus["kind"] == "claude" and "opus" in opus["args"]
 
 
 def test_p_claude_e_primul_in_fiecare_lant():
@@ -303,20 +294,17 @@ def test_p_claude_e_primul_in_fiecare_lant():
         assert fel == sorted(fel, reverse=True), f"lanțul {tip}: un agent extern stă înaintea lui Claude: {lant}"
 
 
-def test_cand_claude_codex_agy_si_qwen_sunt_epuizati_lucreaza_grok_nu_vibe(m):
-    """30.11.2026: vibe nu mai e în lanț. Cu celelalte familii epuizate, nodul îl ia pe grok și nu deschide vibe."""
+def test_cu_cota_claude_epuizata_nodul_se_opreste_cu_cauza_cota(m):
+    """01.12.2026: doar Claude. Cu cota Claude gata nu mai preia niciun agent extern: nodul se oprește, `cauza: cota`."""
     import shutil
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
     cfg = yaml.safe_load((m.skill / "agenti.yaml").read_text(encoding="utf-8"))
-    stare = {a: {"epuizat_pana": "2999-01-01T00:00:00"} for a in cfg["agenti"] if a != "grok"}
+    stare = {a: {"epuizat_pana": "2999-01-01T00:00:00"} for a in cfg["agenti"]}
     (m.skill / "stare_agenti.json").write_text(json.dumps(stare), encoding="utf-8")
     m.scrie([mecanic("a")])
-    assert m.run() == 0
-    assert m.stare()["noduri"]["a"]["agent_final"] == "grok"
-    assert (m.dir / "a.txt").is_file()
-    text = " ".join(" ".join(map(str, a)) for a in m.fals.apeluri)
-    assert "vibe" not in text
-    assert any(a[0] == "grok" for a in m.fals.prompturi)
+    assert m.run() != 0
+    assert m.stare()["noduri"]["a"]["cauza"] == "cota"
+    assert not m.fals.prompturi                       # niciun agent pornit
 
 
 def test_cand_si_grok_e_epuizat_nodul_pica_fara_sa_deschida_vibe(m):
@@ -758,3 +746,19 @@ def test_o_echipa_implicita_are_doar_familiile_alese(m):
     nod = {"id": "a", "tip": "mecanic", "brief": "x", "iesiri": ["a.txt"], "verificare": "true"}
     m.gfile.write_text(yaml.safe_dump({"rulare": rulare, "noduri": [nod]}, allow_unicode=True), encoding="utf-8")
     assert graf.Rulare(m.gfile).echipa_cfg == ["claude-sonnet", "claude"]   # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
+
+
+def test_un_agent_care_nu_e_claude_nu_porneste_chiar_daca_e_definit(m, monkeypatch):
+    """01.12.2026, decizia utilizatorului: doar Claude. Un agent de alt kind adăugat în agenti.yaml și pus primul în
+    lanț nu e ales și nu e lansat; nodul trece la următorul agent permis."""
+    monkeypatch.setattr(graf, "KINDS_PERMISE", {"claude", "shell"})   # lista de producție, nu cea lărgită de conftest
+    m.agenti(agenti={"grok": {"kind": "grok", "args": [], "reset": "/clear"}},
+             rutare={"mecanic": ["grok", "slab", "mediu", "tare"]})
+    m.scrie([mecanic("a")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    assert not R.disponibil("grok")
+    with pytest.raises(RuntimeError, match="doar Claude"):
+        R.porneste("grok", "grok · a")
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
+    assert not any(a[0] == "grok" for a in m.fals.prompturi)

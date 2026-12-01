@@ -189,11 +189,6 @@ def test_agentul_care_cere_tasta_de_doua_ori_e_oprit_cu_amandoua_trimise_impreun
     assert m.fals.taste.count(("mediu", "esc")) == 2 and not m.ev("oprire_esuata")
 
 
-def test_opencode_se_opreste_cu_esc_de_doua_ori():
-    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
-    assert cfg["agenti"]["opencode"]["intrerupe"] == ["esc", "esc"]
-
-
 def test_verdictul_scris_in_timpul_opririi_ramane_al_agentului_oprit(m):
     m.fals.termina_la_oprire = {"mediu"}
     tine(m, "mediu", "critic")
@@ -227,11 +222,6 @@ def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
     assert [e["critic"] for e in ev if e["ev"] == "critic_aprobat"] == ["tare"]
 
 
-def test_lantul_rapid_are_codex_gemini_si_claude_iar_grok_se_opreste_cu_ctrl_c():
+def test_lantul_rapid_are_doar_claude():
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
-    rapid = cfg["rutare"]["rapid"]
-    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
-    assert [cfg["agenti"][a]["kind"] for a in rapid] == ["claude", "claude", "agy"]   # Codex scos (30.11.2026, seara)
-    assert rapid[0] == "claude-sonnet"
-    assert "gemini" in cfg["agenti"]["agy-hydrogen"]["args"][-1]
-    assert cfg["agenti"]["grok"]["intrerupe"] == "ctrl+c"
+    assert cfg["rutare"]["rapid"] == ["claude-sonnet", "claude"]   # 01.12.2026: doar Claude

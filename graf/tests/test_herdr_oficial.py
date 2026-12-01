@@ -17,12 +17,6 @@ def apeluri(m, *prefix):
     return [a for a in m.fals.apeluri if a[:len(prefix)] == prefix]
 
 
-def test_agy_din_agenti_yaml_porneste_prin_herdr_nu_ca_tui():
-    cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
-    agy = {n: a for n, a in cfg["agenti"].items() if a["kind"] == "agy"}
-    assert agy and all("lansare" not in a and "exe" not in a for a in agy.values())
-
-
 def test_agy_porneste_cu_agent_start_dupa_ce_aliasul_e_scos(m, monkeypatch):
     """Pe viu: aliasul `agy` (wrapper-ul agy_click.py) punea agy sub Python și `agent start` expira."""
     monkeypatch.setenv("SHELL", "/bin/zsh")
