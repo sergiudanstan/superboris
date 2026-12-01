@@ -84,3 +84,12 @@ def test_rolurile_de_judecata_raman_pe_lant(m):
     R.profil = {"tare|judecata": {"incercari_p": 10, "acceptate_p": 10}, "jude|judecata": {"incercari_p": 10, "acceptate_p": 0}}
     for tip in ("judecata", "planner", "meta"):
         assert R.lant({}, tip) == R.cfg["rutare"][tip], tip
+
+
+def test_profilul_inghetat_bate_jurnalele(m, tmp_path, monkeypatch):
+    f = tmp_path / "profil.json"
+    f.write_text(json.dumps({"profil": profil(slab=(10, 0), mediu=(10, 9))}), encoding="utf-8")
+    monkeypatch.setenv("SUPERBORIS_PROFIL", str(f))
+    m.scrie([A], rutare_adaptiva=True)
+    R = graf.Rulare(m.gfile, reia=False)
+    assert R.lant(A, "mecanic")[0] == "mediu"
