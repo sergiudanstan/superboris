@@ -138,3 +138,22 @@ def test_aducerea_la_zi_trece_peste_randurile_bancii_si_nu_pierde_niciunul(tmp_p
     livrare.aduce_la_zi(inst)
     assert livrare.sh("git", "rev-parse", "HEAD", cwd=inst) == livrare.sh("git", "rev-parse", "origin/main", cwd=inst)
     assert (inst / livrare.ISTORIC).read_text().splitlines() == ['{"r": 1}', '{"r": 2}', '{"r": 3}']
+
+
+def test_instalarea_fixata_de_un_test_blocheaza_livrarea_pana_expira(tmp_path):
+    # 01.12.2026: trei livrări au mutat copia instalată în timpul unui /test-ab (0.6.1 → 0.6.4), iar măsurătoarea s-a pierdut
+    import json
+    f = tmp_path / "superboris-fixat.json"
+    assert livrare.fixare(f, acum=1000) is None                      # fără fișier: livrarea merge
+    f.write_text(json.dumps({"commit": "26f9a18f", "motiv": "test A/B calc 20261201-2016", "expira": 2000}))
+    motiv = livrare.fixare(f, acum=1000)
+    assert motiv and "26f9a18f" in motiv and "test A/B calc" in motiv and str(f) in motiv
+    assert livrare.fixare(f, acum=2001) is None                      # expirată: nu mai blochează
+    f.write_text("{nu e json")
+    assert "nu se poate citi" in livrare.fixare(f, acum=1000)        # stricată: tratată ca fixată, cu mesaj
+
+
+def test_fixarea_se_verifica_inainte_de_merge_si_inainte_de_aducerea_la_zi():
+    import inspect
+    assert "fixare()" in inspect.getsource(livrare.probleme)
+    assert "fixare()" in inspect.getsource(livrare.incheie)
