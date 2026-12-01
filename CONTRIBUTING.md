@@ -35,13 +35,14 @@ interpreter that has PyYAML. Without it, the analysis tests fail with exit code 
 ## Releases
 
 A release is a PR that bumps `plugin.json` and moves `[Unreleased]` in the changelog to a dated
-version. After merge, `python3 livrare.py` (via `/livrare`) tags `vX.Y.Z` on the merge commit.
-`release.yml` then checks that the tag, the manifest and the changelog agree and publishes a GitHub
-release with a source archive. Tags are never moved or deleted.
+version. After merge, `python3 livrare.py` (via `/livrare`) tags `vX.Y.Z` on the merge commit and,
+from 0.6.8, publishes the GitHub release itself: the notes are the version's changelog section and the
+asset is the `--zip` archive. A release that already exists is left alone, so a rerun is harmless.
+Tags are never moved or deleted.
 
 While GitHub Actions cannot start on this account (billing), the `CI` and `Release` workflows are
 disabled (`gh workflow enable CI && gh workflow enable Release` turns them back on), so
-`release.yml` does not run. The release is created by hand with
-`gh release create vX.Y.Z <archive> --notes-file <changelog section>`, with the archive that
-`livrare.py --zip` wrote (`git archive` of the tag). Every tag from `v0.2.11` on has a release;
-the earlier tags have none (see the end of [CHANGELOG.md](CHANGELOG.md)).
+`release.yml` does not run. If `Release` is enabled again, it races `livrare.py` for the same tag and
+one of the two finds the release already there. Releases 0.5.11–0.6.7 were added on 01.12.2026 from
+the archives `livrare.py --zip` had written (byte-identical to `git archive` of each tag). Several
+older tags have no release (see the end of [CHANGELOG.md](CHANGELOG.md)).

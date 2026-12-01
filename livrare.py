@@ -176,6 +176,12 @@ def probleme(pr, tinta):
     return P
 
 
+def note_versiune(changelog, v):
+    """Secțiunea `## [v]` din CHANGELOG, fără antet: textul release-ului GitHub (gol dacă lipsește)."""
+    m = re.search(rf"^## \[{re.escape(v)}\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
 def incheie(nr, ramura, tinta):
     """Tot ce vine după merge. Fiecare pas poate fi repetat, deci o livrare oprită la mijloc se termină la a doua rulare."""
     inst = principal()
@@ -201,6 +207,11 @@ def incheie(nr, ramura, tinta):
         z = tinta / f"superboris-v{v}.zip"
         sh("git", "archive", "--format=zip", "--prefix=superboris/", "-o", str(z), f"v{v}", cwd=inst)
         print(f"arhivă: {z}")
+    if subprocess.run(["gh", "release", "view", f"v{v}"], cwd=inst, capture_output=True).returncode:
+        note = note_versiune(sh("git", "show", f"{commit}:CHANGELOG.md", cwd=inst), v) or f"v{v}"
+        sh("gh", "release", "create", f"v{v}", "--verify-tag", "--title", f"v{v}", "--notes", note,
+           *([str(z)] if tinta else []), cwd=inst)
+    print(f"release: v{v} pe GitHub")
     os.chdir(inst)
     sh("git", "worktree", "remove", str(REPO), cwd=inst)
     if subprocess.run(["git", "branch", "-d", ramura], cwd=inst, capture_output=True).returncode:

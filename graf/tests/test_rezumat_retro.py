@@ -225,3 +225,11 @@ def test_mutantii_supravietuitori_nu_sunt_cifra_de_omorati(tmp_path):
     d = jurnal_mutanti(dovezi(tmp_path), omorati=15, total=17)
     for f in ("2 din 17 mutanți au supraviețuit", "2/17 mutanți supraviețuiesc", "2 din 17 mutanți scapă"):
         assert graf.probleme_rezumat(BUN.replace("Celula", f + "; celula", 1), d) == [], f
+
+
+def test_mutanti_omorati_cu_doua_puncte(tmp_path):
+    """Revizia PR #96 (runda 3): „Mutanți omorâți: 6/6” e o afirmație ca oricare alta."""
+    d = jurnal_mutanti(dovezi(tmp_path))
+    assert graf.probleme_rezumat(BUN.replace("Celula", "Mutanți omorâți: 6/6; celula", 1), d) == []
+    p = graf.probleme_rezumat(BUN.replace("Celula", "Mutanți omorâți: 17/17; celula", 1), d)
+    assert len(p) == 1 and "17/17" in p[0]
