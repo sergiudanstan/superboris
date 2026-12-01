@@ -223,12 +223,13 @@ def test_valideaza_graf_fara_noduri(m, capsys):
 
 
 def test_valideaza_graful_de_analiza_fara_intrari_si_fara_avertismente(m, capsys):
-    m.scrie([], sarcina="Un modul care adună două numere.")
-    g = graf.graf_analiza(m.gfile)
-    assert g == m.gd / "analiza" / "graf.yaml"
-    assert m.cli("valideaza", g) == 0
-    iesire = capsys.readouterr().out
-    assert "OK: 4 noduri valide" in iesire and "AVERTISMENT" not in iesire
+    for mod, n in (("lentile", 4), ("decizie", 1)):
+        m.scrie([], sarcina="Un modul care adună două numere.", analiza=mod)
+        g = graf.graf_analiza(m.gfile)
+        assert g == m.gd / "analiza" / "graf.yaml"
+        assert m.cli("valideaza", g) == 0
+        iesire = capsys.readouterr().out
+        assert f"OK: {n} noduri valide" in iesire and "AVERTISMENT" not in iesire
 
 
 def test_valideaza_fragmentul_judeca_doar_nodurile_noi(m, capsys):
@@ -359,7 +360,7 @@ def test_fiecare_run_scrie_pornire_si_jurnalul_vechi_fara_pornire_se_citeste(m):
 def test_forma_dupa_revizia_planului_si_planul_efectiv_are_intrari(m):
     m.scrie([nd("a", iesiri=["a.txt"], verificare="test -f a.txt", resurse=["gpu"]),
              nd("b", ["a"], intrari=["a.txt"], iesiri=["b.txt"], verificare="test -f b.txt")],
-            sarcina="Două fișiere.", revizie_plan=True)
+            sarcina="Două fișiere.", revizie_plan="complet")
     assert m.run() == 0
     f = m.ev("forma")
     assert f and f[0]["declansator"] == "plan" and f[0]["latime"] == [1, 1] and f[0]["erori"] == []
@@ -371,7 +372,7 @@ def test_forma_dupa_revizia_planului_si_planul_efectiv_are_intrari(m):
 
 def test_criticii_planului_primesc_raportul_determinist(m):
     m.scrie([nd("a", iesiri=["f.txt"], verificare="true"), nd("b", iesiri=["f.txt"], verificare="true")],
-            sarcina="Două noduri pe același fișier.", revizie_plan=True)
+            sarcina="Două noduri pe același fișier.", revizie_plan="complet")
     with pytest.raises(SystemExit, match="scriu același fișier"):
         m.run()
     assert not m.ev("start", nod="a") and not m.ev("start", nod="b")

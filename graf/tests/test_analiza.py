@@ -61,6 +61,7 @@ def test_cli_verifica_analiza(m, tmp_path, capsys):
 
 # ---------- comanda `analiza` ----------
 def _analiza(m, **rulare):
+    rulare.setdefault("analiza", "lentile")  # echipa de trei lentile; implicitul din 0.6.0 e analistul de decizie
     m.scrie([], sarcina=SARCINA, context="Proiectul stă în directorul de lucru.", revizie_plan=True, aprobare=True,
             **rulare)
     return m.cli("analiza", m.gfile)
@@ -251,8 +252,83 @@ def test_lentilele_pornesc_pe_trei_agenti_claude_iar_sinteza_pe_cei_mai_puternic
     lant = cfg["rutare"]["analiza"]
     assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "claude-opus-xhigh"}
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
-    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', sarcina: o sarcină, memorie: false}}\nnoduri: []\n",
-                       encoding="utf-8")
+    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', sarcina: o sarcină, memorie: false, analiza: lentile}}\n"
+                       "noduri: []\n", encoding="utf-8")
     g = yaml.safe_load(graf.graf_analiza(m.gfile).read_text(encoding="utf-8"))
     sinteza = next(n for n in g["noduri"] if n["id"] == "analiza")
     assert sinteza["agenti"] == ["claude-opus-xhigh", "claude"]
+    # analistul de decizie (implicit din 0.6.0) pornește pe aceiași agenți puternici
+    m.gfile.write_text(m.gfile.read_text(encoding="utf-8").replace(", analiza: lentile", ""), encoding="utf-8")
+    g = yaml.safe_load(graf.graf_analiza(m.gfile).read_text(encoding="utf-8"))
+    assert [(n["id"], n["agenti"]) for n in g["noduri"]] == [("an_decizie", ["claude-opus-xhigh", "claude"])]
+
+
+# ---------- 0.6.0: cei patru pași de decizie ----------
+def test_analiza_implicita_e_un_singur_analist_de_decizie(m):
+    """Acțiunea creează informație: implicit un analist scrie foaia de decizie, nu trei lentile și o sinteză."""
+    assert _analiza(m, analiza="decizie") == 0
+    ad = m.gd / "analiza"
+    st = _stare_analiza(m)["noduri"]
+    assert set(st) == {"an_decizie"} and st["an_decizie"]["status"] == "aprobat"
+    assert graf.probleme_analiza((ad / "ANALIZA.md").read_text(encoding="utf-8"), "sinteza") == []
+    assert m.fals.brieful("critic", "an_decizie")              # foaia de decizie are un critic
+    brief = (ad / "briefs" / "an_decizie.1.md").read_text(encoding="utf-8")
+    assert "Starea finală" in brief and "### NU" in brief and "{{" not in brief
+
+
+def test_fara_optiune_analiza_porneste_analistul_de_decizie(m):
+    m.scrie([], sarcina=SARCINA)
+    g = graf.graf_analiza(m.gfile)
+    import yaml
+    assert [n["id"] for n in yaml.safe_load(g.read_text(encoding="utf-8"))["noduri"]] == ["an_decizie"]
+
+
+def test_optiune_analiza_necunoscuta_e_refuzata(m):
+    m.scrie([], sarcina=SARCINA, analiza="cinci_lentile")
+    with pytest.raises(SystemExit, match="rulare.analiza"):
+        graf.graf_analiza(m.gfile)
+
+
+def test_succesul_acceptat_ajunge_in_brieful_analistului(m):
+    m.scrie([], sarcina=SARCINA, succes="pytest trece pe calc.py")
+    g = graf.graf_analiza(m.gfile)
+    assert "pytest trece pe calc.py" in g.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("lista", ["DA", "NU"])
+def test_foaia_fara_lista_da_sau_nu_e_respinsa(lista):
+    alta = "NU" if lista == "DA" else "DA"
+    i, j = SINTEZA.index(f"### {lista}\n"), SINTEZA.index("## Existent")
+    k = SINTEZA.index(f"### {alta}\n")
+    text = SINTEZA[:min(i, k)] + (SINTEZA[k:j] if k > i else SINTEZA[k:i]) + SINTEZA[j:]
+    assert f"### {lista}\n" not in text and f"### {alta}\n" in text            # control: doar lista cerută lipsește
+    assert any(f"„### {lista}”" in p for p in graf.probleme_analiza(text, "sinteza"))
+    gol = SINTEZA.replace("- Interfață grafică.\n- Alte operații decât adunarea.\n", "") if lista == "NU" else \
+        SINTEZA.replace("- R1 și R2, într-un singur nod cu verificare.\n", "")
+    assert any(f"„### {lista}”" in p for p in graf.probleme_analiza(gol, "sinteza"))   # titlul fără elemente nu ajunge
+
+
+def test_analiza_de_dinainte_de_0_6_ramane_in_briefuri():
+    from mostre import SINTEZA_V05
+    assert graf.probleme_analiza(SINTEZA_V05, "sinteza")                        # nu e forma de acum
+    assert graf.probleme_analiza_finala(SINTEZA_V05) == []                       # dar o rulare reluată o păstrează
+    assert graf.probleme_analiza_finala(SINTEZA) == []
+    assert graf.probleme_analiza_finala("## Rezumat\nnimic\n")                    # nici una, nici alta: respinsă
+
+
+def test_rularea_reluata_pe_analiza_veche_nu_primeste_fraze_despre_da_si_nu(m):
+    """Revizia PR #91: o analiză de dinainte de 0.6.0 nu are listele DA/NU; criticul de plan nu le poate cere."""
+    from mostre import SINTEZA_V05
+    m.scrie([{"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}],
+            sarcina=SARCINA)
+    ad = m.gd / "analiza"
+    ad.mkdir(parents=True, exist_ok=True)
+    (ad / "ANALIZA.md").write_text(SINTEZA_V05, encoding="utf-8")
+    R = graf.Rulare(m.gfile)
+    vechi = {rol: R.ref_analiza(rol) for rol in ("plan", "meta", "critic", "builder")}
+    assert all(vechi.values()) and not any("lista DA" in t or "lista NU" in t for t in vechi.values())
+    (ad / "ANALIZA.md").write_text(SINTEZA, encoding="utf-8")          # control: forma nouă le primește
+    import os
+    os.utime(ad / "ANALIZA.md", (2_000_000_000, 2_000_000_000))       # mtime nou: verificarea se reface
+    R = graf.Rulare(m.gfile)
+    assert "lista DA" in R.ref_analiza("plan") and "lista NU" in R.ref_analiza("critic")

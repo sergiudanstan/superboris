@@ -58,7 +58,7 @@ def test_raportul_ramas_de_la_incercarea_dinainte_nu_tine_loc_de_rezultat(m):
     m.fals.builderi["an_cerinte"] = cerinte
     # la a doua încercare „slab” lucrează fără sfârșit: fișierul vechi există, dar nu l-a scris acum
     m.fals.retine = lambda ctx: (ctx.fel, ctx.nod, ctx.nr, ctx.agent) == ("builder", "an_cerinte", 2, "slab")
-    m.scrie([], sarcina=SARCINA)
+    m.scrie([], sarcina=SARCINA, analiza="lentile")
     assert m.cli("analiza", m.gfile) == 0
     ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
@@ -67,7 +67,7 @@ def test_raportul_ramas_de_la_incercarea_dinainte_nu_tine_loc_de_rezultat(m):
 # ---------- limita ține de felul sarcinii și de cât le ia celorlalți ----------
 def test_analistul_are_de_doua_ori_timpul_unui_critic(m):
     tine(m, "slab", "builder", 450, nod="an_cerinte")       # 450 s: peste limita criticilor (300), sub a analiștilor (600)
-    m.scrie([], sarcina=SARCINA)
+    m.scrie([], sarcina=SARCINA, analiza="lentile")
     assert m.cli("analiza", m.gfile) == 0
     ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert not [e for e in ev if e["ev"] == "predare"]

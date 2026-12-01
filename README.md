@@ -1,10 +1,10 @@
 # superboris
 
-> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs, and that keep what they learn as a library of validated, model-independent skills. Between tasks the runner sends `/clear` so the next task does not pay for the previous one; an agent with no such command is killed and born again. Within a task the chat stays, so the prompt cache stays warm. Episodic memory, the skill library and agent statistics accumulate across those deaths. Three analysts work in parallel (with episodic memory of similar past runs and a required "real problem" section), Claude writes the plan, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Every node state change goes through a fixed transition table, the event log is a hash chain, approval is bound to the gate that checked the same bytes, and a run exits 0 only with a complete decision audit. A successful run can be distilled into a skill candidate, validated deterministically, promoted only by a named human, composed into new runs and measured per skill. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
+> **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs, and that keep what they learn as a library of validated, model-independent skills. Between tasks the runner sends `/clear` so the next task does not pay for the previous one; an agent with no such command is killed and born again. Within a task the chat stays, so the prompt cache stays warm. Episodic memory, the skill library and agent statistics accumulate across those deaths. Every run follows four decision steps: begin with the end (a measurable success sentence the human accepts), what must be true (requirements with executable gates), the investment (nodes, agent minutes, quota) and impact vs effort with a YES list and a larger NO list. One decision analyst writes them (three lenses on request, with episodic and negative memory), Claude writes the plan from the YES list, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Every node state change goes through a fixed transition table, the event log is a hash chain, approval is bound to the gate that checked the same bytes, and a run exits 0 only with a complete decision audit. A successful run can be distilled into a skill candidate, validated deterministically, promoted only by a named human, composed into new runs and measured per skill. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.5.11** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.6.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [CHANGELOG-archive.md](CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Competențe](#competențe-memorie-și-bibliotecă-de-skill-uri) · [Guvernanță](#guvernanță) · [Instalare](#instalare) · [Folosire](#folosire) · [Planul](#planul-noduri-și-opțiuni) · [Agenți și rutare](#agenți-și-rutare) · [Verificare și audit](#verificare-și-audit) · [Măsurare](#măsurare-și-învățare) · [Ce rămâne pe disc](#ce-rămâne-pe-disc) · [Comenzi](#comenzi) · [Windows](#windows) · [Politică](#politică) · [De știut](#de-știut-înainte-de-folosire) · [Dezvoltare](#dezvoltare)
 
@@ -16,9 +16,9 @@
 superboris fă un dashboard pentru celula delta, cu teste
 ```
 
-Claude din sesiunea curentă devine dispecerul. O echipă de trei analiști scrie analiza, pornind de la ce au învățat rulările asemănătoare de dinainte. Claude scrie planul (un graf de noduri), doi critici îl judecă, iar după aprobarea ta runner-ul `graf/scripts/graf.py` deschide singur taburi herdr cu agenți și execută graful. O rulare reușită se poate transforma într-un skill nou al sistemului, validat și promovat de tine.
+Claude din sesiunea curentă devine dispecerul și urmează cei patru pași de decizie: scrie starea finală (ce înseamnă „gata”, măsurabil) și ți-o arată; un analist de decizie scrie ce trebuie să fie adevărat, investiția și lista DA / lista NU, pornind de la ce au învățat rulările asemănătoare de dinainte. Claude scrie planul (un graf de noduri) doar din lista DA, un critic îl judecă, iar după aprobarea ta runner-ul `graf/scripts/graf.py` deschide singur taburi herdr cu agenți și execută graful. O rulare reușită se poate transforma într-un skill nou al sistemului, validat și promovat de tine.
 
-Câțiva termeni: **builderul** face lucrarea unui nod; **criticul** e un alt model care o judecă (APROBAT sau MODIFICARI); **Meta-Agentul** supraveghează rularea și poate rescrie graful în limitele gărzilor; o **lentilă** e o perspectivă a analizei (cerințe, tehnic, risc); **retro-ul** e raportul de la sfârșit; un **skill** al bibliotecii e o metodă validată (graf-șablon cu verificări, independent de model). Numele câmpurilor și ale stărilor sunt fără diacritice (`iesiri`, `asteapta`). Rezultatul stă în `~/Downloads/<nume>/`, iar tot ce s-a întâmplat în `_graf/`.
+Câțiva termeni: **builderul** face lucrarea unui nod; **criticul** e un alt model care o judecă (APROBAT sau MODIFICARI); **Meta-Agentul** supraveghează rularea și poate rescrie graful în limitele gărzilor; **foaia de decizie** e `ANALIZA.md`, scrisă în cei patru pași (starea finală, ce trebuie să fie adevărat, investiția, impact/efort cu listele DA și NU); o **lentilă** e o perspectivă a analizei extinse (cerințe, tehnic, risc, cu `analiza: lentile`); **retro-ul** e raportul de la sfârșit; un **skill** al bibliotecii e o metodă validată (graf-șablon cu verificări, independent de model). Numele câmpurilor și ale stărilor sunt fără diacritice (`iesiri`, `asteapta`). Rezultatul stă în `~/Downloads/<nume>/`, iar tot ce s-a întâmplat în `_graf/`.
 
 Repo-ul are trei skill-uri Claude Code și biblioteca:
 
@@ -31,12 +31,18 @@ Repo-ul are trei skill-uri Claude Code și biblioteca:
 
 ## Principii
 
-1. **Codul decide ce e permis; modelele propun ce urmează.** Starea unui nod trece doar prin tabelul `TRANZITII`, dar graful nu e fix: Meta-Agentul adaugă, împarte, rescrie sau șterge noduri, iar runner-ul validează fiecare decizie (fără cicluri, agenți cunoscuți, gărzile pe planul aprobat) înainte s-o aplice.
-2. **Adevărul e executabil, dar și cererea se pune la îndoială.** „Gata” e o comandă care iese cu 0, probată înainte pe un exemplu corect și pe unul greșit; criticul e alt model decât autorul. Analiza scrie obligatoriu „Problema reală”: dacă cererea rezolvă problema din spatele ei și ce ar face-o contraproductivă.
-3. **Competențele se acumulează.** Analiștii pornesc de la memoria episodică a rulărilor; o rulare reușită dă un skill candidat; doar unul validat și promovat de un om intră în bibliotecă, de unde se compune în rulări noi și se măsoară.
-4. **Strategia se învață din rezultate.** Agenții respinși des și criticii care resping des fără dovadă coboară singuri în lanțuri; Meta-Agentul propune reguli noi; banca măsoară, cu repetări și ablații, ce aduce fiecare strat.
-5. **Agenții se nasc și mor. Memoria se acumulează.** O sarcină e o conversație. La sarcină nouă runner-ul o șterge (`/clear`), ca tokenii sarcinii vechi să nu se plătească din nou. În interiorul sarcinii conversația rămâne: cache-ul de prefix e ieftin cât modelul și efortul nu se schimbă, iar o întrebare `INTREABA` nu golește. Un agent fără comandă de golire e închis și următoarea sarcină naște altul. Episoadele, biblioteca, statisticile și lecțiile nu stau în chat: cresc și adaptează cine se naște data viitoare. Echipa de pornire rămâne minimă (doar Claude).
-6. **Garanții de producție, proporționale.** Audit, lanț de hash-uri, responsabilitate, bugete, aprobare umană la punctele ireversibile; sarcinile mici rămân mici (analiză proporțională, un nod sau două).
+Din 0.6.0 metoda urmează cei patru pași ai deciziei rapide: întâi finalul, apoi ce trebuie să fie adevărat, apoi investiția, apoi impactul față de efort, cu o listă NU mai lungă decât lista DA. Fiecare pas e pus pe mecanismul care îi făcea deja o parte din treabă; doar ce lipsea e nou.
+
+| Principiu | Unde stă în superboris |
+|---|---|
+| 1. **Începe cu finalul.** Succesul se definește înainte de lucru și se cade de acord asupra lui. | `rulare.succes`: o propoziție măsurabilă scrisă de Claude și arătată ție la pornire; secțiunea `## Starea finală` din analiză (cu „problema reală”); criticul de sistem și `REZUMAT.md` judecă față de ea; intră în amprenta aprobării |
+| 2. **Ce trebuie să fie adevărat.** Condițiile fără de care finalul nu se atinge. | `## Ce trebuie să fie adevărat`: cerințele R, fiecare cu o poartă executabilă probată pe un exemplu corect și pe unul greșit; criticul e alt model decât builderul; riscurile, cu ce le prinde |
+| 3. **Investiția se declară**, chiar aproximativ. | `## Investiția`: noduri, minute de agent, cotă; minutele intră în `max_minute_agent`, retro-ul le compară cu ce s-a cheltuit; garanțiile rămân proporționale |
+| 4. **Impact / efort și lista NU.** Resursele sunt finite: ce nu se face e costul de oportunitate. | `## Impact / efort`: tabel 2×2, `### DA`, `### NU`; nodurile pornesc doar din DA; criticul de plan, Meta-Agentul și auditorul resping lucrul de pe lista NU |
+| 5. **Acțiunea creează informație.** Nu aștepta informația perfectă. | un analist de decizie în loc de trei lentile și o sinteză (`analiza: lentile` le readuce), cel mult 5 întrebări cu ipoteze implicite, un critic de plan (doi peste 6 noduri sau cu `revizie_plan: complet`); agenții se nasc și mor (`/clear` între sarcini), memoria se acumulează |
+| 6. **Ce trebuie să fie adevărat ca să nu se repete.** Greșelile făcute devreme sunt avantajul. | un nod eșuat lasă în memoria negativă condițiile (obiecțiile ultimului critic care l-a respins sau poarta picată), iar rularea următoare le primește la pasul 2; o reușită devine skill candidat, validat și promovat de un om |
+
+Codul decide ce e permis, modelele propun ce urmează: starea unui nod trece doar prin tabelul `TRANZITII`, iar fiecare decizie a Meta-Agentului e validată înainte să se aplice ([Guvernanță](#guvernanță)).
 
 Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` are primele rânduri reale: experimentul A/B din 01.12.2026 (`lant` față de `adaptiv`, pe `nota_md`), cu verdictul „rămâne lant” (2 rulări pe parte nu ajung), și o rulare `calc_py` pe 0.5.7 (trece, 5,3 min, o iterație). Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
 
@@ -61,42 +67,46 @@ Măsura din workshop-ul Claude Code (Lydia Hallie): aceeași trei sarcini, cu `/
 ```mermaid
 flowchart TB
     S(["superboris + sarcina"])
-    S --> MEM["Memorie episodică<br/>+ skill-uri potrivite"]
-    MEM --> A1["Analist: cerințe<br/>+ Problema reală"] & A2["Analist: tehnic"] & A3["Analist: risc"]
-    S -.->|"sarcină mică: fără analiză"| PL
-    A1 & A2 & A3 --> SI["Sinteză: ANALIZA.md<br/>cvorum 2 din 3"]
-    SI --> PL["Claude scrie planul<br/>graf.yaml sau din_competente"]
-    PL --> PV["Verificări probate<br/>+ graf.py valideaza"]
-    PV --> C1["Critic plan 1"] & C2["Critic plan 2"]
-    C1 & C2 --> MA["Meta-Agent"] --> AP{"Aprobi planul?"}
+    S --> P1["① Starea finală<br/>rulare.succes, arătată ție"]
+    P1 --> MEM["Memorie episodică și negativă<br/>+ skill-uri potrivite"]
+    MEM --> AD["Analistul de decizie<br/>(3 lentile cu analiza: lentile)"]
+    P1 -.->|"sarcină mică: fără analiză"| PL
+    subgraph DEC["ANALIZA.md: cei patru pași"]
+        direction LR
+        D1["① Starea finală"] --> D2["② Ce trebuie să fie adevărat<br/>R1… cu poartă executabilă"] --> D3["③ Investiția<br/>noduri, minute, cotă"] --> D4["④ Impact / efort<br/>lista DA · lista NU"]
+    end
+    AD --> DEC
+    DEC --> PL["Claude scrie planul doar din DA<br/>graf.yaml + graf.py valideaza"]
+    PL --> CP["Critic de plan<br/>doi peste 6 noduri sau complet"]
+    CP --> MA["Meta-Agent: aplică observațiile"] --> AP{"Aprobi planul?"}
     AP --> NA & NB
 
     subgraph NA["nod A"]
-        BA["builder<br/>fără tokeni: preia Claude"] --> VA["verificare<br/>formal, mutanți"] --> KA["critici în paralel"]
+        BA["builder<br/>fără tokeni: preia Claude"] --> VA["poarta R<br/>formal, mutanți"] --> KA["critic: alt model<br/>lista NU = în afara scopului"]
         KA -.->|"respins: model mai puternic"| BA
     end
     subgraph NB["nod B, în paralel cu A"]
-        BB["builder"] --> VB["verificare"] --> KB["critici"]
+        BB["builder"] --> VB["poarta R"] --> KB["critic"]
         KB -.->|"respins: model mai puternic"| BB
     end
 
-    TI["dispecer: tab liber<br/>peste 10 min se închide"] -.- NA & NB
     NA & NB -->|aprobate| NC["nod C: depinde de A și B"]
-    NA & NB -.->|eșec| MN["Meta-Agent: revizuiește planul"]
-    NC --> CS["Critic de sistem"]
-    CS --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + retro.md"])
-    R -.-> SK["skill candidat → validare<br/>→ promovare de tine → biblioteca/"]
-    R -.-> LA["agenți respinși des, critici fără dovadă:<br/>coboară în lanțuri la rularea următoare"]
+    NA & NB -.->|eșec| MN["Meta-Agent: adaptează din DA,<br/>nu adaugă din NU"]
+    NC --> CS["Critic de sistem<br/>starea finală e atinsă?"]
+    CS --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + REZUMAT.md<br/>verdictul față de starea finală"])
+    R -.-> SK["reușită: skill candidat → validare<br/>→ promovare de tine → biblioteca/"]
+    R -.-> NEG["eșec: ce trebuie să fie adevărat<br/>ca să nu se repete → memoria negativă"]
+    NEG -.->|"rularea următoare, pasul ②"| MEM
 ```
 
 **Prima verificare, înainte de pași.** Din 0.5.5 singura familie e Claude: se citește `epuizat_pana` pentru grupul de cotă `claude`. Când cota Claude e epuizată, rularea se oprește curat, fiindcă nu mai există altă familie care să preia. Detaliul e la [Agenți și rutare](#agenți-și-rutare).
 
-1. **Memoria și analiza.** Analiștii primesc rulările anterioare asemănătoare (rezultatul, nodurile eșuate cu cauza, feedbackul ignorat, nota ta) și skill-urile validate potrivite. Trei analiști lucrează deodată, fiecare pe alt agent din lanțul `analiza`; raportul cerințelor și sinteza au secțiunea obligatorie „Problema reală”. Sinteza pornește și cu două lentile din trei (`cvorum`), iar lentila lipsă trebuie numită la „## Limitări”. La sarcinile mici analiza se sare.
-2. **Planul.** Claude transformă analiza în `_graf/graf.yaml` (sau compune skill-uri validate cu `graf.py din_competente`): noduri cu fișierele lor (`iesiri`), dependențe și, pe fiecare nod, o `verificare` probată pe o lucrare corectă și pe una greșită dar plauzibilă. `graf.py valideaza` refuză coliziunile de fișiere între noduri paralele și verificările vide.
-   Planul compară abordările plauzibile, identifică ipoteza care ar schimba alegerea și descrie interfețele prin exemple. Sinteza indică lanțul care limitează durata și lucrările care pot începe în paralel.
-3. **Revizia planului.** Doi critici judecă planul în paralel (trasabilitate cerință → nod → verificare, fiecare nod își merită locul); Meta-Agentul aplică observațiile corecte; apoi rularea se oprește pentru aprobarea ta (poți cere explicit „fără aprobare”).
-4. **Execuția.** Nodurile independente rulează în taburi separate (implicit cel mult 6), fiecare pornind imediat ce dependențele lui sunt aprobate. Între sarcini, inclusiv o iterație nouă a aceluiași nod, runner-ul cere o conversație nouă cu `/clear`. Un agent fără comandă de reset (azi doar agenții shell de test) primește un tab nou. Pe fiecare nod: builderul lucrează, verificarea rulează (plus proprietăți formale scrise de alt agent și testul cu mutanți la cod), criticii judecă în paralel. Un agent rămas fără tokeni (sau marcat deja fără tokeni când îi vine rândul) e preluat de alt model Claude din `preluare`, care continuă munca, nu o reia; un tab de echipă liber de peste 10 minute (`tab_inactiv`) se închide. Lucrarea respinsă trece la următorul model, mai puternic; o obiecție repetată a aceluiași critic primește a doua opinie; o iterație respinsă din nou cu aceleași ieșiri e marcată „feedback ignorat”. În modul implicit `la_probleme`, aprobarea eliberează dependențele fără încă o tură Meta. Pentru coordonare și după aprobări intermediare, alege `meta: mereu`.
-5. **Încheierea.** Criticul de sistem judecă tot rezultatul față de sarcină. Runner-ul scrie auditul și documentul de responsabilitate; rularea iese cu 0 doar cu auditul complet. `retro.md` arată nodurile, buclele pe fiecare nod, paralelismul realizat față de cel planificat, escaladările, predările, ocuparea agenților, eșecurile pe cauză, bugetul, evaluabilitatea cerințelor, calitatea criticilor și memoria scrisă de rulare. Claude scrie apoi `REZUMAT.md` (cel mult 120 de cuvinte: verdict în 1–2 propoziții, cauza principală cu procentul de încredere, 4 opțiuni, dovezile ca simple căi), îl verifică cu `graf.py rezumat` și în chat raportează doar rezumatul: viteza de citire a omului e strangularea, restul e dovadă. Urmează nota ta (`graf.py nota`), semnătura ta peste livrabile (`graf.py semneaza`) și, dacă rularea o merită, un skill nou.
+1. **Starea finală (pasul ①).** Claude scrie în `rulare.succes` o propoziție măsurabilă (ce comandă iese cu 0, ce se vede, ce număr se atinge) și ți-o arată în primul mesaj. Nu așteaptă răspunsul ca să pornească analiza; o corectură a ta intră în `graf.yaml` înainte de plan. `succes` intră în amprenta aprobării, iar `graf.py valideaza` avertizează când lipsește.
+2. **Analiza de decizie (pașii ②–④).** Un analist de decizie (cel mai puternic agent din lanțul `analiza`, cu un critic) primește rulările anterioare asemănătoare (rezultatul, nodurile eșuate cu cauza și condițiile ca să nu se repete, feedbackul ignorat, nota ta) și skill-urile validate potrivite. Scrie `ANALIZA.md` în cei patru pași: `## Starea finală` (cu problema reală), `## Ce trebuie să fie adevărat` (cerințele R cu criteriu și verificare, riscurile cu ce le prinde), `## Investiția`, `## Impact / efort` (tabel 2×2, `### DA`, `### NU`). La sarcinile mari, `analiza: lentile` pornește echipa de trei lentile în paralel (cerințe, tehnic, risc), iar sinteza lor scrie aceeași formă și pornește și cu două lentile din trei (`cvorum`), numind lentila lipsă la „## Limitări”. La sarcinile mici analiza se sare.
+3. **Planul, din lista DA.** Claude transformă analiza în `_graf/graf.yaml` (sau compune skill-uri validate cu `graf.py din_competente`): fiecare nod pornește de la un element DA, nimic de pe lista NU nu intră, iar minutele din „Investiția” merg în `max_minute_agent`. Nodurile au fișierele lor (`iesiri`), dependențe și o `verificare` probată pe o lucrare corectă și pe una greșită dar plauzibilă. `graf.py valideaza` refuză coliziunile de fișiere între noduri paralele și verificările vide.
+   Planul compară abordările plauzibile, identifică ipoteza care ar schimba alegerea și descrie interfețele prin exemple.
+4. **Revizia planului și execuția.** Un critic judecă planul din ambele perspective (trasabilitate DA → nod → poartă, lista NU respectată, fiecare nod își merită locul); doi critici în paralel doar peste 6 noduri sau cu `revizie_plan: complet`. Meta-Agentul aplică observațiile corecte, apoi rularea se oprește pentru aprobarea ta (poți cere explicit „fără aprobare”). Nodurile independente rulează în taburi separate (implicit cel mult 6), fiecare pornind imediat ce dependențele lui sunt aprobate. Între sarcini, inclusiv o iterație nouă a aceluiași nod, runner-ul cere o conversație nouă cu `/clear`. Pe fiecare nod: builderul lucrează, verificarea rulează (plus proprietăți formale scrise de alt agent și testul cu mutanți la cod), criticii judecă în paralel. Un agent rămas fără tokeni e preluat de alt model Claude din `preluare`, care continuă munca, nu o reia; un tab de echipă liber de peste 10 minute (`tab_inactiv`) se închide. Lucrarea respinsă trece la următorul model, mai puternic; o obiecție repetată a aceluiași critic primește a doua opinie; o iterație respinsă din nou cu aceleași ieșiri e marcată „feedback ignorat”. La un eșec, Meta-Agentul adaptează graful din lista DA, nu adaugă lucru de pe lista NU. În modul implicit `la_probleme`, aprobarea eliberează dependențele fără încă o tură Meta.
+5. **Încheierea.** Criticul de sistem spune întâi dacă starea finală e atinsă, apoi judecă tot rezultatul față de sarcină. Runner-ul scrie auditul și documentul de responsabilitate; rularea iese cu 0 doar cu auditul complet. `retro.md` arată nodurile, buclele pe fiecare nod, paralelismul realizat față de cel planificat, escaladările, predările, ocuparea agenților, eșecurile pe cauză, bugetul, evaluabilitatea cerințelor, calitatea criticilor și memoria scrisă de rulare. Claude scrie apoi `REZUMAT.md` (cel mult 120 de cuvinte: verdict în 1–2 propoziții, întâi față de starea finală, cauza principală cu procentul de încredere, 4 opțiuni, dovezile ca simple căi), îl verifică cu `graf.py rezumat` și în chat raportează doar rezumatul: viteza de citire a omului e strangularea, restul e dovadă. Urmează nota ta (`graf.py nota`), semnătura ta peste livrabile (`graf.py semneaza`) și, dacă rularea o merită, un skill nou.
 
 ## Competențe: memorie și bibliotecă de skill-uri
 
@@ -228,8 +238,10 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | Opțiune | Rol | Implicit |
 |---|---|---|
 | `nume`, `dir`, `sarcina`, `context` | numele, folderul, sarcina și contextul știut | — |
+| `succes` | pasul 1: starea finală, o propoziție măsurabilă acceptată de tine; ajunge la criticii planului, la Meta-Agent și la criticul de sistem, intră în amprenta aprobării; `valideaza` avertizează când lipsește | — |
+| `analiza` | `decizie`: un analist scrie foaia de decizie în cei patru pași; `lentile`: echipa de trei lentile și sinteza | `decizie` |
 | `echipa`, `max_taburi`, `workspace` | agenții deschiși la pornire, câte noduri deodată, workspace-ul herdr | `[claude-sonnet, claude]`, 6, al sesiunii |
-| `aprobare`, `revizie_plan` | oprire pentru aprobarea planului (revizie sau fragment de planner) / planul trece prin critici și Meta | `true` (cheia lipsă oprește), `false` |
+| `aprobare`, `revizie_plan` | oprire pentru aprobarea planului (revizie sau fragment de planner) / planul trece prin critici și Meta: `true` = un critic (doi peste 6 noduri), `complet` = doi | `true` (cheia lipsă oprește), `false` |
 | `meta`, `max_meta`, `rezerva_meta` | când intervine Meta-Agentul (`mereu`, `la_probleme`, `niciodata`) și bugetul lui | `la_probleme`, 12, 3 |
 | `aprobare_meta` | schimbările Meta peste planul aprobat așteaptă „da”-ul tău | vezi `graf/SKILL.md` |
 | `critic_final`, `auditor` | criticul de sistem la sfârșit / agentul care citește `audit.md` | `true` |
@@ -332,7 +344,7 @@ Pe un lanț de trei noduri cu builderi simulați (două secunde de lucru fiecare
 ~/Downloads/<nume>/              rezultatul
 └── _graf/
     ├── graf.yaml, plan_efectiv.yaml, graf_propus.md   planul, cel efectiv, cel supus aprobării
-    ├── analiza/                 rapoartele lentilelor, ANALIZA.md, decizii.md
+    ├── analiza/                 ANALIZA.md (foaia de decizie), decizii.md, rapoartele lentilelor
     ├── briefs/, raspunsuri/     briefurile trimise agenților, verdictele criticilor
     ├── gata/, intrebari/, meta/ semnalele agenților, întrebările dintre ei, deciziile Meta
     ├── log/evenimente.jsonl     jurnalul, lanț de hash-uri (log/dialog.md: întrebările dintre agenți)
