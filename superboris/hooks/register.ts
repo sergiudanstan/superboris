@@ -143,7 +143,7 @@ function curata(p: string): string {
 
 // Pozițiile [început, sfârșit) ale cuvântului magic care activează metoda.
 export function potriviri(text: string): [number, number][] {
-        if (text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]')) return []
+        if (!/superboris/i.test(text) || text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]')) return []
         const curat = curata(text)
         const gasite: [number, number][] = []
         for (const m of curat.matchAll(new RegExp(TIPAR, 'gi'))) {

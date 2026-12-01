@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+- Accelerate plan validation and output discovery for literal paths and globs. Skip prompt cleanup on edits that cannot activate the skill.
+- Quote brief and completion paths with spaces to prevent completed turns being classified as silent.
+- Record failed composed nodes against their source competency for review. Promotion validates a private snapshot with executable positive and negative checks. Explicitly empty memory roots now disable the scan.
+
 ## [0.4.0] - 2026-12-01
 
 - Agent completion markers are checked immediately and then every second. Terminal status checks for distinct reserved team tabs can run concurrently.

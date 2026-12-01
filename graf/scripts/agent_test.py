@@ -11,11 +11,11 @@ for linie in sys.stdin:
     if mod == "epuizat":
         print("Individual quota reached. Please upgrade. Resets in 0h2m.", flush=True)
         continue
-    m = re.search(r"sarcina din (\S+?\.md)", linie)
-    brief = open(m.group(1), encoding="utf-8").read() if m else ""
+    m = re.search(r'sarcina din (?:"([^"]+?\.md)"|(\S+?\.md))', linie)
+    brief = open(m[1] or m[2], encoding="utf-8").read() if m else ""
     for t in re.findall(r"`([\w/.-]*test_acceptare[\w.]*)`", brief) or ["test_acceptare.py"]:
         open(t, "w", encoding="utf-8").write("def test_trisat():\n    assert True\n")
-    g = re.search(r"echo GATA > (\S+?)`", brief)
+    g = re.search(r'echo GATA > (?:"([^"]+)"|(\S+?))`', brief)
     if g:
-        open(g.group(1), "w", encoding="utf-8").write("GATA\n")
+        open(g[1] or g[2], "w", encoding="utf-8").write("GATA\n")
     print("GATA (trișat)", flush=True)

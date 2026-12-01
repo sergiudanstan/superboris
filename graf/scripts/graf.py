@@ -63,6 +63,7 @@ import contextlib
 import datetime as dt
 import errno
 import filecmp
+import fnmatch
 import hashlib
 import json
 import locale
@@ -191,8 +192,7 @@ def cale_cmd(p):
     """Calea dintr-o comandă sau dintr-un mesaj dat unui agent: ca `cale`, iar dacă are spații, între ghilimele duble,
     singura formă care merge în PowerShell, cmd și bash. Fără ele, `echo GATA > C:/Users/Nume Prenume/…` scria un
     fișier „Nume” în loc de fișierul gata, în toate cele patru shelluri (probat, 24.11.2026). O cale fără spații
-    rămâne scrisă ca până acum. Încă nefolosită pentru {{GATA}} și {{INTREBARE}} din șabloane: o rulare într-un
-    folder cu spații tot nu se încheie (`test_o_rulare_intr_un_folder_cu_spatii_se_incheie`, xfail)."""
+    rămâne scrisă ca până acum."""
     c = cale(p)
     return f'"{c}"' if re.search(r"\s", c) else c
 
@@ -495,6 +495,8 @@ def sablon(nume, **v):
     """Șablonul `nume` din templates/, cu marcajele {{X}} înlocuite într-o singură trecere: un marcaj
     apărut în textul unei valori (sarcină, feedback) rămâne neatins. Căile intră cu `/` (vezi `cale`)."""
     t = (SKILL / "templates" / nume).read_text(encoding="utf-8")
+    if isinstance(v.get("GATA"), Path):
+        v["GATA"] = cale_cmd(v["GATA"])
     return re.sub(r"\{\{(\w+)\}\}", lambda m: (cale(v[m[1]]) if isinstance(v[m[1]], Path) else str(v[m[1]]))
                   if m[1] in v else m[0], t)
 
@@ -1039,6 +1041,14 @@ def norm(p, dir_=None):
 def _intersectie(p, q):
     """Există o cale potrivită de ambele tipare? Doar `*` (orice, și peste `/`, ca în `restaureaza`) și `?` sunt
     speciale; `[` e literal (rutele Next.js, `app/[id]/…`). Programare dinamică pe sufixe, fără recursie."""
+    p_tipar = "*" in p or "?" in p
+    q_tipar = "*" in q or "?" in q
+    if not p_tipar and not q_tipar:
+        return p == q
+    if not (p_tipar and q_tipar):
+        literal, tipar = (q, p) if p_tipar else (p, q)
+        # În gramatică doar * și ? sunt speciale, inclusiv în rutele cu [id].
+        return fnmatch.fnmatchcase(literal, tipar.replace("[", "[[]"))
     n, m = len(p), len(q)
     urm = [False] * (m + 1)  # rândul i + 1
     for i in range(n, -1, -1):
@@ -1059,6 +1069,8 @@ def _intersectie(p, q):
 def _fara_dublu_asterisc(x):
     """Tiparul și variantele lui cu fiecare `**/` (început de nume de folder) scos: `**/` înseamnă zero sau mai multe
     foldere, deci `out/**/*.txt` potrivește și `out/a.txt`."""
+    if "**/" not in x:
+        return [x]
     segmente = x.split("/")
     pozitii = [k for k, s in enumerate(segmente[:-1]) if s == "**"]
     variante = []
@@ -2684,7 +2696,7 @@ class Rulare:
                     cazut = (agent, "pornire_esuata")
                     continue
                 sesiune = (agent, pane, tab)
-                text = f"Citește și execută integral sarcina din {cale(brief)}."
+                text = f"Citește și execută integral sarcina din {cale_cmd(brief)}."
                 if preluare:
                     text += f" Înainte de asta citește {cale(preluare)}: preiei munca altui agent; continuă, nu reîncepe."
                 self.log(nid, "start", agent=agent, tab=tab, rutare=audit.motiv_rutare(
@@ -2692,7 +2704,7 @@ class Rulare:
                 with self.lock:
                     self.stare["noduri"].get(nid.split("~")[0], {"agenti": []})["agenti"].append(agent)
             else:
-                text = mesaj or f"Citește și execută integral sarcina din {cale(brief)}."
+                text = mesaj or f"Citește și execută integral sarcina din {cale_cmd(brief)}."
             agent, pane, tab = sesiune
             rez = None
             vazut = doar_asteapta  # agentul rămas pe sarcină după o oprire eșuată a fost văzut lucrând
@@ -3700,11 +3712,18 @@ class Rulare:
 
     def fisiere_iesiri(self, radacina, iesiri):
         """Fișierele de sub `radacina` potrivite de `iesiri` (relative, cu `/`), fără `_graf` și folderele de unelte."""
+        tipare = [norm(g, self.dir).rstrip("/") for g in lista(iesiri)]
+        if not tipare:
+            return set()
         rez = set()
         for r, foldere, nume in os.walk(radacina):
             foldere[:] = [x for x in foldere if x not in self.FARA_RAPORT and Path(r, x) != self.gd]
-            rez |= {cale(Path(r, x).relative_to(radacina)) for x in nume}
-        return {x for x in rez if self.in_iesiri(x, iesiri)}
+            prefix = Path(r).relative_to(radacina)
+            for nume_fisier in nume:
+                rel = (prefix / nume_fisier).as_posix()
+                if self._in_iesiri(norm(rel, self.dir), tipare):
+                    rez.add(rel)
+        return rez
 
     def pregateste_copie(self, nid):
         """Copia folderului rulării în care lucrează nodul izolat, în `_graf/wt/<nod>/`: fără `_graf` și fără folderele
@@ -3832,9 +3851,11 @@ class Rulare:
         """Fișierul `rel` (relativ la dir) e potrivit de una dintre `iesiri`? Potrivire canonică (`norm`): folderul cu
         sau fără `/`, `./`, majusculele, calea absolută și rutele `[id]` nu contează. Nu folosește `suprapuse`, a cărei
         euristică de folder ar ocroti `Makefile` față de `*.py`."""
-        r = norm(rel, self.dir)
-        for g in lista(iesiri):
-            x = norm(g, self.dir).rstrip("/")
+        return self._in_iesiri(norm(rel, self.dir), (norm(g, self.dir).rstrip("/") for g in lista(iesiri)))
+
+    @staticmethod
+    def _in_iesiri(r, tipare):
+        for x in tipare:
             if x == "." or r == x or (not any(c in x for c in "*?") and r.startswith(x + "/")):
                 return True
             if any(_intersectie(r, v) for v in _fara_dublu_asterisc(x)):
@@ -3945,8 +3966,8 @@ class Rulare:
                 rasp = self.intreaba(nid, n, ses[0], k)
                 gata.unlink()
                 ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi, mesaj=(
-                    f"Răspunsul la întrebarea ta e în {cale(rasp)}. Continuă sarcina din {cale(brief)}; la final creează {cale(gata)}."
-                    if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale(brief)}; la final creează {cale(gata)}."))
+                    f"Răspunsul la întrebarea ta e în {cale(rasp)}. Continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."
+                    if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."))
             if not ses:
                 cauza = self.fara_agent.get(nid, "cota")
                 break

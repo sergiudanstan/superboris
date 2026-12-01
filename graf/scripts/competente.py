@@ -167,13 +167,13 @@ def episoade(sarcina, exclude=None, k=3, radacini=None, note=None):
 def _rulari(radacini=None):
     """(dosarul _graf, starea) pentru fiecare rulare de sub rădăcini. Se citește doar `stare.json`; o stare stricată
     (a altei sesiuni) se sare: nu e o experiență de încredere."""
-    for r in radacini or radacini_rulari():
+    for r in radacini if radacini is not None else radacini_rulari():
         # `_graf` chiar în rădăcină (folderul proiectului) și rulările cu unul sau două niveluri sub ea
         cai = [Path(r) / "_graf" / "stare.json",
                *Path(r).glob("*/_graf/stare.json"), *Path(r).glob("*/*/_graf/stare.json")]
         for st in cai:
-            s = _json(st, {})
-            noduri = (s.get("noduri") or {}) if isinstance(s, dict) else None
+            s = _json(st, None)
+            noduri = s.get("noduri") if isinstance(s, dict) else None
             if not isinstance(noduri, dict) or not all(isinstance(n, dict) for n in noduri.values()):
                 continue
             yield st.parent, s
@@ -642,25 +642,35 @@ def valideaza(d, g, ruleaza_comenzi=False):
         if P:
             return P
         v = verificari(d)
-        if v and os.environ.get("INVATARE_OPRIT") == "1":
+        if not v:
+            return ["competența nu are verificări executabile"]
+        if not (d / "exemplu").is_dir():
+            return ["lipsește folderul exemplu pentru verificare"]
+        if os.environ.get("INVATARE_OPRIT") == "1":
             return P + ["comenzile de verificare ale candidatului nu se rulează dintr-un agent pornit de runner"]
-        if v and not semnat(d) and not ruleaza_comenzi and not _in_biblioteca_neschimbat(d):
+        if not semnat(d) and not ruleaza_comenzi and not _in_biblioteca_neschimbat(d):
             # încrederea vine din semnătură sau din hash-ul promovării, nu din cale (se poate imita)
             return P + ["candidatul nu e semnat de această mașină (nu l-a scris `graf.py competenta` aici, a fost schimbat "
                         "după, a apărut un fișier nou, de exemplu un `.DS_Store` de la Finder, sau cheia semnăturii lipsește): "
                         "comenzile lui de verificare nu se rulează fără acord; citește `graf.yaml`, apoi "
                         "`graf.py valideaza_competenta <candidat> --ruleaza-comenzi`"]
-        if v and (d / "exemplu").is_dir():
-            with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
-                # `.pyc` nu intră în hash; copiat lângă sursă, importul l-ar executa în locul ei
-                shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True,
-                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-                for nid, cmd in v:
-                    if _ruleaza(cmd, tmp) != 0:
-                        P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
-            with tempfile.TemporaryDirectory() as tmp:  # pe gol: măcar una pică, altfel verificările nu dovedesc nimic
-                if all(_ruleaza(cmd, tmp) == 0 for _, cmd in v):
-                    P.append("toate verificările trec și pe un folder gol: nu dovedesc nimic despre livrabile")
+        with tempfile.TemporaryDirectory() as tmp:  # pe exemplu: fiecare verificare trece
+            # `.pyc` nu intră în hash; copiat lângă sursă, importul l-ar executa în locul ei
+            shutil.copytree(d / "exemplu", tmp, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            for nid, cmd in v:
+                if _ruleaza(cmd, tmp) != 0:
+                    P.append(f"`{nid}`: verificarea nu trece pe exemplu: `{cmd}`")
+        with tempfile.TemporaryDirectory() as tmp:  # pe gol: măcar una pică, altfel verificările nu dovedesc nimic
+            for _, cmd in v:
+                cod = _ruleaza(cmd, tmp)
+                if cod is None or cod < 0:
+                    P.append("verificare întreruptă pe folderul gol")
+                    break
+                if cod != 0:
+                    break
+            else:
+                P.append("toate verificările trec și pe un folder gol: nu dovedesc nimic despre livrabile")
     return P
 
 
@@ -683,11 +693,20 @@ def promoveaza(cand, cine, g, ruleaza_comenzi=False):
         raise ValueError("promovarea nu se face dintr-un agent pornit de runner: o aprobă omul, din sesiunea lui")
     if not str(cine or "").strip():
         raise ValueError("promovarea cere numele celui care o aprobă")
-    P = valideaza(cand, g, ruleaza_comenzi)
-    if P:
-        raise ValueError("candidatul nu e valid:\n- " + "\n- ".join(P))
-    with _zavor():
-        return _promoveaza(cand, cine)
+    if not nume_valid(cand.name) or not cand.is_dir():
+        raise ValueError("folder de candidat invalid")
+    with tempfile.TemporaryDirectory() as tmp:
+        copie = Path(tmp) / cand.name
+        shutil.copytree(cand, copie, symlinks=True)
+        if any(f.is_symlink() for f in copie.rglob("*")):
+            raise ValueError("candidatul conține o legătură simbolică")
+        # O copie a unei versiuni deja promovate păstrează autorizarea doar pentru aceiași octeți.
+        deja_validat = (_in_biblioteca_neschimbat(cand) and _hash_tot(cand) == _hash_tot(copie))
+        P = valideaza(copie, g, ruleaza_comenzi or deja_validat)
+        if P:
+            raise ValueError("candidatul nu e valid:\n- " + "\n- ".join(P))
+        with _zavor():
+            return _promoveaza(copie, cine)
 
 
 def _promoveaza(cand, cine):
@@ -1034,6 +1053,14 @@ def invata(R, g, automat=False, aprobata=None):
         if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
             ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
                                 "cauza": "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea"}]
+        # Numai competențele din care provine nodul eșuat devin ținte de revizie.
+        # O dependență blocată sau o potrivire lexicală nu atribuie cauza unui skill.
+        for n in ref["negative"]:
+            if (R.stare.get("noduri", {}).get(n["id"]) or {}).get("status") == "esuat":
+                for skill in getattr(R, "competente", []):
+                    if n["id"].startswith(skill.replace("-", "_") + "__"):
+                        n["competenta_de_revizuit"] = skill
+                        break
         nr = noteaza_negativa(ref, g) if getattr(R, "memorie", True) else 0
         return {"tip": "negativa", "inregistrari": nr, "reflectie": ref}
     acoperit = potrivite(R.stare.get("sarcina") or "", k=1)
