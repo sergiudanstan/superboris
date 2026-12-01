@@ -2009,6 +2009,8 @@ class Rulare:
         """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
         (tăria 3), plus un bonus de explorare pentru agenții puțin încercați. Sub 3 încercări ponderate decide
         a priori-ul, deci lanțul. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
+        if self.profil is None and os.environ.get("SUPERBORIS_PROFIL"):  # înghețat de `bench experiment`
+            self.profil = json.loads(Path(os.environ["SUPERBORIS_PROFIL"]).read_text(encoding="utf-8"))["profil"]
         if self.profil is None:
             modele = {a: model_din(c.get("args", [])) for a, c in self.cfg["agenti"].items()}
             self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
