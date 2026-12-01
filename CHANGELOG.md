@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-01
+
+### Fixed
+- Audit: a `critic_aceeasi_familie` event showed in `audit.md` with agent “-” and never reached the warnings. It now
+  names the critic and the builder in the chronology and adds a line under `## Avertismente`, so whoever signs sees
+  that the critic shares the builder's family. The `critic_efectiv` line is labelled “verdict efectiv” instead of
+  reading as a second, file-less approval by the same critic. Found by the auditor on a live `calc_py` bench run.
+- `livrare.py`: `bench run` from the installed copy appends to the tracked `graf/bench/istoric.jsonl`, and the next
+  delivery refused the copy as having uncommitted changes. Before merge, appended rows are tolerated when the delivered
+  branch already contains them (removed or changed rows, or rows the branch lacks, still block). After merge, the
+  fast-forward keeps the local rows, resets the file, pulls, and appends back any row `main` lacks: none is lost.
+  The same-family warning is one line per critic/builder pair, with its nodes.
+
 ## [0.5.7] - 2026-12-01
 
 ### Fixed

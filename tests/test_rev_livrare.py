@@ -137,6 +137,10 @@ def test_bug_secret_in_diff_e_gasit_si_cu_diff_colorat_sau_extern(diff_real, mon
     assert [x for x in diff_real() if "secret în diff" in x], "GIT_EXTERNAL_DIFF=true"
 
 
+# copia instalată: `git status` fără istoricul băncii, pe care livrare.py îl judecă separat (0.5.8)
+STATUS_INST = f"inst:git status --porcelain -- . :(exclude){livrare.ISTORIC}"
+
+
 # ---------- livrarea întreagă ----------
 def test_proba_nu_schimba_nimic_si_spune_ca_e_gata(f, capsys):
     livrare.main(["--proba"])
@@ -171,7 +175,7 @@ def test_toate_problemele_se_spun_odata_si_nimic_nu_se_imbina(f, tmp_path):
                 "git rev-list --count HEAD..origin/main": "2", "gh repo view --json visibility -q .visibility": "PUBLIC",
                 "git diff --no-color --no-ext-diff origin/main...HEAD": "+cheie = 'sk-ant-" + "a" * 30 + "'",
                 f"git show origin/main:{MAN}": '{"version": "0.2.40"}', "git tag -l v0.2.40": "v0.2.40",
-                "inst:git status --porcelain": "?? nou", PYTEST: (1, "1 failed")})
+                STATUS_INST: "?? nou", PYTEST: (1, "1 failed")})
     msg = iesire([])
     for x in ("NU se livrează", "schimbări necomise", "nu e cea urcată", "main a avansat", "nu e privat",
               "secret în diff", "versiunea nu a crescut", "eticheta v0.2.40 există", "revizie independentă",
@@ -245,5 +249,5 @@ def test_dupa_merge_fara_commit_de_merge_sau_cu_eticheta_straina_se_opreste(f):
     f.r["inst:git rev-parse v0.2.40^{commit}"] = "d" * 40
     assert "arată spre alt commit" in iesire([])
     assert "inst:git push -q origin v0.2.40" not in f.trimise
-    f.r["inst:git status --porcelain"] = " M x"
+    f.r[STATUS_INST] = " M x"
     assert "PR-ul e îmbinat, dar copia instalată" in iesire([])
