@@ -78,6 +78,16 @@ def genNod (id : Nat) : G Nod := do
   return { id, tip, agenti, doar, iesiri, protejat, verificare, critic, escaladare, cvorum, fv,
            brief := id, depinde_de := dep }
 
+/-- Un nod nou (`adauga`/`imparte`): de multe ori fără risc (ieșiri sub `_graf/` = coduri ≥ 100, sau din plan; agenți
+puțini; rar `planner`, `critic` 0 ori `fara_verificare`), ca să apară și nodurile noi libere, și cele cu risc. -/
+def genNodNou (id : Nat) : G Nod := do
+  let tip ← maybe 15 (nat 8)
+  let agenti ← maybe 30 (do let l ← sample [0, 1, 2] 2; pure (if l.isEmpty then [0] else l))
+  let iesiri ← maybe 55 (sample (caiPool ++ [100, 101]) 2)
+  let critic ← maybe 15 (do pure (Int.ofNat (← nat 3)))
+  let fv ← (do if (← pct 6) then pure 1 else pure 0)
+  return { id, tip, agenti, iesiri, critic, fv, brief := id }
+
 /-- Valoare pentru un câmp de acțiune: de obicei copia valorii din plan (ca să existe și cazuri fără motiv),
 uneori altceva, uneori `null`. -/
 def campOpt {α : Type} (copie : Option α) (nou : G α) (pCopie : Nat := 45) : G (Option (Option α)) := do
@@ -113,9 +123,9 @@ def genActiune (plan : List Nod) : G Actiune := do
   else if k < 42 then return .modifica x (← genCampuri p)
   else if k < 50 then
     let n ← nat 2
-    return .adauga (← many (1 + n) (do genNod (← pick [1, 2, 5, 6, 7])))
+    return .adauga (← many (1 + n) (do genNodNou (← pick [1, 2, 5, 6, 7, 5, 6, 7])))
   else if k < 58 then
-    return .imparte x (← many (← nat 3) (do genNod (← pick [5, 6, 7]))) (← genCampuri p)
+    return .imparte x (← many (← nat 3) (do genNodNou (← pick [5, 6, 7]))) (← genCampuri p)
   else if k < 65 then return .sterge x
   else if k < 69 then return .sablon (← nat 5) (← pick [0, 1, 2, 9])
   else if k < 85 then return .rutare (← nat 9) (← sample agentiPool 3)
@@ -179,7 +189,24 @@ def margini : List Caz := [
   { mk [.rutare 3 []] with lant := (List.range 8).map fun _ => [0, 1, 2, 5] },   -- cfg nu include lanțul curent: scoate
   { mk [.rutare 6 [0, 1]] with lant := (List.range 8).map fun _ => [0, 1, 2] },
   mk [.rutare 8 [1]],                                                  -- tip de rutare invalid
-  mk [.imparte 1 [{ id := 3 }] {}],                                    -- imparte cu noduri noi
+  mk [.imparte 1 [{ id := 3 }] {}],                                    -- imparte cu un nod nou fără risc: liber
+  mk [.imparte 1 [{ id := 3, agenti := some [3] }] {}],                -- agent neautorizat: cere
+  mk [.imparte 1 [{ id := 3, iesiri := some [1] }] {}],                -- ieșirile nodului împărțit: liber
+  mk [.imparte 1 [{ id := 3, iesiri := some [2] }] {}],                -- ale altui nod: cere
+  mk [.imparte 1 [{ id := 3, iesiri := some [100, 1] }] {}],           -- sub _graf/ și ale nodului: liber
+  mk [.adauga [{ id := 3, iesiri := some [2, 1] }]],                   -- adauga: ieșirile oricărui nod din plan: liber
+  mk [.adauga [{ id := 3, iesiri := some [100, 101] }]],               -- sub _graf/: liber
+  mk [.adauga [{ id := 3, iesiri := some [3] }]],                      -- ieșire nouă: cere
+  mk [.adauga [{ id := 3, agenti := some [1, 2] }]],                   -- agenți autorizați: liber
+  mk [.adauga [{ id := 3, agenti := some [4] }]] [nX, nY] [4],         -- agent autorizat anterior (extra): liber
+  mk [.adauga [{ id := 3, agenti := some [4] }]],                      -- agent neautorizat: cere
+  mk [.adauga [{ id := 3, tip := some 4 }]],                           -- planner: cere
+  mk [.adauga [{ id := 3, tip := some 1 }]],                           -- alt tip: liber
+  mk [.adauga [{ id := 3, critic := some 0 }]],                        -- critic 0 explicit: cere
+  mk [.adauga [{ id := 3, critic := some 2 }]],                        -- critic pozitiv: liber
+  mk [.adauga [{ id := 3, fv := 1 }]],                                 -- fara_verificare: cere
+  mk [.adauga [{ id := 3 }, { id := 4, tip := some 4 }, { id := 5 }]],  -- doar cel cu risc cere
+  mk [.adauga [{ id := 1 }]],                                          -- id din plan: cere
   mk [.reia 1 { brief := some 3 }] [{ nX with escaladare := some false }, nY],   -- brief nou pe escaladare:false: liber
   mk [.reia 1 { escaladare := some (some true) }] [{ nX with escaladare := some false }, nY],  -- repornește: cere
   mk [.reia 2 {}, .sterge 2],                                          -- reia + sterge: atomic, nodul dispare
@@ -348,7 +375,7 @@ def lantFn (l : List (List Nat)) : Nat → List Nat := fun t => l.getD t []
 /-- JSON-ul cazului și semnătura lui (forma acțiunilor + verdictul modelului). -/
 def cazRez (c : Caz) : String × String :=
   let S : Stare := { noduri := c.plan, lant := lantFn c.lant }
-  let P : PlanAutorizat := { noduri := c.plan, direct := c.direct, agentiExtra := c.extra, cfgLanes := lantCfg, lanes := fun _ => [] }
+  let P : PlanAutorizat := { noduri := c.plan, direct := c.direct, agentiExtra := c.extra, iesiriExtra := [], cfgLanes := lantCfg, lanes := fun _ => [] }
   let motive := motiveCuGarda c.aprobareMeta (if c.planNone then none else some P) S.lant c.actiuni
   let ap := aplica (cfgPara c.permite) S c.actiuni
   let rez := match ap with

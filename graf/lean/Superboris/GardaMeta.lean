@@ -26,7 +26,7 @@
     * `aprobare_restabileste`: după aprobarea umană, `C' ⊑ P'` (fără ipoteze despre agenți: `agentiExtra` doar crește);
     * `refuz_neschimbat`, `aprobare_esuata_neschimbata`;
     * `oprita_nu_cere`, `fara_plan_nu_cere`, `auto_garda_oprita`, `aprobare_meta_explicita`, `aprobare_meta_nebooleana`;
-    * `reia_fara_campuri`, `modifica_fara_campuri`, `adauga_cere`, `continua_sablon_sterge_libere`;
+    * `reia_fara_campuri`, `modifica_fara_campuri`, `adauga_cu_risc_cere`, `adauga_fara_risc_liber`, `continua_sablon_sterge_libere`;
     * `brief_refuzat_reia`, `brief_refuzat_nod_nou`, `null_in_lista_refuzat`: brief cu date personale și `null` în liste refuză;
     * `campuri_libere_nu_cer`; `reia_escaladare_true_cere` (escaladarea se cere doar când acțiunea o repornește);
     * `dependente_adaugate_libere`; autoritatea include și „dependențele din C ⊇ cele din P” (`nodIncl`);
@@ -120,6 +120,9 @@ structure PlanAutorizat where
   direct : Bool := false
   /-- py: `stare["agenti_autorizati"]`: agenții autorizați anterior, o mulțime care doar crește -/
   agentiExtra : List Nat := []
+  /-- fantomă (ca `lanes`; nu există în Python): ieșirile autorizate anterior, ca `agentiExtra`: o mulțime care doar
+  crește (un nod nou fără risc își păstrează ieșirile autorizate chiar dacă o aprobare schimbă nodul planului) -/
+  iesiriExtra : List Nat := []
   /-- py: `self.cfg["rutare"]` (lanțurile din `agenti.yaml`); un `rutare` cu `ordine` gol readuce acest lanț -/
   cfgLanes : Nat → List Nat := fun _ => []
   lanes : Nat → List Nat
@@ -131,6 +134,25 @@ def agentiPlan (P : List Nod) : List Nat := P.flatMap (fun n => n.agenti.getD []
 
 /-- py: `agenti_autorizati()` = agenții nodurilor planului plus `stare["agenti_autorizati"]`. -/
 def agentiAut (P : PlanAutorizat) : List Nat := agentiPlan P.noduri ++ P.agentiExtra
+
+/-- Ieșirile nodurilor planului autorizat (py: `permise` din `actiuni_peste_plan` la `adauga`). -/
+def permisAdauga (P : PlanAutorizat) : List Nat := P.noduri.flatMap (fun n => n.iesiri.getD [])
+
+/-- Ieșirile autorizate: cele ale nodurilor din plan plus cele autorizate înainte (fantomă, doar crește). -/
+def iesiriAut (P : PlanAutorizat) : List Nat := permisAdauga P ++ P.iesiriExtra
+
+/-- Ieșire „sub `_graf/`”: în vectori, codurile ≥ 100 sunt căi `_graf/f<i>` (py: `posixpath.normpath(o)` începe cu `_graf/`). -/
+def subGraf (o : Nat) : Bool := decide (100 ≤ o)
+
+/-- **Nod nou fără risc** (py: `nod_nou_fara_risc`): id care nu e în plan, toate ieșirile sub `_graf/` sau în `permis`,
+toți agenții autorizați, nu `planner` (tip 4), fără `critic` explicit ≤ 0 și fără `fara_verificare`. -/
+def nodFaraRisc (P : PlanAutorizat) (permis : List Nat) (n : Nod) : Bool :=
+  !(P.noduri.any (fun p => p.id == n.id))
+  && (n.iesiri.getD []).all (fun o => subGraf o || permis.contains o)
+  && (n.agenti.getD []).all (fun g => (agentiAut P).contains g)
+  && decide (n.tip ≠ some 4)
+  && (match n.critic with | some k => decide (0 < k) | none => true)
+  && decide (n.fv = 0)
 
 /-- `critici_efectivi`: py `impl = 1 if tip in ("cod","continut","planner","judecata") or not n.get("verificare") else 0`;
 `int(n.get("critic", impl))`. -/
@@ -283,8 +305,11 @@ def nodulDin (P : List Nod) (x : Nat) : Nod := (P.find? (fun n => n.id == x)).ge
 /-- Motivele unei singure acțiuni (corpul buclei `for a in actiuni`). `lant` = `self.lant({}, tip)` curent. -/
 def motiveActiune (P : PlanAutorizat) (lant : Nat → List Nat) : Actiune → List Motiv
   -- py: if act in ("adauga","imparte"): motive += [nod nou ...]
-  | .adauga ns => ns.map (fun n => Motiv.nodNou n.id)
-  | .imparte x ns c => ns.map (fun n => Motiv.nodNou n.id) ++ motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
+  --     doar nodurile cu risc cer; `imparte`: ieșirile nodului împărțit, `adauga`: ale oricărui nod din plan
+  | .adauga ns => (ns.filter (fun n => !nodFaraRisc P (permisAdauga P) n)).map (fun n => Motiv.nodNou n.id)
+  | .imparte x ns c =>
+      (ns.filter (fun n => !nodFaraRisc P ((nodulDin P.noduri x).iesiri.getD []) n)).map (fun n => Motiv.nodNou n.id)
+        ++ motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
   | .reia x c => motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
   | .modifica x c => motivCampuri (agentiAut P) x (nodulDin P.noduri x) c
   -- py: if act == "rutare": nou = set(ordine) or set(cfg["rutare"].get(tip)); curent = set(self.lant({}, tip));
@@ -442,11 +467,24 @@ def nodIncl (ap : List Nat) (c p : Nod) : Prop :=
   ∧ (∀ g ∈ c.agenti.getD [], g ∈ ap)
   ∧ (∀ d ∈ p.depinde_de, d ∈ c.depinde_de)
 
-/-- `autoritate_inclusa C P` (scris `C ⊑ P`): nodurile lui C sunt în P și au cel mult autoritatea lor; agenții
-sunt din planul P sau din lanțurile autorizate; aceleași `iesiri`/`protejat`/`verificare`/`tip`/`cvorum`;
-`critic` ≥; `fara_verificare` doar cel autorizat; `doar` și `escaladare: false` păstrate. -/
+/-- Un nod fără risc, adus de Meta fără aprobare: nu e în plan, ieșirile lui sunt sub `_graf/` sau autorizate, agenții
+autorizați, nu `planner`, `critic` explicit doar pozitiv, fără `fara_verificare`. -/
+def liber (P : PlanAutorizat) (c : Nod) : Prop :=
+  P.noduri.any (fun p => p.id == c.id) = false
+  ∧ (∀ o ∈ c.iesiri.getD [], subGraf o = true ∨ o ∈ iesiriAut P)
+  ∧ (∀ g ∈ c.agenti.getD [], g ∈ agentiAut P)
+  ∧ c.tip ≠ some 4 ∧ (∀ k, c.critic = some k → 0 < k) ∧ c.fv = 0
+
+/-- Autoritatea unui nod: cel mult cea a nodului din plan, sau nod nou fără risc. -/
+def inclSauLiber (P : PlanAutorizat) (c : Nod) : Prop :=
+  (∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p) ∨ liber P c
+
+/-- `autoritate_inclusa C P` (scris `C ⊑ P`): fiecare nod al lui C e în P și are cel mult autoritatea lui, sau e un nod
+nou fără risc (`liber`); agenții sunt din planul P sau din lanțurile autorizate; aceleași
+`iesiri`/`protejat`/`verificare`/`tip`/`cvorum`; `critic` ≥; `fara_verificare` doar cel autorizat; `doar` și
+`escaladare: false` păstrate. -/
 def autoritateInclusa (C : Stare) (P : PlanAutorizat) : Prop :=
-  (∀ c ∈ C.noduri, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
+  (∀ c ∈ C.noduri, inclSauLiber P c)
   ∧ (∀ t g, g ∈ C.lant t → g ∈ agentiAut P ∨ g ∈ P.lanes t)
   ∧ (∀ t g, g ∈ P.lanes t → g ∈ C.lant t)
 
@@ -579,6 +617,71 @@ theorem incl_campuri {ap : List Nat} {x : Nat} {c p : Nod} {cx : Campuri}
       omega
 
 
+theorem nodulDin_none {P : List Nod} {x : Nat} (h : P.any (fun n => n.id == x) = false) :
+    nodulDin P x = { id := x } := by
+  have : P.find? (fun n => n.id == x) = none :=
+    List.find?_eq_none.mpr (fun n hn hb => List.any_eq_false.mp h n hn hb)
+  simp [nodulDin, this]
+
+/-- Pasul central pentru un nod nou fără risc: o acțiune pe câmpuri fără motiv (față de nodul gol din plan) îl
+păstrează fără risc. -/
+theorem liber_campuri {P : PlanAutorizat} {x : Nat} {c : Nod} {cx : Campuri}
+    (hl : liber P c) (hm : motivCampuri (agentiAut P) x { id := x } cx = []) :
+    liber P (aplicaCampuri cx c) := by
+  obtain ⟨h0, h1, h2, h3, h4, h5⟩ := hl
+  unfold motivCampuri at hm
+  simp only [List.append_eq_nil_iff] at hm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨m1, m2⟩, m3⟩, m4⟩, m5⟩, m6⟩, m7⟩, _⟩, _⟩, m8⟩, m9⟩, m10⟩, m11⟩ := hm
+  refine ⟨by simpa [aplicaCampuri] using h0, ?_, ?_, ?_, ?_, ?_⟩
+  · cases h : cx.iesiri with
+    | none => simpa [aplicaCampuri, pun, h] using h1
+    | some v =>
+      simp only [h] at m1
+      cases v with
+      | none => simp [aplicaCampuri, pun, h]
+      | some l => simp at m1
+  · cases h : cx.agenti with
+    | none => simpa [aplicaCampuri, pun, h] using h2
+    | some v =>
+      simp only [h] at m6
+      cases v with
+      | none => simp [aplicaCampuri, pun, h]
+      | some l =>
+        intro g hg
+        simp only [aplicaCampuri, pun, h] at hg
+        have : noiSortati l (agentiAut P) = [] := by
+          by_cases hn : noiSortati l (agentiAut P) = []
+          · exact hn
+          · simp [hn] at m6
+        exact noiSortati_nil this g hg
+  · cases h : cx.tip with
+    | none => simpa [aplicaCampuri, pun, h] using h3
+    | some v =>
+      simp only [h] at m4
+      cases v with
+      | none => simp [aplicaCampuri, pun, h]
+      | some l => simp at m4
+  · intro k hk
+    cases h : cx.critic with
+    | none => simp only [aplicaCampuri, pun, h] at hk; exact h4 k hk
+    | some v =>
+      simp only [h] at m7
+      cases v with
+      | none => simp [criticiEfectivi, minTip] at m7
+      | some j =>
+        simp only [aplicaCampuri, pun, h] at hk
+        cases hk
+        simp [criticiEfectivi, minTip] at m7
+        omega
+  · cases h : cx.fv with
+    | none => simpa [aplicaCampuri, h] using h5
+    | some v =>
+      simp only [h] at m8
+      simp only [aplicaCampuri, h, Option.getD]
+      by_cases hv : v = 0
+      · exact hv
+      · simp [hv] at m8
+
 /-! ## Invariantul buclei din `aplica_meta` -/
 
 /-- Lanțul pe care îl dă o rutare în așteptare (`ordine` gol readuce lanțul din config). -/
@@ -587,7 +690,7 @@ def efectiv (P : PlanAutorizat) (e : Nat × List Nat) : List Nat := if e.2.isEmp
 /-- Invariantul pe acumulator: nodurile au cel mult autoritatea planului; rutările în așteptare numesc doar
 agenți din plan sau din lanțul de dinainte de intervenție (`lant0`) și nu scot niciun agent din el. -/
 def InvAcc (P : PlanAutorizat) (lant0 : Nat → List Nat) (s : Acc) : Prop :=
-  (∀ c ∈ s.1, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
+  (∀ c ∈ s.1, inclSauLiber P c)
   ∧ (∀ e ∈ s.2, ∀ g ∈ efectiv P e, g ∈ agentiAut P ∨ g ∈ lant0 e.1)
   ∧ (∀ e ∈ s.2, ∀ g ∈ lant0 e.1, g ∈ efectiv P e)
 
@@ -602,51 +705,117 @@ theorem nodulDin_eq {P : List Nod} {c p : Nod} {x : Nat} (hf : P.find? (fun n =>
     (hx : c.id = x) : nodulDin P x = p := by
   subst hx; simp [nodulDin, hf]
 
+theorem nodulDin_iesiri (P : PlanAutorizat) (x : Nat) :
+    ∀ o ∈ (nodulDin P.noduri x).iesiri.getD [], o ∈ iesiriAut P := by
+  intro o ho
+  unfold nodulDin at ho
+  cases h : P.noduri.find? (fun n => n.id == x) with
+  | none => simp [h] at ho
+  | some p =>
+    simp only [h, Option.getD] at ho
+    unfold iesiriAut permisAdauga
+    rw [List.mem_append, List.mem_flatMap]
+    exact Or.inl ⟨p, List.mem_of_find?_eq_some h, ho⟩
+
+theorem adauga_mem {rf : Nat → Bool} {ns : List Nod} :
+    ∀ {tot t : List Nod}, adaugaNoduri rf tot ns = some t → ∀ c, c ∈ t ↔ c ∈ tot ∨ c ∈ ns := by
+  induction ns with
+  | nil => intro tot t h c; simp [adaugaNoduri] at h; subst h; simp
+  | cons n r ih =>
+    intro tot t h c
+    simp only [adaugaNoduri] at h
+    split at h
+    · cases h
+    · rw [ih h c]
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false]
+      constructor
+      · rintro ((h | h) | h)
+        · exact Or.inl h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr h)
+      · rintro (h | h | h)
+        · exact Or.inl (Or.inl h)
+        · exact Or.inl (Or.inr h)
+        · exact Or.inr h
+
+theorem fara_risc_din_motive {P : PlanAutorizat} {perm : List Nat} {ns : List Nod}
+    (h : (ns.filter (fun n => !nodFaraRisc P perm n)).map (fun n => Motiv.nodNou n.id) = []) :
+    ∀ n ∈ ns, nodFaraRisc P perm n = true := by
+  intro n hn
+  refine Classical.byContradiction fun hc => ?_
+  have hf : n ∈ ns.filter (fun n => !nodFaraRisc P perm n) := List.mem_filter.mpr ⟨hn, by simpa using hc⟩
+  have : (ns.filter (fun n => !nodFaraRisc P perm n)).map (fun n => Motiv.nodNou n.id) ≠ [] :=
+    List.ne_nil_of_mem (List.mem_map_of_mem hf)
+  exact this h
+
+theorem nodFaraRisc_liber {P : PlanAutorizat} {perm : List Nat} {n : Nod}
+    (hperm : ∀ o ∈ perm, o ∈ iesiriAut P) (h : nodFaraRisc P perm n = true) : liber P n := by
+  unfold nodFaraRisc at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  refine ⟨h0, ?_, ?_, h3, ?_, h5⟩
+  · intro o ho
+    rcases h1 o ho with h | h
+    · exact Or.inl h
+    · exact Or.inr (hperm o h)
+  · exact h2
+  · intro k hk
+    simpa [hk] using h4
+
 /-- Un `modif` cu un `f` care păstrează relația pe nodul `x` păstrează invariantul nodurilor. -/
 theorem inv_modif {P : PlanAutorizat} {tot : List Nod} {x : Nat} {f : Nod → Nod}
-    (hI : ∀ c ∈ tot, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
-    (hf : ∀ c ∈ tot, c.id = x → ∀ p, P.noduri.find? (fun n => n.id == c.id) = some p →
-      nodIncl (agentiAut P) c p → (f c).id = c.id ∧ nodIncl (agentiAut P) (f c) p) :
-    ∀ c ∈ modif tot x f, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p := by
+    (hI : ∀ c ∈ tot, inclSauLiber P c)
+    (hf : ∀ c ∈ tot, c.id = x → inclSauLiber P c → (f c).id = c.id ∧ inclSauLiber P (f c)) :
+    ∀ c ∈ modif tot x f, inclSauLiber P c := by
   intro c hc
   unfold modif at hc
   rw [List.mem_map] at hc
   obtain ⟨n, hn, hnc⟩ := hc
-  obtain ⟨p, hp, hinc⟩ := hI n hn
   by_cases hid : n.id = x
-  · have := hf n hn hid p hp hinc
+  · have := hf n hn hid (hI n hn)
     simp only [hid, beq_self_eq_true, ite_true] at hnc
     subst hnc
-    rw [this.1]
-    exact ⟨p, hp, this.2⟩
+    exact this.2
   · have : (n.id == x) = false := by simpa using hid
     simp only [this] at hnc
     subst hnc
-    exact ⟨p, hp, hinc⟩
+    exact hI n hn
 
 
 /-- Pasul `reia`/`modifica`/`imparte` fără motive păstrează invariantul nodurilor. -/
 theorem inv_campuri {P : PlanAutorizat} {tot : List Nod} {x : Nat} {cx : Campuri} {g : Nod → Nod}
-    (hI : ∀ c ∈ tot, ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p ∧ nodIncl (agentiAut P) c p)
-    (hg : ∀ n p, nodIncl (agentiAut P) n p → nodIncl (agentiAut P) (g n) p ∧ (g n).id = n.id)
+    (hI : ∀ c ∈ tot, inclSauLiber P c)
+    (hg : ∀ n, inclSauLiber P n → inclSauLiber P (g n) ∧ (g n).id = n.id)
     (hm : motivCampuri (agentiAut P) x (nodulDin P.noduri x) cx = []) :
-    ∀ c ∈ modif tot x (fun n => aplicaCampuri cx (g n)), ∃ p, P.noduri.find? (fun n => n.id == c.id) = some p
-      ∧ nodIncl (agentiAut P) c p := by
+    ∀ c ∈ modif tot x (fun n => aplicaCampuri cx (g n)), inclSauLiber P c := by
   apply inv_modif hI
-  intro c _ hx p hp hinc
-  have hd := nodulDin_eq hp hx
-  rw [hd] at hm
-  obtain ⟨h1, h2⟩ := hg c p hinc
-  refine ⟨by simp [aplicaCampuri, h2], ?_⟩
-  exact incl_campuri h1 (agenti_in_plan hp) hm
+  intro c _ hx hc
+  obtain ⟨h1, h2⟩ := hg c hc
+  have hid : (aplicaCampuri cx (g c)).id = c.id := by simp [aplicaCampuri, h2]
+  refine ⟨hid, ?_⟩
+  rcases h1 with ⟨p, hp, hinc⟩ | hl
+  · rw [h2] at hp
+    have hd := nodulDin_eq hp hx
+    rw [hd] at hm
+    left
+    refine ⟨p, ?_, incl_campuri hinc (agenti_in_plan hp) hm⟩
+    rw [hid]; exact hp
+  · right
+    have h0 : P.noduri.any (fun n => n.id == x) = false := by
+      have := hl.1
+      rw [h2, hx] at this
+      exact this
+    rw [nodulDin_none h0] at hm
+    exact liber_campuri hl hm
 
 theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Nat} {s s' : Acc} {a : Actiune}
     (hI : InvAcc P lant0 s) (hm : motiveActiune P lant0 a = []) (hp : pas rf s a = some s') :
     InvAcc P lant0 s' := by
   obtain ⟨tot, r⟩ := s
   obtain ⟨hI1, hI2, hI3⟩ := hI
-  have idg : ∀ n p, nodIncl (agentiAut P) n p → nodIncl (agentiAut P) (id n) p ∧ (id n).id = n.id :=
-    fun n p h => ⟨h, rfl⟩
+  have idg : ∀ n, inclSauLiber P n → inclSauLiber P (id n) ∧ (id n).id = n.id :=
+    fun n h => ⟨h, rfl⟩
   cases a with
   | reia x cx =>
     simp only [pas] at hp
@@ -662,24 +831,42 @@ theorem pas_inv {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → List Na
     · cases hp
   | adauga ns =>
     simp only [motiveActiune] at hm
-    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hm
-    subst this
-    simp [pas, adaugaNoduri] at hp
-    subst hp
-    exact ⟨hI1, hI2, hI3⟩
+    have hr := fara_risc_din_motive hm
+    simp only [pas] at hp
+    cases h : adaugaNoduri rf tot ns with
+    | none => simp [h] at hp
+    | some t =>
+      simp only [h, Option.map_some, Option.some.injEq] at hp
+      subst hp
+      refine ⟨?_, hI2, hI3⟩
+      intro c hc
+      rcases (adauga_mem h c).mp hc with h' | h'
+      · exact hI1 c h'
+      · exact Or.inr (nodFaraRisc_liber (fun o ho => List.mem_append.mpr (Or.inl ho)) (hr c h'))
   | imparte x ns cx =>
     simp only [motiveActiune, List.append_eq_nil_iff] at hm
     obtain ⟨hn, hm⟩ := hm
-    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hn
-    subst this
-    simp only [pas, adaugaNoduri] at hp
-    split at hp
-    · cases hp
-      refine ⟨inv_campuri (g := fun n => { n with depinde_de := dedup (n.depinde_de ++ ([] : List Nod).map (·.id)) })
-        hI1 ?_ hm, hI2, hI3⟩
-      intro n p h
-      exact ⟨nodIncl_depinde _ h (fun d hd => mem_dedup.mpr (List.mem_append.mpr (Or.inl hd))), rfl⟩
-    · cases hp
+    have hr := fara_risc_din_motive hn
+    simp only [pas] at hp
+    cases h : adaugaNoduri rf tot ns with
+    | none => simp [h] at hp
+    | some t =>
+      simp only [h] at hp
+      split at hp
+      · cases hp
+        have hIt : ∀ c ∈ t, inclSauLiber P c := by
+          intro c hc
+          rcases (adauga_mem h c).mp hc with h' | h'
+          · exact hI1 c h'
+          · exact Or.inr (nodFaraRisc_liber (nodulDin_iesiri P x) (hr c h'))
+        refine ⟨inv_campuri (g := fun n => { n with depinde_de := dedup (n.depinde_de ++ ns.map (·.id)) })
+          hIt ?_ hm, hI2, hI3⟩
+        intro n hn'
+        refine ⟨?_, rfl⟩
+        rcases hn' with ⟨p, hp', hinc⟩ | hl
+        · exact Or.inl ⟨p, hp', nodIncl_depinde _ hinc (fun d hd => mem_dedup.mpr (List.mem_append.mpr (Or.inl hd)))⟩
+        · exact Or.inr hl
+      · cases hp
   | sterge x =>
     simp only [pas] at hp
     split at hp
@@ -879,19 +1066,27 @@ theorem pas_acopera {rf : Nat → Bool} {P : PlanAutorizat} {lant0 : Nat → Lis
     · cases hp; exact hmodif tot x _ (fun n => rfl) hI
     · cases hp
   | adauga ns =>
-    simp only [motiveActiune] at hm
-    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hm
-    subst this
-    simp [pas, adaugaNoduri] at hp
-    subst hp; exact hI
+    simp only [pas] at hp
+    cases h : adaugaNoduri rf tot ns with
+    | none => simp [h] at hp
+    | some t =>
+      simp only [h, Option.map_some, Option.some.injEq] at hp
+      subst hp
+      intro p hpP
+      obtain ⟨c, hc, hcid⟩ := hI p hpP
+      exact ⟨c, ((adauga_mem h c).mpr (Or.inl hc)), hcid⟩
   | imparte x ns cx =>
-    simp only [motiveActiune, List.append_eq_nil_iff] at hm
-    have : ns = [] := by cases ns with | nil => rfl | cons n r => simp at hm
-    subst this
-    simp only [pas, adaugaNoduri] at hp
-    split at hp
-    · cases hp; exact hmodif tot x _ (fun n => rfl) hI
-    · cases hp
+    simp only [pas] at hp
+    cases h : adaugaNoduri rf tot ns with
+    | none => simp [h] at hp
+    | some t =>
+      simp only [h] at hp
+      split at hp
+      · cases hp
+        exact hmodif t x _ (fun n => rfl) (fun p hpP => by
+          obtain ⟨c, hc, hcid⟩ := hI p hpP
+          exact ⟨c, ((adauga_mem h c).mpr (Or.inl hc)), hcid⟩)
+      · cases hp
   | sterge x =>
     simp only [pas] at hp; split at hp
     · cases hp
@@ -984,6 +1179,7 @@ def actualizeazaPlan (P : PlanAutorizat) (A : List Actiune) (C' : Stare) : PlanA
   { noduri := noi ++ P.noduri.filter (fun p => !(atinse A).contains p.id)
     direct := P.direct
     agentiExtra := agentiAut P ++ agentiPlan noi
+    iesiriExtra := iesiriAut P ++ noi.flatMap (fun n => n.iesiri.getD [])
     cfgLanes := P.cfgLanes
     lanes := fun t => C'.lant t }
 
@@ -1158,7 +1354,7 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
         have hdC : d ∈ C'.noduri := (hmem d hdm).1
         rw [hd, hu d hdC c hc hdid]
       rw [hs]; rfl
-    refine ⟨c, hf, nodIncl_refl ?_⟩
+    refine Or.inl ⟨c, hf, nodIncl_refl ?_⟩
     intro g hg
     unfold agentiAut
     rw [List.mem_append, hP']
@@ -1170,34 +1366,49 @@ theorem aprobare_restabileste (cfg : Cfg) (P : PlanAutorizat) (C C' : Stare) (A 
       rcases hJ c hc with h | h
       · exact h
       · exact absurd h hid
-    obtain ⟨p, hp, hinc⟩ := hC.1 c hcC
     have hkeep : ∀ a : Nod, a.id = c.id → (!(atinse A).contains a.id) = true := by
       intro a ha
       rw [ha]
       simpa using hid
-    have hf : (actualizeazaPlan P A C').noduri.find? (fun n => n.id == c.id) = some p := by
-      rw [hP', List.find?_append]
-      have hn : noi.find? (fun n => n.id == c.id) = none := by
-        rw [List.find?_eq_none]
-        intro n hn hnid
-        have : n.id ∈ atinse A := (hmem n hn).2
-        have hnc : n.id = c.id := by simpa using hnid
-        rw [hnc] at this
-        exact hid this
-      rw [hn, List.find?_filter]
-      have hfun : (fun a : Nod => decide ((!(atinse A).contains a.id) = true ∧ (a.id == c.id) = true))
-          = (fun a : Nod => a.id == c.id) := by
-        funext a
-        by_cases h : (a.id == c.id) = true
-        · have h2 : a.id = c.id := by simpa using h
-          simp [h]
-          rw [h2]
-          exact hid
-        · simp [h]
-      rw [hfun, hp]; rfl
-    refine ⟨p, hf, nodIncl_ap hinc ?_⟩
-    intro g hg
-    exact hmono g (hinc.2.2.2.2.2.2.2.2.2.2.1 g hg)
+    rcases hC.1 c hcC with ⟨p, hp, hinc⟩ | hl
+    · have hf : (actualizeazaPlan P A C').noduri.find? (fun n => n.id == c.id) = some p := by
+        rw [hP', List.find?_append]
+        have hn : noi.find? (fun n => n.id == c.id) = none := by
+          rw [List.find?_eq_none]
+          intro n hn hnid
+          have : n.id ∈ atinse A := (hmem n hn).2
+          have hnc : n.id = c.id := by simpa using hnid
+          rw [hnc] at this
+          exact hid this
+        rw [hn, List.find?_filter]
+        have hfun : (fun a : Nod => decide ((!(atinse A).contains a.id) = true ∧ (a.id == c.id) = true))
+            = (fun a : Nod => a.id == c.id) := by
+          funext a
+          by_cases h : (a.id == c.id) = true
+          · have h2 : a.id = c.id := by simpa using h
+            simp [h]
+            rw [h2]
+            exact hid
+          · simp [h]
+        rw [hfun, hp]; rfl
+      refine Or.inl ⟨p, hf, nodIncl_ap hinc ?_⟩
+      intro g hg
+      exact hmono g (hinc.2.2.2.2.2.2.2.2.2.2.1 g hg)
+    · refine Or.inr ⟨?_, ?_, fun g hg => hmono g (hl.2.2.1 g hg), hl.2.2.2.1, hl.2.2.2.2.1, hl.2.2.2.2.2⟩
+      · rw [hP', List.any_eq_false]
+        intro a ha
+        rcases List.mem_append.mp ha with ha | ha
+        · have : a.id ∈ atinse A := (hmem a ha).2
+          intro hb
+          have : a.id = c.id := by simpa using hb
+          exact hid (by rw [← this]; exact ‹a.id ∈ atinse A›)
+        · have ha' := List.mem_filter.mp ha
+          intro hb
+          exact List.any_eq_false.mp hl.1 a ha'.1 hb
+      · intro o ho
+        rcases hl.2.1 o ho with h | h
+        · exact Or.inl h
+        · exact Or.inr (List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inl h))))
 
 
 /-! ## Alte teoreme -/
@@ -1295,10 +1506,23 @@ theorem sablon_cu_date_personale_refuzat (cfg : Cfg) (S : Stare) (rol reg : Nat)
     aplica cfg S [.sablon rol reg] = none := by
   simp [aplica, aplicaAcc, pas, hr]
 
-/-- Orice nod nou cere aprobare. -/
-theorem adauga_cere (P : PlanAutorizat) (lant : Nat → List Nat) (n : Nod) (ns : List Nod) :
-    motiveActiune P lant (.adauga (n :: ns)) ≠ [] := by
-  simp [motiveActiune]
+/-- **Un nod nou cu risc cere aprobare**: cu un agent neautorizat, un `planner`, `critic` ≤ 0, `fara_verificare`,
+ieșiri care nu sunt sub `_graf/` nici în plan, sau un id care e deja în plan. -/
+theorem adauga_cu_risc_cere (P : PlanAutorizat) (lant : Nat → List Nat) (n : Nod)
+    (h : nodFaraRisc P (permisAdauga P) n = false) :
+    motiveActiune P lant (.adauga [n]) = [Motiv.nodNou n.id] := by
+  simp [motiveActiune, h]
+
+/-- **Un nod nou fără risc nu cere aprobare** (`adauga` și `imparte`: la `imparte`, cu ieșirile nodului împărțit). -/
+theorem adauga_fara_risc_liber (P : PlanAutorizat) (lant : Nat → List Nat) (n : Nod)
+    (h : nodFaraRisc P (permisAdauga P) n = true) :
+    motiveActiune P lant (.adauga [n]) = [] := by
+  simp [motiveActiune, h]
+
+theorem imparte_fara_risc_liber (P : PlanAutorizat) (lant : Nat → List Nat) (x : Nat) (n : Nod)
+    (h : nodFaraRisc P ((nodulDin P.noduri x).iesiri.getD []) n = true) :
+    motiveActiune P lant (.imparte x [n] {}) = [] := by
+  simp [motiveActiune, h, motivCampuri]
 
 /-- **Dependențe.** O acțiune care păstrează toate dependențele din plan nu cere nimic pentru `depinde_de`;
 adăugarea de dependențe e liberă. -/
@@ -1357,8 +1581,23 @@ example : motive (pl [nodX]) (fun _ => [5]) [.rutare 1 [5, 7]] = [Motiv.rutare 1
 /-- `rutare` cu agenți din plan sau din lanțul curent nu cere nimic. -/
 example : motive (pl [nodX]) (fun _ => [5]) [.rutare 1 [5, 1]] = [] := by decide
 
-/-- `imparte` cu noduri noi cere aprobare. -/
-example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3 }] {}] = [Motiv.nodNou 3] := by decide
+/-- `imparte` cu un nod nou cu risc (agent neautorizat) cere aprobare; fără risc, nu. -/
+example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3, agenti := some [9] }] {}] = [Motiv.nodNou 3] := by decide
+example : motive (pl [nodX]) (fun _ => []) [.imparte 1 [{ id := 3 }] {}] = [] := by decide
+
+/-- Nod nou: ieșirile sub `_graf/` (cod ≥ 100) sau din plan sunt libere; o ieșire nouă, un `planner`, `critic: 0`,
+`fara_verificare` sau un id din plan cer. -/
+private def nodO : Nod := { id := 1, agenti := some [1], iesiri := some [5] }
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [100, 5], agenti := some [1] }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, iesiri := some [6] }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, tip := some 4 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 0 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, critic := some 1 }]] = [] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 2, fv := 3 }]] = [Motiv.nodNou 2] := by decide
+example : motive (pl [nodO]) (fun _ => []) [.adauga [{ id := 1 }]] = [Motiv.nodNou 1] := by decide
+/-- La `imparte` contează doar ieșirile nodului împărțit, nu ale altor noduri din plan. -/
+example : motive (pl [nodO, { id := 7, iesiri := some [8] }]) (fun _ => [])
+    [.imparte 1 [{ id := 2, iesiri := some [8] }] {}] = [Motiv.nodNou 2] := by decide
 
 /-- Scoaterea unei dependențe din plan cere aprobare; adăugarea, nu. -/
 example : motive (pl [{ id := 2, depinde_de := [1] }]) (fun _ => []) [.reia 2 { depinde_de := some [] }]
