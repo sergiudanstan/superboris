@@ -82,7 +82,6 @@ import signal
 import subprocess
 import sys
 import threading
-import unicodedata
 import time
 import unicodedata
 from collections import Counter
@@ -5849,7 +5848,7 @@ def probleme_rezumat(text, radacina):
     else:  # „3.5 s” nu taie (fără spațiu); o abreviere („cf.”, „ex.”, „nr.”) nu încheie propoziția
         prop = []
         for x in re.split(r"(?<=[.!?])\s+", v):
-            if prop and re.search(r"(?:^|\s)(?:cf|ex|nr|vs|etc|fig|art|pag|dl|dna|dvs)\.$", prop[-1], re.I):
+            if prop and re.search(r"(?:^|\s)(?:cf|ex|nr|vs|etc|fig|art|pag|dl|dna|dvs|aprox|min|max|ca|str|e\.g|i\.e|s\.a)\.$", prop[-1], re.I):
                 prop[-1] += " " + x
             elif x.strip(" .!?"):
                 prop.append(x)
