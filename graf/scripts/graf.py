@@ -536,9 +536,17 @@ def probleme_analiza(text, fel="sinteza"):
         return bool(re.search(r"\w", re.sub(r"<[^<>\n]*>", "", s)))
 
     P, linii = [], text.splitlines()
-    sectiuni, blocuri, crt, bloc, camp = {}, [], None, None, None
+    sectiuni, blocuri, crt, bloc, camp, in_cod = {}, [], None, None, None, False
     for l in linii:
         simplu = re.sub(r"\*\*|__", "", l)  # etichete și titluri îngroșate: „- **Criteriu:** …”, „## **Scop**”
+        if simplu.lstrip().startswith("```"):
+            in_cod = not in_cod  # într-un bloc de cod, `# comentariu` și `- a: b` sunt cod, nu titluri sau câmpuri
+        elif in_cod:
+            if crt is not None and substanta(simplu):
+                sectiuni[crt].append(l)
+            if bloc is not None and camp and simplu.strip():
+                bloc["campuri"][camp] += " " + simplu.strip()
+            continue
         if simplu.startswith("## "):
             crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", simplu)).strip(" *_`")
             sectiuni[crt], bloc, camp = [], None, None
