@@ -626,6 +626,10 @@ def valideaza(d, g, ruleaza_comenzi=False):
         except (UnicodeDecodeError, OSError):
             continue
         if msg := g.refuz_date_personale(text, "competenta", f"`{f.relative_to(d)}`"):
+            # Digestul autentic poate conține întâmplător cifre cu checksum de CNP.
+            # Doar semnătura verificată de la rădăcină este metadată locală.
+            if f == d / ".semnatura" and semnat(d):
+                continue
             P.append(msg.splitlines()[0])
     if P:  # un candidat respins static nu-și rulează comenzile
         return P
