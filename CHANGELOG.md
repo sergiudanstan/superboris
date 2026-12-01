@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-01
+
+Full-code review (8 parallel reviewers, each finding reproduced); 12 bugs fixed, each with a test that failed first.
+
+### Fixed
+- Analysis reports: a `# comment` inside a code block closed the R/Q block and dropped the following fields.
+- Bench: time is compared only over accepted runs (a quota-cut run gave a false time regression); a truncated
+  `istoric.jsonl` line no longer stops `bench compara`.
+- Meta-Agent can no longer delete a node in `coordonare` from another thread; `trece` on a deleted node returns
+  False instead of `KeyError`.
+- `depinde_de` / `agenti` written as a string or `null` are normalised to lists in `verifica_graf`.
+- Absolute or `~` paths in `protejat` no longer crash `Path.glob`.
+- `graf.py auto` without a task (or with an empty one) exits with usage instead of `IndexError` or a real run.
+- `mutanti.fisiere` written as a string no longer yields zero mutants.
+- Audit: an output folder written without `/`, `.`, or a case-different name no longer reports a false
+  missing output; a malformed `contributii.json` no longer stops `responsabilitate`.
+- Quota: "resets in 30 mins" / "2 hrs" are parsed instead of falling back to 5 hours.
+
 ## [0.5.2] - 2026-12-01
 
 Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
