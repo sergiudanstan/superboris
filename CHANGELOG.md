@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-01
+
+### Removed
+- Codex is out of `agenti.yaml`: the four entries (`codex-luna`, `codex-terra`, `codex`, `codex-astra`), their `chatgpt` quota and every place in the chains. The user no longer has Codex, and the account had already started refusing `gpt-6.2-sol` and `gpt-6.2-astra`. With no Codex agent left, model discovery from `~/.codex/models_cache.json` adds nothing either, since it needs a base agent of that kind. The risk lens of the analysis starts on `agy-hydrogen`. Runner support for the `codex` kind stays (sandbox policy, `/new`, folder trust), so an entry added back works again.
+- The lost prompt seen right after `/new` (twice, on Codex) goes away with Codex. Claude's `/clear` delivered the next brief in both live probes of 30.11.
 ## [0.4.1] - 2026-12-01
 
 Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session

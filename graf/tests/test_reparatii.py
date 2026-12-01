@@ -283,13 +283,13 @@ def test_o_gemini_si_vibe_sunt_primii_critici_dupa_codex():
     # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”). Criticul e alt model Claude decât builderul; codex, Gemini și qwen rămân rezerve.
     lant = _cfg()["rutare"]["critic"]
     assert lant[:2] == ["claude-sonnet", "claude"]
-    assert lant[2:5] == ["codex", "agy-hydrogen", "qwen"]
+    assert lant[2:4] == ["agy-hydrogen", "qwen"]   # Codex scos (30.11.2026, seara)
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():
-    """Opus 5.5 din Claude-ul utilizatorului primul, apoi codex astra, agy (Gemini), grok. vibe e scos din 30.11.2026."""
+    """Opus 5.5 din Claude-ul utilizatorului primul, apoi agy (Gemini), grok. vibe și Codex sunt scoși din 30.11.2026."""
     cfg = _cfg()
-    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "codex-astra", "agy-hydrogen", "grok"]
+    assert cfg["rutare"]["meta"] == ["claude-opus-xhigh", "agy-hydrogen", "grok"]
     opus = cfg["agenti"]["claude-opus-xhigh"]
     assert opus["kind"] == "claude" and "opus" in opus["args"]         # Opus din abonamentul Claude, nu prin agy
     assert "hydrogen" in cfg["agenti"]["agy-hydrogen"]["args"][-1]     # cel mai puternic Gemini din agy
