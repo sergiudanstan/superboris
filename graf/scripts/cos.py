@@ -56,6 +56,13 @@ def remember(db, run, success, guard):
     task = run.stare.get("sarcina", "")
     if not version or not task or guard(task, "cos", "sarcina"):
         return
+    reference = competente.compune([skill], run.dir)
+    if reference["rulare"]["versiuni_competente"][skill] != version:
+        return
+    if run.noduri != {node["id"]: node for node in reference["noduri"]}:
+        return
+    if success and task != reference["rulare"]["sarcina"] and not run.critic_final:
+        return
     if success and competente.conditii_extragere(run):
         return
     if not success and not any(s.get("status") == "esuat" and i.startswith(skill.replace("-", "_") + "__")
@@ -228,9 +235,11 @@ def evaluate(db, cid, phase, cases, actor):
     elif phase == "canary":
         db.execute("UPDATE candidate SET state=? WHERE id=?", ("active" if passed else "rejected", cid))
         if passed:
+            db.execute("UPDATE candidate SET state='superseded' WHERE id=?", (row["parent"],))
             db.execute("INSERT OR REPLACE INTO deployment VALUES(1,?)", (cid,))
     elif not passed:
         db.execute("UPDATE candidate SET state='rolled_back' WHERE id=?", (cid,))
+        db.execute("UPDATE candidate SET state='active' WHERE id=?", (row["parent"],))
         db.execute("UPDATE deployment SET active=? WHERE slot=1", (row["parent"],))
     return report
 
