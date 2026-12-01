@@ -33,7 +33,11 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   outputs), agents already authorized, not a planner, no `critic` at or below 0, an id not in the plan. The runner's own
   files under `_graf/` stay out of reach. New deliverables, budget, security, weaker checks and deletions still need
   approval. The Lean model (`GardaMeta.lean`) carries the weaker invariant, with its proofs redone (461 theorems,
-  standard axioms only); the first version accepted any `verificare` and all of `_graf/`, caught by the independent review.
+  standard axioms only); the first version accepted any `verificare` and all of `_graf/`, caught by the independent review. A second review closed three more bypasses: paths
+  are compared after `norm()` and any `\`, `:`, leading `~` or absolute path is a risk (a backslash path reached
+  `_graf/stare.json` on Windows); a free node is only `mecanic` or `continut` and never one that turns formal checks on
+  (those run agent-written code in the runner); ids starting with `_` or equal under casefold to an existing node are a
+  risk. Turning `formal` on for any node now needs approval too (`formal activat`), a gap older than this release.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
