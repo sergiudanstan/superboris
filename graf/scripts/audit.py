@@ -179,11 +179,12 @@ def _intrare(e):
                  "escaladare": e.get("de_la") and f"lucrare respinsă (verificare sau critic): urcă de la {e['de_la']}",
                  "preluare": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",
                  "preluare_claude": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",  # jurnale până la 0.3.0
-                 "critic_aceeasi_familie": "politica.critic_alt_model: alt model din aceeași familie",
+                 "critic_aceeasi_familie": "politica.critic_alt_model: alt model din aceeași familie "
+                                           f"({e.get('familie')}) cu builderul {e.get('builder')}",
                  "preluare_in_afara_listei": "preluarea (lista `preluare`) trece peste `doar`",
                  "niciun_agent_disponibil": e.get("motiv") or "toți agenții lanțului sunt excluși sau indisponibili",
                  "fara_credite_api": "politica de cost: fără credite API"}.get(e["ev"])
-        return {**x, "agent": e.get("agent") or e.get("de_la"), "motiv": motiv or ""}
+        return {**x, "agent": e.get("agent") or e.get("de_la") or e.get("critic"), "motiv": motiv or ""}
     if fel == "critic":
         if e["ev"] == "critic_0":
             return {**x, "verdict": "critic: 0", "motiv": e.get("motiv")}
@@ -212,6 +213,10 @@ def construieste(R):
                             "dinainte de audit, iar lipsurile nodurilor aprobate nu se socotesc probleme")
     alese = [(k, e) for k, e in enumerate(ev) if e["ev"] in FEL or (e["nod"] == "_sistem" and e["ev"] == "modificari")]
     cron = [_intrare(e) for _, e in alese]
+    # criticul nu e independent de builder ca familie: omul care semnează trebuie să-l vadă, nu doar în cronologie
+    avertismente += list(dict.fromkeys(   # se loghează la fiecare iterație: un rând pe pereche, nu pe iterație
+        f"`{e['nod']}`: critic din aceeași familie ({e.get('familie')}) cu builderul: {e.get('critic')} "
+        f"judecă lucrul lui {e.get('builder')}" for _, e in alese if e["ev"] == "critic_aceeasi_familie"))
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
@@ -336,6 +341,8 @@ def _detalii(x):
                 f"ieșiri {', '.join(f'{_md(k)} {v[:12]}' for k, v in (x.get('iesiri') or {}).items()) or '-'}")
     if x["fel"] == "critic":
         revizuit = " (după a doua opinie)" if x.get("a_doua_opinie") else ""
+        if x["ev"] == "critic_efectiv":  # rezumatul iterației, nu încă un verdict al aceluiași critic
+            revizuit = f" (verdict efectiv){revizuit}"
         return (f"{_md(x.get('critic') or '-')} ({_md(x.get('perspectiva') or '-')}): "
                 f"{x['verdict']}{revizuit} {_md(x.get('fisier') or '')}")
     if x["ev"] == "meta_plan":
