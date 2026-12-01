@@ -123,7 +123,7 @@ def iesiri_numite(R, n):
         if x.endswith("/") or any(c in x for c in "*?[") or os.path.isabs(x):
             continue
         x = posixpath.normpath(x)
-        if x == ".." or x.startswith("../"):
+        if x in (".", "..") or x.startswith("../") or Path(R.dir, x).is_dir():  # folder fără `/`: hash-ul are fișierele lui
             continue
         p = Path(R.dir, x)
         if p == R.gd or R.gd in p.parents or any(parte in R.FARA_RAPORT for parte in Path(x).parts):
@@ -281,7 +281,8 @@ def construieste(R):
             lipsa.append("hash-ul ieșirilor la aprobare")
         elif aprobare:  # un fișier numit în `iesiri` (nu folder, nu tipar) trebuie să existe la aprobare (REPOSITORY_REVIEW.md #3)
             lipsa += [f"ieșirea declarată `{x}` la aprobare (lipsă sau ilizibilă)"
-                      for x in iesiri_numite(R, R.noduri.get(nid, {})) if x not in (ev[k].get("iesiri") or {})]
+                      for x in iesiri_numite(R, R.noduri.get(nid, {}))
+                      if x.casefold() not in {y.casefold() for y in (ev[k].get("iesiri") or {})}]  # hash-ul ia numele real (casefold)
         if aprobare:
             if "definitie" in ev[k] and ev[k]["definitie"] != _g(R).amprenta(R.noduri.get(nid)):
                 lipsa.append("aprobare pentru definiția efectivă a nodului")
@@ -660,8 +661,9 @@ def construieste_responsabilitate(R, a=None):
     # [{"fisier", "agent", "motiv"}]; o intrare pe un fișier care nu e livrabil rămâne vizibilă, nu dispare
     try:
         contrib = json.loads((R.gd / "contributii.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):  # scris de mână: un JSON stricat nu oprește responsabilitatea
         contrib = []
+    contrib = [c for c in contrib if isinstance(c, dict) and "fisier" in c and "agent" in c] if isinstance(contrib, list) else []
     dupa_fisier = {x["fisier"]: x for x in livrabile}
     for c in contrib:
         ag = c["agent"]
