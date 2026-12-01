@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-01
+
+### Fixed
+- The window left open in 0.5.6 is closed: a write to `stare.json` between the runner's check and its own replace was
+  overwritten unseen. The old state is now moved aside atomically (`stare.json.prev`) and its hash checked, the new
+  one is put in place with `os.link`, which fails if a foreign `stare.json` appeared in between, and `.prev` is checked
+  again at the next save (writes through a file opened before). For a few microseconds between the move and the link
+  `stare.json` is absent; readers in other processes treat it as not yet written. Two runners saving the same run
+  still raise nothing.
+
 ## [0.5.6] - 2026-12-01
 
 ### Fixed
@@ -13,8 +23,7 @@ All notable changes to this project are documented here. The format follows
   went unseen: `scrieri_in_afara` skips `_graf/`. The runner now keeps the hash of the state it last wrote and the plan
   bytes from the start; a change from outside logs `stare_runner_modificata`, restores both, and nodes not yet started
   stay `blocat` (cause `stare_runner_modificata`) for a human to decide. The run also ends with exit 2 when it happens
-  on the last node, the record stays in `stare.json`, and the plan is restored atomically. Limit: a write landing
-  between the check and the runner's own next write is overwritten without being seen.
+  on the last node, the record stays in `stare.json`, and the plan is restored atomically.
   A manual edit of `graf.yaml` while the run is going is reverted the same way: change the plan after the run stops.
 - `bench compara --experiment` compares only the newest code version in which both strategies ran; before, rows of
   older code were pooled into the same A/B.
