@@ -3257,7 +3257,8 @@ class Rulare:
         agentul sau, cât există alternativă, familia altui critic. Un singur critic rulează pe firul nodului.
         Dacă un critic ridică o excepție, ceilalți își duc verdictul la capăt (nu rămân agenți în gol), apoi
         excepția primului critic căzut (în ordinea criticilor) e ridicată mai departe: `nod_sigur` vede un eșec,
-        niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”.
+        niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”, în afară de cazul în
+        care lanțul criticilor, fără builder, are structural mai puțini agenți decât `critic` (`critici_insuficienti`).
         `obiectii`: memoria gărzii de obiecție repetată, ținută de `nod` (vezi `obiectie_repetata`); `respinsi`:
         builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
         nr = nr or it
@@ -3331,14 +3332,16 @@ class Rulare:
                 raise erori[min(erori)]
         self.noteaza_calitatea(rez, n.get("iesiri", []))
         date = sorted(k for k, x in rez.items() if x is not None)
-        if k_crit and not date:  # critici ceruți, dar niciunul n-a judecat: respinge (nicio altă opinie cerută degeaba)
-            return False, "## Niciun critic disponibil\nNodul trece la Claude."
         if len(date) < k_crit:
-            # un loc de critic fără agent (lanț mai scurt decât `critic`, builderul exclus) nu mai respinge verdictul
-            # celorlalți: altfel nodul își epuiza lanțul fără niciun defect real (testul A/B, 01.12.2026). Garanția e
-            # mai slabă, deci intră în jurnal și în avertismentele auditului.
-            self.log(nid, "critici_insuficienti", ceruti=k_crit, disponibili=len(date), iter=it, nr=nr,
-                     pornire=self.stare.get("porniri"))
+            # un loc de critic fără agent respinge, ca înainte, cu o excepție: lanțul criticilor, fără builder, are
+            # structural mai puțini agenți decât cere `critic`. Atunci nodul își epuiza lanțul fără niciun defect real
+            # (testul A/B, 01.12.2026, `porti`), deci contează verdictele date; garanția e mai slabă: jurnal și audit.
+            # O lipsă trecătoare (cotă, excludere) nu coboară garda (revizia PR #93).
+            lant_critici = len([a for a in self.lant(n, "critic") if a != builder])
+            if not date or lant_critici >= k_crit:
+                return False, "## Niciun critic disponibil\nNodul trece la Claude."
+            self.log(nid, "critici_insuficienti", ceruti=k_crit, disponibili=len(date), lant=lant_critici, iter=it,
+                     nr=nr, pornire=self.stare.get("porniri"))
         obs = []
         for j, k in enumerate(date):
             agent, persp, ok, r = rez[k]
