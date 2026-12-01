@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.8] - 2026-12-02
+## [0.6.8] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. The items left for the next PR by the review of PR #96 (rounds 3 and 4).
 
@@ -18,6 +18,11 @@ Serves T2 and T4 in `docs/DECIZIE.md`. The items left for the next PR by the rev
   (`if=` is no longer a target); the values of `truncate -s 0` and `touch -t STAMP` are not paths; `cp/mv/ln/install -t DIR` write to
   `DIR`; `>|` is a redirection; `sed -i ''` (macOS) does not take the expression for a path. The sources of `mv`
   are now writes (they leave the run folder, like `rm`); round 1 had let `mv src/a.py /tmp/b.py` through.
+- Dispatcher guard, after the review of PR #99: attached and combined flags are understood (`cp -rt DIR`, `-tDIR`,
+  `--target-directory=DIR`, `sed -ni`, `sed --expression=… -i`), and `|&` separates commands like `|`. The guard
+  stays a heuristic: interpreters (`python3 -c`) and relative targets after `cd` are still not seen.
+- `livrabil_de_produs` also checks the last path component, so an output named exactly `test` or `tests`
+  (a file or a directory) is never a product deliverable.
 - `livrare.py` creates the GitHub release after the tag (notes = the version's changelog section, asset = the
   `--zip` archive) and skips it when it already exists. Deliveries 0.5.11–0.6.7 had only pushed the tag, so the
   latest release stayed v0.5.10; those releases were added by hand on 01.12.2026.

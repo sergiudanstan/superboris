@@ -77,7 +77,7 @@ def tinte_bash(cmd, cwd):
     for i, x in enumerate(t):
         if sari:
             sari = False
-        elif x in (";", "&&", "||", "|", "&", "(", ")"):
+        elif x in (";", "&&", "||", "|", "|&", "&", "(", ")"):
             tinte += tinte_comanda(grup)
             cmd_poz, grup = True, None
         elif re.fullmatch(r"[<>&]*[<>][<>&|]*", x):  # redirecționare: cuvântul următor e ținta, afară de un descriptor (`>&1`, `>&-`)
@@ -97,34 +97,54 @@ def tinte_bash(cmd, cwd):
 
 def tinte_comanda(grup):
     """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei. La dd doar `of=`; la cp/ln/install/
-    rsync ținta e `-t DIR` sau ultimul argument; la mv și sursele (dispar din folder); la sed doar cu `-i`, fără expresie;
-    la chmod fără mod."""
+    rsync ținta e `-t DIR` (și `-rt DIR`, `-tDIR`, `--target-directory=DIR`) sau ultimul argument; la mv și sursele
+    (dispar din folder); la sed doar cu `-i` (și `-ni`), fără expresie; la chmod fără mod."""
     if not grup:
         return []
     nume, a = grup
     if nume == "dd":
         return [x[3:] for x in a if x.startswith("of=")]
     poz, flaguri, tinta, i = [], [], [], 0
+    expr = pe_loc = False   # sed: expresia dată prin -e/-f (atunci toate poziționalele sunt fișiere); -i prezent
+    val_ok = VALORI.get(nume, ())
     while i < len(a):
         x = a[i]
         if x == "--":
             poz += a[i + 1:]
             break
-        if x.startswith("-") and len(x) > 1:
-            flaguri.append(x)
-            if x in VALORI.get(nume, ()) and i + 1 < len(a):
-                if x in _TINTA:
-                    tinta.append(a[i + 1])
-                i += 1
-            elif nume == "sed" and x == "-i" and a[i + 1:i + 2] == [""]:   # `sed -i ''` pe macOS: sufixul gol
-                i += 1
-        else:
+        if not (x.startswith("-") and len(x) > 1):
             poz.append(x)
+        elif x.startswith("--"):   # flag lung: `--nume=valoare` sau `--nume valoare`
+            flaguri.append(x)
+            lung, egal, val = x.partition("=")
+            pe_loc |= lung == "--in-place"
+            if lung in val_ok and not egal and i + 1 < len(a):
+                i += 1
+                val = a[i]
+            if lung in val_ok:
+                expr |= nume == "sed"
+                if lung in _TINTA:
+                    tinta.append(val)
+        else:                      # flaguri scurte lipite (`-rt DIR`, `-tDIR`, `-ni`): primul care cere o valoare
+            flaguri.append(x)      # o ia din restul grupului sau din argumentul următor
+            for j, c in enumerate(x[1:], 1):
+                if nume == "sed" and c == "i":   # restul e sufixul copiei; `sed -i ''` pe macOS: sufixul gol
+                    pe_loc = True
+                    if j == len(x) - 1 and a[i + 1:i + 2] == [""]:
+                        i += 1
+                    break
+                if "-" + c in val_ok:
+                    val = x[j + 1:]
+                    if not val and i + 1 < len(a):
+                        i += 1
+                        val = a[i]
+                    expr |= nume == "sed"
+                    if "-" + c in _TINTA:
+                        tinta.append(val)
+                    break
         i += 1
     if nume == "sed":
-        if not any(f.startswith(("-i", "--in-place")) for f in flaguri):
-            return []
-        return poz if any(f in VALORI["sed"] for f in flaguri) else poz[1:]
+        return (poz if expr else poz[1:]) if pe_loc else []
     if nume == "mv":
         return tinta + poz
     if nume in ("cp", "ln", "install", "rsync"):
