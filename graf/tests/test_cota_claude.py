@@ -24,7 +24,7 @@ def rulare(m):
 def test_agenti_yaml_pune_cota_claude_pe_cele_patru_intrari_claude():
     A_ = yaml.safe_load((Path(__file__).resolve().parent.parent / "agenti.yaml").read_text(encoding="utf-8"))["agenti"]
     assert {a for a, c in A_.items() if c.get("cota") == "claude"} == set(CLAUDE)
-    assert A_["agy-sonnet"].get("cota") is None and A_["agy-opus"].get("cota") is None   # Claude prin Google: altă cotă
+    assert {a for a, c in A_.items() if c["kind"] == "claude"} == set(CLAUDE)   # 01.12.2026: agy-sonnet/agy-opus scoși
 
 
 def test_limita_comuna_contului_epuizeaza_toate_aliasurile_claude(m):

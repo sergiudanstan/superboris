@@ -42,7 +42,7 @@ actiuni:                                     # gol la continua
   - actiune: reia          # reia un nod (și unul aprobat) cu câmpuri noi
     nod: X
     brief: "..."           # opțional, oricare dintre: tip, brief, agenti, doar, depinde_de, iesiri, intrari,
-    agenti: [codex-astra]  #   resurse, verificare, critic, protejat, max_iter, escaladare
+    agenti: [claude]       #   resurse, verificare, critic, protejat, max_iter, escaladare
   - actiune: modifica      # schimbă un nod care n-a pornit încă
     nod: Y
     verificare: "..."
@@ -59,7 +59,7 @@ actiuni:                                     # gol la continua
     regula: "o regulă generală, nu specifică acestui proiect"
   - actiune: rutare        # schimbă ce modele primesc un tip de sarcină (ordine slab → puternic)
     tip: cod
-    ordine: [codex, agy-sonnet, codex-astra]
+    ordine: [claude-sonnet, claude]
 ```
 
 Reguli:

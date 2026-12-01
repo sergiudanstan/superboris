@@ -2,32 +2,19 @@
 # kind = tipul din `herdr agent start --kind`; args = flaguri de auto-aprobare (agenții nu întreabă nimic).
 # kind: shell = program oarecare pornit cu `herdr pane run` (folosit la teste).
 # plata: abonament (implicit) | api (credite pe token) | necunoscut. Politica: doar abonament; `rulare.permite_api: true` relaxează,
-# iar `permite_api: false` scris explicit în rulare exclude și agenții cu `permis_explicit` (azi: opencode).
+# iar `permite_api: false` scris explicit în rulare exclude și agenții cu `permis_explicit` (azi: niciunul).
 # intrerupe = tasta care oprește tura în curs a agentului (implicit esc), sau o listă de taste trimise împreună;
-# verificat pe viu la codex și vibe (esc), grok (ctrl+c) și opencode (esc de două ori: la primul doar se „armează”).
+# la claude e esc.
 # Starea vie (cine e epuizat până când, statistici) e în stare_agenti.json, scrisă de runner.
 # cota = numele grupului de agenți cu aceeași cotă (același abonament): epuizarea unuia îi marchează epuizați pe toți.
-# reset = comanda care golește conversația între sarcini (`/clear`; la codex `/new`, aceeași idee).
+# reset = comanda care golește conversația între sarcini (`/clear` la claude).
 # Fără `reset`, tabul moare între sarcini și se naște altul. Memoria persistentă nu e aici.
 
 agenti:
-  opencode: {kind: opencode, intrerupe: [esc, esc], reset: /clear, plata: api, permis_explicit: "22.11.2026: userul permite DOAR opencode pe credite API DeepSeek", args: [], cost: "plătit de user (ieftin)", model: "DeepSeek V4.1 Flash (DeepSeek, plătit)", bun_la: "mecanic, cod simplu"}
-  # agy (Antigravity, cota Google AI Pro, separată pe model): `agy models` dă lista
-  agy-flash:    {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, gemini-3.8-flash-low], cost: "abonament Google ieftin", model: "Gemini 3.8 Flash (Low)", bun_la: "mecanic, sarcini ușoare"}
-  agy:          {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, gemini-4-neon-medium], cost: "abonament Google", model: "Gemini 4 Neon (Medium)", bun_la: "mecanic, critic"}
-  agy-argon:    {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, gemini-4-argon-medium], cost: "abonament Google", model: "Gemini 4 Argon (Medium)", bun_la: "cod, critic"}
-  agy-hydrogen: {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, gemini-4-hydrogen-high], cost: "abonament Google", model: "Gemini 4 Hydrogen (High)", bun_la: "cod, judecată"}
-  agy-sonnet:   {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, claude-sonnet-5-5-medium], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Sonnet 5.5 prin agy", bun_la: "cod, critic, conținut"}
-  agy-opus:     {kind: agy, reset: /clear, args: [--dangerously-skip-permissions, --model, claude-opus-5-5-high], cost: "abonament Google (nu consumă din Claude-ul tău)", familie: anthropic, model: "Claude Opus 5.5 prin agy", bun_la: "judecată, cod complex"}
-  qwen:     {kind: qwen, reset: /clear, args: [--yolo], cost: abonament, model: "qwen4-max", bun_la: "cod, mecanic"}
-  hermes:   {kind: hermes, plata: necunoscut, args: [], cost: gratuit, model: "DeepSeek Flash", bun_la: "mecanic"}
-  grok:     {kind: grok, reset: /clear, args: [--always-approve], intrerupe: ctrl+c, cost: abonament, model: "Grok 4.7", bun_la: "cod, conținut, critic"}
-  # Mistral Vibe, pe contul Le Chat (plan FREE: fără plăți). Rulează modelul activ din ~/.vibe/config.toml
-  # (la 23.11.2026: GLM-5.3, găzduit de Mistral). herdr nu are kind `vibe`, deci pornește ca TUI, prin panou;
-  # `--trust` acceptă folderul rulării doar pentru sesiunea aceea.
-  vibe:     {kind: vibe, lansare: tui, exe: ~/.local/bin/vibe, reset: /clear, args: [--auto-approve, --trust], familie: mistral, cost: "gratuit (plan FREE Mistral)", model: "modelul activ din Vibe", bun_la: "mecanic, cod, critic, analiză"}
-  gemini:   {kind: gemini, reset: /clear, args: [--yolo], cost: abonament, model: "Gemini CLI", bun_la: "critic"}
-  # Claude: aceeași unealtă, trei forțe
+  # Din 01.12.2026 doar Claude (decizia utilizatorului: „să lași doar cu claude”): codex, agy, grok, qwen, vibe,
+  # gemini, opencode și hermes sunt scoși. Runner-ul știe în continuare să pornească alte kind-uri, dacă le
+  # definește cineva aici; descoperirea de modele (`agy models`, cache-ul codex) nu adaugă nimic fără un agent de bază.
+  # Claude: aceeași unealtă, patru forțe, o singură cotă (abonamentul)
   claude-haiku:  {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
   claude-sonnet: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
   claude:        {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
@@ -36,31 +23,16 @@ agenti:
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
 
 # Sandbox, pe kind, pentru `rulare.sandbox: true` (implicit) sau `strict`: `scoate` = flagurile de ocolire care dispar,
-# `adauga` = flagurile de izolare. `nivel: os` e un jail de kernel. `nivel: permisiuni` (claude) și `nivel: partial`
-# (grok, qwen) nu sunt jail: jurnalul scrie `sandbox_partial`, iar retro-ul îi enumeră.
-# Probat pe viu pe 24.11.2026 la codex și agy: scrierea în folderul rulării reușește, cea din afara lui e refuzată
-# (la codex, /tmp rămâne permis). Un codex în sandbox nu poate face `git commit` (.git e protejat). La agy,
-# `--add-dir` nu lărgește zona de scriere (probat), de aceea runner-ul cere ca _graf să fie în folderul rulării.
-# grok: `--sandbox workspace` (citește peste tot, scrie în cwd, ~/.grok și /tmp). qwen: `--sandbox true`.
-# Neacoperite: gemini, vibe, opencode, hermes (nu sunt în lanțuri).
+# `adauga` = flagurile de izolare. `nivel: os` ar fi un jail de kernel; `nivel: permisiuni` (claude) nu e jail:
+# jurnalul scrie `sandbox_partial`, iar retro-ul îl enumeră. Un kind fără intrare pornește cu `sandbox_neacoperit`
+# (cu `strict` nu pornește deloc).
 sandbox:
-# Rețeaua (revizia externă, 27.11.2026): `-c sandbox_workspace_write.network_access=false` bate `network_access = true`
-# din ~/.codex/config.toml, de unde venea `curl` 200 la proba din 24.11; cheia e cea oficială (config-reference).
-# Neprobat pe viu cu agentul (cota codex epuizată la 27.11); `codex sandbox` nu citește cheia, deci nu e o probă.
-# La agy rețeaua e închisă implicit în sandbox (documentația Antigravity), dar regulile `command(...)` din
-# `permissions.allow` ale utilizatorului rulează comanda în afara sandbox-ului, cu rețea.
-  codex: {nivel: os, scoate: [--dangerously-bypass-approvals-and-sandbox],
-          adauga: [--sandbox, workspace-write, -c, sandbox_workspace_write.network_access=false, -a, never]}
-  agy:   {nivel: os, scoate: [], adauga: [--sandbox]}
-  grok:  {nivel: partial, scoate: [], adauga: [--sandbox, workspace]}
-  qwen:  {nivel: partial, scoate: [], adauga: [--sandbox, "true"]}
   claude: {nivel: permisiuni, scoate: [--dangerously-skip-permissions], adauga: [--permission-mode, auto]}
 
 # Cine preia imediat când agentul n-a mers (nu pornește, tace, rămâne fără tokeni, se blochează), înaintea
-# lanțului de mai jos. Hotărât de utilizator pe 26.11.2026, după proba pe viu în care grok a tăcut: „să ia
-# claude cu opus sau sonnet”. Sonnet întâi, Opus la judecată și planner. Preia și la nodurile cu `doar: true`.
-# Criticul e alt agent decât builderul; din altă familie doar cu `politica.critic_alt_model: false`. Escaladarea după o
-# lucrare respinsă și înlocuirea criticului lent (`rapid`) nu trec pe aici.
+# lanțului de mai jos. Hotărât de utilizator pe 26.11.2026: „să ia claude cu opus sau sonnet”. Sonnet întâi,
+# Opus la judecată și planner. Preia și la nodurile cu `doar: true`. Escaladarea după o lucrare respinsă și
+# înlocuirea criticului lent (`rapid`) nu trec pe aici.
 preluare:
   implicit: [claude-sonnet, claude]
   judecata: [claude, claude-sonnet]
@@ -68,48 +40,37 @@ preluare:
   analiza:  [claude, claude-sonnet]
   meta:     [claude-opus-xhigh, claude]
 
-# Prima verificare (30.11.2026): familiile și cota lor, în ordine Claude, Grok, agy (Gemini), Qwen.
-# Ordinea e a inventarului (`epuizat_pana` în stare_agenti.json), nu a lanțurilor de mai jos.
-# O familie fără cotă e preluată de Claude (`preluare`), nu de următorul agent extern.
-# Ordinea de încercare pe tip de sarcină. Primul disponibil primește nodul;
-# la tokeni epuizați preia Claude (`preluare`), nu următorul extern (REGULA DE PREDARE).
-# Claude întâi (cerut de utilizator, 27.11.2026: „am văzut de multe ori că unele taburi stăteau, deci prefer
-# să fie toate pe claude dacă restul doar stau degeaba”). Agenții externi rămân doar rezervă: la cota
-# Claude epuizată sau la escaladare. Criticul e alt model Claude decât builderul (`politica`).
+# Prima verificare: cota Claude (`epuizat_pana` în stare_agenti.json, aceeași pentru toți agenții cu `cota: claude`).
+# Ordinea de încercare pe tip de sarcină: primul disponibil primește nodul. Din 01.12.2026 lanțurile au doar
+# agenți Claude, ordonați SLAB → PUTERNIC: la lucrare respinsă (verificare picată / critic), iterația următoare
+# urcă la următorul agent din lanț (escaladare de calitate). Când toți agenții lanțului au fost respinși, nodul
+# se oprește cu `cauza: lant_epuizat`; când cota Claude e gata, cu `cauza: cota`.
 rutare:
-  # ordonate SLAB → PUTERNIC. La lucrare respinsă (verificare picată / critic), iterația următoare
-  # urcă automat la următorul agent din lanț (escaladare de calitate). Din 27.11.2026 Claude e primul peste tot;
-  # externii vin după el, ca rezervă la cota epuizată.
-  # Din 30.11.2026 seara lanțurile au doar familiile claude, grok, agy și qwen (Codex scos: utilizatorul nu-l mai are;
-  # vibe scos; Gemini e agy; qwen rămâne). opencode, hermes și vibe rămân definite, pentru `agenti: [...]` explicit.
-  mecanic:  [claude-haiku, claude-sonnet, claude, agy-flash, agy, qwen, agy-argon, grok]
-  cod:      [claude-sonnet, claude, agy-argon, agy-hydrogen, qwen, grok]
-  continut: [claude-sonnet, claude, agy-sonnet, agy-opus, grok]
-  # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`). Rezervele, în
-  # ordinea vitezei măsurate pe 24.11.2026: codex 1 min 14 s, Gemini 1 min 01 s pe critică. grok e ultima rezervă.
-  critic:   [claude-sonnet, claude, agy-hydrogen, qwen, agy-argon, grok]
-  planner:  [claude, claude-sonnet, agy-opus, grok]
-  judecata: [claude, claude-sonnet, agy-opus, grok]
-  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe primii trei agenți diferiți:
-  # cerințele pe claude-sonnet, partea tehnică pe claude, riscul pe agy-hydrogen. Dacă unul n-are tokeni, lentila lui
-  # trece la următorul din lanț (agy-hydrogen), nu la agentul altei lentile.
-  analiza:  [claude-sonnet, claude, agy-hydrogen, agy-sonnet, grok]
-  # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300): Claude întâi,
-  # apoi Gemini (în rulările reale au stat sub 3,5 minute pe o critică). grok nu e aici:
-  # lanțul `rapid` înlocuiește un critic lent, iar grok era cel lent.
-  rapid:    [claude-sonnet, claude, agy-hydrogen]
+  mecanic:  [claude-haiku, claude-sonnet, claude]
+  cod:      [claude-sonnet, claude]
+  continut: [claude-sonnet, claude]
+  # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`).
+  critic:   [claude-sonnet, claude]
+  planner:  [claude, claude-sonnet]
+  judecata: [claude, claude-sonnet]
+  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe trei agenți diferiți: cerințele pe
+  # claude-sonnet, partea tehnică pe claude, riscul pe claude-opus-xhigh. Dacă unul n-are tokeni, lentila lui
+  # trece la următorul din lanț, nu la agentul altei lentile.
+  analiza:  [claude-sonnet, claude, claude-opus-xhigh]
+  # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300).
+  rapid:    [claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.
-  # Opus 5.5 din Claude-ul tău (effort xhigh) primul, apoi cel mai puternic Gemini din agy, grok.
-  meta:     [claude-opus-xhigh, agy-hydrogen, grok]
+  # Opus 5.5 (effort xhigh) primul, apoi Opus.
+  meta:     [claude-opus-xhigh, claude]
 
-# Criticul trebuie să fie alt model decât builderul; cu `critic_alt_model: true` (implicit, 27.11.2026) poate fi
-# din aceeași familie (Opus critică ce a scris Sonnet), iar jurnalul notează `critic_aceeasi_familie`. Cu false:
-# regula veche, criticul dintr-o altă familie de model.
+# Criticul trebuie să fie alt agent decât builderul. Cu doar Claude în lanțuri e mereu din aceeași familie
+# (Opus critică ce a scris Sonnet), iar jurnalul notează `critic_aceeasi_familie`. Cu `critic_alt_model: false`
+# runner-ul ar cere altă familie de model, pe care config-ul de față nu o mai are.
 politica:
   critic_alt_model: true
 
-# Modele descoperite (agy models, cache-ul codex) care nu intră în lanțuri: tipare regex pe numele modelului,
-# fără majuscule. gpt-oss scos de utilizator pe 28.11.2026 („gpt e f slab”): ca critic a scris GATA fără verdict
-# și a respins teste care existau. `graf.py modele` arată ce s-a exclus.
+# Modele descoperite care nu intră în lanțuri: tipare regex pe numele modelului, fără majuscule. Fără agenți
+# agy sau codex definiți, descoperirea nu mai adaugă nimic; tiparul rămâne pentru cine îi readuce
+# (gpt-oss scos de utilizator pe 28.11.2026: „gpt e f slab”). `graf.py modele` arată ce s-a exclus.
 descoperire:
   exclude: [gpt-oss]
