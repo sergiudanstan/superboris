@@ -74,3 +74,44 @@ def test_livrarea_cere_orele_din_jurnal_comparate_cu_git_log():
     pregatire = t.split("1. **Pregătire.**", 1)[1].split("\n2. ", 1)[0]
     assert "git log" in pregatire and "jurnal" in pregatire.lower()
 
+
+
+def test_randurile_bancii_din_copia_instalata_nu_blocheaza_livrarea_daca_ramura_le_are(tmp_path):
+    """01.12.2026: `bench run` din copia instalată adaugă un rând în istoric.jsonl (urmărit în git), iar livrarea
+    refuza apoi copia „cu schimbări necomise”. Rândurile adăugate se tolerează doar dacă ramura livrată le conține."""
+    inst, ramura = tmp_path / "inst", tmp_path / "ramura"
+    for d in (inst, ramura):
+        (d / "graf" / "bench").mkdir(parents=True)
+    for c in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *c], cwd=inst, check=True)
+    ist = inst / livrare.ISTORIC
+    ist.write_text('{"r": 1}\n')
+    subprocess.run(["git", "add", "-A"], cwd=inst, check=True)
+    subprocess.run(["git", "commit", "-qm", "x"], cwd=inst, check=True)
+    ist.write_text('{"r": 1}\n{"r": 2}\n')                       # rândul nou al băncii
+    (ramura / livrare.ISTORIC).write_text('{"r": 1}\n')
+    assert "istoric" in (livrare.istoric_nepreluat(inst, ramura) or "")
+    (ramura / livrare.ISTORIC).write_text('{"r": 1}\n{"r": 2}\n')
+    assert livrare.istoric_nepreluat(inst, ramura) is None
+    ist.write_text('{"r": 2}\n')                                  # un rând șters nu e o bancă: rămâne refuzat
+    assert livrare.istoric_nepreluat(inst, ramura)
+
+
+def test_copia_instalata_cu_randuri_de_banca_preluate_e_curata(tmp_path):
+    """Calea întreagă din `instalata_curata` (status --porcelain, ramura, origin), nu doar comparația rândurilor."""
+    remote, inst, ramura = tmp_path / "remote.git", tmp_path / "inst", tmp_path / "ramura"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "clone", "-q", str(remote), str(inst)], check=True, capture_output=True)
+    for c in (["config", "user.email", "t@t"], ["config", "user.name", "t"], ["checkout", "-q", "-b", "main"]):
+        subprocess.run(["git", *c], cwd=inst, check=True, capture_output=True)
+    (inst / "graf" / "bench").mkdir(parents=True)
+    (ramura / "graf" / "bench").mkdir(parents=True)
+    (inst / livrare.ISTORIC).write_text('{"r": 1}\n')
+    subprocess.run(["git", "add", "-A"], cwd=inst, check=True)
+    subprocess.run(["git", "commit", "-qm", "x"], cwd=inst, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=inst, check=True, capture_output=True)
+    (inst / livrare.ISTORIC).write_text('{"r": 1}\n{"r": 2}\n')
+    (ramura / livrare.ISTORIC).write_text('{"r": 1}\n{"r": 2}\n')
+    assert livrare.instalata_curata(inst, ramura) is None
+    (inst / "alt.txt").write_text("x")                              # orice altă schimbare blochează în continuare
+    assert "necomise" in livrare.instalata_curata(inst, ramura)

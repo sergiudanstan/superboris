@@ -28,6 +28,7 @@ sys.path.insert(0, str(REPO / "graf" / "scripts"))
 ANTET_REVIZIE = "## Revizie independentă"
 LIMITA = 100 * 1024 * 1024
 MANIFEST = "superboris/.claude-plugin/plugin.json"
+ISTORIC = "graf/bench/istoric.jsonl"   # `bench run` din copia instalată îi adaugă rânduri: intră în git prin ramură
 
 
 def sh(*cmd, cwd=REPO):
@@ -80,10 +81,26 @@ def argumente(a):
     return None
 
 
-def instalata_curata(inst):
+def istoric_nepreluat(inst, ramura=REPO):
+    """None dacă istoricul băncii din copia instalată are doar rânduri adăugate pe care ramura le conține deja;
+    altfel motivul pentru care schimbarea lui blochează livrarea."""
+    diff = sh("git", "diff", "-U0", "HEAD", "--", ISTORIC, cwd=inst).splitlines()   # și ce e pus în index
+    if any(l.startswith("-") and not l.startswith("--- ") for l in diff):
+        return f"{ISTORIC} din copia instalată are rânduri șterse sau schimbate"
+    noi = [l[1:] for l in diff if l.startswith("+") and not l.startswith("+++ ")]
+    f = Path(ramura) / ISTORIC
+    ale_ramurii = set(f.read_text(encoding="utf-8").splitlines()) if f.exists() else set()
+    if any(r not in ale_ramurii for r in noi):
+        return f"{ISTORIC} din copia instalată are rânduri de bancă pe care ramura nu le are: copiază-le în ramură"
+
+
+def instalata_curata(inst, ramura=REPO):
     if inst == REPO:
         return "rulează din worktree-ul ramurii, nu din copia instalată"
-    if sh("git", "status", "--porcelain", cwd=inst) or sh("git", "branch", "--show-current", cwd=inst) != "main":
+    if (motiv := istoric_nepreluat(inst, ramura)):
+        return motiv
+    if (sh("git", "status", "--porcelain", "--", ".", f":(exclude){ISTORIC}", cwd=inst)
+            or sh("git", "branch", "--show-current", cwd=inst) != "main"):
         return f"copia instalată ({inst}) are schimbări necomise sau nu e pe main"
     if sh("git", "rev-list", "--count", "origin/main..main", cwd=inst) != "0":
         return f"copia instalată ({inst}) are commit-uri care nu sunt pe GitHub"
@@ -132,6 +149,7 @@ def incheie(nr, ramura, tinta):
     commit = (json.loads(sh("gh", "pr", "view", str(nr), "--json", "mergeCommit"))["mergeCommit"] or {}).get("oid")
     if not commit:
         sys.exit("PR-ul e îmbinat, dar GitHub nu arată încă commit-ul de merge. Rulează din nou aceeași comandă.")
+    sh("git", "checkout", "-q", "HEAD", "--", ISTORIC, cwd=inst)   # rândurile lui adăugate sunt în ramură (instalata_curata)
     sh("git", "pull", "-q", "--ff-only", cwd=inst)
     sh("git", "merge-base", "--is-ancestor", commit, "main", cwd=inst)
     v = versiune(sh("git", "show", f"{commit}:{MANIFEST}", cwd=inst))

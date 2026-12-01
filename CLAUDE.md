@@ -33,3 +33,5 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 Când utilizatorul corectează o greșeală care s-ar repeta și la altă sarcină din acest repo, adaugă aici un rând. Șterge rândurile pe care codul sau testele le impun deja.
 
 - După orice schimbare în repo, README-ul se reface la final după starea reală a codului (comenzi, bancă, versiune, ce face fiecare strat), în același commit sau PR.
+- Un eveniment nou de politică care slăbește o garanție (critic neindependent, strat de verificare sărit) intră și în `avertismente` din `audit.py`, nu doar în cronologie: omul care semnează citește avertismentele.
+- O comandă rulată din copia instalată care scrie un fișier urmărit în git blochează `livrare.py` (copie „necurată”): fie fișierul se tolerează explicit acolo, cu test, fie comanda scrie în afara repo-ului.
