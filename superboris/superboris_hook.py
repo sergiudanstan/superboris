@@ -30,7 +30,8 @@ CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 # nu e o opțiune. O formă negată („nu în mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
 RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\bmod rapid\b|\bfast mode\b"
 # 0.7.0: fără mod cerut, traseul se alege automat (`graf.py traseu`); „complet” obișnuit („un raport complet”) nu e opțiune
-COMPLET = r"\bsuperboris complet\b|--complet(?![\w-])|\bmod(?:ul)? complet\b|\bfull mode\b"
+# „full mode” și „modul complet” fără prepoziție sunt prea des text de sarcină („adaugă un full mode”): nu se citesc
+COMPLET = r"\bsuperboris complet\b|--complet(?![\w-])|\b(?:in|pe) mod(?:ul)? complet\b"
 
 
 # deschiderile posibile, găsite într-o singură trecere; fără \b: candidații cu granită se aleg per nume,
@@ -182,7 +183,8 @@ def citeste(p):
     return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
             "mod": "rapid" if rapid else "complet" if complet else "auto",
-            "din_mod": (rapid or complet)[0].strip() if rapid or complet else None}
+            # ambele cerute: rămâne rapid, dar expresia le arată pe amândouă, ca modelul să vadă conflictul
+            "din_mod": "; ".join(x[0].strip() for x in (rapid, complet) if x) or None}
 
 
 def context(o, in_herdr=None):
