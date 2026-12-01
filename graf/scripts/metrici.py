@@ -65,6 +65,7 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
             continue
         rulari += 1
         rol_nod = {}  # (nod, agent) → rolul ultimei ture: verdictele și predările se atribuie aceluiași rol
+        comp_nod = {}  # (nod, agent) → competențele nodului din ture
         for e in ev:
             tip, agent, nod = e.get("ev"), e.get("agent"), str(e.get("nod", ""))
             if tip == "tura" and agent and e.get("tip") and e.get("model") and modele.get(agent) \
@@ -77,10 +78,20 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
                 r["secunde"] += int(e.get("sec") or 0)
                 durate.setdefault(f"{agent}|{e['tip']}", []).append(int(e.get("sec") or 0))
                 rol_nod[(nod, agent)] = e["tip"]
+                for c in e.get("competente") or []:  # etapa 4: profilul agent × competență, rânduri `agent|@nume`
+                    rc = rand(agent, f"@{c}")
+                    rc["incercari"] += 1
+                    rc["incercari_p"] += greutate(e.get("t"))
+                    rc["secunde"] += int(e.get("sec") or 0)
+                    comp_nod.setdefault((nod, agent), set()).add(c)
             elif tip == "aprobat" and agent and (rol := rol_nod.get((nod, agent))):
                 r = rand(agent, rol)
                 r["acceptate"] += 1
                 r["acceptate_p"] += greutate(e.get("t"))
+                for c in comp_nod.get((nod, agent), ()):
+                    rc = rand(agent, f"@{c}")
+                    rc["acceptate"] += 1
+                    rc["acceptate_p"] += greutate(e.get("t"))
             elif tip in ("verificare_picata", "eroare_repetata") and agent and (rol := rol_nod.get((nod, agent))):
                 rand(agent, rol)["verificari_picate" if tip == "verificare_picata" else "erori_repetate"] += 1
             elif tip == "predare" and e.get("de_la") and (rol := rol_nod.get((nod, e["de_la"]))):
@@ -94,7 +105,8 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
             elif tip == "asteapta_aprobare":
                 interventii += 1
     for k, r in p.items():
-        r["rata"] = round(r["acceptate"] / r["incercari"], 3) if r["incercari"] and r["rol"] in BUILDERI else None
+        r["rata"] = round(r["acceptate"] / r["incercari"], 3) if r["incercari"] and (r["rol"] in BUILDERI
+                                                                                  or r["rol"].startswith("@")) else None
         r["timp_median"] = mediana(durate.get(k, []))
         r["minute_pe_acceptat"] = round(r["secunde"] / 60 / r["acceptate"], 2) if r["acceptate"] else None
         r["incercari_p"], r["acceptate_p"] = round(r["incercari_p"], 3), round(r["acceptate_p"], 3)
