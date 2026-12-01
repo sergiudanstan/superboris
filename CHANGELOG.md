@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session
+plus other models' quota (analysts, two plan critics and the Meta-Agent, a gate with one fixture per criterion,
+three full visual passes over 24 pages, and a second coordinator writing into the journal).
+
+### Added
+- `rulare.livrabil_unic: true`: no plan review, Meta-Agent only on problems, no system critic, and a default
+  budget of 60 agent-minutes when `max_minute_agent` is absent; the `livrabil_unic` event lists what changed.
+  `graf.py valideaza` suggests it for graphs of at most 2 nodes that don't set it.
+- Single-coordinator guard: a line written into `log/evenimente.jsonl` by another process during the run logs
+  `scriitor_strain`, blocks the nodes not yet started (cause `scriitor_strain`) and stops the run cleanly.
+- `graf/scripts/foi_contact.py`: contact sheets (8 pages per PNG) for one visual pass.
+
+### Changed
+- Critics look at documents once, on contact sheets; the system critic no longer repeats the page-by-page pass.
+- Planner rule „Sarcină mică”: a single deliverable (any document length) skips the analysis and gets a gate of
+  at most 7 checks with one correct and one wrong fixture.
 ## [0.4.0] - 2026-12-01
 
 - Agent completion markers are checked immediately and then every second. Terminal status checks for distinct reserved team tabs can run concurrently.
