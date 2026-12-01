@@ -70,6 +70,8 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
             tip, agent, nod = e.get("ev"), e.get("agent"), str(e.get("nod", ""))
             if tip == "tura" and agent and e.get("tip") and e.get("model") and modele.get(agent) \
                     and e["model"] != modele[agent]:
+                rol_nod[(nod, agent)] = None  # tura altui model: verdictele de după ea nu cad pe o tură mai veche
+                comp_nod.pop((nod, agent), None)
                 continue
             if tip == "tura" and agent and e.get("tip"):
                 r = rand(agent, e["tip"])
