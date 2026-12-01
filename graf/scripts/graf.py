@@ -170,6 +170,8 @@ def herdr(*a, raw=False, check=True, timeout=None):
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
 
 
+# Doar Claude (decizia utilizatorului, 01.12.2026): alt kind din agenti.yaml nu e ales și nu pornește; shell = teste
+KINDS_PERMISE = {"claude", "shell"}
 INTEGRARE = {"agy": "antigravity-cli"}  # kind-ul din agenti.yaml → numele integrării în `herdr integration`
 
 
@@ -847,7 +849,8 @@ def graf_analiza(gfile):
     rezerve = [a for a in lant if a not in prime]
     noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
                   max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
-    puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
+    # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
+    puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     # cvorum: o lentilă căzută pe tot lanțul ei nu mai oprește analiza; sinteza o numește la „## Limitări”
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE], cvorum=len(LENTILE) - 1))
@@ -1990,7 +1993,8 @@ class Rulare:
 
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
-        return (agent in self.cfg["agenti"] and agent not in self.invalid and agent not in self.nu_pornesc
+        return (agent in self.cfg["agenti"] and self.cfg["agenti"][agent]["kind"] in KINDS_PERMISE
+                and agent not in self.invalid and agent not in self.nu_pornesc
                 and agent not in self.interzis_cost and not (p and p > acum())
                 and not (self.sandbox == "strict" and self.fara_sandbox(agent)))
 
@@ -2202,6 +2206,8 @@ class Rulare:
 
     def porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
+        if a["kind"] not in KINDS_PERMISE:  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
+            raise RuntimeError(f"doar Claude: {agent} ({a['kind']}) nu pornește")
         if self.fara_sandbox(agent):
             if self.sandbox == "strict":  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
                 raise RuntimeError(f"sandbox strict: {agent} ({a['kind']}) nu are sandbox și nu pornește")

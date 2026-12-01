@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-01
+
+### Changed
+- Claude only, by the user's decision of 01.12.2026: `graf/agenti.yaml` defines just `claude-haiku`, `claude-sonnet`,
+  `claude` and `claude-opus-xhigh` (plus the two shell agents used by tests). agy, qwen, grok, vibe, gemini,
+  opencode and hermes are removed, and every `rutare` chain is Claude-only. The `analiza` chain is
+  `claude-sonnet, claude, claude-opus-xhigh`, so the three lenses still start on three different agents. With the
+  Claude quota exhausted a node now stops with `cauza: cota` instead of falling back to another family. The
+  `sandbox` section keeps only `claude`. The runner refuses any other agent kind even if it is added to `agenti.yaml`: `KINDS_PERMISE`
+  (`claude`, plus `shell` for tests) gates both routing (`disponibil`) and launch (`porneste`).
+
+### Fixed
+- The analysis synthesis node got an empty agent list on a Claude-only chain: it picked only non-Claude agents.
+  It now falls back to the strongest Claude agents (`claude-opus-xhigh`, `claude`).
+
 ## [0.5.4] - 2026-12-01
 
 ### Added
