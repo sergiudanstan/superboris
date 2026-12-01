@@ -5,7 +5,7 @@ description: Procedura de învățare recursivă a sesiunilor Claude Code. Se fo
 
 # /invatare: corecturile și greșelile devin lecții, iar lecțiile se măsoară
 
-Registrul și toată logica stau în `~/.claude/skills/invatare/invatare.py` (doar biblioteca standard). Hook-urile nu judecă și nu apelează modele: semnalează, iar judecata e a ta, în sesiune. Mai jos, `INV` înseamnă `python3 ~/.claude/skills/invatare/invatare.py`.
+Registrul și toată logica stau în `~/.claude/skills/invatare/invatare.py` (doar biblioteca standard). Hook-urile nu judecă și nu apelează modele: semnalează, iar judecata e a ta, în sesiune. Excepția e `hook_repetare.py` (L60, nivelul 3): oprește a doua rulare a suitei complete sau a doua revizie pe același cod; ocolire intenționată cu `SUPERBORIS_REPETA=1`. Mai jos, `INV` înseamnă `python3 ~/.claude/skills/invatare/invatare.py`.
 
 Ieșiri: 0 ok; 1 eroare (stderr „eroare: …”); 3 dublură (stderr „dublură: …”); 2 argumente greșite. Un rezultat 1 sau 3 nu se ocolește pe ascuns: se citește mesajul.
 
