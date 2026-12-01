@@ -55,7 +55,7 @@ FEL = {
     "formal_fara_proprietati": "verificare",
     "audit_eroare": "esec", "buget_80": "esec", "buget_epuizat": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
-    "critic_efectiv": "critic", "a_doua_opinie": "critic",
+    "critic_efectiv": "critic", "a_doua_opinie": "critic", "critici_insuficienti": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
     "aprobat": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
@@ -309,6 +309,11 @@ def construieste(R):
                       and e["ev"] not in ("formal_scris", "formal_inghetat", "formal_dezghetat")), None)
             if aprobare and e and e["ev"] in ("formal_fara_proprietati", "formal_fara_agent", "mutanti_sariti"):
                 avertismente.append(f"`{nid}`: {e['ev'].replace('_', ' ')}" + (f" ({e['motiv']})" if e.get("motiv") else ""))
+        e = next((e for e in reversed(inainte) if e["ev"] == "critici_insuficienti"), None)
+        if aprobare and e and "nr" in ev[k] and (e.get("pornire"), e.get("nr"), e.get("iter")) == tuple(
+                ev[k].get(c) for c in ("pornire", "nr", "iter")):  # garanție slăbită la iterația aprobată
+            avertismente.append(f"`{nid}`: {e['ceruti']} critici ceruți, doar {e['disponibili']} "
+                                f"{'disponibil' if e['disponibili'] == 1 else 'disponibili'}: aprobat pe verdictele date")
         if lipsa and aprobare and k < granita:
             avertismente.append(f"`{nid}`: aprobat dinainte de audit (lipsește {', '.join(lipsa)})")
             lipsa = []

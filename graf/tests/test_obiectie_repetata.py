@@ -180,15 +180,15 @@ def test_obiectie_a_doua_opinie_vede_ambele_respingeri_si_lista_ei(m):
     assert lista(text) != lista(critic)                            # lista criticului rămâne a lui
 
 
-def test_obiectie_fara_critic_pe_alt_loc_nu_cere_opinie_degeaba(m):
-    # doi critici ceruți, unul singur în lanț: „Niciun critic disponibil” respinge oricum, deci a doua opinie
-    # pentru celălalt loc ar fi un apel aruncat
+def test_obiectie_cu_un_loc_de_critic_fara_agent_e_judecata_pe_locul_ramas(m):
+    # doi critici ceruți, unul singur în lanț: din 0.6.2 verdictul celui care a judecat contează (lipsa celuilalt e
+    # `critici_insuficienti`, avertisment în audit), deci obiecția lui repetată primește a doua opinie ca oricare alta
     m.agenti(rutare={"critic": ["jude"]})
     m.fals.critici["a"] = [OBIECTIE_1, OBIECTIE_2]
     m.scrie([nd("a", max_iter=3, critic=2)])
     m.run()
     assert m.ev("eroare") == [] and [e["iter"] for e in m.ev("critic_modificari", nod="a")] == [1, 2]
-    assert m.ev("a_doua_opinie") == [] and opinii(m) == []
+    assert m.ev("critici_insuficienti", nod="a") and m.ev("a_doua_opinie")
 
 
 # ---------- revizia PR #51 (agy, Gemini 4 Neon): extractorul, independența și cazurile-limită ----------
