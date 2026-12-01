@@ -582,7 +582,7 @@ _BT = r"`(?:[^`\\]|\\.)*(?:`|\Z)"
 _RX_BLANK = {
     "python": re.compile(r"'''.*?(?:'''|\Z)|\"\"\".*?(?:\"\"\"|\Z)|" + _SQ + "|" + _DQ + r"|#[^\n]*", re.S),
     "node": re.compile(_SQ + "|" + _DQ + "|" + _BT + r"|//[^\n]*|/\*.*?(?:\*/|\Z)", re.S),
-    "ruby": re.compile(_SQ + "|" + _DQ + "|" + _BT + r"|#[^\n]*", re.S),
+    "ruby": re.compile(_SQ + "|" + _DQ + "|" + _BT + r"|#(?!\{)[^\n]*", re.S),  # #{...} nu e comentariu
     "perl": re.compile(_SQ + "|" + _DQ + "|" + _BT + r"|(?<!\$)#[^\n]*", re.S),
 }
 
@@ -721,7 +721,7 @@ def _py(cod, bl):
         sp = _args(bl, m.end())
         if len(sp) == 1 and bl[sp[0][0]:sp[0][1]].strip():
             nume, _ = _kw(cod[sp[0][0]:sp[0][1]])
-            if nume is None:
+            if nume in (None, "target"):
                 return True
     # nonlit pozitional doar pentru open() simplu / io.open
     for m in _PY_OPEN.finditer(bl):
@@ -854,6 +854,8 @@ def _dir(p):
 
 class _Ctx:
     def __init__(self, cod, bl, fam):
+        # comentariile devin spații (literalele rămân): argumentele brute nu mai conțin comentarii
+        cod = _RX_BLANK[fam].sub(lambda m: m.group() if m.group()[0] in "'\"`" else _NL.sub(" ", m.group()), cod)
         self.cod, self.bl, self.fam = cod, bl, fam
         self.tinte, self.comenzi = [], []
         self.incert = False
@@ -1055,22 +1057,26 @@ _PY_NP = {"save", "savez", "savez_compressed", "savetxt"}
 
 def _py_regula(c, f, pre, pos, kw, whole):
     """Aplică regula numelui f (prefix pre) pe argumente; întoarce True dacă numele e recunoscut."""
-    def p(k):
+    def p(k, *nume):
+        """Argumentul pozițional k sau cel dat prin cuvânt cheie (primul nume găsit); altfel incert."""
         if k < len(pos):
             c.tinta(pos[k])
-        elif k == 0 and ("path" in kw or "file" in kw):
-            c.tinta(kw.get("path") or kw["file"])
-        else:
-            c.incert = True
+            return
+        for n in nume:
+            if n in kw:
+                c.tinta(kw[n])
+                return
+        c.incert = True
     if pre == "os":
         if f in _PY_ONE:
-            p(0)
+            p(0, "path", "name", "file")
         elif f in _PY_TWO:
-            p(0); p(1)
+            p(0, "src"); p(1, "dst")
         elif f in ("symlink", "link"):
-            p(1)
+            p(1, "dst")
         elif f in ("system", "popen"):
-            c.comanda(pos[:1]) if pos else setattr(c, "incert", True)
+            c.comanda(pos[:1] or ([kw["command"]] if "command" in kw else [])) if (pos or "command" in kw) \
+                else setattr(c, "incert", True)
         elif f == "open":
             if len(pos) > 1 and re.search(r"O_(WRONLY|RDWR|CREAT|APPEND|TRUNC|EXCL)", c.cod[pos[1][0]:pos[1][1]]):
                 p(0)
@@ -1081,13 +1087,13 @@ def _py_regula(c, f, pre, pos, kw, whole):
         return True
     if pre == "shutil":
         if f in _PY_ONE:
-            p(0)
+            p(0, "path")
         elif f == "move":
-            p(0); p(1)
+            p(0, "src"); p(1, "dst")
         elif f in _PY_DST:
-            p(1)
+            p(1, "dst")
         elif f == "make_archive":
-            p(0)
+            p(0, "base_name")
         elif f == "unpack_archive":
             if len(pos) > 1:
                 p(1)
@@ -1102,7 +1108,7 @@ def _py_regula(c, f, pre, pos, kw, whole):
         return True
     if pre == "" and f in _PY_BARE:
         r = _PY_BARE[f]
-        p(0) if r is _PY_ONE else p(1)
+        p(0, "path") if r is _PY_ONE else p(1, "dst")
         return True
     if pre == "subprocess" or (pre == "" and f in ("Popen", "check_output", "check_call", "getoutput", "getstatusoutput")):
         if f in _PY_CMD:
@@ -1115,19 +1121,22 @@ def _py_regula(c, f, pre, pos, kw, whole):
         else:
             c.incert = True
         return True
-    if f in _PY_TO and pre not in ("os", "shutil"):
+    if f in _PY_TO and pre not in ("os", "shutil", "np", "numpy"):
         if pos:
             c.tinta(pos[0])
-        elif "path_or_buf" in kw or "fname" in kw or "path" in kw:
-            c.tinta(kw.get("path_or_buf") or kw.get("fname") or kw["path"])
+        else:
+            for n in ("path_or_buf", "fname", "path", "fp", "filename", "file"):
+                if n in kw:
+                    c.tinta(kw[n])
+                    break
         return True
     if pre in ("np", "numpy") and f in _PY_NP:
-        p(0)
+        p(0, "file", "fname")
         return True
     if pre == "pickle" and f == "dump":
         return True
     if pre == "sqlite3" and f == "connect":
-        p(0)
+        p(0, "database")
         return True
     if pre == "tempfile":
         if "dir" in kw:
@@ -1206,7 +1215,7 @@ def _tinte_python(c):
                 if sps is None:
                     continue
                 pos, kw = c.pos_kw(sps)
-                if len(pos) == 1 and not kw and pre_last not in ("str",):
+                if (len(pos) == 1 and not kw and pre_last not in ("str",)) or "target" in kw:
                     c.incert = True
                 c.acopera(m)
                 continue
@@ -1268,6 +1277,8 @@ def _tinte_python(c):
         if f in ("rename", "replace"):
             if pos and not kw:
                 c.tinta(pos[0])
+            elif not pos and list(kw) == ["target"]:
+                c.tinta(kw["target"])
             else:
                 c.incert = True
 
@@ -1320,7 +1331,7 @@ def _tinte_node(c):
                 c.comanda(sps[:1])
             else:
                 a = sps[:2] if len(sps) > 1 and c.cod[sps[1][0]:sps[1][1]].strip()[:1] == "[" else sps[:1]
-                c.comanda(a if len(a) > 1 else a)
+                c.comanda(a)
             continue
         if pl in ("Deno", "Bun") and f in ("run", "Command", "spawn", "spawnSync"):
             c.incert = True
@@ -1365,6 +1376,10 @@ _RB_FU_ONE = {"rm", "rm_f", "rm_r", "rm_rf", "rmdir", "remove", "remove_dir", "r
               "remove_entry_secure", "safe_unlink", "mkdir", "mkdir_p", "makedirs", "mkpath", "touch", "rmtree"}
 
 
+_RB_CLASE = {"File", "FileUtils", "Dir", "IO", "CSV", "Pathname", "Open3", "Open4", "PTY", "Process", "Kernel",
+             "Tempfile", "Tmpdir"}
+
+
 _RB_CMDS = ("Open3.", "Process.spawn", "Process.exec", "Kernel.system", "Kernel.exec", "Kernel.spawn", "IO.popen")
 
 
@@ -1374,6 +1389,8 @@ def _tinte_ruby(c):
         c.cov.append((m.start(), m.end()))
     for m in _RB_CALL.finditer(bl):
         name = m.group("n")
+        if name not in ("system", "exec", "spawn") and name.rpartition(".")[0] not in _RB_CLASE:
+            continue  # Time.now, JSON.parse etc.: nu sunt API de scriere
         paren = bool(m.group("p"))
         c.cov.append((m.start(), m.end()))
         sps = c.argumente(m, None if paren else "\n")
@@ -1523,29 +1540,34 @@ def _tinte_perl(c):
                 elif mode.startswith((">", "+")):
                     c.tinta(sps[2])
             elif len(sps) == 2:
-                v = c.val(*sps[1])
-                if v is None:
-                    pass  # 2 argumente cu variabilă: citire implicită (ca în scrie_cod)
+                raw = c.cod[sps[1][0]:sps[1][1]].strip()
+                mm = re.match(r"""(["'])\s*(\+?[<>]+|\||-\|)?\s*""", raw)
+                if not mm:
+                    continue  # variabilă: citire implicită (ca în scrie_cod)
+                body = raw[1:-1] if raw[-1:] == mm.group(1) else raw[1:]
+                if body.rstrip().endswith("|") or body.lstrip().startswith("|"):
+                    v = c.val(*sps[1])
+                    if v and v[0] == "lit":
+                        c.comenzi.append(v[1].strip("| "))
+                    else:
+                        c.incert = True
+                    continue
+                mod = re.match(r"\s*(\+?>+|\+<)\s*", body)
+                if not mod:
+                    continue
+                rest = body[mod.end():]
+                if mod.group(1) == "+<":
+                    pass
+                elif rest.startswith("&") or rest == "-":
+                    continue
+                k = re.search(r"(?<!\\)[$@]", rest) if mm.group(1) == '"' else None
+                if k:
+                    d = _dir(rest[:k.start()])
+                    c.tinte.append(d) if d else setattr(c, "incert", True)
+                elif rest:
+                    c.tinte.append(rest)
                 else:
-                    txt = v[1].strip()
-                    if txt.endswith("|") or txt.startswith("|"):
-                        c.comenzi.append(txt.strip("| "))
-                    elif re.match(r"\+?>", txt):
-                        rest = re.sub(r"^\+?>+\s*", "", txt)
-                        if v[0] == "pre" or not rest or rest.startswith("&") or rest == "-":
-                            if rest.startswith("&") or rest == "-":
-                                continue
-                            c.incert = True
-                        else:
-                            c.tinte.append(rest)
-                    elif txt.startswith("+<"):
-                        rest = txt[2:].strip()
-                        c.tinte.append(rest) if rest else setattr(c, "incert", True)
-                    elif v[0] == "pre":
-                        raw = c.cod[sps[1][0]:sps[1][1]].strip()
-                        r = re.match(r"""["'](\s*\+?>+\s*)""", raw)
-                        if r:
-                            c.incert = True
+                    c.incert = True
             continue
         if f in ("unlink", "rmdir", "mkdir", "truncate", "make_path", "remove_tree", "mkpath", "rmtree"):
             args = sps if f in ("unlink", "make_path", "remove_tree", "mkpath", "rmtree") else sps[:1]
