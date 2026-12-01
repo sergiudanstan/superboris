@@ -61,7 +61,7 @@ noduri: []
 
 `ANALIZA.md`, în ambele moduri: `## Rezumat`, `## Starea finală` (cu problema reală), `## Ce trebuie să fie adevărat` (blocurile R, cu riscurile și ce le prinde), `## Investiția`, `## Impact / efort` (tabelul 2×2, `### DA`, `### NU`), `## Existent și constrângeri`, `## Contracte și convenții`, `## Întrebări deschise`, `## Ipoteze`. `graf.py verifica_analiza` respinge foaia fără o listă DA sau NU cu cel puțin un element. O analiză în forma de dinainte de 0.6.0 rămâne valabilă pentru o rulare reluată.
 
-Lentilele rulează în paralel, fiecare pe alt agent (lanțul `rutare.analiza` din `agenti.yaml`: claude-sonnet, claude, claude-opus-xhigh: cerințele pe claude-sonnet, partea tehnică pe claude, riscul pe claude-opus-xhigh). Forma rapoartelor o verifică `graf.py verifica_analiza`.
+Lentilele rulează în paralel, fiecare pe alt agent (lanțul `rutare.analiza` din `agenti.yaml`, doar Opus din 02.12.2026: cerințele pe claude-opus-high, partea tehnică pe claude, riscul pe claude-opus-xhigh). Forma rapoartelor o verifică `graf.py verifica_analiza`.
 
 **După.** Exit 0 = `ANALIZA.md` e gata; sinteza pornește și cu 2 din 3 lentile (`cvorum`), iar atunci numește lentila lipsă la „## Limitări”, pe care Claude le spune utilizatorului. Exit 2 = analiza e incompletă: Claude citește ce există (`graf.py status _graf/analiza/graf.yaml`, rapoartele lentilelor) și fie o reia (`graf.py resume _graf/analiza/graf.yaml`), fie merge mai departe fără ea. Analiza e consultativă: nu blochează rularea. Un `ANALIZA.md` care nu trece verificarea (scris de mână, de o versiune veche, cu o lentilă lipsă nenumită) nu ajunge în briefuri: runner-ul tipărește și scrie în jurnal `analiza_omisa` cu problemele, iar Claude i le spune utilizatorului.
 1. Claude citește `ANALIZA.md` critic. El are memoria utilizatorului, analiștii nu: ce e greșit corectează în `_graf/analiza/decizii.md`.
@@ -70,6 +70,7 @@ Lentilele rulează în paralel, fiecare pe alt agent (lanțul `rutare.analiza` d
 
 ## Pașii 3 și 4: investiția, impact/efort și planul
 Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci scrie el nodurile în `graf.yaml`.
+- **Planul îl scrie doar Opus 5.5 pe effort mare** (cerut de utilizator pe 02.12.2026). Îl scrie dispecerul dacă rulează pe Opus 5.5 cu effort high sau mai mare, altfel un subagent Opus cu effort `xhigh`. Sonnet nu scrie planuri, nici ca rezervă: lanțul `planner` e `claude-opus-xhigh → claude`.
 - **Din lista DA.** Fiecare nod pornește de la un element din lista DA a analizei; nimic de pe lista NU nu intră. Numărul de noduri rămâne în „## Investiția”, iar minutele de agent estimate se copiază în `rulare.max_minute_agent`. Fără analiză, Claude face el pașii 3 și 4, pe scurt, în `_graf/analiza/decizii.md`.
 - **Un critic de plan.** `revizie_plan: true` înseamnă din 0.6.0 un critic, care judecă din ambele perspective (corectitudine și sistem); doi critici doar cu `revizie_plan: complet` sau peste 6 noduri (`PRAG_PLAN_MARE`).
 - Înainte citește `templates/planner_extra.md` și `templates/reguli_planner.md` (regulile învățate din rulările anterioare).
@@ -234,7 +235,7 @@ Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deter
 ## Fișiere
 - `agenti.yaml`: agenții de bază, cu flaguri de auto-aprobare și model, plus lanțurile pe tip, ordonate slab → puternic. Aceeași unealtă apare cu mai multe forțe:
   - claude-haiku / claude-sonnet / claude (opus);
-  - claude-opus-xhigh (Opus, effort xhigh); `test_trisor` și `test_epuizat` sunt agenți shell doar pentru teste.
+  - claude-opus-high și claude-opus-xhigh (Opus, effort high / xhigh); `test_trisor` și `test_epuizat` sunt agenți shell doar pentru teste.
   - Din 0.5.5 (01.12.2026, decizia utilizatorului) nu mai sunt definiți codex, agy, opencode, qwen, hermes, grok, vibe, gemini; runner-ul refuză orice agent de alt tip decât `claude` (`KINDS_PERMISE`), chiar adăugat în `agenti.yaml`.
 - `stare_agenti.json`, `modele_descoperite.json`, `echipe.json` (taburile de echipă deschise de runner): scrise de runner (nu intră în git).
 - `templates/`: `brief_builder`, `brief_critic` (cu perspectivă și istoric), `brief_sistem`, `brief_meta`, `brief_raspuns`, `brief_formal`, `brief_audit`, `planner_extra`, `analist_{cerinte,tehnic,risc,sinteza}`, regulile `reguli_*` și `graf_exemplu.yaml`.

@@ -118,7 +118,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 
 ## Agenți și rutare
 
-Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Din 0.5.5 (decizia utilizatorului din 01.12.2026) în `agenti.yaml` sunt doar agenți Claude: `claude-haiku`, `claude-sonnet`, `claude` (Opus) și `claude-opus-xhigh`, toți cu `cota: claude`, plus doi agenți shell folosiți doar în teste. Lanțurile sunt exclusiv Claude. Runner-ul pornește doar agenți de tip `claude` (și agenții shell de test): un agent de alt tip, chiar adăugat în `agenti.yaml`, nu e ales și nu e lansat (`KINDS_PERMISE` în `graf.py`).
+Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip de sarcină, de la slab la puternic. Din 0.5.5 (decizia utilizatorului din 01.12.2026) în `agenti.yaml` sunt doar agenți Claude: `claude-haiku`, `claude-sonnet`, `claude` (Opus), `claude-opus-high` (din 0.7.0) și `claude-opus-xhigh`, toți cu `cota: claude`, plus doi agenți shell folosiți doar în teste. Lanțurile sunt exclusiv Claude. Planul, analiza și Meta-Agentul (`planner`, `analiza`, `meta`) nu ajung niciodată la Sonnet sau Haiku (0.7.0, decizia utilizatorului din 02.12.2026): runner-ul îi scoate din lanț și când vin de la Meta-Agent (`_rutare_meta`), din `agenti` ai unui nod sau din lista `preluare`, iar analistul lent e înlocuit din lanțul `analiza`, nu din `rapid`. Aprobarea unei schimbări de rutare a Meta-Agentului arată încă ordinea propusă, chiar dacă runner-ul o filtrează. Runner-ul pornește doar agenți de tip `claude` (și agenții shell de test): un agent de alt tip, chiar adăugat în `agenti.yaml`, nu e ales și nu e lansat (`KINDS_PERMISE` în `graf.py`).
 
 **Prima verificare.** Înainte de analiză și de orice tab se citesc familiile și cota lor, care acum sunt una singură: Claude. Cota e `epuizat_pana` din `graf/stare_agenti.json`; cheia `cota: claude` marchează tot abonamentul, deci o limită de cont îi marchează epuizați pe toți agenții Claude.
 
@@ -128,8 +128,9 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 | `cod` | Sonnet → Opus |
 | `continut` | Sonnet → Opus |
 | `critic`, `rapid` | Sonnet → Opus |
-| `planner`, `judecata` | Opus → Sonnet |
-| `analiza` | Sonnet → Opus → Opus (xhigh) |
+| `planner` | Opus (xhigh) → Opus; niciodată Sonnet (02.12.2026) |
+| `judecata` | Opus → Sonnet |
+| `analiza` | Opus (high) → Opus → Opus (xhigh); niciodată Sonnet (02.12.2026) |
 | `meta` | Opus (xhigh) → Opus |
 
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
@@ -220,6 +221,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 |---|---|
 | `run` / `resume <graf.yaml>` | rulează un graf / îl reia |
 | `auto "<sarcina>" [dir]` | un planner construiește graful, apoi rulează (`--fara-aprobare`, `--sandbox[=strict]`, `--permite-date-personale`) |
+| `traseu --livrabile N --module M --minute K [--mod …] [--analiza …]` | traseul rulării: `direct`, `rapid` (doar cerut) sau `complet`, în JSON cu motivul |
 | `analiza <graf.yaml>` | doar echipa de analiști |
 | `respinge_meta <graf.yaml> ["motiv"]` | respinge schimbarea Meta care așteaptă aprobarea |
 | `status` / `arata <graf.yaml>` | starea curentă / diagrama și tabelul nodurilor |
