@@ -27,6 +27,8 @@
   graf.py bench compara --experiment A B    exit 0 = se promovează B (prin PR), 1 = rămâne A, 2 = date puține
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
+  graf.py rezumat <graf.yaml>    forma lui REZUMAT.md (≤120 cuvinte, verdict, cauză cu % încredere, 4 opțiuni, dovezi);
+                                 abaterile intră în avertismentele auditului (exit 0 / 1)
   graf.py formal <graf.yaml> <nod>    proprietățile formale ale nodului și analiza statică (exit 0 / 1)
   graf.py mutanti <graf.yaml> <nod>   scorul mutanților pe ieșirile de cod, față de prag (exit 0 / 1)
   graf.py audit <graf.yaml>           auditul deciziilor: _graf/audit.md (exit 0 complet, 1 incomplet)
@@ -5343,6 +5345,53 @@ class Rulare:
                      f"| {a} | {x['ture']} | {x['minute']:.1f} | - |")
         return L
 
+    def retro_bucle(self, ev):
+        """Secțiunea „Bucle pe nod”: adâncimea vine din bucla builder → verificare → critic → escaladare a fiecărui
+        nod, nu dintr-un arbore de subagenți. Pe nod: turele builderului, verificările picate, respingerile criticilor,
+        escaladările, erorile repetate și feedbackul ignorat, numărate din jurnal."""
+        campuri = ("verificare_picata", "critic_modificari", "escaladare", "eroare_repetata", "feedback_ignorat")
+        ids = [i for i in self.stare["noduri"] if not i.startswith("_")]
+        if not ids:
+            return []
+        n = {i: dict.fromkeys(("tura",) + campuri, 0) for i in ids}
+        for e in ev:
+            nod = str(e.get("nod", ""))
+            if nod in n and e["ev"] in n[nod]:
+                n[nod][e["ev"]] += 1
+        L = ["\n## Bucle pe nod", "\n| nod | ture builder | verificări picate | respingeri critic | escaladări | "
+             "eroare repetată | feedback ignorat |", "|---|---|---|---|---|---|---|"]
+        return L + [f"| {i} | " + " | ".join(str(n[i][k]) for k in ("tura",) + campuri) + " |" for i in ids]
+
+    def retro_memorie(self, ev):
+        """Secțiunea „Memorie”: ce a scris rularea, în ce format și unde stă față de git. Memoria e text pe disc
+        (Markdown, JSON, JSONL, YAML), citit cu `cat` și găsit cu `grep`; ce intră în ce știe sistemul (skill,
+        reguli) apare ca diff de revizuit. Fișierele sunt cele schimbate de la începutul rulării, deci și scrierile
+        altor procese din aceeași fereastră."""
+        import competente
+        t0 = dt.datetime.fromisoformat(self.stare["start"]).timestamp() - 1
+        repo = SKILL.parent
+        cand = [self.gd / "log" / "evenimente.jsonl", self.gd / "stare.json", self.gd / "analiza" / "ANALIZA.md",
+                competente.negative_fisier(), SKILL / "note_rulari.jsonl", SKILL / "stare_agenti.json",
+                SKILL / "bench" / "istoric.jsonl", *sorted((SKILL / "templates").glob("reguli_*.md"))]
+        for d in (competente.biblioteca(), self.gd / "competente"):
+            if d.is_dir():
+                cand += sorted(p for p in d.rglob("*") if p.is_file() and ".lock" not in p.name)
+        vazute, L = set(), []
+        for f in cand:
+            try:
+                if f in vazute or not f.is_file() or f.stat().st_mtime < t0:
+                    continue
+            except OSError:
+                continue
+            vazute.add(f)
+            L.append(f"| {cale(f)} | {f.suffix.lstrip('.') or '-'} | {stare_git(f, repo)} |")
+        if os.environ.get("SUPERBORIS_COS_DB"):
+            L.append(f"| {cale(Path(os.environ['SUPERBORIS_COS_DB']))} | sqlite (experiment COS) | "
+                     f"{stare_git(Path(os.environ['SUPERBORIS_COS_DB']), repo)} |")
+        return (["\n## Memorie", "\nScrisă de la începutul rulării; text pe disc, fără bază vectorială. Ce e „în git” "
+                 "se revizuiește ca diff; ce e „ignorat intenționat” ține de proiect și nu intră în repo.",
+                 "\n| fișier | format | git |", "|---|---|---|"] + L) if L else ["\n## Memorie", "- nimic scris"]
+
     def retro_evaluabilitate(self):
         """Secțiunea „Evaluabilitate”: cerințele analizei acoperite de noduri cu `verificare` față de cele acoperite doar
         de critici. Fără analiză (sau fără cerințe în ea) lipsește."""
@@ -5438,9 +5487,13 @@ class Rulare:
         try:
             c = concurenta(ev, [i for i in self.stare["noduri"] if not i.startswith("_")])
             medie = c["medie"] if c["medie"] == "-" else f"{c['medie']:.2f}"
-            L.append(f"\nParalelism: lățime pe nivel {probleme_paralelism(self.noduri, self.dir)['latime']}; "
+            latime = probleme_paralelism(self.noduri, self.dir)["latime"]
+            plan = max(latime, default=0)
+            L.append(f"\nParalelism: lățime pe nivel {latime}; "
                      f"concurență medie {medie}, maximă {c['maxima']} ({c['minute_nod']:.1f} min-nod în "
-                     f"{c['minute_activ']:.1f} min cu cel puțin un nod activ)")
+                     f"{c['minute_activ']:.1f} min cu cel puțin un nod activ); realizat {c['maxima']} din {plan} "
+                     "planificate în paralel" + (" (sub plan: cotă, predări, resurse comune sau `max_taburi`)"
+                                                 if c["maxima"] < plan else ""))
         except Exception as e:
             L.append(f"\nParalelism: nu s-a putut calcula ({e!r})")
         try:
@@ -5461,7 +5514,7 @@ class Rulare:
                                        f"`graf.py invata {self.gfile}`, apoi validare și promovare de un om",
                 "consolidare_neeligibila": "- reușită nouă, dar nu poate da un skill: " + "; ".join(x.get("motive") or []),
             }.get(x.get("tip"), f"- {x.get('tip')}"))
-        for bloc in (self.retro_cauze, self.retro_feedback_ignorat, self.retro_buget):
+        for bloc in (self.retro_bucle, self.retro_cauze, self.retro_feedback_ignorat, self.retro_buget, self.retro_memorie):
             try:
                 L += bloc(ev)
             except Exception as e:
@@ -5769,6 +5822,94 @@ def _reguli_propuse(gd, f, accepta, respinge):
     return 0
 
 
+REZUMAT_MAX_CUVINTE = 120
+
+
+def probleme_rezumat(text, radacina):
+    """Abaterile lui REZUMAT.md de la forma comprimată: cel mult 120 de cuvinte; `Verdict:` în 1–2 propoziții;
+    `Cauza…: … (încredere: N%)` cu N între 0 și 100; exact 4 opțiuni numerotate după `Opțiuni:`; `Dovezi:` cu
+    căi care există (relative la folderul rulării; o cale cu spații stă între backticks). Viteza de citire a omului
+    e strangularea: restul rulării e dovadă, deschisă doar când rezumatul trimite acolo. Formele scrise des de un
+    model trec: eticheta îngroșată, fără diacritice, numerotarea `1)`, punctul după ultima cale, abrevierile."""
+    def simplu(l):  # eticheta fără marcaje Markdown (titlu, citat, listă, îngroșare) și fără diacritice
+        l = l.strip().lstrip("#>*_-•+ ").replace("**", "").replace("__", "")
+        return "".join(c for c in unicodedata.normalize("NFKD", l) if not unicodedata.combining(c))
+
+    P, linii = [], [simplu(l) for l in text.splitlines()]
+    n = len(text.split())
+    if n > REZUMAT_MAX_CUVINTE:
+        P.append(f"{n} cuvinte, peste {REZUMAT_MAX_CUVINTE}")
+
+    def rand(eticheta):
+        return next((l[len(eticheta):].strip() for l in linii if l.lower().startswith(eticheta)), None)
+    v = rand("verdict:")
+    if v is None:
+        P.append("lipsește rândul `Verdict:`")
+    else:  # „3.5 s” nu taie (fără spațiu); o abreviere („cf.”, „ex.”, „nr.”) nu încheie propoziția
+        prop = []
+        for x in re.split(r"(?<=[.!?])\s+", v):
+            if prop and re.search(r"(?:^|\s)(?:cf|ex|nr|vs|etc|fig|art|pag|dl|dna|dvs|aprox|min|max|ca|str|e\.g|i\.e|s\.a)\.$", prop[-1], re.I):
+                prop[-1] += " " + x
+            elif x.strip(" .!?"):
+                prop.append(x)
+        if not 1 <= len(prop) <= 2:
+            P.append(f"verdictul are {len(prop)} propoziții, nu 1–2")
+    c = next((m for l in linii if l.lower().startswith("cauza") and ":" in l
+              for m in [re.search(r"\S.*\(incredere:\s*(\d{1,3})\s*%\)", l.split(":", 1)[1], re.I)] if m), None)
+    if not c:
+        P.append("lipsește rândul `Cauza …: … (încredere: N%)`")
+    elif int(c.group(1)) > 100:
+        P.append(f"încredere {c.group(1)}%, peste 100%")
+    k = next((i for i, l in enumerate(linii) if l.lower().startswith("optiuni:")), None)
+    optiuni = 0
+    if k is not None:
+        for l in linii[k + 1:]:
+            if re.match(r"\d+[.)]\s+\S", l):
+                optiuni += 1
+            elif l:
+                break
+    if optiuni != 4:
+        P.append(f"{optiuni} opțiuni numerotate după `Opțiuni:`, nu 4")
+    d = next((l.split(":", 1)[1] for l in text.splitlines() if simplu(l).lower().startswith("dovezi:")), None)
+    if d is None:
+        P.append("lipsește rândul `Dovezi:`")
+    else:
+        d = d.replace("**", "")
+        cai = re.findall(r"`([^`]+)`", d)
+        cai += [x.strip("'\" ").rstrip(".,;:") for x in re.split(r"[,;]\s*|\s+", re.sub(r"`[^`]*`", " ", d))]
+        cai = [x for x in cai if x]
+        if not cai:
+            P.append("`Dovezi:` fără nicio cale")
+        lipsa = [x for x in cai if not (Path(os.path.expanduser(x)) if os.path.isabs(os.path.expanduser(x))
+                                        else Path(radacina) / x).exists()]
+        if lipsa:
+            P.append("dovezi care nu există: " + ", ".join(lipsa))
+    return P
+
+
+def stare_git(f, repo):
+    """Unde stă un fișier de memorie față de git-ul repo-ului: „în git” (eventual „modificat necomis”), „ignorat
+    intenționat”, „nou, necomis” sau „în afara repo-ului” (și când repo-ul nu e un depozit git)."""
+    f, repo = Path(f).resolve(), Path(repo).resolve()
+    try:
+        rel = f.relative_to(repo).as_posix()
+    except ValueError:
+        return "în afara repo-ului"
+
+    def git(*a):
+        try:
+            return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, timeout=30).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return 128
+    if git("rev-parse", "--git-dir") != 0:
+        return "în afara repo-ului"
+    if git("ls-files", "--error-unmatch", "--", rel) == 0:
+        return "în git" if git("diff", "--quiet", "HEAD", "--", rel) == 0 else "în git, modificat necomis"
+    if git("check-ignore", "-q", "--", rel) == 0:
+        return "ignorat intenționat"
+    return "nou, necomis"
+
+
 def nota_rulare(gfile, nota, fraza=""):
     """Nota utilizatorului pentru o rulare (1–5, întreg) și o frază: în `_graf/nota.json` (nu în stare.json, pe care
     runner-ul îl rescrie din memorie) și în note_rulari.jsonl, lângă stare_agenti.json, cu versiunea superboris."""
@@ -5965,6 +6106,19 @@ def main(a):
         sys.exit(0)
     if cmd == "nota" and len(a) in (3, 4):
         sys.exit(nota_rulare(a[1], a[2], a[3] if len(a) == 4 else ""))
+    if cmd == "rezumat" and len(a) == 2:  # forma lui REZUMAT.md; abaterile intră în avertismentele auditului
+        R = Rulare(a[1], resume=True, descopera=False, reia=False)
+        if not R.stare.get("final"):  # auditul se rescrie: nu în timp ce runner-ul scrie în aceeași rulare
+            print("rezumat: rularea nu s-a încheiat (lipsește `final` în stare.json); rezumatul vine după final",
+                  file=sys.stderr)
+            sys.exit(2)
+        f = R.dir / "REZUMAT.md"
+        P = probleme_rezumat(citeste_text(f), R.dir) if f.is_file() else [f"lipsește {cale(f)}"]
+        audit.scrie_audit(R)
+        print(f"REZUMAT.md: {'în formă' if not P else 'de refăcut'} ({cale(f)})")
+        for x in P:
+            print(f"- {x}")
+        sys.exit(0 if not P else 1)
     if cmd == "reguli":
         if len(a) != 1:
             sys.exit(__doc__)
