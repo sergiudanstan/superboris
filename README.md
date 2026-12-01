@@ -212,6 +212,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește | toate |
 | `formal` / `mutanti` | proprietăți formale scrise de alt agent / testul cu mutanți (`{prag, max, fisiere}`) | la `cod` cu Python sau JS / `{prag: 0.8, max: 40}` la `teste_*` și `cod` cu teste |
 | `cerinte` | cerințele acoperite (`R1`, `R2`…), pentru acoperire și responsabilitate | id-urile `R…` din brief |
+| `competente` | skill-urile pe care le exercită nodul (listă de nume; `din_competente` le pune singur). Tura le notează, `graf.py metrici` dă profilul agent × competență (`agent|@nume`), iar `rutare_adaptiva` îl folosește când are cel puțin 3 încercări |
 
 ### Opțiunile rulării (`rulare:`)
 

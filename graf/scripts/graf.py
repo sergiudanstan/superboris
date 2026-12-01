@@ -1007,6 +1007,8 @@ def noduri_din_lista(noduri):
             raise ValueError(f"nodul de la poziția {k}: `id` trebuie să fie un șir, nu {type(n['id']).__name__}")
         if n["id"] in rez:
             raise ValueError(f"id duplicat {n['id']} la pozițiile {pozitii[n['id']]} și {k}")
+        if "competente" in n and not (isinstance(n["competente"], list) and all(isinstance(x, str) for x in n["competente"])):
+            raise ValueError(f"nodul `{n['id']}`: `competente` e o listă de nume de skill-uri (șiruri)")
         rez[n["id"]], pozitii[n["id"]] = n, k
     return rez
 
@@ -1975,7 +1977,7 @@ class Rulare:
         tot = rau + s.get("aprobate", 0)
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
-    def ordine_adaptiva(self, baza, tip):
+    def ordine_adaptiva(self, baza, tip, competente=()):
         """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
         (tăria 3), plus un bonus de explorare pentru agenții puțin încercați. Sub 3 încercări ponderate decide
         a priori-ul, deci lanțul. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
@@ -1983,7 +1985,14 @@ class Rulare:
             modele = {a: model_din(c.get("args", [])) for a, c in self.cfg["agenti"].items()}
             self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
                                           modele={a: m for a, m in modele.items() if m})["profil"]
-        r = {a: self.profil.get(f"{a}|{tip}", {}) for a in baza}
+        def rand(a):  # profilul competenței nodului, cu cel puțin 3 încercări, bate profilul rolului (etapa 4)
+            pe_comp = [self.profil[f"{a}|@{c}"] for c in competente if f"{a}|@{c}" in self.profil]
+            pe_comp = [x for x in pe_comp if x.get("incercari_p", 0) >= 3]
+            if pe_comp:
+                return {"incercari_p": sum(x["incercari_p"] for x in pe_comp),
+                        "acceptate_p": sum(x.get("acceptate_p", 0) for x in pe_comp)}
+            return self.profil.get(f"{a}|{tip}", {})
+        r = {a: rand(a) for a in baza}
         total = sum(x.get("incercari_p", 0) for x in r.values())
 
         def scor(i, a):
@@ -1993,9 +2002,11 @@ class Rulare:
             return (acc + 3 * prior) / (n + 3) + 0.1 * math.sqrt(math.log(total + 1) / (n + 1))
         sc = {a: scor(i, a) for i, a in enumerate(baza)}
         ordine = sorted(baza, key=lambda a: (-sc[a], baza.index(a)))
-        if ordine != baza and tip not in self.rutare_logata:
-            self.rutare_logata.add(tip)
-            self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine})
+        cheie = (tip, tuple(competente))
+        if ordine != baza and cheie not in self.rutare_logata:
+            self.rutare_logata.add(cheie)
+            self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine},
+                     **({"competente": list(competente)} if competente else {}))
         return ordine
 
     def lant(self, n, tip):
@@ -2005,7 +2016,7 @@ class Rulare:
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
         if tip not in ("critic", "analiza", "rapid") and self.rutare_adaptiva and not pref:
-            return self.ordine_adaptiva(baza, tip)
+            return self.ordine_adaptiva(baza, tip, lista(n.get("competente")))
         if tip not in ("critic", "analiza", "rapid"):  # lanțurile builderilor sunt scară de escaladare, nu clasament
             return sorted(baza, key=lambda a: self.penalizare(a, tip))
         # modelele nu lucrează la fel de repede: cine e măsurat mult mai lent decât cel mai rapid coleg trece la urmă
@@ -2766,7 +2777,8 @@ class Rulare:
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
             model = model_din(self.cfg["agenti"].get(agent, {}).get("args", []))
-            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez, **({"model": model} if model else {}))
+            self.log(nid, "tura", agent=agent, tip=tip, sec=round(sec_tura), rez=rez, **({"model": model} if model else {}),
+                     **({"competente": n["competente"]} if n.get("competente") else {}))
             with self.lock:
                 self.sec_agent += max(0.0, ceas_real() - t_buget)
                 self.buget_verifica()
@@ -2863,7 +2875,7 @@ class Rulare:
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text(encoding="utf-8")) if f.exists() else "")
 
     CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare")
+                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare", "competente")
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
