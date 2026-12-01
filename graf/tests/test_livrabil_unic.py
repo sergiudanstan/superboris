@@ -160,3 +160,12 @@ def test_valideaza_avertizeaza_la_false_peste_un_singur_livrabil(m, capsys):
     _plan_calc(m, livrabil_unic=False)
     assert m.cli("valideaza", m.gfile) == 0
     assert "suprascris" in capsys.readouterr().out
+
+
+def test_directorul_de_teste_ca_iesire_nu_e_livrabil_de_produs():
+    """Revizia PR #96 (runda 4): un director de ieșire `tests/` nu e livrabil de produs, deci „modul + tests/” rămâne unic."""
+    for c in ("tests", "tests/", "calc/tests", "calc/tests/", "src/__tests__", "test"):
+        assert not graf.livrabil_de_produs(c), c
+    for c in ("calc", "calc/", "calc/core.py", "testare.md"):
+        assert graf.livrabil_de_produs(c), c
+    assert graf.livrabile_de_produs({"calc": {"iesiri": ["calc/"]}, "teste": {"iesiri": ["calc/tests/"]}}) == ["calc"]

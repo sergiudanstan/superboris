@@ -1490,7 +1490,7 @@ def livrabil_de_produs(cale):
         return False
     if nume.startswith("test_") or re.fullmatch(r".+_test\.[A-Za-z0-9]+", nume) or nume.endswith((".test.js", ".spec.js", ".test.ts", ".spec.ts")):
         return False
-    return not any(p in ("tests", "test", "__tests__") for p in c.split("/")[:-1])
+    return not any(p in ("tests", "test", "__tests__") for p in c.split("/"))   # și `tests/` ca ieșire
 
 
 def livrabile_de_produs(noduri):
@@ -6096,7 +6096,7 @@ def probleme_rezumat(text, radacina):
 
 
 def probleme_cifre_mutanti(text, radacina):
-    """Cifrele despre mutanți din REZUMAT („17/17 mutanți”, „omoară 6 din 6 mutanți”, „mutanți omorâți 6/6”) față de
+    """Cifrele despre mutanți din REZUMAT („17/17 mutanți”, „omoară 6 din 6 mutanți”, „mutanți omorâți 6/6”, „Mutanți omorâți: 6/6”) față de
     ultimul eveniment `mutanti_*` cu `omorati`/`total` al fiecărui nod din `<radacina>/_graf/log/evenimente.jsonl`:
     afirmația trebuie să se potrivească cu un nod sau cu suma pe noduri. Fără jurnal, nu se aplică."""
     jurnal = Path(radacina) / "_graf" / "log" / "evenimente.jsonl"
@@ -6110,7 +6110,7 @@ def probleme_cifre_mutanti(text, radacina):
     cer = {(int(m.group(1)), int(m.group(2)))  # „2 din 17 mutanți au supraviețuit” nu e o cifră de omorâți
            for m in re.finditer(r"(\d+)\s*(?:/|din)\s*(\d+)\s+(?:de\s+)?mutan\w*\b(?!\s+(?:au\s+)?(?:supravietu|scap|ramas|survive))", t, re.I)}
     cer |= {(int(m.group(1)), int(m.group(2)))
-            for m in re.finditer(r"mutan\w*\s+(?:omor\w+\s+)?[:(]?\s*(\d+)\s*/\s*(\d+)", t, re.I)}
+            for m in re.finditer(r"mutan\w*\s+(?:omor\w+\s*)?[:(]?\s*(\d+)\s*/\s*(\d+)", t, re.I)}
     ok = set(ultim.values())
     if ultim:
         ok.add((sum(o for o, _ in ultim.values()), sum(n for _, n in ultim.values())))
