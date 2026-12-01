@@ -14,6 +14,7 @@ Biblioteca stă în repo (`biblioteca/`, versionată în git): e patrimoniul sis
 """
 import contextlib
 import datetime as dt
+import glob
 import hashlib
 import hmac
 import json
@@ -942,11 +943,36 @@ def reflectie(R):
         if s.get("status") == "aprobat":
             pozitive.append({"id": i, "metoda": metoda, "verificare": _rand(plan.get("verificare") or "", 200)})
         elif s.get("status") in ("esuat", "blocat"):
-            esuate.append({"id": i, "metoda": metoda, "cauza": _rand(s.get("cauza") or "?", 300)})
+            esuate.append({"id": i, "metoda": metoda, "cauza": _rand(s.get("cauza") or "?", 300),
+                           "conditii": conditii_nerepetare(R, i, plan)})
     return {"sarcina": _rand(R.stare.get("sarcina") or "", 400), "final": R.stare.get("final"),
             "pozitive": pozitive, "negative": esuate,
             "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir),
                             "jurnal": (R.stare.get("jurnal") or {}).get("h")}}
+
+
+def conditii_nerepetare(R, i, plan, k=2):
+    """„Ce trebuie să fie adevărat ca să nu se repete” (0.6.0), din fapte, nu din interpretare: primele obiecții ale
+    ultimului critic care a respins nodul; fără critic, verificarea nodului care trebuia să iasă cu 0."""
+    d = Path(getattr(R, "gd", "") or ".") / "raspunsuri"
+    def ora(f):  # un răspuns șters între glob și stat nu oprește reflecția
+        try:
+            return f.stat().st_mtime
+        except OSError:
+            return 0.0
+    raspunsuri = sorted(d.glob(f"{glob.escape(i)}.critic*.md"), key=ora) if d.is_dir() else []
+    for f in reversed(raspunsuri):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if text.lstrip().upper().startswith("APROBAT"):
+            continue
+        puncte = [m[1] for m in re.finditer(r"(?m)^\s*[-*]\s+(.+\S)", text)][:k]
+        if puncte:
+            return [_rand(x, 200) for x in puncte]
+    v = plan.get("verificare")
+    return [_rand(f"`{v}` iese cu 0", 200)] if v else []
 
 
 def negative_fisier():
@@ -1029,6 +1055,9 @@ def text_negative(neg, g):
              f"- Sarcina: {_rand(x.get('sarcina', ''))}"]
         for n in x["negative"]:
             B.append(f"- `{n.get('id')}`: {_rand(n.get('metoda', ''))} — cauza: {_rand(n.get('cauza', ''))}")
+            if isinstance(n.get("conditii"), list) and n["conditii"]:
+                B.append("  - ce trebuie să fie adevărat ca să nu se repete: "
+                         + "; ".join(_rand(c, 200) for c in n["conditii"][:2]))
         if g.refuz_date_personale("\n".join(B), "memorie", "memoria negativă"):
             omise += 1
             continue

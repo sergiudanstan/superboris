@@ -74,7 +74,7 @@ def test_resume_porneste_din_nou_orice_nod_neincheiat(m):
 
 # ---------- cvorum ----------
 def _analiza(m):
-    m.scrie([], sarcina=SARCINA, context="Proiectul stă în directorul de lucru.")
+    m.scrie([], sarcina=SARCINA, context="Proiectul stă în directorul de lucru.", analiza="lentile")
     return m.cli("analiza", m.gfile)
 
 

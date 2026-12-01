@@ -102,6 +102,60 @@ SINTEZA = """# Analiza inițială — calculator
 
 ## Rezumat
 Un modul mic, `calc.py`, cu funcția `add` și teste. Un singur nod ajunge.
+## Starea finală
+`python3 -m pytest -q test_calc.py` trece pe `calc.py`, iar `add` adună numere reale.
+Cererea e problema reală: modulul lipsește și e cerut direct.
+
+## Ce trebuie să fie adevărat
+### R1 — add întoarce suma
+- Prioritate: obligatoriu
+- Criteriu: add(2, 3) == 5 și add(-1, 1) == 0
+- Verificare: suită de teste: `python3 -m pytest -q test_calc.py | tail -1` arată „passed”
+- Sursă: utilizator
+
+### R2 — mesaj clar la intrări greșite
+- Prioritate: dorit
+- Criteriu: add("a", 1) ridică TypeError cu numele argumentului
+- Verificare: test dedicat în `test_calc.py`
+- Sursă: dedus de analistul de cerințe; păstrat ca „dorit”
+
+Risc: testul care trece pe gol — prins de proba pe o implementare greșită.
+
+## Investiția
+Un nod, cam 5 minute de agent, o iterație.
+
+## Impact / efort
+| | efort mic | efort mare |
+|---|---|---|
+| impact mare | R1, R2 | — |
+| impact mic | — | interfață grafică |
+
+### DA
+- R1 și R2, într-un singur nod cu verificare.
+### NU
+- Interfață grafică.
+- Alte operații decât adunarea.
+
+## Existent și constrângeri
+Director gol; Python 3.14 și pytest 9 instalate; 7.1Gi liberi pe disc.
+
+## Contracte și convenții
+`calc.py` expune `add(a, b)`; testele importă din `calc`.
+
+## Întrebări deschise
+### Q1 — Trebuie acceptate și șiruri numerice, de tipul "2"?
+- Ipoteză implicită: nu, doar int și float
+- Schimbă: validarea intrărilor și două teste
+
+## Ipoteze
+Numere reale, nu doar întregi.
+"""
+
+# forma de dinainte de 0.6.0 (o rulare reluată după actualizare o păstrează)
+SINTEZA_V05 = """# Analiza inițială — calculator
+
+## Rezumat
+Un modul mic, `calc.py`, cu funcția `add` și teste. Un singur nod ajunge.
 ## Problema reală
 Cererea e problema reală: modulul lipsește și e cerut direct.
 

@@ -4,6 +4,7 @@ rulare:
   nume: exemplu            # numele rulării (retro, briefuri)
   dir: ~/Downloads/exemplu # unde lucrează agenții
   sarcina: Două module, calc.py (add, mul) și fmt.py (afișare), cu teste și README.   # o citesc analiștii, criticii și Meta-Agentul
+  succes: pytest trece pe tests/, iar README.md arată add și mul pe câte un exemplu.   # pasul 1: starea finală, acceptată de utilizator
   max_taburi: 6            # workspace-ul herdr e cel al sesiunii (HERDR_WORKSPACE_ID)
 noduri:
   - id: teste_calc
