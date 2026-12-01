@@ -175,8 +175,9 @@ def test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in
     ("superboris complet: fă X", "complet"),
     ("superboris --complet fă X", "complet"),
     ("superboris în mod complet, fă X", "complet"),
-    ("superboris full mode: build X", "complet"),
     ("superboris fă un raport complet", "auto"),                  # „complet” obișnuit nu schimbă metoda
+    ("superboris adaugă un full mode în aplicație", "auto"),      # revizia PR #101: text de sarcină
+    ("superboris scrie un mod complet de configurare", "auto"),
 ])
 def test_modul_rapid_se_citeste_doar_din_forme_explicite(mesaj, mod):
     o = hook.citeste(mesaj)
@@ -185,3 +186,8 @@ def test_modul_rapid_se_citeste_doar_din_forme_explicite(mesaj, mod):
     assert (f"mod = rapid" in text) == (mod == "rapid")
     assert ("traseu = automat" in text) == (mod == "auto")
     assert ("mod = complet" in text) == (mod == "complet")
+
+
+def test_rapid_si_complet_in_acelasi_mesaj_se_arata_amandoua():
+    o = hook.citeste("superboris rapid, nu în mod complet, fă X")
+    assert o["mod"] == "rapid" and "rapid" in o["din_mod"] and "complet" in o["din_mod"]

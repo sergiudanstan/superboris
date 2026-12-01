@@ -1476,6 +1476,7 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
+TIPURI_DOAR_OPUS = ("planner", "analiza")  # nodurile care scriu planul sau analiza: niciodată Sonnet (02.12.2026)
 PRAG_MINUTE_DIRECT = 30  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
 
 
@@ -2312,9 +2313,17 @@ class Rulare:
                      **({"competente": list(comp_nod)} if comp_nod else {}))
         return ordine
 
+    def fara_sonnet(self, agenti):
+        """Planul și analiza le scrie doar Opus (cerut de utilizator pe 02.12.2026): scoate Sonnet și Haiku."""
+        return [a for a in agenti if not any(x in str(model_din(self.cfg["agenti"].get(a, {}).get("args", [])) or "")
+                                             for x in ("sonnet", "haiku"))]
+
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
+        if tip in TIPURI_DOAR_OPUS:  # nici din agenti.yaml, nici de la Meta (`_rutare_meta`), nici din nod
+            glob = self.fara_sonnet(glob) or self.fara_sonnet(self.cfg["rutare"].get(tip) or [])
+            pref = self.fara_sonnet(pref) if pref else pref
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
@@ -3073,6 +3082,7 @@ class Rulare:
                     rez, txt = "inchis", ""  # agentul a ieșit din tabul lui: sarcina se predă, nimic nu ajunge în shell
             doar_asteapta = False
             limita = self.limita_timp(agent, tip) if cu_limita else 0
+            inlocuitor = tip if tip in TIPURI_DOAR_OPUS else "rapid"  # analistul lent nu trece la Sonnet
 
             def scris():  # și-a scris deja rezultatul în această încercare: mai are doar de încheiat
                 try:
@@ -3082,7 +3092,7 @@ class Rulare:
 
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
-                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
+                    lambda sec: sec > limita and not scris() and alege(inlocuitor, exclude | {agent}, noteaza=False)),
                     a_lucrat=vazut)
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
@@ -3106,7 +3116,7 @@ class Rulare:
                     self.log(nid, "oprire_esuata", agent=agent)
                     doar_asteapta = True
                     continue
-                lant = "rapid"
+                lant = inlocuitor
             pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
             if pe_ecran:
                 rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
@@ -6203,12 +6213,15 @@ def main(a):
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "traseu":
         try:
-            o = dict(zip(a[1::2], a[2::2]))
-            if len(a) % 2 == 0 or set(o) - {"--livrabile", "--module", "--minute", "--mod", "--analiza"}:
-                raise ValueError("argumente: --livrabile N --module M --minute K [--mod M] [--analiza A]")
-            t, motiv = alege_traseu(int(o["--livrabile"]), int(o["--module"]), int(o["--minute"]),
+            uz = "argumente: --livrabile N --module M --minute K [--mod M] [--analiza A], fiecare o dată"
+            chei, o = a[1::2], dict(zip(a[1::2], a[2::2]))
+            if len(a) % 2 == 0 or len(set(chei)) != len(chei) or set(o) - {"--livrabile", "--module", "--minute", "--mod", "--analiza"} \
+                    or not {"--livrabile", "--module", "--minute"} <= set(o):
+                raise ValueError(uz)
+            numar = {k: int(o[k]) if re.fullmatch(r"[0-9]+", o[k]) else -1 for k in ("--livrabile", "--module", "--minute")}
+            t, motiv = alege_traseu(numar["--livrabile"], numar["--module"], numar["--minute"],
                                     o.get("--mod", "auto"), o.get("--analiza", "auto"))
-        except (ValueError, KeyError) as e:
+        except ValueError as e:
             sys.exit(f"traseu: {e}")
         print(json.dumps({"traseu": t, "motiv": motiv}, ensure_ascii=False))
         sys.exit(0)

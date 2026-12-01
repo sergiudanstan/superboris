@@ -244,7 +244,7 @@ def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
 
 
 def test_lentilele_pornesc_pe_trei_agenti_claude_iar_sinteza_pe_cei_mai_puternici(m):
-    """01.12.2026: doar Claude. Lentilele pornesc pe claude-sonnet, claude și claude-opus-xhigh; sinteza nu rămâne
+    """01.12.2026: doar Claude. Lentilele pornesc (din 02.12.2026) pe claude-opus-high, claude și claude-opus-xhigh; sinteza nu rămâne
     fără agenți (înainte căuta doar agenți din afara Claude și primea o listă goală)."""
     import shutil
     import yaml

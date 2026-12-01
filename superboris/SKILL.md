@@ -36,7 +36,7 @@ cu modul și analiza citite de hook. Traseul din JSON se spune utilizatorului î
 
 De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă de 100 de puncte), planul a adus +26 de puncte la Sonnet și +12 la Opus, modelul mai puternic +6 peste un plan bun, iar criticul +1. La un livrabil scurt, câștigul e planul; graful costă mai mult decât lucrul.
 
-**Planul îl scrie doar Opus 5.5 pe effort mare, pe orice traseu** (cerut de utilizator pe 02.12.2026). Nu îl scrie Sonnet, nici ca rezervă. Lanțul `planner` din `agenti.yaml` e `claude-opus-xhigh → claude`. Pe traseul direct, planul îl scrie dispecerul doar dacă sesiunea rulează pe Opus 5.5; altfel îl deleagă unui subagent Opus cu effort `xhigh`.
+**Planul îl scrie doar Opus 5.5 pe effort mare, pe orice traseu** (cerut de utilizator pe 02.12.2026). Nu îl scrie Sonnet, nici ca rezervă. Lanțul `planner` din `agenti.yaml` e `claude-opus-xhigh → claude`. Pe traseul direct, planul îl scrie dispecerul doar dacă sesiunea rulează pe Opus 5.5 cu effort high sau mai mare; altfel îl deleagă unui subagent Opus cu effort `xhigh`.
 
 ## Traseul direct (0.7.0)
 
