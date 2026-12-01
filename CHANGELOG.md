@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-01
+
+### Added
+- `invatare/hook_repetare.py`, lesson L60 at level 3 (the user's approval, 01.12.2026): a `PreToolUse` hook on Bash and
+  Agent denies a second full test-suite run, or a second review round, on exactly the same code (same HEAD, same
+  uncommitted diff and untracked files) in the same session, since it can no longer change the decision. Targeted
+  runs (`-k`, paths, node ids) are never counted. `SUPERBORIS_REPETA=1` lets an intentional repeat through. Installed
+  by `install.sh`; any error exits 0 without output.
+
 ## [0.5.8] - 2026-12-01
 
 ### Fixed
