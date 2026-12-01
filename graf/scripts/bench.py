@@ -221,7 +221,7 @@ def experiment(graf, a, b, sarcina=None, dir_=None, istoric=None, repeta=1, rule
 
 def compara_experiment(a, b, istoric=None):
     """0: B se promovează (nicio sarcină nu regresează la acceptare sau timp, iar B câștigă: rata mai mare peste zgomot
-    sau, la aceeași rată, mediana timpului sub 0,8 × cea a lui A); 1: rămâne A; 2: sub 2 rulări pe strategie și sarcină.
+    sau, la aceeași rată, mediana timpului sub 0,8 × cea a lui A, cu n ≥ 3 și intervale interquartile separate); 1: rămâne A; 2: sub 2 rulări pe strategie și sarcină.
     Promovarea e o recomandare: implicitul (`STRATEGII`, `rutare_adaptiva`) se schimbă doar prin PR."""
     r = citeste_istoric(istoric or ISTORIC)
     ra, rb = rezumat([x for x in r if x.get("strategie") == a]), rezumat([x for x in r if x.get("strategie") == b])
@@ -237,8 +237,11 @@ def compara_experiment(a, b, istoric=None):
             regresii.append(f"{s}: acceptare {x['ok']}/{x['n']} → {y['ok']}/{y['n']}")
         if timp_regreseaza(x, y)[0]:
             regresii.append(f"{s}: timp {x['minute']} → {y['minute']} min")
-        if y["ok"] / y["n"] - x["ok"] / x["n"] > 1 / n_min or (
-                y["ok"] * x["n"] == x["ok"] * y["n"] and x["minute"] and y["minute"] is not None and y["minute"] <= 0.8 * x["minute"]):
+        # câștig doar de timp: oglinda lui `timp_regreseaza`, dar mai strictă (n ≥ 3 pe ambele părți, intervale
+        # interquartile separate); pe 2 rulări o singură rulare întârziată decide (experimentul real din 01.12.2026)
+        timp_castiga = (y["ok"] * x["n"] == x["ok"] * y["n"] and x["minute"] and y["minute"] is not None
+                        and y["minute"] <= 0.8 * x["minute"] and x["q"] and y["q"] and y["q"][1] < x["q"][0])
+        if y["ok"] / y["n"] - x["ok"] / x["n"] > 1 / n_min or timp_castiga:
             castig = True
         print(f"{s}: {a} {x['ok']}/{x['n']} acceptate, {x['minute']} min; {b} {y['ok']}/{y['n']}, {y['minute']} min")
     for l in regresii:

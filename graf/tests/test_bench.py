@@ -266,11 +266,15 @@ def test_sarcina_de_referinta_e_un_graf_mic_si_valid(sarcina, tmp_path):
 
 
 def test_istoricul_bancii_poate_fi_comis_si_nu_are_randuri_inventate():
-    """Un rând real de `bench run` poate intra în git. Depozitul nu pornește cu rânduri scrise de mână."""
+    """Un rând real de `bench run` poate intra în git; fiecare rând arată folderul rulării reale (`dir`), versiunea și
+    ora. Primele rânduri sunt ale experimentului A/B din 01.12.2026 (CITESTE.md)."""
     assert "graf/bench/istoric.jsonl" not in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert not (REPO / "graf" / "bench" / "istoric.jsonl").exists()
+    f = REPO / "graf" / "bench" / "istoric.jsonl"
+    if f.exists():
+        randuri = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+        assert randuri and all({"t", "versiune", "sarcina", "accept", "dir"} <= set(r) for r in randuri)
     nota = (REPO / "graf" / "bench" / "CITESTE.md").read_text(encoding="utf-8")
-    assert "nu are încă niciun rând" in nota
+    assert "Nu se comit rânduri inventate" in nota
 
 
 # ---------- bench run, cap-coadă pe herdr-ul fals ----------

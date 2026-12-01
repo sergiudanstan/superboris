@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
+better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTIVA.md`.
+
+### Added
+- `graf.py metrici`: per agent × role and agent × competence, from the run journals: attempts, accepted results, rate,
+  median turn time, agent-minutes per accepted result, failed gates, repeated errors, hand-offs, critic verdicts, and the
+  approval stops per run. Each attempt is weighted down with age (half-life 30 days).
+- `rulare.rutare_adaptiva` (opt-in): builder chains (`mecanic`, `cod`, `continut`) are ordered by the time-weighted
+  accepted rate, with the chain position as prior and a small exploration bonus; under 3 weighted attempts the chain
+  decides. Judgment roles keep their chain (there, "approved" measures leniency). The turn records the model, and turns of
+  another model do not count, so a changed model starts a fresh profile. The decision is logged (`rutare_adaptiva`).
+- Node field `competente`, recorded in the turn; `din_competente` sets it; the profile of the node's competence
+  (from 3 attempts) wins over the role profile.
+- `bench experiment --a lant --b adaptiv` and `bench compara --experiment A B`: A/B strategies on the same tasks, order
+  alternating each repeat; promotion (exit 0) only with no regression on any task and a gain above noise, as a
+  recommendation (the default changes through a PR).
+
+### Changed
+- Meta-Agent: a new node no longer needs approval when it carries no risk (outputs only under `_graf/` or already
+  authorized, agents already authorized, not a planner, no `critic: 0` or below, no `fara_verificare`, an id not in the
+  plan). New deliverables, budget, security, weaker checks and deletions still need approval. The Lean model
+  (`GardaMeta.lean`) carries the weaker invariant, with its proofs redone (461 theorems, standard axioms only).
+
+### Fixed
+- Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
+
 ## [0.3.2] - 2026-11-30
 
 ### Removed
