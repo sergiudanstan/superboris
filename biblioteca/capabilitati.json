@@ -16,6 +16,22 @@
    "reusite": 0,
    "srl": 4,
    "versiune": 1
+  },
+  {
+   "contract": {
+    "iesiri": [
+     "lista.txt",
+     "suma.txt"
+    ],
+    "intrari": []
+   },
+   "descriere": "Două fișiere mici, al doilea construit din primul, ca probă vie a runner-ului (Claude și Codex, sandbox implicit, /clear între sarcini).",
+   "folosiri": 0,
+   "manifest": "prime-si-suma/SKILL.md",
+   "nume": "prime-si-suma",
+   "reusite": 0,
+   "srl": 4,
+   "versiune": 1
   }
  ],
  "sursa": "generat din biblioteca.json de competente.scrie_registru; nu se editează de mână"
