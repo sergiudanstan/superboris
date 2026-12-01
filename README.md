@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.6.8** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [docs/arhiva/CHANGELOG-archive.md](docs/arhiva/CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.7.0** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [docs/arhiva/CHANGELOG-archive.md](docs/arhiva/CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Guvernanță](#guvernanță) · [Competențe](#competențe) · [Instalare](#instalare) · [Folosire](#folosire) · [Politică](#politică) · [De știut înainte de folosire](#de-știut-înainte-de-folosire) · [Referință completă](docs/REFERINTA.md)
 
@@ -134,7 +134,8 @@ Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un
 
 | Scrii | Se întâmplă |
 |---|---|
-| `superboris <sarcina>` sau `/superboris <sarcina>` | analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
+| `superboris <sarcina>` sau `/superboris <sarcina>` | traseul se alege după mărimea sarcinii (`graf.py traseu`, din 0.7.0): **direct** la un livrabil scurt (planul scris de Opus 5.5, un builder, poarta executabilă, fără graf), altfel **complet**: analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
+| `superboris complet <sarcina>` (sau `--complet`, „mod complet”) | traseul complet, fără alegere automată |
 | `superboris auto <sarcina>` (sau `… fără aprobare`, `--auto`) | la fel, fără nicio oprire |
 | `superboris rapid <sarcina>` (sau `--rapid`, „mod rapid”) | analiza scrisă de Claude, cel mult 3 noduri, fără revizia planului și fără critic de sistem; pentru sarcinile cu un singur livrabil (vezi `superboris/SKILL.md`, „Modul rapid”) |
 | `… cu analiză` / `… fără analiză` | forțează sau sare analiza |
