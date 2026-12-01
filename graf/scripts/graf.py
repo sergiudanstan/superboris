@@ -1466,6 +1466,32 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
+
+# ieșiri care nu sunt livrabile de produs: teste, configurarea lor și documentele metodei
+_ARTEFACTE_METODA = {"graf_propus.md", "analiza.md", "rezumat.md", "defecte_prinse.md", "plan.md", "log.md"}
+_CONFIG_TEST = {"pytest.ini", "conftest.py", "tox.ini", ".coveragerc"}
+
+
+def livrabil_de_produs(cale):
+    """False pentru fișiere de test, configurări de test și documente ale metodei."""
+    c = str(cale).replace("\\", "/").rstrip("/")
+    nume = c.rsplit("/", 1)[-1]
+    if nume.lower() in _ARTEFACTE_METODA or nume in _CONFIG_TEST:
+        return False
+    if "/_graf/" in "/" + c or c.startswith("_graf/"):
+        return False
+    if nume.startswith("test_") or re.fullmatch(r".+_test\.[A-Za-z0-9]+", nume) or nume.endswith((".test.js", ".spec.js", ".test.ts", ".spec.ts")):
+        return False
+    return not any(p in ("tests", "test", "__tests__") for p in c.split("/")[:-1])
+
+
+def livrabile_de_produs(noduri):
+    """Nodurile de lucru cu cel puțin o ieșire de produs; un singur nod = `livrabil_unic` (fără planner în graf)."""
+    if any(n.get("tip") == "planner" for n in noduri.values()):
+        return []
+    return [i for i, n in noduri.items()
+            if n.get("tip") != "planner" and any(livrabil_de_produs(x) for x in lista(n.get("iesiri")))]
+
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
 # `feedback_ignorat`: iterația respinsă a lăsat ieșirile neschimbate; e un eșec în plus față de respingerea ei
@@ -1736,19 +1762,16 @@ class Rulare:
         # livrabil unic (0.4.1, cerut de utilizator pe 30.11.2026, nota 2: un document a consumat sesiunea de 5 h):
         # la un singur livrabil, revizia planului, Meta-Agentul la fiecare nod și criticul de sistem dublează
         # criticul nodului; opt-in, scris de Claude în `rulare` (garda din `valideaza` îl propune la ≤ 2 noduri)
+        # calculat din ieșirile planului (`livrabile_de_produs`), nu ales de dispecer; `complet` (doar cu
+        # `modul_complet_cerut`, citatul utilizatorului) păstrează toate etapele
         self.livrabil_unic = r.get("livrabil_unic", False)
-        if not isinstance(self.livrabil_unic, bool):
-            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true sau false)")
+        if not (isinstance(self.livrabil_unic, bool) or self.livrabil_unic == "complet"):
+            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true, false sau complet)")
+        if self.livrabil_unic == "complet" and not str(r.get("modul_complet_cerut") or "").strip():
+            raise ValueError("rulare.livrabil_unic: complet cere `modul_complet_cerut` (citatul utilizatorului care "
+                             "a cerut toate etapele); dispecerul nu îl poate alege singur")
         self.livrabil_unic_schimbat = {}
-        if self.livrabil_unic:
-            if self.revizie_plan:
-                self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
-            if self.mod_meta == "mereu":
-                self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
-            if self.critic_final:
-                self.critic_final = self.livrabil_unic_schimbat["critic_final"] = False
-            if self.max_minute_agent is None:
-                self.max_minute_agent = self.livrabil_unic_schimbat["max_minute_agent"] = MINUTE_LIVRABIL_UNIC
+        self.livrabil_unic_cerut = self.livrabil_unic
         self.oprit_strain = False  # alt proces a scris în jurnal în timpul rulării: un singur coordonator
         self.executii = {}  # nod -> numărul execuției curente (doar în memorie): vezi `nod`
         self.meta_limitat, self.fara_agent = set(), {}  # nodurile cărora Meta le-a refuzat intervenția; de ce a rămas un nod fără agent
@@ -1804,6 +1827,23 @@ class Rulare:
             else:
                 extra.append(n)
         self.noduri = {**yaml_activ, **{n["id"]: {k: v for k, v in n.items() if k != "_yaml"} for n in extra}}
+        if self.livrabil_unic != "complet":
+            # cheia lipsă rămâne ce e (`valideaza` o propune); un `false` scris explicit nu trece peste un plan cu un singur livrabil
+            self.livrabil_unic = self.livrabil_unic is True or (
+                "livrabil_unic" in r and len(livrabile_de_produs(self.noduri)) == 1)
+        else:
+            self.livrabil_unic = False
+        if self.livrabil_unic:
+            if self.revizie_plan:
+                self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
+            if self.mod_meta == "mereu":
+                self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
+            if self.critic_final:
+                self.critic_final = self.livrabil_unic_schimbat["critic_final"] = False
+            if self.max_minute_agent is None:
+                self.max_minute_agent = self.livrabil_unic_schimbat["max_minute_agent"] = MINUTE_LIVRABIL_UNIC
+            if self.livrabil_unic_cerut is False:
+                self.livrabil_unic_schimbat["suprascris"] = "livrabil_unic: false; planul are un singur livrabil de produs"
         if reia:
             if "noduri_sterse" in self.stare:
                 self.stare["noduri_sterse"] = sterse
@@ -6348,7 +6388,20 @@ def main(a):
                 r["erori"] += p["erori"]
                 r["avertismente"] += p["avertismente"]
                 de_lucru = [i for i, n in din_yaml.items() if n.get("tip") != "planner"]
-                if "livrabil_unic" not in rul and len(de_lucru) == len(din_yaml) <= 2:
+                prod = livrabile_de_produs(din_yaml)
+                if len(prod) == 1 and rul.get("livrabil_unic") != "complet":
+                    if rul.get("livrabil_unic") is False:
+                        r["avertismente"].append(
+                            f"livrabil unic: un singur livrabil de produs ({prod[0]}); testele, configurarea lor și "
+                            "documentele metodei nu se numără, deci `livrabil_unic: false` e suprascris la rulare cu "
+                            "`true` (fără revizia planului, Meta doar la probleme, fără critic de sistem); modul "
+                            "complet îl poate cere doar utilizatorul: `livrabil_unic: complet` + `modul_complet_cerut: \"<citat>\"`")
+                    elif "livrabil_unic" not in rul:
+                        r["avertismente"].append(
+                            f"livrabil unic: un singur livrabil de produs ({prod[0]}); scrie `livrabil_unic: true` "
+                            f"(fără revizia planului, Meta doar la probleme, fără critic de sistem, buget de "
+                            f"{MINUTE_LIVRABIL_UNIC} minute de agent)")
+                if "livrabil_unic" not in rul and len(prod) != 1 and len(de_lucru) == len(din_yaml) <= 2:
                     r["avertismente"].append(
                         f"livrabil unic: {len(de_lucru)} noduri; scrie `livrabil_unic: true` în `rulare` (fără revizia "
                         "planului, Meta doar la probleme, fără critic de sistem, buget de "
