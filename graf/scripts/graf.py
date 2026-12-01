@@ -1977,7 +1977,7 @@ class Rulare:
         tot = rau + s.get("aprobate", 0)
         return 1 if tot >= 3 and rau / tot > 0.5 else 0
 
-    def ordine_adaptiva(self, baza, tip, competente=()):
+    def ordine_adaptiva(self, baza, tip, comp_nod=()):
         """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
         (tăria 3), plus un bonus de explorare pentru agenții puțin încercați. Sub 3 încercări ponderate decide
         a priori-ul, deci lanțul. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
@@ -1986,7 +1986,7 @@ class Rulare:
             self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
                                           modele={a: m for a, m in modele.items() if m})["profil"]
         def rand(a):  # profilul competenței nodului, cu cel puțin 3 încercări, bate profilul rolului (etapa 4)
-            pe_comp = [self.profil[f"{a}|@{c}"] for c in competente if f"{a}|@{c}" in self.profil]
+            pe_comp = [self.profil[f"{a}|@{c}"] for c in comp_nod if f"{a}|@{c}" in self.profil]
             pe_comp = [x for x in pe_comp if x.get("incercari_p", 0) >= 3]
             if pe_comp:
                 return {"incercari_p": sum(x["incercari_p"] for x in pe_comp),
@@ -2002,11 +2002,11 @@ class Rulare:
             return (acc + 3 * prior) / (n + 3) + 0.1 * math.sqrt(math.log(total + 1) / (n + 1))
         sc = {a: scor(i, a) for i, a in enumerate(baza)}
         ordine = sorted(baza, key=lambda a: (-sc[a], baza.index(a)))
-        cheie = (tip, tuple(competente))
+        cheie = (tip, tuple(comp_nod))
         if ordine != baza and cheie not in self.rutare_logata:
             self.rutare_logata.add(cheie)
             self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine},
-                     **({"competente": list(competente)} if competente else {}))
+                     **({"competente": list(comp_nod)} if comp_nod else {}))
         return ordine
 
     def lant(self, n, tip):
