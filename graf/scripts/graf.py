@@ -1546,6 +1546,9 @@ class Rulare:
         self.analiza = self.gd.name == "analiza" and self.gd.parent.name == "_graf"
         self.notificari = not self.analiza
         g = yaml.safe_load(citeste_text(self.gfile))
+        # fișierele runner-ului pe care un agent nu trebuie să le scrie (`scrieri_in_afara` sare `_graf/`): graful de la
+        # pornire și hash-ul ultimei stări scrise; o schimbare din afară se vede la următorul `salveaza`
+        self.graf_octeti, self.h_stare, self.stare_atinsa = self.gfile.read_bytes(), None, False
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
         self.configuratie_aprobare = amprenta(r)
@@ -1757,11 +1760,14 @@ class Rulare:
         stare_agenti.json e comun tuturor rulărilor: sub zăvorul de fișier se recitește de pe disc și i se aplică doar
         schimbările acestei rulări, ca să nu se piardă ale celorlalte."""
         with self.lock:
+            self.verifica_stare_runner()  # înaintea ancorei: evenimentul intră în jurnal înainte să fie ancorat
             if self.jurnal:
                 self.stare["jurnal"] = dict(self.jurnal)  # ancora lui `graf.py lant`: o coadă tăiată se vede
             tmp = {f: f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp") for f in (self.sf, self.saf)}
-            tmp[self.sf].write_text(json.dumps(self.stare, indent=1, ensure_ascii=False), encoding="utf-8")
+            text = json.dumps(self.stare, indent=1, ensure_ascii=False)
+            tmp[self.sf].write_text(text, encoding="utf-8")
             inlocuieste(tmp[self.sf], self.sf)
+            self.h_stare = hashlib.sha256(text.encode("utf-8")).hexdigest()
             with open(SKILL / "stare_agenti.json.lock", "a+", encoding="utf-8") as lf, zavor(lf):
                 sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
                 for d in self.delte:
@@ -1769,6 +1775,24 @@ class Rulare:
                 tmp[self.saf].write_text(json.dumps(sa, indent=1, ensure_ascii=False), encoding="utf-8")
                 inlocuieste(tmp[self.saf], self.saf)
                 self.delte, self.sa = [], sa
+
+    def verifica_stare_runner(self):
+        """`stare.json` schimbat față de ce a scris runner-ul sau `graf.yaml` schimbat față de pornire: un agent a scris
+        aprobări sau planul. Graful se reface din octeții de la pornire (starea, din memorie, la scrierea care urmează),
+        evenimentul `stare_runner_modificata` intră în jurnal, iar nodurile neîncepute nu mai pornesc."""
+        straine = []
+        try:
+            if self.h_stare is not None and self.sf.exists() \
+                    and hashlib.sha256(self.sf.read_bytes()).hexdigest() != self.h_stare:
+                straine.append(cale(self.sf))
+            if self.gfile.read_bytes() != self.graf_octeti:
+                straine.append(cale(self.gfile))
+                self.gfile.write_bytes(self.graf_octeti)
+        except OSError as e:
+            straine.append(f"{cale(self.gfile)} ({e})")
+        if straine:
+            self.stare_atinsa = True
+            self.log("_graf", "stare_runner_modificata", fisiere=straine)
 
     @staticmethod
     def aplica_delta(sa, d):
@@ -2029,11 +2053,15 @@ class Rulare:
         """Lanțul ordonat după scor: rata acceptată ponderată în timp, netezită cu un a priori din poziția în lanț
         (tăria 3), plus un bonus de explorare care scade cu numărul de încercări. Sub 3 încercări ponderate decide
         doar a priori-ul, deci lanțul, fără bonus. Profilul vine din jurnale (`metrici`), cu modelul de acum al fiecărui agent."""
-        if self.profil is None and os.environ.get("SUPERBORIS_PROFIL"):  # înghețat de `bench experiment`
-            self.profil = json.loads(Path(os.environ["SUPERBORIS_PROFIL"]).read_text(encoding="utf-8"))["profil"]
-        if self.profil is None:
-            self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
-                                          modele=modele_agenti(self.cfg))["profil"]
+        with self.lock:  # o singură construcție, nu una pe fir (citește toate jurnalele)
+            if self.profil is None and (f := os.environ.get("SUPERBORIS_PROFIL")):  # înghețat de `bench experiment`
+                try:
+                    self.profil = dict(json.loads(Path(f).read_text(encoding="utf-8"))["profil"])
+                except (OSError, ValueError, KeyError, TypeError) as e:  # rămas după un experiment oprit, stricat
+                    self.log("_rutare", "profil_inghetat_invalid", fisier=f, eroare=str(e)[:200])
+            if self.profil is None:
+                self.profil = metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
+                                              modele=modele_agenti(self.cfg))["profil"]
         def rand(a):  # profilul competenței nodului, cu cel puțin 3 încercări, bate profilul rolului (etapa 4)
             pe_comp = [self.profil[f"{a}|@{c}"] for c in comp_nod if f"{a}|@{c}" in self.profil]
             pe_comp = [x for x in pe_comp if x.get("incercari_p", 0) >= 3]
@@ -2052,8 +2080,10 @@ class Rulare:
         sc = {a: scor(i, a) for i, a in enumerate(baza)}
         ordine = sorted(baza, key=lambda a: (-sc[a], baza.index(a)))
         cheie = (tip, tuple(comp_nod))
-        if ordine != baza and cheie not in self.rutare_logata:
-            self.rutare_logata.add(cheie)
+        with self.lock:
+            if nou := ordine != baza and cheie not in self.rutare_logata:
+                self.rutare_logata.add(cheie)
+        if nou:
             self.log("_rutare", "rutare_adaptiva", tip=tip, ordine=ordine, scor={a: round(sc[a], 3) for a in ordine},
                      **({"competente": list(comp_nod)} if comp_nod else {}))
         return ordine
@@ -5096,6 +5126,9 @@ class Rulare:
                         continue
                     if self.oprit_strain:  # alt coordonator scrie în aceeași rulare: nu pornim noduri noi
                         self.trece(nid, "blocat", cauza="scriitor_strain")
+                        continue
+                    if self.stare_atinsa:  # un agent a scris starea sau graful runner-ului: decide omul
+                        self.trece(nid, "blocat", cauza="stare_runner_modificata")
                         continue
                     lipsa = [d for d in n.get("depinde_de", []) if st[d]["status"] != "aprobat"]
                     if k is not None and lipsa:

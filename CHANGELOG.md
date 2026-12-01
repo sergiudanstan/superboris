@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-01
+
+### Fixed
+- A write by an agent into the runner's own `_graf/stare.json` or into `graf.yaml` (approvals, the authorised plan)
+  went unseen: `scrieri_in_afara` skips `_graf/`. The runner now keeps the hash of the state it last wrote and the plan
+  bytes from the start; a change from outside logs `stare_runner_modificata`, restores both, and nodes not yet started
+  stay `blocat` (cause `stare_runner_modificata`) for a human to decide.
+- `bench compara --experiment` compares only the newest code version in which both strategies ran; before, rows of
+  older code were pooled into the same A/B.
+- `metrici`: a repeated `aprobat` without a new turn (a resumed node) no longer counts twice, so `acceptate` cannot
+  exceed `incercari`.
+- Adaptive routing builds the profile once under the run lock (it read every journal once per thread), and an
+  unreadable `SUPERBORIS_PROFIL` (left over by a stopped experiment) logs `profil_inghetat_invalid` and falls back to
+  the live profile instead of a `KeyError` in the node thread.
+- Test: a Meta batch adding `n` and `N` is refused at apply time (same folder on macOS).
+
 ## [0.5.2] - 2026-12-01
 
 Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
