@@ -636,3 +636,23 @@ def test_auditul_cere_livrabilele_unui_nod_cu_prefix_subliniere(m):
     a = audit_json(m)
     assert not a["complet"]
     assert any("rezultat.txt" in p and "`_livrare`" in p for p in a["probleme"])
+
+
+def test_criticul_din_aceeasi_familie_e_avertisment_cu_nume_iar_verdictul_efectiv_nu_dubleaza_aprobarea(m):
+    """Bancă calc_py, 01.12.2026: audit.md arăta „-: politica.critic_alt_model…” (fără critic), `avertismente` era gol,
+    iar `critic_efectiv` apărea ca a doua linie „APROBAT” fără fișier, identică cu `critic_aprobat`."""
+    sonnet = {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "anthropic"}
+    m.agenti(agenti={"sonnet": sonnet, "opus": sonnet}, rutare={"cod": ["sonnet"], "critic": ["sonnet", "opus", "mediu"]},
+             politica={"critic_alt_model": True})
+    m.scrie([dict(A, tip="cod", critic=1)])
+    assert m.run() == 0
+    a = audit_json(m)
+    (fam,) = [x for x in a["cronologie"] if x["ev"] == "critic_aceeasi_familie"]
+    assert fam["agent"] == "opus" and "sonnet" in fam["motiv"]
+    assert any("aceeași familie" in w and "opus" in w and "sonnet" in w for w in a["avertismente"])
+    assert sum("aceeași familie" in w for w in a["avertismente"]) == 1          # o pereche, un rând
+    md = (m.gd / "audit.md").read_text(encoding="utf-8")
+    assert "## Avertismente" in md and "| opus: politica.critic_alt_model" in md
+    efectiv = [l for l in md.splitlines() if "| critic |" in l and "verdict efectiv" in l]
+    aprobat = [l for l in md.splitlines() if "| critic |" in l and "a.critic0.1.md" in l]
+    assert len(efectiv) == 1 and len(aprobat) == 1 and "verdict efectiv" not in aprobat[0]
