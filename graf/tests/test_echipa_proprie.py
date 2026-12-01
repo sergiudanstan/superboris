@@ -127,3 +127,22 @@ def test_tabul_de_echipa_din_care_agentul_a_iesit_nu_primeste_nimic(m):
     assert m.run() == 0
     assert m.fals.in_shell == [] and m.ev("tab_fara_agent", agent="tui1")
     assert m.stare()["noduri"]["a"]["agent_final"] == "tui1"            # agentul lucrează într-un tab nou
+
+
+def test_verificari_terminale_simultane(m, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    m.scrie([])
+    r = graf.Rulare(m.gfile)
+    r.echipa = {a: {"pane": a, "tab": a, "ocupat": None} for a in ("slab", "mediu")}
+    sincron = threading.Barrier(2, timeout=3)
+
+    def stare(pane, agent):
+        assert r.echipa[agent]["ocupat"] == agent
+        sincron.wait()
+        return "idle"
+
+    monkeypatch.setattr(r, "status_pane", stare)
+    with ThreadPoolExecutor(2) as pool:
+        rezultate = list(pool.map(lambda a: r.ia_tab_echipa(a, a), ("slab", "mediu")))
+    assert rezultate == [("slab", "slab"), ("mediu", "mediu")]

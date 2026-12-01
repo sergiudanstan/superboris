@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.3.3] - 2026-11-30
+## [0.4.1] - 2026-12-01
 
 Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session
 plus other models' quota (analysts, two plan critics and the Meta-Agent, a gate with one fixture per criterion,
@@ -24,6 +24,12 @@ three full visual passes over 24 pages, and a second coordinator writing into th
 - Critics look at documents once, on contact sheets; the system critic no longer repeats the page-by-page pass.
 - Planner rule „Sarcină mică”: a single deliverable (any document length) skips the analysis and gets a gate of
   at most 7 checks with one correct and one wrong fixture.
+## [0.4.0] - 2026-12-01
+
+- Agent completion markers are checked immediately and then every second. Terminal status checks for distinct reserved team tabs can run concurrently.
+- Dependency dispatch wakes on worker completion. The previous two-second polling interval remains the upper bound for periodic housekeeping.
+- Plans now identify decisive assumptions, interface examples and end-to-end acceptance evidence. Initial reviewers trace a requirement through integration and challenge the proposed approach.
+- Runs with no explicit Meta policy use `la_probleme`. Approved dependencies can release downstream work immediately. Select `meta: mereu` to review successful intermediate nodes. This also applies when resuming an existing YAML plan that omits the setting.
 
 ## [0.3.1] - 2026-11-30
 

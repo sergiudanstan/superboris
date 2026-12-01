@@ -206,3 +206,21 @@ def test_clear_se_trimite_fara_wait(m):
     sarcini = [a for a in apeluri(m, "agent", "prompt") if a[3] != "/clear"]
     assert clear and all("--wait" not in a for a in clear)
     assert sarcini and all("--wait" in a for a in sarcini)
+
+
+def test_semn_gata_citit_inainte_de_interogarea_terminalului(m, monkeypatch):
+    m.scrie([A])
+    r = graf.Rulare(m.gfile)
+    gata = r.semn("a.1")
+    pauze = []
+
+    def termina(secunde):
+        pauze.append(secunde)
+        gata.touch()
+
+    monkeypatch.setattr(m.ceas, "sleep", termina)
+    assert r.asteapta("pane", "slab", gata, 0) == ("gata", 0)
+    assert pauze == [1]
+    pauze.clear()
+    assert r.asteapta("pane", "slab", gata, 0) == ("gata", 0)
+    assert pauze == []

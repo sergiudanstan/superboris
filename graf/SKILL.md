@@ -33,7 +33,7 @@ rulare:
   context: |      # ce știe doar Claude: căi, constrângeri, preferințe, proiecte de refolosit
   revizie_plan: true
   aprobare: true  # false doar la „fără aprobare” sau --fara-aprobare; auto și --auto opresc
-  meta: mereu
+  meta: la_probleme
   critic_final: true
 noduri: []
 ```
@@ -61,7 +61,7 @@ Claude are tot contextul (memoria, proiectele, regulile utilizatorului), deci sc
 - Fiecare verificare se rulează înainte să intre în plan: pe un exemplu corect iese 0, pe unul greșit plauzibil iese nenul.
 - `cvorum: k` pe un nod cu mai multe dependențe: pornește când cel puțin k sunt aprobate și celelalte s-au încheiat (eșuate sau blocate), cu evenimentul `cvorum` și lista celor lipsă; nodul trebuie să spună în ieșirea lui ce lipsește. Sub k, nodul e blocat. Stările nodurilor se schimbă doar prin tabelul `TRANZITII` din `graf.py`: o tranziție nepermisă nu se aplică și lasă `tranzitie_nepermisa` în jurnal.
 - Fiecare nod cu `depinde_de` are `intrari` (fișierele dependenței pe care le citește); `resurse` (gpu, licență, port) leagă nodurile care nu pot rula deodată. Muchia fără fișier consumat se admite doar prin resursă comună sau când al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor noduri).
-- **Livrabil unic** (0.3.3; nota 2 pe 30.11.2026: un document de 20 de pagini a consumat o sesiune de 5 h): la un singur livrabil, `rulare` are `livrabil_unic: true`. Runner-ul oprește atunci revizia planului, trece Meta-Agentul pe `la_probleme`, oprește criticul de sistem (criticul nodului ajunge) și pune un buget de 60 de minute de agent dacă `max_minute_agent` lipsește; ce a schimbat apare în evenimentul `livrabil_unic`. Poarta are cel mult 7 verificări, pe ce cere utilizatorul explicit. Verificarea vizuală se face o dată, pe foi de contact (`scripts/foi_contact.py`), iar criticul de sistem nu o reia. `valideaza` propune cheia la un graf de cel mult 2 noduri care n-o are. `livrabil_unic: false` păstrează toate etapele.
+- **Livrabil unic** (0.4.1; nota 2 pe 30.11.2026: un document de 20 de pagini a consumat o sesiune de 5 h): la un singur livrabil, `rulare` are `livrabil_unic: true`. Runner-ul oprește atunci revizia planului, trece Meta-Agentul pe `la_probleme`, oprește criticul de sistem (criticul nodului ajunge) și pune un buget de 60 de minute de agent dacă `max_minute_agent` lipsește; ce a schimbat apare în evenimentul `livrabil_unic`. Poarta are cel mult 7 verificări, pe ce cere utilizatorul explicit. Verificarea vizuală se face o dată, pe foi de contact (`scripts/foi_contact.py`), iar criticul de sistem nu o reia. `valideaza` propune cheia la un graf de cel mult 2 noduri care n-o are. `livrabil_unic: false` păstrează toate etapele.
 - **Un singur coordonator.** Dacă alt proces scrie în `log/evenimente.jsonl` în timpul rulării (alt Claude, un Codex, un script), runner-ul scrie `scriitor_strain`, nu mai pornește noduri (`blocat`, cauza `scriitor_strain`) și se oprește curat; un singur coordonator decide, apoi `resume`. Ceilalți citesc jurnalul, nu scriu în el.
 - Înainte de rulare: `graf.py valideaza <graf.yaml>`. Erorile (`INVALID`, exit nenul) sunt muchie fără fișier consumat, fără resursă comună și fără scriere în serie, sau fără `intrari`, `intrari` care acoperă tot pe un nod cu dependenți, `iesiri` comune, `protejat` peste `iesiri` ale unui nod neordonat și resursă comună între noduri neordonate; se repară înainte de rulare. Avertismentele („graf lanț”, „poate fi împărțit”, lățime peste `max_taburi`, muchie care nu se poate verifica, noduri cu `depinde_de` fără `intrari`) nu opresc rularea: „graf lanț” și „poate fi împărțit” se rezolvă prin împărțirea nodurilor sau primesc motivul în `_graf/analiza/decizii.md` (Claude creează fișierul dacă rularea n-a avut analiză).
 - Un folder se scrie cu `/` la sfârșit (mai ales cu punct în nume); în `protejat`, `folder/` ocrotește tot folderul.
@@ -146,8 +146,8 @@ flowchart LR
 ```
 - **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezervele vin în ordinea puterii: codex-astra, Gemini (`agy-hydrogen`), grok. Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
 - **Când intervine** (`rulare.meta`):
-  - `mereu` (implicit): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
-  - `la_probleme`: doar la eșecuri;
+  - `mereu` (opțional): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
+  - `la_probleme` (implicit): la observațiile reviziei inițiale, eșecuri și corecții cerute de criticul de sistem;
   - `niciodata`: nu intervine.
 - **În paralel:** intervențiile lucrează deodată (lacătul ține doar bugetul și aplicarea deciziei, nu tura agentului). Nodurile din aval ale unui nod aprobat așteaptă doar verificarea nodului lor.
 - **Buget:** cel mult `max_meta` intervenții pe rulare (implicit 12). Verificările de rutină de după un nod aprobat pot folosi cel mult `max_meta − rezerva_meta` (implicit 3), ca eșecurile și criticul de sistem să aibă mereu buget. O intervenție la care n-a răspuns niciun agent nu se scade.
