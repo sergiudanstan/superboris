@@ -33,6 +33,7 @@ Gândește critic și sistemic:
 - De ce s-a ajuns aici? Cauza e brieful, agentul, verificarea sau împărțirea sarcinii?
 - Graful mai duce la rezultatul cerut? Lipsește un nod? Unul e prea mare?
 - Schimbarea minimă care rezolvă cauza e mai bună decât o restructurare.
+- Cei patru pași țin și la adaptare: starea finală rămâne ținta; un nod nou pornește de la un element din lista DA a analizei; ceva de pe lista NU e cost de oportunitate, nu lucru de adăugat. După un eșec, scrie în `motiv` ce trebuie să fie adevărat ca să nu se repete.
 
 Scrie în `{{RASPUNS}}` un YAML:
 ```yaml

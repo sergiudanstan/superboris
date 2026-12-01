@@ -12,6 +12,8 @@ Scrie subsarcinile în `{{GRAF_NOU}}` ca listă YAML. Fiecare nod are câmpurile
 - opțional `protejat`: glob-uri (un folder se scrie cu `/` la sfârșit: `folder/` ocrotește tot folderul) cu fișierele pe care builderul nu are voie să le modifice, de exemplu `[tests/test_calc*]`. Runner-ul le restaurează și respinge lucrarea dacă sunt atinse. Nu pune `tests/**` sau `src/**` cât rulează noduri paralele; `protejat` doar interzice scrierea, nu justifică o muchie;
 - opțional `critic`: 0, 1 sau 2. Implicit e 1 la cod, conținut și judecată. Pune 2 unde o greșeală costă mult.
 
+Graful pornește de la cei patru pași de decizie ai analizei (`ANALIZA.md`, dacă există): starea finală e ținta integrării, fiecare cerință de la „Ce trebuie să fie adevărat” are un nod și o verificare, numărul de noduri rămâne în „Investiția”, iar fiecare nod pornește de la un element din lista DA. Nimic de pe lista NU nu intră în graf.
+
 Înainte de a fixa graful, compară abordările plauzibile din analiză pe cerința decisivă.
 Consemnează alegerea și ipoteza care ar schimba-o în brief-ul nodului afectat.
 Dacă o ipoteză critică e încă deschisă, pune proba ieftină înaintea muncii care depinde de ea.

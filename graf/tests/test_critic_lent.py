@@ -49,7 +49,7 @@ def test_criticul_care_lucreaza_de_peste_cinci_minute_e_oprit_si_inlocuit(m):
 def test_si_criticul_de_plan_prea_lent_e_inlocuit_fara_sa_ia_agentul_celuilalt(m):
     m.agenti(rutare={"rapid": ["slab", "tare", "jude"]})    # „slab” e rapid, dar e al celuilalt critic
     tine(m, "mediu", "critic_plan")
-    predari, _ = ruleaza(m, sarcina="Fă un modul care adună două numere.", revizie_plan=True)
+    predari, _ = ruleaza(m, sarcina="Fă un modul care adună două numere.", revizie_plan="complet")
     assert predari == [("_plan~critic1", "mediu", "lent")]
     assert {e["perspectiva"]: e["critic"] for e in m.ev("critic_aprobat", nod="_plan")} == {
         "corectitudine": "slab", "sistem": "tare"}
@@ -60,7 +60,7 @@ def test_criticul_lent_ramas_pe_sarcina_isi_pastreaza_agentul_fata_de_celalalt_c
     tine(m, "mediu", "critic_plan", 1200)
     m.fals.epuizati = {"slab"}                              # celălalt critic rămâne fără tokeni abia în minutul 10
     tine(m, "slab", "critic_plan", 600)
-    ruleaza(m, sarcina="Fă un modul care adună două numere.", revizie_plan=True)
+    ruleaza(m, sarcina="Fă un modul care adună două numere.", revizie_plan="complet")
     assert {e["perspectiva"]: e["critic"] for e in m.ev("critic_aprobat", nod="_plan")} == {
         "corectitudine": "tare", "sistem": "mediu"}        # la predare, „slab” n-a primit agentul încă ocupat
 
@@ -206,7 +206,7 @@ def test_limita_ajunge_si_la_criticul_analizei(m):
 def test_si_analistul_prea_lent_e_inlocuit(m):
     """Pe viu (24.11.2026): grok a stat peste 5 minute pe o lentilă, iar coordonatorul a oprit runner-ul de mână."""
     tine(m, "slab", "builder", nod="an_cerinte")            # lentila de cerințe pornește pe „slab”
-    m.scrie([], sarcina="Fă un modul care adună două numere.")
+    m.scrie([], sarcina="Fă un modul care adună două numere.", analiza="lentile")
     assert m.cli("analiza", m.gfile) == 0
     ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
@@ -215,7 +215,7 @@ def test_si_analistul_prea_lent_e_inlocuit(m):
 
 def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):
     tine(m, "slab", "critic", nod="analiza")                # sinteza o scrie „jude”, o judecă „slab”
-    m.scrie([], sarcina="Fă un modul care adună două numere.")
+    m.scrie([], sarcina="Fă un modul care adună două numere.", analiza="lentile")
     assert m.cli("analiza", m.gfile) == 0
     ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("analiza~critic0", "slab", "lent")]
