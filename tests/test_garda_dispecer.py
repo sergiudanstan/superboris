@@ -86,7 +86,7 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
     r = rulare(tmp_path)
     (r / "src").mkdir()
     for cmd in ("cp src/a.py /tmp/copie.py", "sed -i 's/x/y/' _graf/foo.txt", "chmod 755 /tmp/x", "grep -r mv src",
-                "mv src/a.py /tmp/b.py", "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):
+                "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):   # mv-ul surselor: vezi testul de mai jos
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
                 "cd /tmp && touch src2 ; mkdir -p src/x", "sudo cp /tmp/a src/a"):
@@ -100,3 +100,16 @@ def test_redirectionarile_cu_descriptor_nu_ascund_tinta(tmp_path):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}}), cmd
     for cmd in ("cp a /tmp/x 2>&1", "echo hi >&2", "ls 2>&1 | tail", "cat < src/a.py"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+
+
+def test_dd_truncate_mv_si_tinta_explicita(tmp_path):
+    """Revizia PR #96 (rundele 3 și 4): la dd doar `of=` e țintă; valoarea lui `truncate -s` nu e cale; sursa lui mv
+    (ștearsă din folder) e scriere; `cp -t DIR` scrie în DIR; `>|` e o redirecționare."""
+    r = rulare(tmp_path)
+    for cmd in ("dd if=src/a.img of=/tmp/b.img bs=1M", "truncate -s 0 /tmp/x.log", "cp -t /tmp/d src/a.py src/b.py",
+                "truncate --size=0 /tmp/x", "touch -t 202612011200 /tmp/x"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+    for cmd in ("dd if=/tmp/a of=src/b.img", "truncate -s 0 src/a.py", "mv src/a.py /tmp/a.py",
+                "cp -t src /tmp/a.py /tmp/b.py", "echo x >| src/a.py", "sed -i '' 's/x/y/' src/a.py",
+                "touch -t 202612011200 src/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd

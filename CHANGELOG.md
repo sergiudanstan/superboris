@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-02
+
+Serves T2 and T4 in `docs/DECIZIE.md`. The items left for the next PR by the review of PR #96 (rounds 3 and 4).
+
+### Fixed
+- `livrabil_de_produs`: an output directory `tests/` (or `calc/tests/`, `__tests__/`) is no longer a product
+  deliverable, so a plan "module + tests/" keeps `livrabil_unic`. Before, only the parent directories were checked.
+- The mutant-count check in `REZUMAT.md` catches "Mutanți omorâți: 6/6" (colon after the verb).
+- Dispatcher guard: flags stay in a command's arguments and are parsed per command. `dd` writes only `of=…`
+  (`if=` is no longer a target); the values of `truncate -s 0` and `touch -t STAMP` are not paths; `cp/mv/ln/install -t DIR` write to
+  `DIR`; `>|` is a redirection; `sed -i ''` (macOS) does not take the expression for a path. The sources of `mv`
+  are now writes (they leave the run folder, like `rm`); round 1 had let `mv src/a.py /tmp/b.py` through.
+- `livrare.py` creates the GitHub release after the tag (notes = the version's changelog section, asset = the
+  `--zip` archive) and skips it when it already exists. Deliveries 0.5.11–0.6.7 had only pushed the tag, so the
+  latest release stayed v0.5.10; those releases were added by hand on 01.12.2026.
+
 ## [0.6.7] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. Lessons of the A/B run on `calc_py` (01.12.2026): both sides passed the

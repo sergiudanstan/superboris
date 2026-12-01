@@ -165,3 +165,14 @@ def test_fixarea_se_verifica_inainte_de_merge_si_inainte_de_aducerea_la_zi():
     import inspect
     assert "fixare()" in inspect.getsource(livrare.probleme)
     assert "fixare()" in inspect.getsource(livrare.incheie)
+
+
+def test_release_ul_github_are_notele_versiunii_din_changelog():
+    """01.12.2026: livrările 0.5.11–0.6.7 au pus doar eticheta; ultimul release GitHub rămăsese v0.5.10."""
+    import inspect
+    cl = "# Changelog\n\n## [Unreleased]\n\n## [0.6.8] - 2026-12-02\n\n### Fixed\n- garda.\n\n## [0.6.7] - 2026-12-01\n- vechi\n"
+    assert livrare.note_versiune(cl, "0.6.8") == "### Fixed\n- garda."
+    assert livrare.note_versiune(cl, "0.6.7") == "- vechi"
+    assert livrare.note_versiune(cl, "0.6.9") == "" and livrare.note_versiune(cl, "0.6") == ""
+    sursa = inspect.getsource(livrare.incheie)                       # pas repetabil: release-ul existent nu se refă
+    assert '"release", "view"' in sursa and '"release", "create"' in sursa and "--verify-tag" in sursa

@@ -8,7 +8,7 @@ dispecerul scrie în scratchpad sau după ce agenții termină. Agenții înși�
 nu sunt atinși. Ocolire intenționată: SUPERBORIS_DISPECER_LIBER=1.
 
 Doar biblioteca standard. Orice excepție sau intrare neînțeleasă dă ieșire 0, fără nimic (hook-ul nu blochează din eroare).
-Pentru Bash garda e euristică: se uită la comenzi care scriu (redirecționări, tee, cp, mv, mkdir, touch, rm, sed -i, …).
+Pentru Bash garda e euristică: se uită la comenzi care scriu (redirecționări, tee, cp, mv, mkdir, touch, rm, sed -i, dd of=, …).
 Nu vede scrierile din interpretoare (`python3 -c …`) și nici țintele relative după un `cd`: refuzul ei e o plasă, nu o garanție.
 """
 import json
@@ -22,6 +22,12 @@ from pathlib import Path
 PROASPAT = 30 * 60  # secunde: o stare neatinsă de atâta timp e a unei rulări moarte, nu a unui agent care lucrează
 ACTIVE = ("ruleaza", "coordonare")
 SCRIE = {"tee", "cp", "mv", "mkdir", "touch", "rm", "rmdir", "ln", "install", "dd", "truncate", "chmod", "rsync", "patch"}
+_TINTA = {"-t", "--target-directory"}
+# flagurile urmate de o valoare care nu e țintă (`truncate -s 0`, `sed -e EXPR`); `-t DIR` e ținta lui cp/mv/ln/install
+VALORI = {"cp": _TINTA | {"-S", "--suffix"}, "mv": _TINTA | {"-S", "--suffix"}, "ln": _TINTA | {"-S", "--suffix"},
+          "install": _TINTA | {"-m", "-o", "-g", "-S", "--mode", "--owner", "--group", "--suffix"},
+          "truncate": {"-s", "-r", "--size", "--reference"}, "sed": {"-e", "-f", "--expression", "--file"},
+          "rsync": {"-e", "--rsh"}, "touch": {"-t", "-d", "-r", "--date", "--reference"}, "patch": {"-i", "--input", "-p", "-d", "--directory"}}
 
 
 def stari_rulare(radacina):
@@ -59,8 +65,7 @@ def radacina_rularii(p):
 
 def tinte_bash(cmd, cwd):
     """Căile (absolute) pe care o comandă Bash pare să le scrie: țintele redirecționărilor și argumentele comenzilor care
-    scriu, luate doar în poziția de comandă. La cp/mv/ln/install/rsync ținta e ultimul argument; la sed -i și chmod
-    primul argument (expresia, modul) nu e cale."""
+    scriu, luate doar în poziția de comandă (vezi `tinte_comanda`)."""
     try:
         lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>")
         lx.whitespace_split = True
@@ -75,7 +80,7 @@ def tinte_bash(cmd, cwd):
         elif x in (";", "&&", "||", "|", "&", "(", ")"):
             tinte += tinte_comanda(grup)
             cmd_poz, grup = True, None
-        elif re.fullmatch(r"[<>&]+", x):  # redirecționare: cuvântul următor e ținta, afară de un descriptor (`>&1`, `>&-`)
+        elif re.fullmatch(r"[<>&]*[<>][<>&|]*", x):  # redirecționare: cuvântul următor e ținta, afară de un descriptor (`>&1`, `>&-`)
             sari = True
             if ">" in x and i + 1 < len(t) and not re.fullmatch(r"\d+|-", t[i + 1]):
                 tinte.append(t[i + 1])
@@ -85,25 +90,48 @@ def tinte_bash(cmd, cwd):
             cmd_poz = False
             if x in SCRIE or x == "sed":
                 grup = [x, []]
-        elif grup and not x.startswith("-"):
+        elif grup:
             grup[1].append(x)
-        elif grup and grup[0] == "sed" and x.startswith("-i"):
-            grup.append("i")
     return [str(Path(cwd, os.path.expanduser(x))) for x in tinte + tinte_comanda(grup) if x]
 
 
 def tinte_comanda(grup):
-    """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei fără flaguri."""
+    """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei. La dd doar `of=`; la cp/ln/install/
+    rsync ținta e `-t DIR` sau ultimul argument; la mv și sursele (dispar din folder); la sed doar cu `-i`, fără expresie;
+    la chmod fără mod."""
     if not grup:
         return []
-    nume, arg = grup[0], grup[1]
+    nume, a = grup
+    if nume == "dd":
+        return [x[3:] for x in a if x.startswith("of=")]
+    poz, flaguri, tinta, i = [], [], [], 0
+    while i < len(a):
+        x = a[i]
+        if x == "--":
+            poz += a[i + 1:]
+            break
+        if x.startswith("-") and len(x) > 1:
+            flaguri.append(x)
+            if x in VALORI.get(nume, ()) and i + 1 < len(a):
+                if x in _TINTA:
+                    tinta.append(a[i + 1])
+                i += 1
+            elif nume == "sed" and x == "-i" and a[i + 1:i + 2] == [""]:   # `sed -i ''` pe macOS: sufixul gol
+                i += 1
+        else:
+            poz.append(x)
+        i += 1
     if nume == "sed":
-        return arg[1:] if len(grup) > 2 else []
-    if nume in ("cp", "mv", "ln", "install", "rsync"):
-        return arg[-1:] if len(arg) > 1 else []
+        if not any(f.startswith(("-i", "--in-place")) for f in flaguri):
+            return []
+        return poz if any(f in VALORI["sed"] for f in flaguri) else poz[1:]
+    if nume == "mv":
+        return tinta + poz
+    if nume in ("cp", "ln", "install", "rsync"):
+        return tinta or (poz[-1:] if len(poz) > 1 else [])
     if nume == "chmod":
-        return arg[1:]
-    return arg
+        return poz if any(f.startswith("--reference") for f in flaguri) else poz[1:]
+    return poz
 
 
 def decide(inp, acum=None):
