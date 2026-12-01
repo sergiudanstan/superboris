@@ -126,7 +126,7 @@ def test_ciclul_complet_al_unui_skill(m, bib):
     assert [n["id"] for n in g["noduri"]] == ["scrie_a__a"] and g["rulare"]["competente"] == ["scrie-a"]
     gd = bib / "nou" / "_graf"
     gd.mkdir(parents=True)
-    g["rulare"].update(echipa=[], critic_final=False, meta="niciodata", formal=False, mutanti=False, auditor=False)
+    g["rulare"].update(echipa=[], aprobare=False, critic_final=False, meta="niciodata", formal=False, mutanti=False, auditor=False)
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True), encoding="utf-8")
     assert graf.Rulare(gd / "graf.yaml").run() == 0
     s = competente.registru()["scrie-a"]["statistici"]

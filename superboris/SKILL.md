@@ -39,6 +39,11 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
    - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 
+## Disciplina dispecerului
+- **Mărimea întâi.** Înainte de orice tab, Claude clasifică sarcina. O comandă sau o reparație de o linie cu verificare evidentă primește un singur nod cu `livrabil_unic: true`, fără analiști și fără critici de plan; orchestrarea completă rămâne pentru sarcinile cu mai multe componente sau cu risc mare.
+- **Context curat la granițe.** Claude citește rezumatele (`ANALIZA.md`, `decizii.md`, `retro.md`, verdictele, `graf.py status`) și jurnalul filtrat pe evenimente, nu jurnalele brute sau rapoartele lentilelor. Briefurile cer constatări scurte: căi, fapte, diff-uri, erori exacte.
+- **Bucle mărginite și la Claude.** La exit 2, dacă aceeași poartă pică a doua oară cu aceeași eroare, Claude se oprește din editat și caută cauza, cum face runner-ul cu `eroare_repetata`.
+
 Politică obligatorie: doar abonamente, fără credite API și fără plăți (singura excepție e cea pusă explicit de utilizator în `agenti.yaml`: opencode pe creditele lui DeepSeek); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
 
 Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.

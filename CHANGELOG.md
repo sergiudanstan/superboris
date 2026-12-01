@@ -6,11 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-01
+
+### Fixed
+- `aprobare: true` now stops for approval before the first node even when the plan review is skipped
+  (`revizie_plan: false`, and therefore every `livrabil_unic: true` run). Before, the runner started the nodes
+  without stopping or saying so (run `test_minim_superboris`, 30.11, rated 3/5). Graphs with a planner node still
+  stop once, after the planner's fragment. Graphs composed by `din_competente` carry no `aprobare` key and now stop
+  too, as the default promises.
+
+### Changed
+- The `superboris` skill gains a short dispatcher discipline: size the task first, read summaries rather than raw
+  logs at boundaries, and stop editing to look for the cause when the same gate error repeats.
+
 ## [0.4.2] - 2026-12-01
 
 ### Removed
 - Codex is out of `agenti.yaml`: the four entries (`codex-luna`, `codex-terra`, `codex`, `codex-astra`), their `chatgpt` quota and every place in the chains. The user no longer has Codex, and the account had already started refusing `gpt-6.2-sol` and `gpt-6.2-astra`. With no Codex agent left, model discovery from `~/.codex/models_cache.json` adds nothing either, since it needs a base agent of that kind. The risk lens of the analysis starts on `agy-hydrogen`. Runner support for the `codex` kind stays (sandbox policy, `/new`, folder trust), so an entry added back works again.
 - The lost prompt seen right after `/new` (twice, on Codex) goes away with Codex. Claude's `/clear` delivered the next brief in both live probes of 30.11.
+
 ## [0.4.1] - 2026-12-01
 
 Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session

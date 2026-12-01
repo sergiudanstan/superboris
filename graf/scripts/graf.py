@@ -4905,6 +4905,10 @@ class Rulare:
             self.formeaza_echipa()
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
             self.revizuieste_planul()
+        elif (self.aprobare and "plan_aprobat" not in self.stare
+              and not any(n.get("tip") == "planner" for n in self.noduri.values())):
+            # `aprobare: true` oprește și fără revizie (30.11.2026); graful cu planner se oprește după fragmentul lui
+            self.stare["de_aprobat"] = True
         self.forma("plan")
         if self.cere_aprobare():
             return self.opreste_pentru_aprobare()
