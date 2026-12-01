@@ -70,14 +70,15 @@ def test_resume_pastreaza_fragmentul(m):
     assert f.exists()
 
 
-def test_codex_sol_e_rezerva_la_judecata_si_planner():
-    """Revizia Codex #13: cu Sonnet și Opus ambii builderi (exclusi la audit) și Astra indisponibil, judecata
-    rămânea fără agent, deși codex (Sol) avea cotă. Pe 30.11.2026 au cotă doar Claude și Codex."""
+def test_codex_nu_mai_e_in_agenti_yaml():
+    """Utilizatorul nu mai are Codex (30.11.2026, seara: „codex nu mai am, șterge-l”). Fără niciun agent de tip
+    codex, nici descoperirea din ~/.codex/models_cache.json nu mai adaugă modele (cere un agent de bază)."""
     import yaml
     from conftest import GRAF
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
-    for lant in ("judecata", "planner"):
-        assert "codex" in cfg["rutare"][lant], lant
+    assert not [a for a, c in cfg["agenti"].items() if c["kind"] == "codex"]
+    assert not [(t, a) for t, l in cfg["rutare"].items() for a in l if a.startswith("codex")]
+    assert not [a for l in (cfg.get("preluare") or {}).values() for a in l if a.startswith("codex")]
 
 
 def test_rularea_cu_sandbox_isi_inchide_taburile_de_echipa_la_final(m):

@@ -231,7 +231,7 @@ def test_lantul_rapid_are_codex_gemini_si_claude_iar_grok_se_opreste_cu_ctrl_c()
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     rapid = cfg["rutare"]["rapid"]
     # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
-    assert [cfg["agenti"][a]["kind"] for a in rapid] == ["claude", "claude", "codex", "codex", "agy"]
-    assert next(a for a in rapid if cfg["agenti"][a]["kind"] != "codex") == "claude-sonnet"
+    assert [cfg["agenti"][a]["kind"] for a in rapid] == ["claude", "claude", "agy"]   # Codex scos (30.11.2026, seara)
+    assert rapid[0] == "claude-sonnet"
     assert "gemini" in cfg["agenti"]["agy-hydrogen"]["args"][-1]
     assert cfg["agenti"]["grok"]["intrerupe"] == "ctrl+c"
