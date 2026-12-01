@@ -122,7 +122,7 @@ def test_tag_neinchis_5000_sub_100ms(tag, asteptat):
         f"peste pragul de {PRAG_MS} s (R6: sub 100 ms la 5.000 de taguri neînchise)")
     # cheile adăugate după b16fca6 (`mod`, 0.6.4) nu țin de filtrarea blocurilor: se compară doar cele vechi
     assert (rezultat is None if asteptat is None else
-            {k: rezultat[k] for k in asteptat} == asteptat and rezultat.get("mod") == "complet"), (
+            {k: rezultat[k] for k in asteptat} == asteptat and rezultat.get("mod") == "auto"), (
         f"citeste() pe {tag!r} × {REPETARI} + „superboris test” întoarce {rezultat!r}, "
         f"dar la b16fca6 întorcea {asteptat!r}")
 
