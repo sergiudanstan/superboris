@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-01
+
+Serves T1 and T4 in `docs/DECIZIE.md`.
+
+### Added
+- Library skill `delta-celula` v1, promoted by Sergiu-Dan Stan: the first one extracted by `graf.py competenta` from a run
+  that closed on its own (A/B campaign, pair `delta_py` r1, `superboris rapid` on 0.6.4: both nodes approved at the
+  first iteration, hidden bench gate R1–R5 passed, first builder at ~7.5 minutes). Its `exemplu/` carries the `picks.csv`
+  input (the 0.6.3 fix) and the gates the node checks call.
+
 ## [0.6.4] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. Both A/B runs on `delta_py` (01.12.2026) show the value comes from the
