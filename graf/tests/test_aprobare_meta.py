@@ -340,3 +340,14 @@ def test_activarea_formal_cere_aprobare(m):
     assert cere([{"actiune": "reia", "nod": "b", "formal": True}]) == ["`b`: formal activat"]
     assert cere([{"actiune": "reia", "nod": "b", "formal": False}]) == []
     assert cere([{"actiune": "reia", "nod": "b", "formal": None}]) == []
+
+
+def test_doua_noduri_noi_diferite_doar_prin_majuscule(m):
+    """Revizia PR #77: două noduri noi din același lot, `n` și `N`, ar scrie în același dosar pe macOS. Garda le vede
+    pe fiecare față de plan (ca modelul Lean); aplicarea refuză coliziunea (`adaugaNoduri` în Lean)."""
+    m.scrie([A, B], aprobare=True)
+    R = graf.Rulare(m.gfile)
+    R.stare["plan_autorizat"] = R.plan_nod_cu_campuri()
+    noduri = [{"id": i, "tip": "mecanic", "brief": "x", "iesiri": [f"_graf/noduri/{i}/o.txt"]} for i in ("n", "N")]
+    with pytest.raises(ValueError, match="duplicat"):
+        R.aplica_meta([{"actiune": "adauga", "noduri": noduri}], "meta")

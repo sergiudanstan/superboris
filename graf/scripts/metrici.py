@@ -66,6 +66,7 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
         rulari += 1
         rol_nod = {}  # (nod, agent) → rolul ultimei ture: verdictele și predările se atribuie aceluiași rol
         comp_nod = {}  # (nod, agent) → competențele nodului din ture
+        aprobate = set()  # (nod, agent) deja acceptat de la ultima lui tură
         for e in ev:
             tip, agent, nod = e.get("ev"), e.get("agent"), str(e.get("nod", ""))
             if tip == "tura" and agent and e.get("tip") and e.get("model") and modele.get(agent) \
@@ -80,6 +81,7 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
                 r["secunde"] += int(e.get("sec") or 0)
                 durate.setdefault(f"{agent}|{e['tip']}", []).append(int(e.get("sec") or 0))
                 rol_nod[(nod, agent)] = e["tip"]
+                aprobate.discard((nod, agent))
                 # etapa 4: profilul agent × competență, rânduri `agent|@nume`; doar turele builderilor, singurele care
                 # pot fi acceptate (o tură de critic pe nodul competenței ar coborî agentul la rutare)
                 for c in (e.get("competente") or []) if e["tip"] in BUILDERI else []:
@@ -90,7 +92,8 @@ def metrici(fisiere, acum=None, injumatatire_zile=30, modele=None):
                     rc["incercari_p"] += greutate(e.get("t"))
                     rc["secunde"] += int(e.get("sec") or 0)
                     comp_nod.setdefault((nod, agent), set()).add(c)
-            elif tip == "aprobat" and agent and (rol := rol_nod.get((nod, agent))):
+            elif tip == "aprobat" and agent and (rol := rol_nod.get((nod, agent))) and (nod, agent) not in aprobate:
+                aprobate.add((nod, agent))  # un `aprobat` repetat fără tură nouă (reluare) nu e o a doua acceptare
                 r = rand(agent, rol)
                 r["acceptate"] += 1
                 r["acceptate_p"] += greutate(e.get("t"))
