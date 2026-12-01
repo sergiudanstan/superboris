@@ -113,26 +113,20 @@ def test_tabul_de_echipa_pornit_cu_sandbox_nu_e_refolosit_fara(m):
     assert m.ev("start", agent="izo")[0]["tab"] != vechi
 
 
-def test_sectiunea_reala_din_agenti_yaml_acopera_codex_si_agy(m):
+def test_sectiunea_reala_din_agenti_yaml_acopera_claude(m):
     import yaml
     cfg = yaml.safe_load((graf.Path(graf.__file__).parent.parent / "agenti.yaml").read_text(encoding="utf-8"))
-    # Codex nu mai e în agenti.yaml (30.11.2026, seara); politica pe kind rămâne, deci o probează un codex sintetic
+    # 01.12.2026: doar Claude; politica pe kind rămâne în cod, deci o probează un codex sintetic cu intrarea lui
     codex = {"kind": "codex", "args": ["--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.2-sol"]}
-    m.agenti(agenti={k: v for k, v in cfg["agenti"].items() if k in ("agy", "grok", "claude", "qwen")} | {"codex": codex},
-             sandbox=cfg["sandbox"])
+    sb = cfg["sandbox"] | {"codex": {"nivel": "os", "scoate": ["--dangerously-bypass-approvals-and-sandbox"],
+                                     "adauga": ["--sandbox", "workspace-write"]}}
+    m.agenti(agenti={"claude": cfg["agenti"]["claude"], "codex": codex}, sandbox=sb)
     m.scrie([A], sandbox=True)
     R = graf.Rulare(m.gfile, descopera=False)
-    # rețeaua închisă explicit: `-c` bate `network_access = true` din ~/.codex/config.toml (revizia externă, 27.11)
-    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write",
-                                     "-c", "sandbox_workspace_write.network_access=false", "-a", "never"]
-    assert R.args_agent("agy")[-1] == "--sandbox" and "--dangerously-skip-permissions" in R.args_agent("agy")
-    assert R.args_agent("grok") == ["--always-approve", "--sandbox", "workspace"]
+    assert R.args_agent("codex") == ["-m", "gpt-6.2-sol", "--sandbox", "workspace-write"]
     assert "--dangerously-skip-permissions" not in R.args_agent("claude")
     assert R.args_agent("claude")[-2:] == ["--permission-mode", "auto"]
-    assert R.args_agent("qwen")[-2:] == ["--sandbox", "true"]
-    assert cfg["sandbox"]["codex"]["nivel"] == "os" and cfg["sandbox"]["agy"]["nivel"] == "os"
-    assert cfg["sandbox"]["grok"]["nivel"] == "partial" and cfg["sandbox"]["qwen"]["nivel"] == "partial"
-    assert cfg["sandbox"]["claude"]["nivel"] == "permisiuni"
+    assert set(cfg["sandbox"]) == {"claude"} and cfg["sandbox"]["claude"]["nivel"] == "permisiuni"
 
 
 def test_strict_tine_si_pentru_agentul_numit_direct_in_nod(m):

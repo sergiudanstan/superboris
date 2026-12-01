@@ -101,23 +101,18 @@ def test_lentila_fara_agentul_ei_nu_ajunge_pe_agentul_alteia(m):
     assert [st[f"an_{l}"]["agent_final"] for l in ("cerinte", "tehnic", "risc")] == ["slab", "jude", "tare"]
 
 
-def test_agenti_yaml_real_vibe_e_a_cincea_familie(m, monkeypatch):
+def test_agenti_yaml_real_are_doar_claude(m):
     import shutil
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
     m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', critic_final: false, meta: niciodata}}\nnoduri: []\n", encoding="utf-8")
     R = graf.Rulare(m.gfile)                          # fără `echipa` în yaml: echipa implicită
-    # 30.11.2026: lanțurile sunt claude, codex, grok, agy și qwen. vibe rămâne definit, fără tab și fără loc în lanț.
-    assert R.familie("vibe") == "mistral" and "vibe" not in R.echipa_cfg
+    # 01.12.2026, decizia utilizatorului: doar Claude; codex, agy, grok, qwen, vibe, gemini, opencode, hermes scoși
     for tip, lant in R.cfg["rutare"].items():
-        assert "vibe" not in lant, tip
-        kinds = {R.cfg["agenti"][a]["kind"] for a in lant}
-        assert kinds <= {"claude", "codex", "grok", "agy", "qwen"}, (tip, kinds)
-    assert "grok" in R.cfg["rutare"]["cod"]
-    assert R.disponibil("vibe")                       # plan gratuit: nu e exclus de politica de cost
+        assert {R.cfg["agenti"][a]["kind"] for a in lant} == {"claude"}, tip
+    assert {c["kind"] for c in R.cfg["agenti"].values()} <= {"claude", "shell"}
+    assert {R.familie(a) for a in R.echipa_cfg} <= {"anthropic"}
     lentile = R.cfg["rutare"]["analiza"][:3]
     assert len(set(lentile)) == 3                     # cele trei lentile pornesc pe trei agenți diferiți
-    monkeypatch.setenv("MISTRAL_API_KEY", "x")        # cu o cheie API în mediu ar plăti pe token: exclus
-    assert not graf.Rulare(m.gfile).disponibil("vibe")
 
 
 def test_lentila_isi_repara_singura_formatul(m):
@@ -247,11 +242,17 @@ def test_analiza_refacuta_nu_accepta_rapoartele_vechi(m):
     assert (ad / "arhiva-1" / "ANALIZA.md").exists() and (ad / "arhiva-1" / "decizii.md").exists()
 
 
-def test_lentilele_pornesc_pe_codex_gemini_si_vibe_iar_agy_sonnet_e_rezerva():
-    """Cele trei lentile pornesc pe claude-sonnet, claude și agy-hydrogen (Gemini); Codex e scos (30.11.2026, seara)."""
+def test_lentilele_pornesc_pe_trei_agenti_claude_iar_sinteza_pe_cei_mai_puternici(m):
+    """01.12.2026: doar Claude. Lentilele pornesc pe claude-sonnet, claude și claude-opus-xhigh; sinteza nu rămâne
+    fără agenți (înainte căuta doar agenți din afara Claude și primea o listă goală)."""
+    import shutil
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
-    # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
-    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "agy-hydrogen"}
-    assert lant[3] == "agy-sonnet"                             # prima rezervă a oricărei lentile
+    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "claude-opus-xhigh"}
+    shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
+    m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', sarcina: o sarcină, memorie: false}}\nnoduri: []\n",
+                       encoding="utf-8")
+    g = yaml.safe_load(graf.graf_analiza(m.gfile).read_text(encoding="utf-8"))
+    sinteza = next(n for n in g["noduri"] if n["id"] == "analiza")
+    assert sinteza["agenti"] == ["claude-opus-xhigh", "claude"]

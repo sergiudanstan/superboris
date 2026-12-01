@@ -834,7 +834,8 @@ def graf_analiza(gfile):
     rezerve = [a for a in lant if a not in prime]
     noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
                   max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
-    puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
+    # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
+    puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     # cvorum: o lentilă căzută pe tot lanțul ei nu mai oprește analiza; sinteza o numește la „## Limitări”
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE], cvorum=len(LENTILE) - 1))
