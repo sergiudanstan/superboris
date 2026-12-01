@@ -209,7 +209,7 @@ function curata(p) {
 }
 // Pozițiile [început, sfârșit) ale cuvântului magic care activează metoda.
 function potriviri(text) {
-    if (text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]'))
+    if (!/superboris/i.test(text) || text.includes('[SYSTEM NOTIFICATION - NOT USER INPUT]'))
         return [];
     var curat = curata(text);
     var gasite = [];

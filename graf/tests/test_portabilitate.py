@@ -402,7 +402,6 @@ def test_copiii_unui_proces_se_vad_pe_windows():
         copil.wait()
 
 
-@pytest.mark.xfail(strict=True, reason="încă nereparat: ghilimelele din `echo GATA >` și din mesaje (vezi ~/.scratch/superboris-windows/003-…)")
 def test_o_rulare_intr_un_folder_cu_spatii_se_incheie(m, tmp_path):
     """C:\\Users\\Nume Prenume\\Downloads\\…: `echo GATA > <cale>` fără ghilimele scria un fișier „Nume” în loc de
     fișierul gata, în PowerShell, cmd și bash (probat), iar runner-ul vedea agentul ca tăcut."""
