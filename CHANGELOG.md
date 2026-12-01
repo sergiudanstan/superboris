@@ -10,12 +10,33 @@ All notable changes to this project are documented here. The format follows
 
 - Add an opt-in adaptive competency router with a local experience queue, bounded deterministic or DSPy-labeled compilation, held-out evaluation, human approval, shadow canary and monitored rollback. `graf.py cos solve` hands the selected graph to the existing runner with a call budget. See [the experiment protocol](docs/COS_adaptive_learning.md).
 
-## [0.4.1] - 2026-12-01
-
 - Accelerate plan validation and output discovery for literal paths and globs. Skip prompt cleanup on edits that cannot activate the skill.
 - Quote brief and completion paths with spaces to prevent completed turns being classified as silent.
 - Record failed composed nodes against their source competency for review. Promotion validates a private snapshot with executable positive and negative checks. Explicitly empty memory roots now disable the scan.
 
+## [0.4.2] - 2026-12-01
+
+### Removed
+- Codex is out of `agenti.yaml`: the four entries (`codex-luna`, `codex-terra`, `codex`, `codex-astra`), their `chatgpt` quota and every place in the chains. The user no longer has Codex, and the account had already started refusing `gpt-6.2-sol` and `gpt-6.2-astra`. With no Codex agent left, model discovery from `~/.codex/models_cache.json` adds nothing either, since it needs a base agent of that kind. The risk lens of the analysis starts on `agy-hydrogen`. Runner support for the `codex` kind stays (sandbox policy, `/new`, folder trust), so an entry added back works again.
+- The lost prompt seen right after `/new` (twice, on Codex) goes away with Codex. Claude's `/clear` delivered the next brief in both live probes of 30.11.
+## [0.4.1] - 2026-12-01
+
+Cost proportional to the task, after a single 20-page document run rated 2/5: it consumed a full 5-hour session
+plus other models' quota (analysts, two plan critics and the Meta-Agent, a gate with one fixture per criterion,
+three full visual passes over 24 pages, and a second coordinator writing into the journal).
+
+### Added
+- `rulare.livrabil_unic: true`: no plan review, Meta-Agent only on problems, no system critic, and a default
+  budget of 60 agent-minutes when `max_minute_agent` is absent; the `livrabil_unic` event lists what changed.
+  `graf.py valideaza` suggests it for graphs of at most 2 nodes that don't set it.
+- Single-coordinator guard: a line written into `log/evenimente.jsonl` by another process during the run logs
+  `scriitor_strain`, blocks the nodes not yet started (cause `scriitor_strain`) and stops the run cleanly.
+- `graf/scripts/foi_contact.py`: contact sheets (8 pages per PNG) for one visual pass.
+
+### Changed
+- Critics look at documents once, on contact sheets; the system critic no longer repeats the page-by-page pass.
+- Planner rule „Sarcină mică”: a single deliverable (any document length) skips the analysis and gets a gate of
+  at most 7 checks with one correct and one wrong fixture.
 ## [0.4.0] - 2026-12-01
 
 - Agent completion markers are checked immediately and then every second. Terminal status checks for distinct reserved team tabs can run concurrently.

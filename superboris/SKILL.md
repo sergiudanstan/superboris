@@ -19,11 +19,11 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
 
-Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale sau pur mecanice.
+Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale, pur mecanice sau cu un singur livrabil (un document, oricât de lung, un script, o pagină). La un singur livrabil, `graf.yaml` are `livrabil_unic: true` (vezi skill-ul graf).
 
 ## Prima verificare
 
-Înainte de pașii de mai jos se citesc familiile și cota lor, în ordinea Claude, Codex, Grok, agy (Gemini), Qwen (`epuizat_pana` din `graf/stare_agenti.json`). O familie fără cotă e preluată automat de Claude (`preluare` din `agenti.yaml`), nu de următorul agent extern. Lanțurile de putere rămân cele din `graf/agenti.yaml`.
+Înainte de pașii de mai jos se citesc familiile și cota lor, în ordinea Claude, Grok, agy (Gemini), Qwen (`epuizat_pana` din `graf/stare_agenti.json`). O familie fără cotă e preluată automat de Claude (`preluare` din `agenti.yaml`), nu de următorul agent extern. Lanțurile de putere rămân cele din `graf/agenti.yaml`.
 
 ## Pașii
 0. **herdr.** Încarcă skill-ul `herdr` și verifică `HERDR_ENV`, `herdr status` și integrările agenților, ca în skill-ul graf („Herdr: întâi skill-ul oficial”). În afara herdr nu pornești nimic.
