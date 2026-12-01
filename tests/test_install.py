@@ -79,7 +79,7 @@ def test_hook_urile_invatarii_au_forma_ceruta(tmp_path):
     assert hookuri(tmp_path, "Stop") == [STOP] and hookuri(tmp_path, "SessionStart") == [START]
     assert d["SessionStart"][0]["matcher"] == "startup" and "matcher" not in d["Stop"][0]
     (rep,) = [g for g in d["PreToolUse"] if "hook_repetare.py" in g["hooks"][0]["command"]]   # L60, nivelul 3
-    assert rep["matcher"] == "Bash|Agent" and rep["hooks"][0]["command"].endswith("|| exit 0")
+    assert rep["matcher"] == "Bash|Agent|Task" and rep["hooks"][0]["command"].endswith("|| exit 0")
     for ev in ("Stop", "SessionStart", "UserPromptSubmit", "PreToolUse"):
         for g in d[ev]:
             assert all(h["type"] == "command" and h["timeout"] == 10 for h in g["hooks"])

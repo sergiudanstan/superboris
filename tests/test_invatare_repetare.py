@@ -82,3 +82,50 @@ def test_intrare_stricata_sau_fara_git_iese_0_fara_nimic(tmp_path):
     inv = tmp_path / "inv"
     assert hook({"tool_name": "Bash"}, inv) is None
     assert hook(bash(tmp_path / "nu-exista", SUITA), inv) is None
+
+
+# ---------- notele reviziei (PR #88) ----------
+def test_fisierul_nou_modificat_nu_e_aceeasi_amprenta(repo, tmp_path):
+    inv = tmp_path / "inv"
+    (repo / "test_nou.py").write_text("a\n")
+    assert hook(bash(repo, SUITA), inv) is None
+    (repo / "test_nou.py").write_text("b\n")                                     # neurmărit, conținut schimbat
+    assert hook(bash(repo, SUITA), inv) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    'git commit -m "nu repeta pytest; gata"', "pip install pytest", "uv run --with pytest ruff check",
+    "python3 -m pytest --collect-only", "python3 -m pytest -m slow", "pytest --lf", "pytest tests",
+    "echo pytest", "grep -n pytest pytest.ini"])
+def test_comenzile_care_nu_ruleaza_toata_suita_nu_se_socotesc(repo, tmp_path, cmd):
+    inv = tmp_path / "inv"
+    assert hook(bash(repo, cmd), inv) is None and hook(bash(repo, cmd), inv) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "pytest --cov=src/ --junitxml=out/x.xml", "python3 -B -m pytest -q -p no:cacheprovider 2>&1 | tail -3",
+    "INVATARE_DIR=/tmp/x uv run pytest -x", "py.test --rootdir sub/dir"])
+def test_suita_completa_cu_optiuni_cu_cale_e_tot_suita(repo, tmp_path, cmd):
+    inv = tmp_path / "inv"
+    assert hook(bash(repo, cmd), inv) is None
+    assert hook(bash(repo, cmd), inv)["permissionDecision"] == "deny"
+
+
+def test_cd_cu_ghilimele_si_variabile(tmp_path, monkeypatch):
+    r = tmp_path / "cu spatiu"
+    r.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=r, check=True)
+    inv = tmp_path / "inv"
+    cmd = f'cd "{r}" && pytest'
+    assert hook(bash(tmp_path, cmd), inv) is None and hook(bash(tmp_path, cmd), inv)["permissionDecision"] == "deny"
+
+
+def test_revizori_paraleli_cu_alt_scop_trec_iar_task_e_tot_agent(repo, tmp_path):
+    inv = tmp_path / "inv"
+    a = {"session_id": "s1", "cwd": str(repo), "tool_name": "Task",
+         "tool_input": {"description": "Review: corectitudine", "prompt": "diff"}}
+    b = dict(a, tool_input={"description": "Review: securitate", "prompt": "diff"})
+    assert hook(a, inv) is None and hook(b, inv) is None
+    assert hook(a, inv)["permissionDecision"] == "deny"
+    c = dict(a, tool_input={"description": "Implementează", "prompt": "address review comments"})
+    assert hook(c, inv) is None and hook(c, inv) is None                        # „review” doar în prompt

@@ -142,7 +142,7 @@ dorite = [
     ("Stop", None, f'[ -f "$HOME/.claude/skills/invatare/hook_stop.py" ] && {py} "$HOME/.claude/skills/invatare/hook_stop.py" || exit 0', "invatare/hook_stop.py"),
     ("SessionStart", "startup", f'[ -f "$HOME/.claude/skills/invatare/hook_start.py" ] && {py} "$HOME/.claude/skills/invatare/hook_start.py" || exit 0', "invatare/hook_start.py"),
     ("UserPromptSubmit", None, f'[ -f "$HOME/.claude/skills/invatare/hook_prompt.py" ] && {py} "$HOME/.claude/skills/invatare/hook_prompt.py" || exit 0', "invatare/hook_prompt.py"),
-    ("PreToolUse", "Bash|Agent", f'[ -f "$HOME/.claude/skills/invatare/hook_repetare.py" ] && {py} "$HOME/.claude/skills/invatare/hook_repetare.py" || exit 0', "invatare/hook_repetare.py"),
+    ("PreToolUse", "Bash|Agent|Task", f'[ -f "$HOME/.claude/skills/invatare/hook_repetare.py" ] && {py} "$HOME/.claude/skills/invatare/hook_repetare.py" || exit 0', "invatare/hook_repetare.py"),
 ]
 for ev, matcher, cmd, cheie in dorite:
     if not isinstance(d["hooks"].get(ev), list):
