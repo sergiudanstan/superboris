@@ -40,7 +40,10 @@ PRAG_TIMP = 1.5   # timpul median pe sarcină cu peste 50% mai mare (și în afa
 COMPONENTE = ("critic", "formal", "mutanti", "escaladare", "meta")
 # Strategiile experimentelor A/B (etapa 5 din docs/planuri/ORCHESTRARE_ADAPTIVA.md): opțiuni de rulare puse peste graful
 # sarcinii. „lant” e implicitul de azi; o strategie nouă intră aici, iar implicitul se schimbă doar prin PR, după un câștig.
-STRATEGII = {"lant": {}, "adaptiv": {"rutare_adaptiva": True}}
+STRATEGII = {"lant": {}, "adaptiv": {"rutare_adaptiva": True},
+             # modul rapid (0.6.4): fără revizia planului, critic de sistem, formal, mutanți; Meta doar la probleme
+             "rapid": {"revizie_plan": False, "critic_final": False, "formal": False, "mutanti": False,
+                       "meta": "la_probleme"}}
 
 
 def versiune():

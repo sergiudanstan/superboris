@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-01
+
+Serves T2 and T4 in `docs/DECIZIE.md`. Both A/B runs on `delta_py` (01.12.2026) show the value comes from the
+analysis and the gates (superboris caught the R6 trap 2 of 2, plan mode 0 of 2) while the wide graph costs time
+(2–5× plan mode).
+
+### Added
+- Rapid mode: `superboris rapid`, `--rapid`, „mod rapid” or „fast mode” (only these explicit forms; „fă rapid un
+  script” is not an option). The dispatcher writes the analysis itself (no analysts, ≤5 min), the plan has at most
+  3 nodes, no plan review, no system critic, formal and mutation testing only on the core module, one critic on the
+  last node. Procedure in `superboris/SKILL.md`, „Modul rapid”.
+- Bench strategy `rapid` (`revizie_plan`, `critic_final`, `formal`, `mutanti` off, `meta: la_probleme`), so
+  `graf.py bench experiment --a lant --b rapid` measures it. It is an approximation: the bench turns formal and
+  mutation testing off on every node, while the real mode keeps them on the core module; the A/B campaign
+  (`/test-ab --mod rapid`) measures the real mode. It becomes the default only if the measurements say so.
+
 ## [0.6.3] - 2026-12-01
 
 Serves T2 in `docs/DECIZIE.md` (first builder within ~8 minutes). Measured in the two A/B runs on `delta_py` of
