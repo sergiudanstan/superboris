@@ -275,7 +275,7 @@ biblioteca/                 skill-urile validate, biblioteca.json și indexul ge
 superboris/                 SKILL.md, hook-ul, modul de culori
 invatare/                   invatare.py (registru, potrivire, CLI), SKILL.md, hook-urile
 tests/                      hook-ul, paritatea cu modul, install.sh, livrare.py, versiunea, Lean
-docs/                       DECIZIE.md, REFERINTA.md, SPEC_*.md, REFERINTE.md, REPOSITORY_REVIEW.md, COS_adaptive_learning.md, planuri/, arhiva/
+docs/                       DECIZIE.md, REFERINTA.md, SPEC_*.md, REFERINTE.md, REPOSITORY_REVIEW.md, COS_adaptive_learning.md, JURNAL_invatare.md, ANALIZA.md (indiciu spre arhivă), planuri/, arhiva/
 lean/                       demonstrațiile Lean ale tranzițiilor, cvorum-ului și lanțului jurnalului
 ```
 
