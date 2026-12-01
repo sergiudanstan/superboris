@@ -23,6 +23,8 @@
   graf.py bench ablatie [--componenta C] [--repeta N] [--completa]       aceleași sarcini cu câte o componentă oprită
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  ultima versiune din istoric față de cea anterioară (exit 0/1/2)
   graf.py bench compara --ablatie [--versiune V]            raport pe componentă față de varianta completă
+  graf.py bench experiment --a lant --b adaptiv [--sarcina X] [--repeta N]   A/B între strategii, pe aceleași sarcini
+  graf.py bench compara --experiment A B    exit 0 = se promovează B (prin PR), 1 = rămâne A, 2 = date puține
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
   graf.py formal <graf.yaml> <nod>    proprietățile formale ale nodului și analiza statică (exit 0 / 1)
