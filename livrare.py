@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -28,6 +29,8 @@ sys.path.insert(0, str(REPO / "graf" / "scripts"))
 ANTET_REVIZIE = "## Revizie independentă"
 LIMITA = 100 * 1024 * 1024
 MANIFEST = "superboris/.claude-plugin/plugin.json"
+# un test în curs (/test-ab) fixează copia instalată: o livrare care ar muta-o îi strică măsurătoarea
+FIXARE = Path(os.environ.get("SUPERBORIS_FIXARE", Path.home() / ".claude" / "superboris-fixat.json"))
 ISTORIC = "graf/bench/istoric.jsonl"   # `bench run` din copia instalată îi adaugă rânduri: intră în git prin ramură
 
 
@@ -110,6 +113,23 @@ def aduce_la_zi(inst):
             o.write("".join(r + "\n" for r in lipsa))
 
 
+def fixare(f=None, acum=None):
+    """Motivul pentru care copia instalată nu se mută acum, sau None. Fișierul îl scrie /test-ab la pregătire
+    ({"commit", "motiv", "expira": secunde epoch}) și îl șterge la evaluare; după `expira` nu mai blochează."""
+    f = Path(f or FIXARE)
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        expira = float(d["expira"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"{f} nu se poate citi: instalarea e tratată ca fixată; șterge-l dacă nu rulează niciun test"
+    if (time.time() if acum is None else acum) > expira:
+        return None
+    return (f"instalarea e fixată pe {str(d.get('commit', '?'))[:8]} pentru {d.get('motiv', 'un test')} până la "
+            f"{time.strftime('%d.%m %H:%M', time.localtime(expira))}: livrează după test sau șterge {f}")
+
+
 def instalata_curata(inst, ramura=REPO):
     if inst == REPO:
         return "rulează din worktree-ul ramurii, nu din copia instalată"
@@ -145,7 +165,7 @@ def probleme(pr, tinta):
     if not revizuit(pr["comments"], cap):
         P.append(f"PR-ul nu are o revizie independentă a acestui commit (comentariu care începe cu „{ANTET_REVIZIE}” "
                  f"și conține rândul „Revizuit: {cap}”)")
-    P += [x for x in [instalata_curata(principal())] if x]
+    P += [x for x in [instalata_curata(principal()), fixare()] if x]
     d = tinta and next(d for d in [tinta, *tinta.parents] if d.exists())
     if tinta and not (d.is_dir() and os.access(d, os.W_OK)):   # un fișier cu numele folderului: mkdir ar pica după merge
         P.append(f"nu pot scrie arhiva în {tinta}")
@@ -165,6 +185,8 @@ def incheie(nr, ramura, tinta):
     commit = (json.loads(sh("gh", "pr", "view", str(nr), "--json", "mergeCommit"))["mergeCommit"] or {}).get("oid")
     if not commit:
         sys.exit("PR-ul e îmbinat, dar GitHub nu arată încă commit-ul de merge. Rulează din nou aceeași comandă.")
+    if (fix := fixare()):   # PR-ul s-a îmbinat altfel: copia instalată rămâne pe loc până se termină testul
+        sys.exit(f"PR-ul e îmbinat, dar {fix}. Rulează din nou aceeași comandă după test.")
     aduce_la_zi(inst)
     sh("git", "merge-base", "--is-ancestor", commit, "main", cwd=inst)
     v = versiune(sh("git", "show", f"{commit}:{MANIFEST}", cwd=inst))

@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-01
+
+Serves T2 and T4 in `docs/DECIZIE.md`. Lessons of the A/B run on `calc_py` (01.12.2026): both sides passed the
+hidden gate, but superboris took ~50 min of work and ~43% of the 5h quota against 1 min 35 s for plan mode.
+
+### Changed
+- `livrabil_unic` is computed from the plan: tests, test configuration and method documents (`graf_propus.md`,
+  `ANALIZA.md`, `REZUMAT.md`, …) are not product deliverables. An explicit `false` over a single product deliverable
+  is overridden (event `livrabil_unic` with `suprascris`); the full mode needs `livrabil_unic: complet` plus
+  `modul_complet_cerut: "<user quote>"`. The dispatcher had opted out with „two nodes with an interface (tests ->
+  module)”, which every code task has.
+- Gate commands run without the runner's uv venv in `PATH`/`VIRTUAL_ENV`: `python3 -m pytest` no longer fails on
+  correct work. A missing pytest or interpreter is a `mediu` event: the node stops with `cauza: mediu`, it is not a
+  builder rejection and does not call Meta (it had cost two builder turns, a Meta and a second human approval).
+- `graf.py rezumat` checks mutant counts in `REZUMAT.md` against the `mutanti_*` events of the journal (the run
+  claimed 17/17, the journal had 6/6).
+- `livrare.py` refuses to deliver, and to fast-forward the installed copy after a merge done elsewhere, while
+  `~/.claude/superboris-fixat.json` is active (written by `/test-ab` at preparation, removed at evaluation, 6 h
+  expiry). Three deliveries had moved the installed copy during the test (0.6.1 → 0.6.4).
+
+### Added
+- `superboris/garda_dispecer.py`, a `PreToolUse` hook (Write, Edit, NotebookEdit, Bash) that refuses the dispatcher's
+  writes into a run folder (outside `_graf/`) while an agent works there. The dispatcher's fixtures written during
+  the analysis had been attributed to the analyst, whose analysis was rejected twice. Registered by `install.sh`.
+
+### Fixed (independent review of PR #96)
+- Gate environment: only the runner's own venv is removed, and only when it has no pytest; a project venv in
+  `VIRTUAL_ENV`, or a runner started from the project venv, keeps its pytest.
+- `mediu` is not declared when pytest printed its summary line: the message then comes from a test, not the tool.
+- Dispatcher guard: write targets are taken in command position only; for `cp`/`mv`/`ln`/`install`/`rsync` the target
+  is the last argument, `sed -i` skips its expression and `chmod` its mode. It stays a heuristic: writes from an
+  interpreter (`python3 -c …`) and relative targets after a `cd` pass it. Descriptor redirections (`2>&1`, `>&2`)
+  are not targets.
+- Mutant counts: „2 din 17 mutanți au supraviețuit” is no longer read as 2/17 killed.
+- `livrare.py` tests no longer read the real `~/.claude/superboris-fixat.json` (they failed while a `/test-ab` ran).
+
+### Known limits
+- A plan without the `livrabil_unic` key only gets a warning from `valideaza`; making it mandatory would change
+  ~50 existing tests and older graphs. Plans expanded by a `planner` node are not recomputed.
+- The mutant-count check reads every `n/m mutanți` in `REZUMAT.md`: a historical figure or a date after the word
+  is still taken as a claim.
+
 ## [0.6.6] - 2026-12-01
 
 Repository cleanup: the two stale open PRs are finished here instead of left open (#76, #80).

@@ -23,7 +23,7 @@ Până la 01.03.2027, pe banca superboris și judecat de poarta ascunsă (`/test
 ## Capcane
 
 - `graf.py`, hook-ul și `livrare.py` își declară Python-ul și pachetele în antetul PEP 723: cine adaugă un `import` din afara bibliotecii standard îl trece și acolo (`tests/test_uv.py`).
-- `~/.claude/skills/graf`, `…/superboris` și `…/invatare` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR.
+- `~/.claude/skills/graf`, `…/superboris` și `…/invatare` sunt legături spre copia `main` a acestui repo: ce ajunge în `main` e instalat pe loc. Se lucrează într-un worktree, pe ramură, cu PR. Cât rulează un `/test-ab`, `~/.claude/superboris-fixat.json` fixează copia instalată și `livrare.py` refuză livrarea (`SUPERBORIS_FIXARE` în teste).
 - Testele folosesc un ceas virtual împărțit între fire: nu pune limite de sus pe timpul virtual al unei rulări întregi.
 - O reparație intră cu un test care pică înainte de ea; „0 schimbări” nu dovedește că o cale merge.
 - Versiunea din `superboris/.claude-plugin/plugin.json` crește când se schimbă comportamentul unei rulări, într-un lot, nu la fiecare commit. Aceeași versiune intră în `CHANGELOG.md`. `docs/ANALIZA.md` e un indiciu spre arhivă; nu se mai prelungește la fiecare livrare. Documentele din `docs/planuri/` sunt planuri, nu măsurători.
