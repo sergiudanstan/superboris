@@ -1,4 +1,4 @@
-"""Mediul porților (0.6.5): runner-ul pornit cu `uv run --script` stă într-un venv efemer fără pytest, iar `python3 -m pytest`
+"""Mediul porților (0.6.7): runner-ul pornit cu `uv run --script` stă într-un venv efemer fără pytest, iar `python3 -m pytest`
 din poartă îi moștenea PATH-ul (A/B calc_py, 01.12.2026). Poarta rulează fără venv-ul runner-ului, iar o ieșire care
 spune că lipsește unealta e eveniment `mediu`, nu respingere a builderului."""
 import os

@@ -143,7 +143,7 @@ dorite = [
     ("SessionStart", "startup", f'[ -f "$HOME/.claude/skills/invatare/hook_start.py" ] && {py} "$HOME/.claude/skills/invatare/hook_start.py" || exit 0', "invatare/hook_start.py"),
     ("UserPromptSubmit", None, f'[ -f "$HOME/.claude/skills/invatare/hook_prompt.py" ] && {py} "$HOME/.claude/skills/invatare/hook_prompt.py" || exit 0', "invatare/hook_prompt.py"),
     ("PreToolUse", "Bash|Agent|Task", f'[ -f "$HOME/.claude/skills/invatare/hook_repetare.py" ] && {py} "$HOME/.claude/skills/invatare/hook_repetare.py" || exit 0', "invatare/hook_repetare.py"),
-    # garda dispecerului (0.6.5): cât lucrează un agent al grafului, dispecerul nu scrie în folderul rulării
+    # garda dispecerului (0.6.7): cât lucrează un agent al grafului, dispecerul nu scrie în folderul rulării
     ("PreToolUse", "Write|Edit|NotebookEdit|Bash", f'[ -f "$HOME/.claude/skills/superboris/garda_dispecer.py" ] && {py} "$HOME/.claude/skills/superboris/garda_dispecer.py" || exit 0', "superboris/garda_dispecer.py"),
 ]
 for ev, matcher, cmd, cheie in dorite:
