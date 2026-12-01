@@ -297,7 +297,8 @@ def rezumat(randuri):
         pe.setdefault(r["sarcina"], []).append(r)
     rez = {}
     for s, l in pe.items():
-        minute = [r["minute"] for r in l if r.get("minute") is not None]
+        # timpul se măsoară doar pe rulările acceptate: una tăiată (cotă, oprire) n-are un timp comparabil
+        minute = [r["minute"] for r in l if r.get("minute") is not None and r.get("accept")]
         ok = sum(bool(r.get("accept")) for r in l)
         rez[s] = {"n": len(l), "ok": ok, "trece": ok * 2 >= len(l),
                   "minute": statistics.median(minute) if minute else None, "n_minute": len(minute),
@@ -381,9 +382,16 @@ def analiza(randuri_veche, randuri_noua, veche="veche", noua="nouă"):
 
 def citeste_istoric(istoric):
     try:
-        return [json.loads(l) for l in istoric.read_text(encoding="utf-8").splitlines() if l.strip()]
+        linii = istoric.read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
+    rez = []
+    for l in linii:  # un rând trunchiat (bench oprit în timpul scrierii) se sare, nu oprește comparația
+        try:
+            rez.append(json.loads(l))
+        except ValueError:
+            pass
+    return rez
 
 
 def compara(fata_de=None, istoric=None):

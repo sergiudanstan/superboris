@@ -170,6 +170,8 @@ def herdr(*a, raw=False, check=True, timeout=None):
     return r.stdout if raw else json.loads(r.stdout or "{}").get("result", {})
 
 
+# Doar Claude (decizia utilizatorului, 01.12.2026): alt kind din agenti.yaml nu e ales și nu pornește; shell = teste
+KINDS_PERMISE = {"claude", "shell"}
 INTEGRARE = {"agy": "antigravity-cli"}  # kind-ul din agenti.yaml → numele integrării în `herdr integration`
 
 
@@ -541,9 +543,17 @@ def probleme_analiza(text, fel="sinteza"):
         return bool(re.search(r"\w", re.sub(r"<[^<>\n]*>", "", s)))
 
     P, linii = [], text.splitlines()
-    sectiuni, blocuri, crt, bloc, camp = {}, [], None, None, None
+    sectiuni, blocuri, crt, bloc, camp, in_cod = {}, [], None, None, None, False
     for l in linii:
         simplu = re.sub(r"\*\*|__", "", l)  # etichete și titluri îngroșate: „- **Criteriu:** …”, „## **Scop**”
+        if simplu.lstrip().startswith("```"):
+            in_cod = not in_cod  # într-un bloc de cod, `# comentariu` și `- a: b` sunt cod, nu titluri sau câmpuri
+        elif in_cod:
+            if crt is not None and substanta(simplu):
+                sectiuni[crt].append(l)
+            if bloc is not None and camp and simplu.strip():
+                bloc["campuri"][camp] += " " + simplu.strip()
+            continue
         if simplu.startswith("## "):
             crt = fara_diacritice(re.sub(r"^##\s*\d*[.)]?\s*", "", simplu)).strip(" *_`")
             sectiuni[crt], bloc, camp = [], None, None
@@ -839,7 +849,8 @@ def graf_analiza(gfile):
     rezerve = [a for a in lant if a not in prime]
     noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
                   max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
-    puternici = [a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"][:2]
+    # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
+    puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     # cvorum: o lentilă căzută pe tot lanțul ei nu mai oprește analiza; sinteza o numește la „## Limitări”
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE], cvorum=len(LENTILE) - 1))
@@ -1850,7 +1861,10 @@ class Rulare:
         """Singurul loc în care se schimbă starea unui nod. O tranziție din afara `TRANZITII` nu se aplică: întoarce
         False și lasă `tranzitie_nepermisa` în jurnal. `campuri` se scriu odată cu starea (final, iter, agent_final)."""
         with self.lock:
-            s = self.stare["noduri"][nid]
+            s = self.stare["noduri"].get(nid)
+            if s is None:  # șters de Meta cât firul lui încă rula (nodul care l-a declanșat): nimic de schimbat
+                self.log(nid, "tranzitie_nod_sters", la=status)
+                return False
             vechi = s.get("status")
             if status != vechi and status != "asteapta" and status not in TRANZITII.get(vechi, ()):
                 self.log(nid, "tranzitie_nepermisa", de_la=vechi, la=status)
@@ -2009,7 +2023,8 @@ class Rulare:
 
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
-        return (agent in self.cfg["agenti"] and agent not in self.invalid and agent not in self.nu_pornesc
+        return (agent in self.cfg["agenti"] and self.cfg["agenti"][agent]["kind"] in KINDS_PERMISE
+                and agent not in self.invalid and agent not in self.nu_pornesc
                 and agent not in self.interzis_cost and not (p and p > acum())
                 and not (self.sandbox == "strict" and self.fara_sandbox(agent)))
 
@@ -2153,7 +2168,7 @@ class Rulare:
         # ecranul rupe fraza pe rânduri: ora de reset poate sta pe rândul de după mesaj (codex, 27.11.2026)
         urmat = " ".join(l + " " + (linii[i + 1] if i + 1 < len(linii) else "") for i, l in enumerate(linii) if QUOTA.search(l))
         sec = 0
-        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
+        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
         pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
         ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
@@ -2227,6 +2242,8 @@ class Rulare:
 
     def porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
+        if a["kind"] not in KINDS_PERMISE:  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
+            raise RuntimeError(f"doar Claude: {agent} ({a['kind']}) nu pornește")
         if self.fara_sandbox(agent):
             if self.sandbox == "strict":  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
                 raise RuntimeError(f"sandbox strict: {agent} ({a['kind']}) nu are sandbox și nu pornește")
@@ -3383,6 +3400,9 @@ class Rulare:
 
     def verifica_graf(self, noduri):
         for i, n in noduri.items():
+            for camp in ("depinde_de", "agenti"):  # `depinde_de: prep` sau `agenti: null` se iterau literă cu literă
+                if camp in n and not isinstance(n[camp], list):
+                    n[camp] = lista(n[camp])
             if not re.fullmatch(r"[A-Za-z0-9_-]+", str(i)):  # id-ul intră în nume de fișiere și în `nod~critic0`
                 raise ValueError(f"id de nod invalid {i!r}: doar litere, cifre, _ și -")
             for d in n.get("depinde_de", []):
@@ -3942,6 +3962,9 @@ class Rulare:
         d = self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: acolo lucrează builderul
         shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
         for g in lista(n.get("protejat")):  # un șir e un singur glob, nu o listă de litere
+            x = os.path.expanduser(str(g))
+            if os.path.isabs(x):  # `Path.glob` refuză tiparele absolute (NotImplementedError): relativ la folderul nodului
+                g = os.path.relpath(x, d) + ("/" if str(g).endswith(("/", "\\")) else "")
             if str(g).endswith(("/", "\\")) or (d / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
                 folder = True
@@ -4048,6 +4071,7 @@ class Rulare:
         feedback, ses, respinsi, istoric = "", None, set(), []
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         obiectii = {}  # ultima respingere pe fiecare loc de critic, pentru garda de obiecție repetată, doar în memorie
+        h_poarta = None  # hash-urile ieșirilor la ultima poartă trecută (garda pe ieșiri)
         h_respins = None  # hash-urile ieșirilor iterației respinse de verificare sau critic, pentru `feedback_ignorat`
         cauza = "max_iter"  # de ce se încheie bucla fără aprobare; se schimbă la ieșirile din buclă (`break`)
         # (folder, ieșirile de la copiere); un nod care are deja o copie (încercare eșuată, reluată) rămâne izolat
@@ -4138,9 +4162,9 @@ class Rulare:
                                           ale_builderului=ale_builderului)
                 cap = f"Comanda: `{n.get('verificare')}` (exit "  # după comandă: ea poate conține „(exit 1)”
                 cod_iesire = re.match(r"(-?\d+)\)", out[len(cap):]) if out.startswith(cap) else None
+                h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))  # ce a văzut poarta: aprobarea cere aceleași fișiere
                 self.log(nid, "poarta", ok=ok, comanda=n.get("verificare"), durata=durata, iter=it,
-                         exit=int(cod_iesire[1]) if cod_iesire else (0 if ok else None),
-                         iesiri=audit.hash_iesiri(self, n, self.dir_lucru(nid)))
+                         exit=int(cod_iesire[1]) if cod_iesire else (0 if ok else None), iesiri=h_poarta)
                 if ok:  # verificarea automată: proprietăți formale și mutanți, înaintea criticilor
                     ok, text_va = verificare.dupa_poarta(self, nid, n, ses[0], nr, durata)
                     if not ok:
@@ -4237,6 +4261,24 @@ class Rulare:
                 if ses is None:
                     feedback += self.nota_preluare(respinsi)
                 continue
+            # garda „un singur coordonator” pe ieșiri (0.5.4): un fișier schimbat după poartă (alt proces, un critic
+            # care recompilează) nu se aprobă nevăzut; poarta se reia pe fișierele de acum: trece, aprobarea
+            # continuă; pică, alt scriitor a stricat lucrarea și rularea se oprește curat
+            h_acum = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if n.get("verificare") else None
+            if h_acum is not None and h_poarta is not None and h_acum != h_poarta:
+                schimbate = sorted(k for k in set(h_acum) | set(h_poarta) if h_acum.get(k) != h_poarta.get(k))
+                ok2, out2 = self.verifica(n)
+                h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+                self.log(nid, "poarta", ok=ok2, comanda=n.get("verificare"), iter=it, reverificare=True,
+                         exit=0 if ok2 else None, iesiri=h_poarta)
+                if not ok2:
+                    self.oprit_strain = True
+                    self.log(nid, "scriitor_strain", tip="iesiri", fisiere=schimbate)
+                    feedback, cauza = f"Ieșirile s-au schimbat după poartă ({', '.join(schimbate)}) și nu mai trec:\n{out2}", "scriitor_strain"
+                    break
+                if h_poarta != h_acum:  # verificarea a rescris din nou fișierele: aprobarea ia ce a văzut poarta acum
+                    h_acum = h_poarta
+                self.log(nid, "iesiri_schimbate_dupa_poarta", iter=it, fisiere=schimbate)
             if copie:  # nodurile din aval și Meta-Agentul văd ieșirile în folderul rulării
                 with self.lock:
                     s["publica_iesiri"] = True
@@ -4521,6 +4563,8 @@ class Rulare:
                     if any(x in n.get("depinde_de", []) for i, n in tot.items() if i != x) or st.get(x, {}).get("status") \
                             in ("ruleaza", "aprobat"):
                         raise ValueError(f"sterge: {x} are dependenți sau a rulat")
+                    if x != nid and st.get(x, {}).get("status") == "coordonare":  # firul lui e încă viu, ca la `imparte`
+                        raise ValueError(f"sterge: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot.pop(x, None)
                 elif act == "sablon":
                     if a.get("rol") not in ("builder", "critic", "planner", "analist"):
@@ -5718,6 +5762,8 @@ def main(a):
             sys.exit(f"COS: {e}")
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
+        if not pos or not pos[0].strip():  # doar opțiuni dădea IndexError; o sarcină goală pornea o rulare reală
+            sys.exit("auto: lipsește sarcina (graf.py auto \"<sarcina>\" [folder] [--fara-aprobare])")
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "modele":
