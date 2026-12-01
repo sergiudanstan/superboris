@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-01
+
+Serves T2 and T1 in `docs/DECIZIE.md` (the A/B on `delta_py`: this bug cost three rejected iterations before the
+first builder).
+
+### Fixed
+- A critic slot with no agent no longer rejects the verdicts of the critics that did judge. With `critic: 2` and a
+  critic chain of two agents, one of them the builder, every iteration was rejected and the node exhausted its chain
+  without a single real defect (`lant_epuizat`, seen in the A/B test of 01.12.2026, node `porti`). Now the given
+  verdicts count; the shortfall is logged as `critici_insuficienti` and shown in the audit warnings, as `CLAUDE.md`
+  requires for a weakened guarantee. With no critic at all, the node is still rejected. `critic_efectiv` numbers the
+  slots that judged (`loc`, `total`), so the audit stays complete.
+
 ## [0.6.1] - 2026-12-01
 
 Documentation and layout only; runs behave as in 0.6.0.
