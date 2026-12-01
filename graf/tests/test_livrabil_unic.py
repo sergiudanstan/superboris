@@ -82,3 +82,43 @@ def test_fara_scriitor_strain_lantul_ramane_intreg(m):
     assert m.ev("scriitor_strain") == []
     ok, _ = graf.verifica_lant(m.gd / "log" / "evenimente.jsonl", m.stare().get("jurnal"))
     assert ok
+
+
+# ---------- garda pe ieșiri (0.5.4): un fișier schimbat între poartă și aprobare ----------
+def nd_critic(i, **kw):
+    return nd(i, critic=1, **kw)
+
+
+def critic_scrie(m, continut):
+    """Criticul nodului `a` (sau alt proces în timpul lui) rescrie a.txt după ce poarta a trecut."""
+    def dupa(ctx):
+        if ctx.nod == "a" and "critic" in ctx.brief_path.name:
+            (m.dir / "a.txt").write_text(continut, encoding="utf-8")
+    m.fals.dupa_prompt = dupa
+
+
+def test_iesire_stricata_dupa_poarta_opreste_rularea(m):
+    critic_scrie(m, "STRICAT\n")
+    m.scrie([nd_critic("a"), nd("b", depinde_de=["a"], intrari=["a.txt"])])
+    assert m.run() != 0
+    [e] = m.ev("scriitor_strain")
+    assert e["tip"] == "iesiri" and e["fisiere"] == ["a.txt"]
+    st = m.stare()["noduri"]
+    assert st["a"]["status"] == "esuat" and st["a"].get("cauza") == "scriitor_strain"
+    assert st["b"]["status"] == "blocat"
+
+
+def test_iesire_rescrisa_dar_corecta_se_reverifica_si_se_aproba(m):
+    critic_scrie(m, "TRECE\nrecompilat\n")
+    m.scrie([nd_critic("a")])
+    assert m.run() == 0
+    [e] = m.ev("iesiri_schimbate_dupa_poarta")
+    assert e["fisiere"] == ["a.txt"]
+    poarta, aprobat = m.ev("poarta", nod="a")[-1], m.ev("aprobat", nod="a")[-1]
+    assert poarta.get("reverificare") and poarta["iesiri"] == aprobat["iesiri"]  # auditul vede aceleași fișiere
+
+
+def test_fara_schimbare_dupa_poarta_nicio_reverificare(m):
+    m.scrie([nd_critic("a")])
+    assert m.run() == 0
+    assert m.ev("iesiri_schimbate_dupa_poarta") == [] and not any(e.get("reverificare") for e in m.ev("poarta"))
