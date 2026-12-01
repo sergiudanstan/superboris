@@ -746,3 +746,19 @@ def test_o_echipa_implicita_are_doar_familiile_alese(m):
     nod = {"id": "a", "tip": "mecanic", "brief": "x", "iesiri": ["a.txt"], "verificare": "true"}
     m.gfile.write_text(yaml.safe_dump({"rulare": rulare, "noduri": [nod]}, allow_unicode=True), encoding="utf-8")
     assert graf.Rulare(m.gfile).echipa_cfg == ["claude-sonnet", "claude"]   # Claude întâi, hotărât de utilizator pe 27.11.2026 („prefer să fie toate pe claude dacă restul doar stau degeaba”).
+
+
+def test_un_agent_care_nu_e_claude_nu_porneste_chiar_daca_e_definit(m, monkeypatch):
+    """01.12.2026, decizia utilizatorului: doar Claude. Un agent de alt kind adăugat în agenti.yaml și pus primul în
+    lanț nu e ales și nu e lansat; nodul trece la următorul agent permis."""
+    monkeypatch.setattr(graf, "KINDS_PERMISE", {"claude", "shell"})   # lista de producție, nu cea lărgită de conftest
+    m.agenti(agenti={"grok": {"kind": "grok", "args": [], "reset": "/clear"}},
+             rutare={"mecanic": ["grok", "slab", "mediu", "tare"]})
+    m.scrie([mecanic("a")])
+    R = graf.Rulare(m.gfile, descopera=False)
+    assert not R.disponibil("grok")
+    with pytest.raises(RuntimeError, match="doar Claude"):
+        R.porneste("grok", "grok · a")
+    assert m.run() == 0
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
+    assert not any(a[0] == "grok" for a in m.fals.prompturi)

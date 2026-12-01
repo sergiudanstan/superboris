@@ -43,5 +43,45 @@
    "reusite": 0
   },
   "versiune": 1
+ },
+ "prime-si-suma": {
+  "contract": {
+   "iesiri": [
+    "lista.txt",
+    "suma.txt"
+   ],
+   "intrari": []
+  },
+  "descriere": "Două fișiere mici, al doilea construit din primul, ca probă vie a runner-ului (Claude și Codex, sandbox implicit, /clear între sarcini).",
+  "istoric": [
+   {
+    "cand": "2026-12-01T15:59:42",
+    "promovat_de": "Sergiu-Dan Stan",
+    "provenienta": {
+     "dir": "~/Downloads/superboris-proba-2026-11-30/a4",
+     "final": "2026-12-01T10:02:31",
+     "jurnal": "1300f7399047d2e1bd0bc8f5766d9e3ad90cea6e9ee5450d046df85dd47ca710",
+     "rulare": "proba_a4"
+    },
+    "sha256": "06bfa812df61fb3d889ca97527d5a20108fcc484dcbc918636c5499bd51d71ac",
+    "versiune": 1
+   }
+  ],
+  "scheme": {
+   "lista.txt": {
+    "tip": "text"
+   },
+   "suma.txt": {
+    "tip": "text"
+   }
+  },
+  "stare": "validat",
+  "statistici": {
+   "esuate": 0,
+   "folosiri": 0,
+   "minute": 0.0,
+   "reusite": 0
+  },
+  "versiune": 1
  }
 }

@@ -982,6 +982,15 @@ def test_rularea_fara_critic_de_sistem_disponibil_nu_da_skill(m, bib, monkeypatc
     assert competente.extrage(R, "scrie-a").is_dir()
 
 
+def test_compunerea_marcheaza_fiecare_nod_cu_skill_ul_lui(m, bib):
+    """Etapa 4 (docs/planuri/ORCHESTRARE_ADAPTIVA.md): nodurile compuse din skill-uri poartă `competente`, ca
+    profilul agent × competență să se poată măsura."""
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a"), "Dan", graf)
+    competente.promoveaza(competente.extrage(rulare_reusita(m), "scrie-a-bis"), "Dan", graf)
+    g = competente.compune(["scrie-a", "scrie-a-bis"], bib / "x")
+    assert [n.get("competente") for n in g["noduri"]] == [["scrie-a"], ["scrie-a-bis"]]
+
+
 def test_promovarea_cere_exemplu_executabil(m, bib):
     import shutil
     cand = competente.extrage(rulare_reusita(m), "scrie-a")

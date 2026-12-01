@@ -451,6 +451,14 @@ class Mediu:
 
 
 @pytest.fixture(autouse=True)
+def _toate_kind_urile(monkeypatch):
+    """În producție pornesc doar agenții Claude (`KINDS_PERMISE`). Testele mecanismelor generice (ieșiri, dialoguri,
+    sandbox pe kind) folosesc agenți falși de alt kind, deci aici lista se lărgește; testul gărzii o restrânge la loc."""
+    monkeypatch.setattr(graf, "KINDS_PERMISE", graf.KINDS_PERMISE | {"agy", "codex", "grok", "qwen", "vibe", "gemini",
+                                                                     "hermes", "opencode", "pi"})
+
+
+@pytest.fixture(autouse=True)
 def _biblioteca_temporara(tmp_path, monkeypatch):
     """Rulările întregi învață la final (`competente.invata`): memoria negativă se scrie lângă bibliotecă, deci
     biblioteca stă într-un folder temporar, nu în repo."""

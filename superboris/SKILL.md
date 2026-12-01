@@ -23,7 +23,7 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
 
 ## Prima verificare
 
-Înainte de pașii de mai jos se citesc familiile și cota lor, adică cota familiei Claude, singura din 0.5.3 (`epuizat_pana` din `graf/stare_agenti.json`; grupul `cota: claude`). Un agent fără cotă e preluat de alt model Claude (`preluare` din `agenti.yaml`). Lanțurile de putere rămân cele din `graf/agenti.yaml`.
+Înainte de pașii de mai jos se citesc familiile și cota lor, adică cota familiei Claude, singura din 0.5.4 (`epuizat_pana` din `graf/stare_agenti.json`; grupul `cota: claude`). Un agent fără cotă e preluat de alt model Claude (`preluare` din `agenti.yaml`). Lanțurile de putere rămân cele din `graf/agenti.yaml`.
 
 ## Pașii
 0. **herdr.** Încarcă skill-ul `herdr` și verifică `HERDR_ENV`, `herdr status` și integrările agenților, ca în skill-ul graf („Herdr: întâi skill-ul oficial”). În afara herdr nu pornești nimic.
@@ -33,12 +33,12 @@ Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (m
 2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`. În modul cu aprobare, pune utilizatorului doar întrebările al căror răspuns schimbă planul; restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
 3. **Planul.** Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml`: briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
    - Înainte de execuție, rulează `graf.py valideaza <graf.yaml>` pe planul complet. Repară erorile semnalate și repetă verificarea. În decizii.md consemnează de ce ai ales abordarea, ce ipoteză ar schimba-o și unde se verifică rezultatul integrat.
-4. **Rularea.** `uv run --script ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi în workspace-ul herdr al sesiunii: implicit claude-sonnet și claude; ceilalți agenți Claude din lanț primesc tab doar când ajung la rând. Între sarcini trimite `/clear`; un agent fără comandă (definit de utilizator) e închis și se naște altul. În sarcină conversația rămâne. Memoria persistentă (episoade, bibliotecă, statistici) se acumulează. Doi critici pe agenți diferiți (al doilea alt agent Claude) și Meta-Agentul revizuiesc planul.
+4. **Rularea.** `uv run --script ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi în workspace-ul herdr al sesiunii: implicit claude-sonnet și claude; ceilalți agenți Claude din lanț primesc tab doar când ajung la rând. Între sarcini trimite `/clear`; un agent fără comandă (azi doar agenții shell de test) e închis și se naște altul. În sarcină conversația rămâne. Memoria persistentă (episoade, bibliotecă, statistici) se acumulează. Doi critici pe agenți diferiți (al doilea alt agent Claude) și Meta-Agentul revizuiesc planul.
 5. **Codurile de ieșire.**
    - 3: arată `_graf/plan_efectiv.yaml` și `_graf/graf_propus.md`; după „da”, `graf.py resume <graf.yaml>`.
    - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi raportează împreună cu retro-ul.
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 
-Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.3 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
+Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.4 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
 
 Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.

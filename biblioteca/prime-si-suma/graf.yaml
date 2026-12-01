@@ -1,0 +1,32 @@
+rulare:
+  nume: prime-si-suma
+  dir: .
+  sarcina: Două fișiere mici, al doilea construit din primul, ca probă vie a runner-ului
+    (Claude și Codex, sandbox implicit, /clear între sarcini).
+noduri:
+- id: lista
+  tip: mecanic
+  brief: 'Scrie lista.txt: numerele prime mai mici decât 50, câte unul pe rând, crescător,
+    fără alt text.'
+  iesiri:
+  - lista.txt
+  verificare: test "$(tr '\n' ' ' < lista.txt | xargs)" = '2 3 5 7 11 13 17 19 23
+    29 31 37 41 43 47'
+  critic: 1
+  competente:
+  - prime-si-suma
+- id: suma
+  tip: mecanic
+  brief: 'Citește lista.txt și scrie suma.txt cu un singur rând: suma numerelor din
+    lista.txt, ca număr întreg.'
+  depinde_de:
+  - lista
+  iesiri:
+  - suma.txt
+  verificare: printf '328\n' | cmp -s - suma.txt && test "$(awk '{s+=$1} END {print
+    s}' lista.txt)" = "$(cat suma.txt)"
+  critic: 1
+  intrari:
+  - lista.txt
+  competente:
+  - prime-si-suma
