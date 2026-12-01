@@ -12,7 +12,9 @@ All notable changes to this project are documented here. The format follows
 - A write by an agent into the runner's own `_graf/stare.json` or into `graf.yaml` (approvals, the authorised plan)
   went unseen: `scrieri_in_afara` skips `_graf/`. The runner now keeps the hash of the state it last wrote and the plan
   bytes from the start; a change from outside logs `stare_runner_modificata`, restores both, and nodes not yet started
-  stay `blocat` (cause `stare_runner_modificata`) for a human to decide.
+  stay `blocat` (cause `stare_runner_modificata`) for a human to decide. The run also ends with exit 2 when it happens
+  on the last node, the record stays in `stare.json`, and the plan is restored atomically. Limit: a write landing
+  between the check and the runner's own next write is overwritten without being seen.
 - `bench compara --experiment` compares only the newest code version in which both strategies ran; before, rows of
   older code were pooled into the same A/B.
 - `metrici`: a repeated `aprobat` without a new turn (a resumed node) no longer counts twice, so `acceptate` cannot

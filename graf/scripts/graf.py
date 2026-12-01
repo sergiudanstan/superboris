@@ -1678,6 +1678,8 @@ class Rulare:
                     raise
         # la un `run` nou starea pornește de la zero, dar numărul pornirii continuă: fișierele „gata”
         # ale agenților rămași de la rularea dinainte nu se potrivesc cu ale celei noi
+        if resume and vechi is not None:  # starea citită e baza: o scriere străină până la prima salvare se vede
+            self.h_stare = hashlib.sha256(self.sf.read_bytes()).hexdigest()
         self.stare = vechi if resume and vechi is not None else \
             {"noduri": {}, "predari": [], "noduri_extra": [], "start": acum(), "porniri": (vechi or {}).get("porniri", 0)}
         # `id` lipsă sau repetat: la `run`/`resume` e eroare cu poziția; `status`, `arata` și `verifica` citesc ca înainte
@@ -1787,11 +1789,14 @@ class Rulare:
                 straine.append(cale(self.sf))
             if self.gfile.read_bytes() != self.graf_octeti:
                 straine.append(cale(self.gfile))
-                self.gfile.write_bytes(self.graf_octeti)
+                tmp = self.gfile.with_name(f"{self.gfile.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_bytes(self.graf_octeti)
+                inlocuieste(tmp, self.gfile)  # atomic, ca starea: planul autorizat nu rămâne tăiat
         except OSError as e:
             straine.append(f"{cale(self.gfile)} ({e})")
         if straine:
             self.stare_atinsa = True
+            self.stare.setdefault("stare_runner_modificata", []).append({"t": acum(), "fisiere": straine})
             self.log("_graf", "stare_runner_modificata", fisiere=straine)
 
     @staticmethod
@@ -5145,7 +5150,9 @@ class Rulare:
             terminat.wait(timeout=2)
         if self.pauza:
             return self.opreste_pentru_aprobare()
-        toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values())
+        with self.lock:
+            self.verifica_stare_runner()  # și pe ultimul nod: fără un nod neînceput, nimic altceva n-ar opri rularea
+        toate = all(s["status"] == "aprobat" for s in self.stare["noduri"].values()) and not self.stare_atinsa
         cs = self.stare.get("critic_sistem", {})
         if toate and self.critic_final and not (cs.get("aprobat") and cs.get("graf") == self.judecat()):
             toate = bool(self.critic_sistem())
@@ -5185,6 +5192,7 @@ class Rulare:
         self.retro()
         if self.sandbox:
             self.inchide_echipa()
+        toate = toate and not self.stare_atinsa  # o scriere în stare din timpul criticului sau al auditului
         self.notifica("Rularea s-a încheiat: aprobată." if toate else "Rularea s-a încheiat cu noduri neaprobate (exit 2).",
                       "done")
         return 0 if toate else 2
