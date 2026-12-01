@@ -17,8 +17,8 @@ C = {"id": "c", "tip": "mecanic", "depinde_de": ["a"], "brief": "Scrie c.txt.", 
 
 def adauga_c(m, **rulare):
     """Plan aprobat de utilizator (a → b); după `a`, Meta-Agentul vrea un nod nou, `c`."""
-    m.fals.meta = [{"decizie": "continua", "motiv": "ok", "actiuni": []},   # revizia planului
-                   {"decizie": "adapteaza", "motiv": "mai trebuie c", "actiuni": [{"actiune": "adauga", "noduri": [dict(C)]}]}]
+    # cu `aprobare`, observațiile reviziei planului le aplică dispecerul (0.6.3), deci Meta răspunde întâi după `a`
+    m.fals.meta = [{"decizie": "adapteaza", "motiv": "mai trebuie c", "actiuni": [{"actiune": "adauga", "noduri": [dict(C)]}]}]
     m.scrie([A, B], aprobare=True, revizie_plan=True, meta="mereu", **rulare)
     assert m.run() == 3                                   # planul așteaptă aprobarea
     assert m.cli("resume", m.gfile) == 3                  # planul e aprobat; nodul nou al Meta-Agentului, încă nu
