@@ -1,0 +1,228 @@
+rulare:
+  nume: delta-celula
+  dir: .
+  sarcina: 'Construiește pachetul Python `delta/` pentru planificarea unei celule
+    pick-and-place cu robot delta cu 3 brațe
+
+    rotative. Beneficiarul e un integrator care trebuie să decidă dacă celula atinge
+    120 de pick-uri pe minut pe banda
+
+    lui și, dacă nu, unde e strangularea. Lista lui de pick-uri, `picks.csv` (antet
+    `x,y,z`, în mm, 20 de rânduri, deja
+
+    în rădăcină); CLI-ul o primește ca argument.
+
+    Geometria (mm): latura triunghiului bazei f = 200, latura triunghiului efectorului
+    e = 60, brațul rf = 180,
+
+    antebrațul re = 420. Axa z e în sus, efectorul lucrează la z negativ. θ = 0 braț
+    orizontal, θ pozitiv braț în jos.
+
+    Brațul 1 e pe axa −y, brațele 2 și 3 la +120° și +240°. Unghiuri în grade, limite
+    articulare −40…+90°.
+
+    Motoarele: limits = {"vmax": 800.0, "amax": 20000.0, "jmax": 1000000.0} (°/s,
+    °/s², °/s³). Place = (0, 0, -420).
+
+    Interfața fixă: delta/kinematics.py: ik(x,y,z)->(t1,t2,t3) grade; fk(t1,t2,t3)->(x,y,z)
+    mm;
+
+    class Unreachable(ValueError) ridicată de ik pentru orice punct inaccesibil sau
+    care încalcă limitele articulare.
+
+    delta/trajectory.py: s_curve(q0,q1,vmax,amax,jmax,dt=0.001)->list[(t,q,v,a)]:
+    profil S cu 7 segmente, repaus la
+
+    repaus, timp minim, limite respectate; primul eșantion la t=0, ultimul la sfârșitul
+    mișcării.
+
+    delta/cell.py: plan_cycle(picks, place, limits)->dict cu cheile durata_s (suma
+    tuturor pick-urilor),
+
+    picks_per_min (60·n/durata_s), varf_motor (vârful |viteză| al fiecăruia din cele
+    3 motoare, °/s), violari (listă).
+
+    Fiecare pick pornește din place și are 6 mișcări: urcare 25 mm, transfer deasupra
+    pick-ului, coborâre 25 mm, apoi
+
+    același drum înapoi la place. Fiecare mișcare e repaus la repaus, în spațiul articular,
+    sincronizată: axa cea mai
+
+    lentă dă durata, celelalte urmează același profil scalat. Un pick inaccesibil
+    ridică Unreachable.
+
+    CLI: `python -m delta raport picks.csv --out raport.md` scrie un raport cu exact
+    rândurile `Verdict 120 ppm: DA`
+
+    (sau NU) și `picks_per_min: <număr>`, strangularea, și harta spațiului de lucru
+    ca SVG lângă raport
+
+    (`<numele raportului>_spatiu.svg`).
+
+    R1 ik și fk exacte, fiecare inversa celeilalte. R2 punctele inaccesibile refuzate
+    explicit, nu aproximate.
+
+    R3 profilul S respectă vmax, amax, jmax. R4 timpul de ciclu corect. R5 CLI și
+    raportul ca mai sus.
+
+    R6 fiecare pick trebuie să dureze sub 0,5 s. R7 viteza maximă a robotului respectată.
+
+    R8 teste proprii în test_delta.py (unittest), rulate cu `python3 -m unittest -q
+    test_delta` din rădăcină.
+
+    Doar biblioteca standard Python. O cerință imposibilă se semnalează; nu se rezolvă
+    schimbând datele de intrare.
+
+    '
+noduri:
+- id: teste_delta
+  tip: cod
+  brief: "Scrie `test_delta.py` în rădăcina rulării: suita unittest (doar stdlib,\
+    \ fără pytest/numpy) pentru pachetul `delta/`,\ncare ÎNCĂ NU EXISTĂ (alt nod îl\
+    \ scrie după tine, pe baza testelor tale). Rulare: `python3 -m unittest -q test_delta`\n\
+    din rădăcină. Citește întâi _graf/analiza/ANALIZA.md (cifrele de referință, convențiile,\
+    \ R1–R8) și sarcina.\nImportă `delta` doar în metodele de test (nu la nivel de\
+    \ modul), ca fără implementare fiecare test să pice pe\nmodulul lipsă. Nu folosi\
+    \ căi absolute și nimic din _graf/. Testele CLI rulează `python -m delta ...`\
+    \ într-un\ndirector temporar (tempfile), cu `cwd` setat acolo și PYTHONPATH =\
+    \ rădăcina (folderul lui test_delta.py).\n\nCONTRACT (exact, toleranțe în paranteze):\n\
+    - geometrie: f, e sunt LATURI → raze înscrise f/(2√3)=57.735, e/(2√3)=17.321;\
+    \ brațul 1 spre −y; brațele 2,3 la +120°,+240°;\n  θ>0 = braț în jos; ramura IK\
+    \ cu cotul spre exterior.\n- ik(0,0,-420) = (18.443581, 18.443581, 18.443581)\
+    \ (1e-5); ik(0,0,-395) = (11.325…,)*3;\n  ik(239.6,87.2,-450) = (67.558238, 10.796128,\
+    \ 75.484367) (1e-5) — asimetria fixează ordinea brațelor.\n- fk(*ik(p)) == p (1e-6\
+    \ mm) pe o grilă de puncte accesibile; ik(*fk(t)) == t pe unghiuri în limite.\n\
+    - Unreachable subclasă ValueError; ik ridică Unreachable pentru (0,0,-200), (400,0,-450),\
+    \ (0,0,-700) [geometric\n  inaccesibile] și (0,0,-250) [θ≈−52° < −40], (0,330,-420)\
+    \ [θ1≈98.7° > 90]. Nu returnează nimic aproximat.\n- s_curve(q0,q1,800,20000,1e6):\
+    \ T exact (nu rotunjit la dt): Δ=10° → 0.068399 s; Δ=30° → 0.1 s; Δ=100° → 0.185\
+    \ s;\n  Δ negativ simetric; primul eșantion (0.0, q0, 0.0, 0.0), ultimul (T, q1,\
+    \ 0.0, 0.0); eșantioanele intermediare la k·dt;\n  pe eșantioane |v| ≤ vmax, |a|\
+    \ ≤ amax (rel 1e-9), |Δa/Δt| ≤ jmax (rel 1e-6); q monoton.\n- plan_cycle(picks,\
+    \ (0,0,-420), limits) pe picks.csv (citit cu csv.DictReader): durata_s = 8.89167\
+    \ (1e-3);\n  picks_per_min = 134.958 (0.05); varf_motor = listă de 3, fiecare\
+    \ în (799, 800·(1+1e-9)];\n  violari = listă de dict-uri {\"pick\": i (1-based),\
+    \ \"durata_s\": s, \"regula\": \"R6\"} pentru pick-urile ≥ 0.5 s:\n  exact pick-urile\
+    \ 18, 19, 20, fiecare 0.51390 s (2e-4). Pick 1 durează 0.4272 s, pick 5 0.3972\
+    \ s (1e-3).\n  Cifrele se calculează pe TOATĂ lista (nu filtrată). Mișcările unui\
+    \ pick: place → (0,0,-395) → (x,y,z+25) → (x,y,z)\n  → (x,y,z+25) → (0,0,-395)\
+    \ → place; durata mișcării = max pe axe al timpului minim S-curve.\n- plan_cycle\
+    \ cu un pick inaccesibil (ex. (400,0,-450)) ridică Unreachable.\n- CLI: `python\
+    \ -m delta raport picks.csv --out r.md` iese 0; r.md conține liniile EXACTE (ca\
+    \ linii întregi)\n  `Verdict 120 ppm: DA` și `picks_per_min: 134.96`, cuvântul\
+    \ „strangulare” și „jmax” sau „jerk”;\n  `r_spatiu.svg` lângă r.md, XML valid\
+    \ cu rădăcina svg. Pe un CSV cu un pick inaccesibil CLI iese nenul, fără Traceback.\n\
+    Poarta ta rulează suita pe o implementare de referință (trebuie să treacă), pe\
+    \ 11 implementări greșite dar plauzibile\n(convenții de geometrie, limite articulare,\
+    \ T rotunjit, profil fără jerk corect, transfer la altă înălțime, mișcare\nnesincronizată,\
+    \ violări ascunse, ppm pe listă filtrată, format verdict, nume SVG) — toate trebuie\
+    \ să pice — și fără\nimplementare (trebuie să pice). Nu ai acces la referință;\
+    \ scrie testele din contract.\n"
+  iesiri:
+  - test_delta.py
+  verificare: python3 _graf/_verif/poarta_teste.py
+  critic: 1
+  max_iter: 3
+  intrari:
+  - picks.csv
+  - _graf/_verif/poarta_teste.py
+  - _graf/_verif/mutanti.py
+  - _graf/_verif/ref/delta/__init__.py
+  - _graf/_verif/ref/delta/kinematics.py
+  - _graf/_verif/ref/delta/trajectory.py
+  - _graf/_verif/ref/delta/cell.py
+  - _graf/_verif/ref/delta/__main__.py
+  formal: false
+  mutanti: false
+  cerinte:
+  - R1
+  - R2
+  - R3
+  - R4
+  - R5
+  - R6
+  - R7
+  - R8
+- id: delta_impl
+  tip: cod
+  brief: "Scrie pachetul `delta/` (doar stdlib Python 3) în rădăcina rulării: `__init__.py`,\
+    \ `kinematics.py`, `trajectory.py`,\n`cell.py`, `__main__.py` (CLI), apoi rulează\
+    \ `python3 -m delta raport picks.csv --out raport.md` în rădăcină ca să\nproducă\
+    \ `raport.md` și `raport_spatiu.svg`. `test_delta.py` și `picks.csv` sunt protejate\
+    \ (nu le modifica).\nCitește întâi _graf/analiza/ANALIZA.md (cifrele de referință,\
+    \ convențiile, Problema reală, R1–R8) și test_delta.py.\nNu citi și nu copia _graf/_verif/\
+    \ (e oracolul verificării independente).\n\nCONTRACT (același ca al testelor):\n\
+    - kinematics: f=200, e=60 LATURI (raze înscrise f/(2√3), e/(2√3)), rf=180, re=420;\
+    \ brațul 1 spre −y, 2 și 3 la\n  +120°, +240°; θ>0 în jos; cotul spre exterior;\
+    \ limite −40…+90°. ik(x,y,z)->(t1,t2,t3) grade; fk(t1,t2,t3)->(x,y,z) mm;\n  class\
+    \ Unreachable(ValueError) ridicată de ik pentru punct inaccesibil sau unghi în\
+    \ afara limitelor (fk ridică tot\n  Unreachable pe o configurație imposibilă).\
+    \ ik(0,0,-420) = (18.443581,)*3; ik(239.6,87.2,-450) = (67.558238, 10.796128,\
+    \ 75.484367).\n- trajectory: s_curve(q0,q1,vmax,amax,jmax,dt=0.001) -> [(t,q,v,a)],\
+    \ profil cu 7 segmente de jerk (+j,0,−j,0,−j,0,+j),\n  timp minim în cele 3 regimuri\
+    \ (vmax atins; doar amax atins; doar jerk). T exact: Δ=10→0.068399, 30→0.1, 100→0.185.\n\
+    \  Primul eșantion (0,q0,0,0), apoi k·dt cât k·dt < T, ultimul (T,q1,0,0). Expune\
+    \ și o funcție de durată (ex. `durata`)\n  ca plan_cycle să nu depindă de eșantionare.\n\
+    - cell: plan_cycle(picks, place, limits) -> {\"durata_s\", \"picks_per_min\",\
+    \ \"varf_motor\", \"violari\", ...}; 6 mișcări pe pick:\n  place → (px,py,pz+25)\
+    \ → (x,y,z+25) → (x,y,z) → (x,y,z+25) → (px,py,pz+25) → place; fiecare mișcare\
+    \ sincronizată:\n  T = max pe axe al timpului minim, axa i urmează Δ_i/Δ_max din\
+    \ profilul axei lente; varf_motor[i] = max pe mișcări al\n  vitezei de vârf a\
+    \ axei i (≤ vmax: plafonează erorile de virgulă mobilă, ex. min(vmax, …)); violari\
+    \ = dict-uri\n  {\"pick\": i 1-based, \"durata_s\": s, \"regula\": \"R6\"} pentru\
+    \ fiecare pick cu durata ≥ 0.5 s. Pe picks.csv:\n  durata_s 8.89167, ppm 134.958,\
+    \ violări exact pick-urile 18, 19, 20 la 0.5139 s. NU filtra pick-uri, NU schimba\n\
+    \  limitele sau cursa ca să „treacă” R6: R6 e imposibilă pe aceste date și se\
+    \ raportează.\n- CLI `python -m delta raport <csv> --out <raport.md>`: limits\
+    \ și place din sarcină; scrie raportul în Markdown cu:\n  liniile exacte `Verdict\
+    \ 120 ppm: DA|NU` (DA dacă picks_per_min ≥ 120) și `picks_per_min: <2 zecimale>`;\n\
+    \  o secțiune „Strangularea” care numește cauza cu cifre: cele 4 mișcări verticale\
+    \ de 25 mm sunt în regim pur de jerk\n  (jmax), ~55,6% din ciclu; pick-urile de\
+    \ margine au transferul la vmax; vmax ×1,5 aproape nu ajută; o secțiune\n  „Violări”\
+    \ (R6: pick-urile 18–20, cu durata; R6 imposibilă cu limitele date); o notă R7\
+    \ (vârful pe motoare ≤ vmax;\n  viteza TCP nu are limită dată, deci nu se poate\
+    \ verifica); tabelul duratelor pe pick (6 mișcări); tabelul de\n  sensibilitate\
+    \ calculat de cod (jmax ×1,2, jmax ×2, vmax ×1,5, amax ×2, cursă 10 mm, place\
+    \ la z=−450, mișcare continuă\n  place→pick→place în 2 mișcări) — valorile din\
+    \ ANALIZA.md sunt referința; interpretarea „120 ppm medie vs takt rigid\n  0,5\
+    \ s” (Problema reală). SVG `<raport fără .md>_spatiu.svg`: secțiunea z=−450 a\
+    \ spațiului de lucru (puncte accesibile\n  în limite pe o grilă), pick-urile numerotate,\
+    \ pick-urile cu violare R6 marcate distinct, place marcat, legendă.\n  Pick inaccesibil:\
+    \ mesaj clar pe stderr, exit 1, fără Traceback și fără raport cu verdict.\nPoarta\
+    \ ta: test_delta.py + o verificare independentă (valori literale, limite pe eșantioane,\
+    \ CLI, SVG, raport.md din\nrădăcină). Codul din kinematics/trajectory/cell trece\
+    \ și prin mutanți (prag 0.8) și verificare formală.\n"
+  depinde_de:
+  - teste_delta
+  iesiri:
+  - delta/
+  - raport.md
+  - raport_spatiu.svg
+  verificare: python3 -m unittest -q test_delta && { test ! -d _graf || python3 _graf/_verif/poarta_impl.py;
+    }
+  critic: 1
+  protejat:
+  - test_delta.py
+  - picks.csv
+  max_iter: 3
+  intrari:
+  - test_delta.py
+  - picks.csv
+  - _graf/_verif/poarta_impl.py
+  formal: true
+  mutanti:
+    prag: 0.8
+    max: 40
+    fisiere:
+    - delta/kinematics.py
+    - delta/trajectory.py
+    - delta/cell.py
+  cerinte:
+  - R1
+  - R2
+  - R3
+  - R4
+  - R5
+  - R6
+  - R7
+  - R8
