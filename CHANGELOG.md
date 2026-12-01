@@ -38,6 +38,11 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
   `_graf/stare.json` on Windows); a free node is only `mecanic` or `continut` and never one that turns formal checks on
   (those run agent-written code in the runner); ids starting with `_` or equal under casefold to an existing node are a
   risk. Turning `formal` on for any node now needs approval too (`formal activat`), a gap older than this release.
+  A third review closed the rest: a free node must declare at least one output (with none, `scrieri_in_afara` had
+  nothing to check), `agenti`, `iesiri` and `competente` must be lists of strings, `critic` is 1..3 and `max_iter`
+  1..8 (no cap meant a free node could burn quota). Any Meta action with a non-list list field (`agenti: "slab"`) is
+  refused instead of crashing the node thread in `lant`. With `rutare_adaptiva`, the in-run penalty still sinks an
+  agent rejected now, over the profile from the journals.
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).

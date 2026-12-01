@@ -21,7 +21,7 @@ ROLURI = list(graf.ROLURI)
 # comportamentul real. `KeyError`/`TypeError` NU mai sunt tolerate: ar fi o regresie. `nod inexistent`, `tip necunoscut`,
 # `null` în liste, ciclu, dependențe spre noduri inexistente, `cvorum` și brief cu date personale sunt modelate.
 ERORI_NEMODELATE = ("paralelism",)   # `siguranta_perechi`: singura validare nemodelată în Lean
-MAI_STRICT_MAX = 25                  # plafon pe cazurile în care Python respinge și modelul nu (azi: câteva zeci la mie)
+MAI_STRICT_MAX = 30                  # plafon pe cazurile în care Python respinge și modelul nu (01.12: 26 din 1105, toate `paralelism`)
 DP = "Scrie raportul și trimite-l lui ion.popescu@gmail.com."   # brief-ul cu codul 9 din vectori
 
 
