@@ -250,7 +250,9 @@ def test_lentilele_pornesc_pe_trei_agenti_claude_iar_sinteza_pe_cei_mai_puternic
     import yaml
     cfg = yaml.safe_load((GRAF / "agenti.yaml").read_text(encoding="utf-8"))
     lant = cfg["rutare"]["analiza"]
-    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-sonnet", "tehnic": "claude", "risc": "claude-opus-xhigh"}
+    # 02.12.2026: analiza doar pe Opus (cerut de utilizator), fiecare lentilă pe alt alias
+    assert dict(zip(graf.LENTILE, lant)) == {"cerinte": "claude-opus-high", "tehnic": "claude", "risc": "claude-opus-xhigh"}
+    assert all("opus" in cfg["agenti"][a]["args"] for a in lant + cfg["preluare"]["analiza"])
     shutil.copy(GRAF / "agenti.yaml", m.skill / "agenti.yaml")
     m.gfile.write_text(f"rulare: {{nume: t, dir: '{m.dir}', sarcina: o sarcină, memorie: false, analiza: lentile}}\n"
                        "noduri: []\n", encoding="utf-8")

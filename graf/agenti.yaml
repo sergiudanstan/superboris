@@ -18,6 +18,7 @@ agenti:
   claude-haiku:  {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, haiku], cost: "abonament ieftin", model: "Haiku", bun_la: "mecanic, sarcini ușoare"}
   claude-sonnet: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, sonnet], cost: abonament, model: "Sonnet", bun_la: "cod, critic, conținut"}
   claude:        {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus], cost: "abonament scump", model: "Opus", bun_la: "judecată; ultima rezervă"}
+  claude-opus-high: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, high], cost: "abonament scump", model: "Opus 5.5 effort high", bun_la: "analiză (lentila cerințelor)"}
   claude-opus-xhigh: {kind: claude, cota: claude, reset: /clear, args: [--dangerously-skip-permissions, --model, opus, --effort, xhigh], cost: "abonament scump", model: "Opus 5.5 effort xhigh", bun_la: "planner, meta-agent"}
   test_trisor:  {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py trisor", cost: test, bun_la: "doar testul fișierelor protejate"}
   test_epuizat: {kind: shell, plata: test, cmd: "python3 $HOME/.claude/skills/graf/scripts/agent_test.py epuizat", cost: test, bun_la: "doar testul de predare"}
@@ -37,7 +38,7 @@ preluare:
   implicit: [claude-sonnet, claude]
   judecata: [claude, claude-sonnet]
   planner:  [claude-opus-xhigh, claude]
-  analiza:  [claude, claude-sonnet]
+  analiza:  [claude, claude-opus-xhigh]
   meta:     [claude-opus-xhigh, claude]
 
 # Prima verificare: cota Claude (`epuizat_pana` în stare_agenti.json, aceeași pentru toți agenții cu `cota: claude`).
@@ -54,10 +55,10 @@ rutare:
   # Planul îl scrie doar Opus, pe effort mare (cerut de utilizator pe 02.12.2026): niciodată Sonnet, nici ca rezervă.
   planner:  [claude-opus-xhigh, claude]
   judecata: [claude, claude-sonnet]
-  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe trei agenți diferiți: cerințele pe
-  # claude-sonnet, partea tehnică pe claude, riscul pe claude-opus-xhigh. Dacă unul n-are tokeni, lentila lui
-  # trece la următorul din lanț, nu la agentul altei lentile.
-  analiza:  [claude-sonnet, claude, claude-opus-xhigh]
+  # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe trei agenți diferiți, toți Opus (cerut de
+  # utilizator pe 02.12.2026): cerințele pe claude-opus-high, partea tehnică pe claude, riscul pe claude-opus-xhigh.
+  # Dacă unul n-are tokeni, lentila lui trece la următorul din lanț, nu la agentul altei lentile.
+  analiza:  [claude-opus-high, claude, claude-opus-xhigh]
   # Cine preia de la un critic prea lent (lucrează de peste `timp_critic` secunde, implicit 300).
   rapid:    [claude-sonnet, claude]
   # Meta-Agentul: supraveghează rularea în orice etapă, adaptează graful, îmbunătățește agenții.

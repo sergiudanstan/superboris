@@ -130,7 +130,7 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 | `critic`, `rapid` | Sonnet → Opus |
 | `planner` | Opus (xhigh) → Opus; niciodată Sonnet (02.12.2026) |
 | `judecata` | Opus → Sonnet |
-| `analiza` | Sonnet → Opus → Opus (xhigh) |
+| `analiza` | Opus (high) → Opus → Opus (xhigh); niciodată Sonnet (02.12.2026) |
 | `meta` | Opus (xhigh) → Opus |
 
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
