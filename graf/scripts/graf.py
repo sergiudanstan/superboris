@@ -2070,7 +2070,7 @@ class Rulare:
         # ecranul rupe fraza pe rânduri: ora de reset poate sta pe rândul de după mesaj (codex, 27.11.2026)
         urmat = " ".join(l + " " + (linii[i + 1] if i + 1 < len(linii) else "") for i, l in enumerate(linii) if QUOTA.search(l))
         sec = 0
-        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|h|minutes?|min|m)(?![a-z])", " ".join(m)[-200:], re.I):
+        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
         pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
         ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
@@ -5579,6 +5579,8 @@ def main(a):
             sys.exit(f"COS: {e}")
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
+        if not pos or not pos[0].strip():  # doar opțiuni dădea IndexError; o sarcină goală pornea o rulare reală
+            sys.exit("auto: lipsește sarcina (graf.py auto \"<sarcina>\" [folder] [--fara-aprobare])")
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "modele":
