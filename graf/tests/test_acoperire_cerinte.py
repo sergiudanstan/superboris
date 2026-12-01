@@ -66,7 +66,8 @@ def test_valideaza_refuza_cand_analiza_exista_si_trece_cand_lipseste(m, capsys):
     analiza(m)
     cod = m.cli("valideaza", m.gfile)
     assert isinstance(cod, str) and cod.startswith("INVALID:") and "R2" in cod
-    m.scrie([a, nd("b", cerinte=["R2"], iesiri=["b.py"], verificare="pytest b.py")])
+    # `livrabil_unic: false`: testul urmărește doar avertismentele de acoperire, nu propunerea pentru 2 noduri
+    m.scrie([a, nd("b", cerinte=["R2"], iesiri=["b.py"], verificare="pytest b.py")], livrabil_unic=False)
     assert m.cli("valideaza", m.gfile) == 0
     assert "AVERTISMENT" not in capsys.readouterr().out.split("OK:")[-1]
 
