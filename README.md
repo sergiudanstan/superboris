@@ -227,6 +227,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `timeout_nod`, `timp_critic` | secunde până la predare / până la înlocuirea unui critic lent | 3600, 300 |
 | `tab_inactiv` | secunde după care un tab de echipă liber se închide (0 = niciodată); agentul primește un tab nou dacă mai ajunge la rând | 600 |
 | `max_apeluri`, `max_minute_agent` | bugetul de apeluri și de minute de agent; `buget_80` și `buget_epuizat` în jurnal, „Buget și eficiență” în retro | fără buget |
+| `livrabil_unic` | un singur livrabil: fără revizia planului, Meta doar la probleme, fără critic de sistem, buget implicit de 60 de minute de agent; `valideaza` îl propune la ≤ 2 noduri | `false` |
 | `verificare_obligatorie` | fiecare nod are `verificare` sau `fara_verificare` cu motiv | `false` |
 | `iesiri_stricte` | scrierea în afara `iesiri` respinge nodul, nu doar notează; în folderul comun, doar când atribuirea e sigură | `true` |
 | `verificare_pe_gol` | verificarea rulează o dată înaintea builderului, ca să prindă porțile vide | `false` |
@@ -373,7 +374,7 @@ Reguli NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`
 - **Nodurile paralele scriu în același director.** De aceea fiecare fișier are un singur proprietar și testele stau în `protejat`; `izolare: auto` e experimentală.
 - **Verificarea deterministă e opțională pe nod**, dacă nu ceri `verificare_obligatorie: true`.
 - **`/clear` între sarcini, nu în mijlocul lor.** O sesiune lungă re-trimite sarcina veche la fiecare tură. Cache-ul face prefixul ieftin, nu gratuit, și expiră (cam o oră pe abonament, cam cinci minute pe API). După pauză, transcriptul vechi se citește la preț întreg. `/clear` rupe cache-ul o dată, pe un brief mic. În sarcină nu se schimbă modelul și nici efortul: alegerea stă în lanț, înainte de tab. Codex primește `/new`, comanda lui de sesiune nouă. hermes nu are comandă de golire: tabul se închide.
-- **Cota Claude se consumă repede.** Cu lanțurile „Claude întâi”, fiecare critic și fiecare intervenție Meta vin din abonamentul tău; `meta: la_probleme` și bugetele (`max_apeluri`, `max_minute_agent`) le țin în frâu.
+- **Cota Claude se consumă repede.** Cu lanțurile „Claude întâi”, fiecare critic și fiecare intervenție Meta vin din abonamentul tău; `meta: la_probleme`, `livrabil_unic: true` la un singur livrabil și bugetele (`max_apeluri`, `max_minute_agent`) le țin în frâu. Un singur coordonator scrie în jurnal: altfel rularea se oprește (`scriitor_strain`).
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu; rezultatul se citește de un om înainte de folosire, iar un skill se promovează doar după ce l-a văzut un om.
 
 ## Dezvoltare
