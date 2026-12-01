@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-01
+
+Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
+better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTIVA.md`.
+
+### Added
+- `graf.py metrici`: per agent × role and agent × competence, from the run journals: attempts, accepted results, rate,
+  median turn time, agent-minutes per accepted result, failed gates, repeated errors, hand-offs, critic verdicts, and the
+  approval stops per run. Each attempt is weighted down with age (half-life 30 days).
+- `rulare.rutare_adaptiva` (opt-in): builder chains (`mecanic`, `cod`, `continut`) are ordered by the time-weighted
+  accepted rate, with the chain position as prior and a small exploration bonus; under 3 weighted attempts the chain
+  decides. Judgment roles keep their chain (there, "approved" measures leniency). The turn records the model, and turns of
+  another model do not count, so a changed model starts a fresh profile. The decision is logged (`rutare_adaptiva`).
+- Node field `competente`, recorded in the turn; `din_competente` sets it; the profile of the node's competence
+  (from 3 attempts) wins over the role profile.
+- `bench experiment --a lant --b adaptiv` and `bench compara --experiment A B`: A/B strategies on the same tasks, order
+  alternating each repeat; promotion (exit 0) only with no regression on any task and a gain above noise, as a
+  recommendation (the default changes through a PR). The profile is frozen when the experiment starts
+  (`SUPERBORIS_PROFIL`), so `adaptiv` does not learn from the experiment's own runs.
+
+### Changed
+- Meta-Agent: a new node no longer needs approval when it carries no risk: only the keys `id`, `tip`, `brief`,
+  `agenti`, `iesiri`, `critic`, `max_iter`, `intrari`, `resurse`, `depinde_de`, `competente` (a `verificare` command
+  or any other key means risk), outputs only under its own `_graf/noduri/<id>/` (or, for `imparte`, the split node's
+  outputs), agents already authorized, not a planner, no `critic` at or below 0, an id not in the plan. The runner's own
+  files under `_graf/` stay out of reach. New deliverables, budget, security, weaker checks and deletions still need
+  approval. The Lean model (`GardaMeta.lean`) carries the weaker invariant, with its proofs redone (461 theorems,
+  standard axioms only); the first version accepted any `verificare` and all of `_graf/`, caught by the independent review. A second review closed three more bypasses: paths
+  are compared after `norm()` and any `\`, `:`, leading `~` or absolute path is a risk (a backslash path reached
+  `_graf/stare.json` on Windows); a free node is only `mecanic` or `continut` and never one that turns formal checks on
+  (those run agent-written code in the runner); ids starting with `_` or equal under casefold to an existing node are a
+  risk. Turning `formal` on for any node now needs approval too (`formal activat`), a gap older than this release.
+  A third review closed the rest: a free node must declare at least one output (with none, `scrieri_in_afara` had
+  nothing to check), `agenti`, `iesiri` and `competente` must be lists of strings, `critic` is 1..3 and `max_iter`
+  1..8 (no cap meant a free node could burn quota). Any Meta action with a non-list list field (`agenti: "slab"`) is
+  refused instead of crashing the node thread in `lant`. With `rutare_adaptiva`, the in-run penalty still sinks an
+  agent rejected now, over the profile from the journals.
+- `bench compara` and the full baseline of `bench compara --ablatie` leave out `bench experiment` rows (`strategie`),
+  half of which ran with another routing; before, they could flip the version-to-version gate.
+- A Meta action whose `agenti` or `competente` is not a list of non-empty strings (competence names: letters, digits,
+  `_.-`) is refused, and `metrici` skips
+  such competence names in old journals: one `competente: [{...}]` line used to stop `graf.py metrici` and every
+  adaptive run. The profile frozen by `bench experiment` now drops turns of another model, like live routing.
+- The competence profile (`agent|@name`) counts only builder turns: critic turns on a competence node were attempts
+  that could never be accepted, which demoted any agent that also judged those nodes.
+
+### Fixed
+- Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
+
 ## [0.5.1] - 2026-12-01
 
 ### Fixed
