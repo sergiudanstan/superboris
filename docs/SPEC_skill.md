@@ -177,7 +177,7 @@ dată (cheie `dir|final`, un `resume` pe o rulare încheiată nu o mai numără)
 2. **Compunere din contracte — rafinare:** derivarea dependențelor și compatibilitatea `tip`/`chei` sunt implementate
    (§6); lipsesc potrivirea conținutului pe globuri și reconstrucția interfețelor la versiuni noi ale skill-urilor.
 3. **Mecanismul de învățare** (a doua problemă de cercetare COS): memoria ca infrastructură centrală
-   ([COS_Importanta_memoriei.md](COS_Importanta_memoriei.md)). Primul increment e implementat
+   ([COS_Importanta_memoriei.md](planuri/COS_Importanta_memoriei.md)). Primul increment e implementat
    ([SPEC_invatare.md](SPEC_invatare.md)): reflecție structurată, memorie negativă guvernată și consolidare/reutilizare
    deterministă (`invata`); al doilea: învățarea automată la final, metamemoria, detectorul de lacune și generalizarea
    măsurată (SRL 5, proxy lexical). Rămân: abstractizarea principiilor, uitarea/corecția, o măsură semantică a noutății.
