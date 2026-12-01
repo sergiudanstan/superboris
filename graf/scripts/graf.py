@@ -5989,7 +5989,31 @@ def probleme_rezumat(text, radacina):
                                         else Path(radacina) / x).exists()]
         if lipsa:
             P.append("dovezi care nu există: " + ", ".join(lipsa))
+    P += probleme_cifre_mutanti(text, radacina)
     return P
+
+
+def probleme_cifre_mutanti(text, radacina):
+    """Cifrele despre mutanți din REZUMAT („17/17 mutanți”, „omoară 6 din 6 mutanți”, „mutanți omorâți 6/6”) față de
+    ultimul eveniment `mutanti_*` cu `omorati`/`total` al fiecărui nod din `<radacina>/_graf/log/evenimente.jsonl`:
+    afirmația trebuie să se potrivească cu un nod sau cu suma pe noduri. Fără jurnal, nu se aplică."""
+    jurnal = Path(radacina) / "_graf" / "log" / "evenimente.jsonl"
+    if not jurnal.is_file():
+        return []
+    ultim = {}
+    for e in evenimente_jurnal(jurnal):
+        if str(e["ev"]).startswith("mutanti_") and isinstance(e.get("omorati"), int) and isinstance(e.get("total"), int):
+            ultim[e.get("nod")] = (e["omorati"], e["total"])
+    t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    cer = {(int(m.group(1)), int(m.group(2)))
+           for m in re.finditer(r"(\d+)\s*(?:/|din)\s*(\d+)\s+(?:de\s+)?mutan", t, re.I)}
+    cer |= {(int(m.group(1)), int(m.group(2)))
+            for m in re.finditer(r"mutan\w*\s+(?:omor\w+\s+)?[:(]?\s*(\d+)\s*/\s*(\d+)", t, re.I)}
+    ok = set(ultim.values())
+    if ultim:
+        ok.add((sum(o for o, _ in ultim.values()), sum(n for _, n in ultim.values())))
+    jur = ", ".join(f"{k}: {o}/{n}" for k, (o, n) in ultim.items()) or "niciun eveniment `mutanti_*` cu cifre"
+    return [f"REZUMAT spune {o}/{n} mutanți, jurnalul are {jur}" for o, n in sorted(cer) if (o, n) not in ok]
 
 
 def stare_git(f, repo):
