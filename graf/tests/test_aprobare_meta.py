@@ -55,7 +55,8 @@ def test_in_modul_auto_meta_ramane_liber(m):
 def test_aprobare_meta_se_poate_opri_explicit(m):
     m.fals.meta = [{"decizie": "adapteaza", "motiv": "x", "actiuni": [{"actiune": "adauga", "noduri": [dict(C)]}]}]
     m.scrie([A, B], aprobare=True, aprobare_meta=False, meta="mereu")
-    assert m.run() == 0
+    assert m.cli("run", m.gfile) == 3 and m.stare()["oprire"] == "aprobare"   # planul, nu Meta
+    assert m.cli("resume", m.gfile) == 0
     assert m.stare()["noduri"]["c"]["status"] == "aprobat"
 
 
@@ -183,7 +184,7 @@ def test_aprobare_care_esueaza_se_intoarce_la_meta_si_intra_in_retro(m):
     m.fals.meta = [
         {"decizie": "adapteaza", "motiv": "mai trebuie c", "actiuni": [{"actiune": "adauga", "noduri": [dict(C)]}]},
         {"decizie": "continua", "motiv": "ok", "actiuni": []}]
-    m.scrie([A, B], aprobare=True, meta="mereu")
+    m.scrie([A, B], aprobare=False, aprobare_meta=True, meta="mereu")
     assert m.run() == 3 and m.stare()["oprire"] == "aprobare_meta"
     # până la aprobare, nodul propus ajunge să dubleze un id existent: aplicarea eșuează
     st = m.stare()

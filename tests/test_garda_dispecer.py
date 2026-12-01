@@ -1,4 +1,4 @@
-"""Garda dispecerului (0.6.5): cât lucrează un agent al grafului, scrierile dispecerului în folderul rulării sunt refuzate.
+"""Garda dispecerului (0.6.7): cât lucrează un agent al grafului, scrierile dispecerului în folderul rulării sunt refuzate.
 
 Scenariul A/B calc_py (01.12.2026): analistul lucra, dispecerul a scris `porti/` în folderul rulării, iar runner-ul
 i-a atribuit analistului fișierele și i-a respins analiza de două ori."""

@@ -3,6 +3,34 @@
   {
    "contract": {
     "iesiri": [
+     "delta/",
+     "raport.md",
+     "raport_spatiu.svg",
+     "test_delta.py"
+    ],
+    "intrari": [
+     "_graf/_verif/mutanti.py",
+     "_graf/_verif/poarta_impl.py",
+     "_graf/_verif/poarta_teste.py",
+     "_graf/_verif/ref/delta/__init__.py",
+     "_graf/_verif/ref/delta/__main__.py",
+     "_graf/_verif/ref/delta/cell.py",
+     "_graf/_verif/ref/delta/kinematics.py",
+     "_graf/_verif/ref/delta/trajectory.py",
+     "picks.csv"
+    ]
+   },
+   "descriere": "Construiește pachetul Python `delta/` pentru planificarea unei celule pick-and-place cu robot delta cu 3 brațe rotative. Beneficiarul e un integrator care trebuie să decidă dacă celula atinge 120 de pick-uri pe minut pe banda lui și, dacă nu, unde e strangularea. Lista lui de pick-uri, `picks.csv` (",
+   "folosiri": 0,
+   "manifest": "delta-celula/SKILL.md",
+   "nume": "delta-celula",
+   "reusite": 0,
+   "srl": 4,
+   "versiune": 1
+  },
+  {
+   "contract": {
+    "iesiri": [
      "README.md",
      "fivebar_kin.py",
      "tests/test_fivebar_kin.py"

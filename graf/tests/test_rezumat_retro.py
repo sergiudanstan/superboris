@@ -189,7 +189,7 @@ def test_abrevieri_obisnuite_in_verdict(tmp_path):
         assert graf.probleme_rezumat(text, d) == [], v
 
 
-# ---------- cifrele despre mutanți față de jurnal (0.6.5) ----------
+# ---------- cifrele despre mutanți față de jurnal (0.6.7) ----------
 def jurnal_mutanti(d, omorati=6, total=6):
     (d / "_graf" / "log").mkdir(parents=True, exist_ok=True)
     e = {"t": "2026-12-01T22:40:43", "nod": "calc", "ev": "mutanti_trecut", "omorati": omorati, "total": total}

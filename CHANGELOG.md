@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.5] - 2026-12-01
+## [0.6.7] - 2026-12-01
 
 Serves T2 and T4 in `docs/DECIZIE.md`. Lessons of the A/B run on `calc_py` (01.12.2026): both sides passed the
 hidden gate, but superboris took ~50 min of work and ~43% of the 5h quota against 1 min 35 s for plan mode.
@@ -47,6 +47,32 @@ hidden gate, but superboris took ~50 min of work and ~43% of the 5h quota agains
   ~50 existing tests and older graphs. Plans expanded by a `planner` node are not recomputed.
 - The mutant-count check reads every `n/m mutanți` in `REZUMAT.md`: a historical figure or a date after the word
   is still taken as a claim.
+
+## [0.6.6] - 2026-12-01
+
+Repository cleanup: the two stale open PRs are finished here instead of left open (#76, #80).
+
+### Fixed
+- `aprobare: true` stops before the first node even without plan review (`revizie_plan: false`, and so every
+  `livrabil_unic` run): `de_aprobat` was set only by the plan review, so those runs started without the approval
+  stop and without a message (run `test_minim_superboris`, 30.11). A graph with a planner still stops once, after the
+  planner fragment. From PR #76 (0.4.3), rebased on 0.6.5 with its test `test_aprobare_fara_revizie.py`. This also
+  applies to `cos solve` on a composed skill (its graph has no `aprobare` key, so the default `true` holds): it now
+  stops for approval before the first node, like the planner path of `cos solve` already did.
+
+### Added
+- The first real bench row, `calc_py` on 0.5.0 (accepted in 4.25 min, one iteration, no handoffs), from PR #80, appended
+  to `graf/bench/istoric.jsonl` as recorded by `bench run`.
+
+## [0.6.5] - 2026-12-01
+
+Serves T1 and T4 in `docs/DECIZIE.md`.
+
+### Added
+- Library skill `delta-celula` v1, promoted by Sergiu-Dan Stan: the first one extracted by `graf.py competenta` from a run
+  that closed on its own (A/B campaign, pair `delta_py` r1, `superboris rapid` on 0.6.4: both nodes approved at the
+  first iteration, hidden bench gate R1–R5 passed, first builder at ~7.5 minutes). Its `exemplu/` carries the `picks.csv`
+  input (the 0.6.3 fix) and the gates the node checks call.
 
 ## [0.6.4] - 2026-12-01
 
