@@ -26,9 +26,10 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
-# modul rapid (0.6.4): doar forme explicite („superboris rapid”, --rapid, „mod rapid”, „fast mode”); „fă rapid un script”
-# nu e o opțiune. O formă negată („nu în mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
-RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\b(?:in|pe) mod(?:ul)? rapid\b"  # 0.7.0: „fast mode”, „un mod rapid de…” = text de sarcină
+# modul rapid (0.6.4; formele din 0.7.0): doar „superboris rapid”, --rapid, „în/pe mod(ul) rapid”; „fă rapid un script”,
+# „fast mode” și „un mod rapid de…” sunt text de sarcină. O formă negată („nu în mod rapid”) sau adverbială („sortează în
+# mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
+RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\b(?:in|pe) mod(?:ul)? rapid\b"
 # 0.7.0: fără mod cerut, traseul se alege automat (`graf.py traseu`); „complet” obișnuit („un raport complet”) nu e opțiune
 # „full mode” și „modul complet” fără prepoziție sunt prea des text de sarcină („adaugă un full mode”): nu se citesc
 COMPLET = r"\bsuperboris complet\b|--complet(?![\w-])|\b(?:in|pe) mod(?:ul)? complet\b"
