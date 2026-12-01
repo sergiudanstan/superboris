@@ -39,3 +39,17 @@ def test_fara_scrieri_straine_rularea_trece(m):
     m.scrie([nd("a"), nd("b", depinde_de=["a"], intrari=["a.txt"])])
     assert m.run() == 0
     assert not m.ev("stare_runner_modificata")
+
+
+def test_ultimul_nod_care_scrie_starea_nu_iese_cu_0(m):
+    """Revizia 0.5.3: fără un nod neînceput, scrierea în stare doar se nota și rularea ieșea aprobată."""
+    def scrie_si_strica(ctx):
+        trece(ctx)
+        sf = m.gd / "stare.json"
+        st = json.loads(sf.read_text(encoding="utf-8"))
+        st["plan_autorizat"] = {"orice": {}}
+        sf.write_text(json.dumps(st), encoding="utf-8")
+    m.fals.builderi["a"] = scrie_si_strica
+    m.scrie([nd("a")])
+    assert m.run() == 2
+    assert m.stare().get("stare_runner_modificata")             # urma rămâne în stare, nu doar în jurnal
