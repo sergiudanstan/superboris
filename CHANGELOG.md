@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+### Fixed
+- Claude Code's "You've hit your 5-hour limit · resets 2:50pm" is recognised as a quota message. Before, the agent
+  was classed as silent, the quota was never recorded, and the node failed with `niciun_agent_disponibil`
+  (bench run of 01.12.2026, `tva_py` and `plan_py`).
+
 ## [0.5.0] - 2026-12-01
 
 - Add an opt-in adaptive competency router with a local experience queue, bounded deterministic or DSPy-labeled compilation, held-out evaluation, human approval, shadow canary and monitored rollback. `graf.py cos solve` hands the selected graph to the existing runner with a call budget. See [the experiment protocol](docs/COS_adaptive_learning.md).
