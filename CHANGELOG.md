@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-01
+
+### Changed
+- README: the `hook_repetare.py` paragraph matches the delivered hook (matcher `Bash|Agent|Task`, only unselected pytest
+  runs, reviews keyed by description, untracked file content in the fingerprint). Documentation only; the version
+  grows because `livrare.py` requires it.
+
 ## [0.5.9] - 2026-12-01
 
 ### Added
