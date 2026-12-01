@@ -1,4 +1,59 @@
 {
+ "delta-celula": {
+  "contract": {
+   "iesiri": [
+    "delta/",
+    "raport.md",
+    "raport_spatiu.svg",
+    "test_delta.py"
+   ],
+   "intrari": [
+    "_graf/_verif/mutanti.py",
+    "_graf/_verif/poarta_impl.py",
+    "_graf/_verif/poarta_teste.py",
+    "_graf/_verif/ref/delta/__init__.py",
+    "_graf/_verif/ref/delta/__main__.py",
+    "_graf/_verif/ref/delta/cell.py",
+    "_graf/_verif/ref/delta/kinematics.py",
+    "_graf/_verif/ref/delta/trajectory.py",
+    "picks.csv"
+   ]
+  },
+  "descriere": "Construiește pachetul Python `delta/` pentru planificarea unei celule pick-and-place cu robot delta cu 3 brațe rotative. Beneficiarul e un integrator care trebuie să decidă dacă celula atinge 120 de pick-uri pe minut pe banda lui și, dacă nu, unde e strangularea. Lista lui de pick-uri, `picks.csv` (",
+  "istoric": [
+   {
+    "cand": "2026-12-01T23:10:29",
+    "promovat_de": "Sergiu-Dan Stan",
+    "provenienta": {
+     "dir": "~/Downloads/AB_campanie/AB_delta_20261201-2239_r1_A_superboris",
+     "final": "2026-12-01T23:07:42",
+     "jurnal": "2fe4e3cdb84cc8eed7e4820bd305e2c6f1f714d402fe9e32a0359a44e99d6acc",
+     "rulare": "AB_delta_20261201-2239_r1_A"
+    },
+    "sha256": "3381fcf4b27460e293f4ddac28ac850bcc54030f9e7ee52c1fffd7eb7b2d6e8d",
+    "versiune": 1
+   }
+  ],
+  "scheme": {
+   "raport.md": {
+    "tip": "text"
+   },
+   "raport_spatiu.svg": {
+    "tip": "text"
+   },
+   "test_delta.py": {
+    "tip": "text"
+   }
+  },
+  "stare": "validat",
+  "statistici": {
+   "esuate": 0,
+   "folosiri": 0,
+   "minute": 0.0,
+   "reusite": 0
+  },
+  "versiune": 1
+ },
  "fivebar-cinematica": {
   "contract": {
    "iesiri": [

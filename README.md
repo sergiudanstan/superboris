@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.6.4** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [docs/arhiva/CHANGELOG-archive.md](docs/arhiva/CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
+**Stare:** repo privat, în folosire de autor; fără licență (proprietar). Versiunea curentă e **0.6.5** (`superboris/.claude-plugin/plugin.json`). Istoricul recent e în [CHANGELOG.md](CHANGELOG.md); versiunile de până la 0.2.58 stau în [docs/arhiva/CHANGELOG-archive.md](docs/arhiva/CHANGELOG-archive.md). Jurnalul lung de motive, până la 0.2.62, e arhivat în [docs/arhiva/ANALIZA.md](docs/arhiva/ANALIZA.md). Recenzia externă: [docs/REPOSITORY_REVIEW.md](docs/REPOSITORY_REVIEW.md). Direcția COS și proiecția 2027–2029 sunt planuri, în [docs/planuri/](docs/planuri/README.md), nu un sistem măsurat.
 
 **Cuprins:** [Pe scurt](#pe-scurt) · [Principii](#principii) · [Cum decurge o rulare](#cum-decurge-o-rulare) · [Guvernanță](#guvernanță) · [Competențe](#competențe) · [Instalare](#instalare) · [Folosire](#folosire) · [Politică](#politică) · [De știut înainte de folosire](#de-știut-înainte-de-folosire) · [Referință completă](docs/REFERINTA.md)
 
@@ -44,7 +44,7 @@ Din 0.6.0 metoda urmează cei patru pași ai deciziei rapide: întâi finalul, a
 
 Codul decide ce e permis, modelele propun ce urmează: starea unui nod trece doar prin tabelul `TRANZITII`, iar fiecare decizie a Meta-Agentului e validată înainte să se aplice ([Guvernanță](#guvernanță)).
 
-Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` are primele rânduri reale: experimentul A/B din 01.12.2026 (`lant` față de `adaptiv`, pe `nota_md`), cu verdictul „rămâne lant” (2 rulări pe parte nu ajung), și o rulare `calc_py` pe 0.5.7 (trece, 5,3 min, o iterație). Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
+Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` are primele rânduri reale: experimentul A/B din 01.12.2026 (`lant` față de `adaptiv`, pe `nota_md`), cu verdictul „rămâne lant” (2 rulări pe parte nu ajung), și o rulare `calc_py` pe 0.5.7 (trece, 5,3 min, o iterație). Biblioteca are trei skill-uri; `delta-celula` (01.12.2026) e primul extras de `graf.py competenta` dintr-o rulare care s-a închis singură și a trecut poarta ascunsă a băncii (`biblioteca/STARE.md`).
 
 ## Cum decurge o rulare
 
