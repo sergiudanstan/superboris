@@ -74,3 +74,13 @@ def test_mesajul_de_mediu_dintr_un_test_rulat_nu_e_eroare_de_mediu():
     """Revizia PR #96: pytest a rulat (are linie de sumar), deci unealta există; textul vine dintr-un test."""
     assert not graf.eroare_de_mediu("bash: python3: command not found\nFAILED t.py::a - assert 1\n1 failed, 3 passed in 0.12s")
     assert not graf.eroare_de_mediu("----- Captured stderr -----\nNo module named pytest\n==== 2 passed in 1.01s ====")
+
+
+def test_runner_pornit_din_venv_ul_proiectului_cu_pytest_il_pastreaza(tmp_path, monkeypatch):
+    """Revizia a doua a PR-ului #96: runner-ul pornit din venv-ul proiectului (cu pytest) nu și-l scoate din PATH."""
+    venv = tmp_path / "p" / ".venv"
+    (venv / "lib" / "python3.12" / "site-packages" / "pytest").mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "baza"))
+    env = {"PATH": os.pathsep.join([str(venv / "bin"), "/usr/bin"]), "VIRTUAL_ENV": str(venv)}
+    assert graf.mediu_fara_venv(env) == env

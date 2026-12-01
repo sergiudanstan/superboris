@@ -67,15 +67,18 @@ def tinte_bash(cmd, cwd):
         t = list(lx)
     except ValueError:
         return []
-    tinte, cmd_poz, grup = [], True, None  # grup = [comanda, argumente] a comenzii care scrie, în curs
+    t = [x for i, x in enumerate(t) if not (x.isdigit() and t[i + 1:i + 2] and t[i + 1][0] in "<>")]  # `2>`, `2>&1`
+    tinte, cmd_poz, grup, sari = [], True, None, False  # grup = [comanda, argumente] a comenzii care scrie, în curs
     for i, x in enumerate(t):
-        if x in (";", "&&", "||", "|", "&", "(", ")"):
+        if sari:
+            sari = False
+        elif x in (";", "&&", "||", "|", "&", "(", ")"):
             tinte += tinte_comanda(grup)
             cmd_poz, grup = True, None
-        elif re.fullmatch(r"[<>&]*>+", x) and i + 1 < len(t):
-            tinte.append(t[i + 1])
-        elif re.fullmatch(r"[<>&]+", x) or (i and re.fullmatch(r"[<>&]*>+", t[i - 1])):
-            pass
+        elif re.fullmatch(r"[<>&]+", x):  # redirecționare: cuvântul următor e ținta, afară de un descriptor (`>&1`, `>&-`)
+            sari = True
+            if ">" in x and i + 1 < len(t) and not re.fullmatch(r"\d+|-", t[i + 1]):
+                tinte.append(t[i + 1])
         elif cmd_poz:
             if x in ("sudo", "env", "command", "nohup") or re.fullmatch(r"\w+=.*", x):
                 continue

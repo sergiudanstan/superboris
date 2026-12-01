@@ -91,3 +91,12 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
                 "cd /tmp && touch src2 ; mkdir -p src/x", "sudo cp /tmp/a src/a"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+
+
+def test_redirectionarile_cu_descriptor_nu_ascund_tinta(tmp_path):
+    """Revizia a doua a PR-ului #96: `2>&1` nu face din `1` ținta comenzii și nu ascunde ținta reală."""
+    r = rulare(tmp_path)
+    for cmd in (f"cp a.txt {r}/src/b 2>&1", f"mv /tmp/a {r}/src/a >&2", f"touch {r}/src/x 2>/dev/null"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}}), cmd
+    for cmd in ("cp a /tmp/x 2>&1", "echo hi >&2", "ls 2>&1 | tail", "cat < src/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd

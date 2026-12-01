@@ -32,17 +32,21 @@ hidden gate, but superboris took ~50 min of work and ~43% of the 5h quota agains
   the analysis had been attributed to the analyst, whose analysis was rejected twice. Registered by `install.sh`.
 
 ### Fixed (independent review of PR #96)
-- Gate environment: only the runner's own venv is removed; a project venv in `VIRTUAL_ENV` (with its pytest) stays.
+- Gate environment: only the runner's own venv is removed, and only when it has no pytest; a project venv in
+  `VIRTUAL_ENV`, or a runner started from the project venv, keeps its pytest.
 - `mediu` is not declared when pytest printed its summary line: the message then comes from a test, not the tool.
 - Dispatcher guard: write targets are taken in command position only; for `cp`/`mv`/`ln`/`install`/`rsync` the target
   is the last argument, `sed -i` skips its expression and `chmod` its mode. It stays a heuristic: writes from an
-  interpreter (`python3 -c …`) and relative targets after a `cd` pass it.
+  interpreter (`python3 -c …`) and relative targets after a `cd` pass it. Descriptor redirections (`2>&1`, `>&2`)
+  are not targets.
 - Mutant counts: „2 din 17 mutanți au supraviețuit” is no longer read as 2/17 killed.
 - `livrare.py` tests no longer read the real `~/.claude/superboris-fixat.json` (they failed while a `/test-ab` ran).
 
 ### Known limits
 - A plan without the `livrabil_unic` key only gets a warning from `valideaza`; making it mandatory would change
   ~50 existing tests and older graphs. Plans expanded by a `planner` node are not recomputed.
+- The mutant-count check reads every `n/m mutanți` in `REZUMAT.md`: a historical figure or a date after the word
+  is still taken as a claim.
 
 ## [0.6.4] - 2026-12-01
 
