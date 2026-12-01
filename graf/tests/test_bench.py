@@ -266,11 +266,19 @@ def test_sarcina_de_referinta_e_un_graf_mic_si_valid(sarcina, tmp_path):
 
 
 def test_istoricul_bancii_poate_fi_comis_si_nu_are_randuri_inventate():
-    """Un rând real de `bench run` poate intra în git. Depozitul nu pornește cu rânduri scrise de mână."""
+    """Un rând real de `bench run` poate intra în git. Fiecare rând comis are forma scrisă de `bench run`
+    și rularea lui e consemnată în CITESTE.md (numele directorului), ca să nu intre rânduri scrise de mână."""
     assert "graf/bench/istoric.jsonl" not in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert not (REPO / "graf" / "bench" / "istoric.jsonl").exists()
     nota = (REPO / "graf" / "bench" / "CITESTE.md").read_text(encoding="utf-8")
-    assert "nu are încă niciun rând" in nota
+    ist = REPO / "graf" / "bench" / "istoric.jsonl"
+    randuri = [json.loads(l) for l in ist.read_text(encoding="utf-8").splitlines() if l.strip()] if ist.exists() else []
+    chei = {"t", "versiune", "sarcina", "accept", "cod", "minute", "iteratii", "predari", "agenti", "meta", "dir"}
+    for r in randuri:
+        assert set(r) - {"ablatie"} == chei, r
+        assert (BANCA / r["sarcina"] / "graf.yaml").is_file(), r
+        assert Path(r["dir"]).name in nota, f"rândul {r['t']} nu e consemnat în CITESTE.md"
+    if not randuri:
+        assert "nu are încă niciun rând" in nota
 
 
 # ---------- bench run, cap-coadă pe herdr-ul fals ----------

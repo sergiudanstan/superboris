@@ -10,7 +10,7 @@ Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superbo
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli` (exit 2 = un fișier de reguli e de consolidat)
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
-- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: `graf/bench/istoric.jsonl` poate intra în git, dar depozitul nu are încă niciun rând); `bench run` rulează agenți reali, deci cotă, doar la cerere. Nu se inventează rânduri.
+- Banca de evaluare: `uv run --script graf/scripts/graf.py bench compara` (exit 0 = fără regresie, 1 = regresie, 2 = fără date: `graf/bench/istoric.jsonl` are un singur rând, pe 0.5.0, deci încă nu are cu ce compara); `bench run` rulează agenți reali, deci cotă, doar la cerere. Nu se inventează rânduri.
 - Competențe (memorie și bibliotecă): `uv run --script graf/scripts/graf.py memorie "<sarcina>"`, `biblioteca`, `competenta`, `valideaza_competenta`, `promoveaza`, `din_competente`; biblioteca e `biblioteca/` (în git), în teste `SUPERBORIS_BIBLIOTECA` și `SUPERBORIS_RULARI` temporare
 - Livrare: `/livrare` (revizie independentă, apoi `livrare.py`); curățarea regulilor: `/curata-reguli`
 - Demonstrațiile Lean: `cd lean && lake build`; după o schimbare a lui `TRANZITII` sau `PENDING` în graf.py, `python3 lean/genereaza.py` (altfel `tests/test_lean.py` pică); ce e demonstrat și ce nu: `lean/README.md`

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- First real bench row in `graf/bench/istoric.jsonl`: `calc_py` on 0.5.0, accepted in 4.25 min with one iteration
+  (live herdr smoke test, 01.12.2026). `bench compara` still exits 2 until a row on another version exists.
+
 ## [0.5.1] - 2026-12-01
 
 ### Fixed

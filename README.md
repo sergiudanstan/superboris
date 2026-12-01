@@ -38,7 +38,7 @@ Repo-ul are trei skill-uri Claude Code și biblioteca:
 5. **Agenții se nasc și mor. Memoria se acumulează.** O sarcină e o conversație. La sarcină nouă runner-ul o șterge (`/clear`; la Codex `/new`), ca tokenii sarcinii vechi să nu se plătească din nou. În interiorul sarcinii conversația rămâne: cache-ul de prefix e ieftin cât modelul și efortul nu se schimbă, iar o întrebare `INTREABA` nu golește. Un agent fără comandă de golire e închis și următoarea sarcină naște altul. Episoadele, biblioteca, statisticile și lecțiile nu stau în chat: cresc și adaptează cine se naște data viitoare. Echipa de pornire rămâne minimă (doar Claude).
 6. **Garanții de producție, proporționale.** Audit, lanț de hash-uri, responsabilitate, bugete, aprobare umană la punctele ireversibile; sarcinile mici rămân mici (analiză proporțională, un nod sau două).
 
-Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` poate intra în git, dar depozitul nu are încă niciun rând: `bench compara` iese cu 2. Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
+Avantajul unui skill compus față de un agent singur se măsoară pe bancă (linie de bază, ablație). `graf/bench/istoric.jsonl` are un singur rând real (`calc_py` pe 0.5.0, acceptat, 4,25 min, rulat live în herdr pe 01.12.2026): `bench compara` iese tot cu 2 până apare o a doua versiune cu care să compare. Singurul skill din bibliotecă, `fivebar-cinematica`, nu a fost extras de `graf.py competenta` și nu e semnat (`biblioteca/STARE.md`).
 
 ## /clear între sarcini
 
