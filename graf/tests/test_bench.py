@@ -204,6 +204,7 @@ def poarta(sarcina, tmp_path, fisiere):
     acc = BANCA / sarcina / "accept.py"
     assert acc.is_file(), f"lipsește {acc}"
     for nume, text in fisiere.items():
+        (tmp_path / nume).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / nume).write_text(text, encoding="utf-8")
     r = subprocess.run([sys.executable, "-B", str(acc)], cwd=tmp_path, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=120)
@@ -329,7 +330,7 @@ def test_bench_run_in_afara_herdr_nu_scrie_nimic(m, monkeypatch, tmp_path):
 
 
 # ---------- sarcinile grele: teste_<modul> → <modul>, poartă ascunsă ----------
-SARCINI_GRELE = {"tva_py": "tva", "plan_py": "plan"}
+SARCINI_GRELE = {"tva_py": "tva", "plan_py": "plan", "delta_py": "delta"}
 REFERINTE = Path(__file__).resolve().parent / "referinte_banca"
 # (sarcina, capcana, text din soluția de referință, înlocuire): fiecare variantă e greșită plauzibil și poarta o prinde
 MUTANTI_GREI = [
@@ -347,24 +348,36 @@ MUTANTI_GREI = [
     ("plan_py", "ciclul fără sarcinile din aval", 'raise ValueError("ciclu: " + ", ".join(sorted(ramase)))',
      'raise ValueError("ciclu: " + ", ".join(sorted(i for i in ramase if i in set().union(*ramase.values()))))'),
     ("plan_py", "True trece drept durată", "if type(d) is not int or d <= 0:", "if not isinstance(d, int) or d <= 0:"),
+    ("delta_py", "limitele articulare în radiani", "if not (TMIN <= ti <= TMAX):", "if not (TMIN <= math.radians(ti) <= TMAX):"),
+    ("delta_py", "profil fără limita de jerk", "    D = q1 - q0\n", "    D = q1 - q0\n    jmax = jmax * 1000.0\n"),
+    ("delta_py", "pick inaccesibil sărit în tăcere", "        qK, qKs = ik(*k), ik(*_sus(k))\n",
+     "        try:\n            qK, qKs = ik(*k), ik(*_sus(k))\n        except Exception:\n            continue\n"),
+    ("delta_py", "durata dată de axa 1, nu de cea mai lentă", "dmax = max(abs(x) for x in d)",
+     "dmax = abs(d[0]) or max(abs(x) for x in d)"),
 ]
 
 
 def referinta(sarcina):
-    return (REFERINTE / f"{SARCINI_GRELE[sarcina]}.py").read_text(encoding="utf-8")
+    """Fișierele soluției de referință, cale → text: un modul (`tva.py`) sau un pachet (`delta/…`)."""
+    modul = SARCINI_GRELE[sarcina]
+    if (REFERINTE / modul).is_dir():
+        return {f"{modul}/{f.name}": f.read_text(encoding="utf-8") for f in sorted((REFERINTE / modul).glob("*.py"))}
+    return {f"{modul}.py": (REFERINTE / f"{modul}.py").read_text(encoding="utf-8")}
 
 
 @pytest.mark.parametrize("sarcina", SARCINI_GRELE)
 def test_poarta_grea_accepta_solutia_de_referinta(sarcina, tmp_path):
-    cod, out = poarta(sarcina, tmp_path, {f"{SARCINI_GRELE[sarcina]}.py": referinta(sarcina)})
+    cod, out = poarta(sarcina, tmp_path, referinta(sarcina))
     assert cod == 0, out
 
 
 @pytest.mark.parametrize("sarcina,capcana,vechi,nou", MUTANTI_GREI, ids=[m[1] for m in MUTANTI_GREI])
 def test_poarta_grea_respinge_varianta_gresita(sarcina, capcana, vechi, nou, tmp_path):
-    s = referinta(sarcina)
-    assert vechi in s, f"mutantul „{capcana}” nu mai se potrivește cu soluția de referință"
-    cod, out = poarta(sarcina, tmp_path, {f"{SARCINI_GRELE[sarcina]}.py": s.replace(vechi, nou)})
+    fisiere = referinta(sarcina)
+    unde = [c for c, t in fisiere.items() if vechi in t]
+    assert len(unde) == 1, f"mutantul „{capcana}” trebuie să se potrivească într-un singur fișier al referinței: {unde}"
+    fisiere[unde[0]] = fisiere[unde[0]].replace(vechi, nou)
+    cod, out = poarta(sarcina, tmp_path, fisiere)
     assert cod != 0, f"{capcana}: poarta a trecut\n{out}"
 
 

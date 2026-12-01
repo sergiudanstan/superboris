@@ -323,6 +323,9 @@ def construieste(R):
         elif sha256(f) != h:
             probleme.append(f"{rel}: schimbat după aprobare (aprobat la nodul `{nid}`)")
     g = _g(R)
+    rez = R.dir / "REZUMAT.md"  # rezumatul comprimat al dispecerului: o formă greșită e de văzut, nu blochează auditul
+    if rez.is_file():
+        avertismente += [f"REZUMAT.md: {p}" for p in g.probleme_rezumat(g.citeste_text(rez), R.dir)]
     reguli = [{"fisier": f.name, "sha256": sha256(f)} for f in sorted((g.SKILL / "templates").glob("reguli_*.md"))]
     # nodurile care nu s-au încheiat cu bine, cu cauza din stare.json (`cauza`), și iterațiile care au ignorat feedbackul
     esuate = {i: {"status": s["status"], "cauza": s.get("cauza")} for i, s in R.stare["noduri"].items()
