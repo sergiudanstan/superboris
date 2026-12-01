@@ -1808,7 +1808,10 @@ class Rulare:
         """Singurul loc în care se schimbă starea unui nod. O tranziție din afara `TRANZITII` nu se aplică: întoarce
         False și lasă `tranzitie_nepermisa` în jurnal. `campuri` se scriu odată cu starea (final, iter, agent_final)."""
         with self.lock:
-            s = self.stare["noduri"][nid]
+            s = self.stare["noduri"].get(nid)
+            if s is None:  # șters de Meta cât firul lui încă rula (nodul care l-a declanșat): nimic de schimbat
+                self.log(nid, "tranzitie_nod_sters", la=status)
+                return False
             vechi = s.get("status")
             if status != vechi and status != "asteapta" and status not in TRANZITII.get(vechi, ()):
                 self.log(nid, "tranzitie_nepermisa", de_la=vechi, la=status)
@@ -3295,6 +3298,9 @@ class Rulare:
 
     def verifica_graf(self, noduri):
         for i, n in noduri.items():
+            for camp in ("depinde_de", "agenti"):  # `depinde_de: prep` sau `agenti: null` se iterau literă cu literă
+                if camp in n and not isinstance(n[camp], list):
+                    n[camp] = lista(n[camp])
             if not re.fullmatch(r"[A-Za-z0-9_-]+", str(i)):  # id-ul intră în nume de fișiere și în `nod~critic0`
                 raise ValueError(f"id de nod invalid {i!r}: doar litere, cifre, _ și -")
             for d in n.get("depinde_de", []):
@@ -3854,6 +3860,9 @@ class Rulare:
         d = self.dir_lucru(n.get("id", "_"))  # copia nodului izolat: acolo lucrează builderul
         shutil.rmtree(baza, ignore_errors=True)  # rămasă de la o iterație anterioară a aceluiași fir
         for g in lista(n.get("protejat")):  # un șir e un singur glob, nu o listă de litere
+            x = os.path.expanduser(str(g))
+            if os.path.isabs(x):  # `Path.glob` refuză tiparele absolute (NotImplementedError): relativ la folderul nodului
+                g = os.path.relpath(x, d) + ("/" if str(g).endswith(("/", "\\")) else "")
             if str(g).endswith(("/", "\\")) or (d / g).is_dir():
                 g = str(g).replace("\\", "/").rstrip("/") + "/**/*"
                 folder = True
@@ -4425,6 +4434,8 @@ class Rulare:
                     if any(x in n.get("depinde_de", []) for i, n in tot.items() if i != x) or st.get(x, {}).get("status") \
                             in ("ruleaza", "aprobat"):
                         raise ValueError(f"sterge: {x} are dependenți sau a rulat")
+                    if x != nid and st.get(x, {}).get("status") == "coordonare":  # firul lui e încă viu, ca la `imparte`
+                        raise ValueError(f"sterge: nodul {x} rulează acum în alt fir; așteaptă să se termine")
                     tot.pop(x, None)
                 elif act == "sablon":
                     if a.get("rol") not in ("builder", "critic", "planner", "analist"):
