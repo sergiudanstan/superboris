@@ -169,7 +169,9 @@ def test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in
     ("superboris rapid fă pachetul delta/", "rapid"),
     ("superboris --rapid: un modul cu teste", "rapid"),
     ("superboris în mod rapid, fă X", "rapid"),
-    ("superboris fast mode: build X", "rapid"),
+    ("superboris fast mode: build X", "auto"),                     # 0.7.0: prea des text de sarcină
+    ("superboris adaugă un fast mode în aplicație", "auto"),
+    ("superboris scrie un mod rapid de sortare", "auto"),
     ("superboris fă rapid un script de 20 de linii", "auto"),   # „rapid” obișnuit nu schimbă metoda
     ("superboris fă X", "auto"),                                  # 0.7.0: traseul se alege automat
     ("superboris complet: fă X", "complet"),

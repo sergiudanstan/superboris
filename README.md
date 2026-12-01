@@ -135,9 +135,9 @@ Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un
 | Scrii | Se întâmplă |
 |---|---|
 | `superboris <sarcina>` sau `/superboris <sarcina>` | traseul se alege după mărimea sarcinii (`graf.py traseu`, din 0.7.0): **direct** la un livrabil scurt (planul scris de Opus 5.5, un builder, poarta executabilă, fără graf), altfel **complet**: analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
-| `superboris complet <sarcina>` (sau `--complet`, „mod complet”) | traseul complet, fără alegere automată |
+| `superboris complet <sarcina>` (sau `--complet`, „în mod complet”) | traseul complet, fără alegere automată |
 | `superboris auto <sarcina>` (sau `… fără aprobare`, `--auto`) | la fel, fără nicio oprire |
-| `superboris rapid <sarcina>` (sau `--rapid`, „mod rapid”) | analiza scrisă de Claude, cel mult 3 noduri, fără revizia planului și fără critic de sistem; pentru sarcinile cu un singur livrabil (vezi `superboris/SKILL.md`, „Modul rapid”) |
+| `superboris rapid <sarcina>` (sau `--rapid`, „în mod rapid”) | analiza scrisă de Claude, cel mult 3 noduri, fără revizia planului și fără critic de sistem; pentru sarcinile cu un singur livrabil (vezi `superboris/SKILL.md`, „Modul rapid”) |
 | `… cu analiză` / `… fără analiză` | forțează sau sare analiza |
 | `/graf <sarcina>` | metoda, fără cuvântul magic |
 | `/graf resume ~/Downloads/<nume>/_graf/graf.yaml` | reia o rulare oprită (aprobare, întrerupere, reset de cotă) |

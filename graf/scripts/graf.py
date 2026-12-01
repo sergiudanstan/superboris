@@ -1476,7 +1476,7 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
-TIPURI_DOAR_OPUS = ("planner", "analiza")  # nodurile care scriu planul sau analiza: niciodată Sonnet (02.12.2026)
+TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
 PRAG_MINUTE_DIRECT = 30  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
 
 
@@ -2152,10 +2152,11 @@ class Rulare:
     def limita_timp(self, agent, tip):
         """Câte secunde de lucru are un critic sau un analist până e socotit prea lent. Nu e fixă, fiindcă modelele
         nu lucrează la fel de repede, iar sarcinile nu sunt la fel de mari: e de LENT_FACTOR ori durata obișnuită a
-        celui mai rapid agent care l-ar putea înlocui (lanțul `rapid`), dar cel puțin `timp_critic` (la analiști,
+        celui mai rapid agent care l-ar putea înlocui (lanțul `rapid`; la analiză, lanțul `analiza`), dar cel puțin `timp_critic` (la analiști,
         de două ori atât: un raport cere mai mult decât o critică)."""
         jos = self.timp_critic * (2 if tip == "analiza" else 1)
-        rapide = [d for d in (self.durata(a, tip) for a in self.cfg["rutare"].get("rapid", []) if a != agent) if d]
+        inlocuitori = self.lant({}, tip) if tip in TIPURI_DOAR_OPUS else self.cfg["rutare"].get("rapid", [])
+        rapide = [d for d in (self.durata(a, tip) for a in inlocuitori if a != agent) if d]
         return max(jos, LENT_FACTOR * min(rapide)) if rapide else jos
 
     def descopera(self):
@@ -2371,7 +2372,8 @@ class Rulare:
         """Cine preia când agentul n-a mers (secțiunea `preluare` din agenti.yaml): lista tipului sau `implicit`.
         Fără secțiune, nimic: predarea merge la următorul din lanț."""
         p = self.cfg.get("preluare") or {}
-        return [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
+        l = [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
+        return self.fara_sonnet(l) if tip in TIPURI_DOAR_OPUS else l
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
@@ -6213,16 +6215,19 @@ def main(a):
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
     if cmd == "traseu":
         try:
-            uz = "argumente: --livrabile N --module M --minute K [--mod M] [--analiza A], fiecare o dată"
+            uz = "traseu: argumente: --livrabile N --module M --minute K [--mod M] [--analiza A], fiecare o dată"
             chei, o = a[1::2], dict(zip(a[1::2], a[2::2]))
             if len(a) % 2 == 0 or len(set(chei)) != len(chei) or set(o) - {"--livrabile", "--module", "--minute", "--mod", "--analiza"} \
                     or not {"--livrabile", "--module", "--minute"} <= set(o):
                 raise ValueError(uz)
-            numar = {k: int(o[k]) if re.fullmatch(r"[0-9]+", o[k]) else -1 for k in ("--livrabile", "--module", "--minute")}
+            for k in ("--livrabile", "--module", "--minute"):
+                if not re.fullmatch(r"[0-9]+", o[k]):
+                    raise ValueError(f"traseu: {k} = {o[k]!r} (întreg ≥ 1, doar cifre)")
+            numar = {k: int(o[k]) for k in ("--livrabile", "--module", "--minute")}
             t, motiv = alege_traseu(numar["--livrabile"], numar["--module"], numar["--minute"],
                                     o.get("--mod", "auto"), o.get("--analiza", "auto"))
         except ValueError as e:
-            sys.exit(f"traseu: {e}")
+            sys.exit(str(e))
         print(json.dumps({"traseu": t, "motiv": motiv}, ensure_ascii=False))
         sys.exit(0)
     if cmd == "modele":
