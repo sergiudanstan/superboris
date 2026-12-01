@@ -1559,7 +1559,7 @@ class Rulare:
         g = yaml.safe_load(citeste_text(self.gfile))
         # fișierele runner-ului pe care un agent nu trebuie să le scrie (`scrieri_in_afara` sare `_graf/`): graful de la
         # pornire și hash-ul ultimei stări scrise; o schimbare din afară se vede la următorul `salveaza`
-        self.graf_octeti, self.h_stare, self.stare_atinsa = self.gfile.read_bytes(), None, False
+        self.graf_octeti, self.h_stare, self.h_prev, self.stare_atinsa = self.gfile.read_bytes(), None, None, False
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
         self.configuratie_aprobare = amprenta(r)
@@ -1779,7 +1779,7 @@ class Rulare:
             tmp = {f: f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp") for f in (self.sf, self.saf)}
             text = json.dumps(self.stare, indent=1, ensure_ascii=False)
             tmp[self.sf].write_text(text, encoding="utf-8")
-            inlocuieste(tmp[self.sf], self.sf)
+            self.schimba_starea(tmp[self.sf])
             self.h_stare = hashlib.sha256(text.encode("utf-8")).hexdigest()
             with open(SKILL / "stare_agenti.json.lock", "a+", encoding="utf-8") as lf, zavor(lf):
                 sa = json.loads(self.saf.read_text(encoding="utf-8")) if self.saf.exists() else {}
@@ -1788,6 +1788,47 @@ class Rulare:
                 tmp[self.saf].write_text(json.dumps(sa, indent=1, ensure_ascii=False), encoding="utf-8")
                 inlocuieste(tmp[self.saf], self.saf)
                 self.delte, self.sa = [], sa
+
+    def schimba_starea(self, tmp):
+        """Pune starea nouă fără fereastră în care o scriere străină să fie suprascrisă nevăzută. `os.replace` ar înlocui
+        și un `stare.json` scris de agent după verificare; aici starea veche se mută întâi deoparte (`stare.json.prev`,
+        atomic) și i se verifică hash-ul, apoi cea nouă se pune cu `os.link`, care eșuează dacă între timp a apărut
+        un `stare.json` străin. `.prev` rămâne până la salvarea următoare: o scriere printr-un fișier deschis dinainte
+        ajunge în el și se vede atunci. Între mutare și legătură, `stare.json` lipsește câteva microsecunde: cititorii
+        din alte procese (`status`, `lant`) îl tratează ca pe o stare încă nescrisă."""
+        sf, prev = self.sf, self.sf.with_name(self.sf.name + ".prev")
+        straine = []
+        def h(f):  # None: fișierul a dispărut între timp (alt proces care salvează aceeași rulare)
+            try:
+                return hashlib.sha256(f.read_bytes()).hexdigest()
+            except FileNotFoundError:
+                return None
+        if self.h_prev is not None and h(prev) not in (None, self.h_prev):
+            straine.append(cale(prev))                   # scris prin inode-ul vechi, după salvarea trecută
+        try:
+            inlocuieste(sf, prev)
+        except FileNotFoundError:                        # nimic de mutat (prima salvare sau alt proces l-a mutat)
+            self.h_prev = None
+        else:
+            self.h_prev = h(prev)
+            if self.h_stare is not None and self.h_prev not in (None, self.h_stare):
+                straine.append(cale(sf))                 # scris între verificare și mutare
+        try:
+            os.link(tmp, sf)
+        except FileExistsError:                          # creat de altcineva după mutare
+            straine.append(cale(sf))
+            inlocuieste(tmp, sf)
+        except OSError:                                  # sistem de fișiere fără legături: ca înainte
+            inlocuieste(tmp, sf)
+        else:
+            tmp.unlink()
+        if straine:
+            self.semnaleaza_stare_atinsa(sorted(set(straine)))
+
+    def semnaleaza_stare_atinsa(self, straine):
+        self.stare_atinsa = True
+        self.stare.setdefault("stare_runner_modificata", []).append({"t": acum(), "fisiere": straine})
+        self.log("_graf", "stare_runner_modificata", fisiere=straine)
 
     def verifica_stare_runner(self):
         """`stare.json` schimbat față de ce a scris runner-ul sau `graf.yaml` schimbat față de pornire: un agent a scris
@@ -1807,9 +1848,7 @@ class Rulare:
             straine.append(f"{cale(self.gfile)} ({e})")
         if straine and not (self.stare_atinsa and straine == self.stare.get("stare_runner_modificata", [{}])[-1].get("fisiere")
                             and any("(" in x for x in straine)):   # graful necitibil: o singură dată, nu la fiecare salvare
-            self.stare_atinsa = True
-            self.stare.setdefault("stare_runner_modificata", []).append({"t": acum(), "fisiere": straine})
-            self.log("_graf", "stare_runner_modificata", fisiere=straine)
+            self.semnaleaza_stare_atinsa(straine)
 
     @staticmethod
     def aplica_delta(sa, d):
