@@ -114,7 +114,7 @@ ASTEPTARE_DUPA_OPRIRE = 20  # secunde cât mai e așteptată, pe Windows, ieșir
 LENT_FACTOR = 3  # un agent e „mult mai lent” când îi ia de atâtea ori mai mult decât celui mai rapid coleg
 QUOTA_RE = re.compile(
     r"quota (reached|exceeded)|used up your .{0,30}credits|out of credits|insufficient (credits|quota|balance)"
-    r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session )?limit|limit (reached|exceeded)"
+    r"|(hit|reached|exceeded) (your |the )?(usage |rate |weekly |daily |session |\d+-hour )?limit|limit (reached|exceeded)"
     r"|rate.?limited|resets? in \d+\s*(d|h|m|hours?|days?)"
     r"|used (up )?(today'?s|your|all) .{0,25}(messages|requests|credits)|(messages|credits|requests)\W{0,3}.{0,15}reset at"
     r"|authentication fail|api key.{0,30}(is )?invalid|invalid api key",

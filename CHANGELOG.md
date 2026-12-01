@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.1] - 2026-12-01
+## [0.5.2] - 2026-12-01
 
 Adaptive orchestration, after an external critique: the system was well governed but had no measured loop that makes it
 better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTIVA.md`.
@@ -37,6 +37,13 @@ better over time. Plan and acceptance criteria: `docs/planuri/ORCHESTRARE_ADAPTI
 
 ### Fixed
 - Stale Codex mentions in `graf/SKILL.md` and `README.md` (review of 0.3.2).
+
+## [0.5.1] - 2026-12-01
+
+### Fixed
+- Claude Code's "You've hit your 5-hour limit · resets 2:50pm" is recognised as a quota message. Before, the agent
+  was classed as silent, the quota was never recorded, and the node failed with `niciun_agent_disponibil`
+  (bench run of 01.12.2026, `tva_py` and `plan_py`).
 
 ## [0.5.0] - 2026-12-01
 
