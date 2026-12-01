@@ -2,6 +2,10 @@
 
 Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superboris/` (cuvântul magic) și `invatare/` (învățarea recursivă). Repo-ul e **privat** și așa rămâne.
 
+## Starea finală
+
+Până la 01.03.2027, pe banca superboris și judecat de poarta ascunsă (`/test-ab`), superboris trece mai des decât plan mode din Claude Code, în cel mult 1,5× timpul lui median. Foaia de decizie a repo-ului, cu listele DA și NU, e [docs/DECIZIE.md](docs/DECIZIE.md): fiecare PR numește elementul DA pe care îl servește; ce nu servește niciunul trece pe lista NU.
+
 ## Comenzi
 
 - Toate testele (offline, pe un herdr fals, cu demonstrațiile Lean dacă `lake` e instalat, ~38 s): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`

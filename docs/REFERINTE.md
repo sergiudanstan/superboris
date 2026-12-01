@@ -67,7 +67,7 @@ Necitite (acces automat refuzat): [Towards Data Science, „Graph Engineering fo
 
 ## 6. Literatura despre orchestrarea agenților (28.11.2026)
 
-30 de articole din 2026–2027 (15 ScienceDirect, 15 MDPI), citite pentru v0.2.44. Planul, verdictele de soliditate și ce s-a luat din fiecare: [PLAN_articole_2026-11-28.md](PLAN_articole_2026-11-28.md) (fișele pe articol: `~/Downloads/superboris_articole_2026-11-28/fise/`, în afara repo-ului). **Cum a fost verificat:** cele 15 MDPI și 7 ScienceDirect în acces deschis au fost citite integral (CIE fără §3.3–3.5); 8 ScienceDirect fără acces instituțional doar din rezumat, iar nicio schimbare nu se sprijină doar pe ele.
+30 de articole din 2026–2027 (15 ScienceDirect, 15 MDPI), citite pentru v0.2.44. Planul, verdictele de soliditate și ce s-a luat din fiecare: [PLAN_articole_2026-11-28.md](planuri/PLAN_articole_2026-11-28.md) (fișele pe articol: `~/Downloads/superboris_articole_2026-11-28/fise/`, în afara repo-ului). **Cum a fost verificat:** cele 15 MDPI și 7 ScienceDirect în acces deschis au fost citite integral (CIE fără §3.3–3.5); 8 ScienceDirect fără acces instituțional doar din rezumat, iar nicio schimbare nu se sprijină doar pe ele.
 
 Ce a intrat în v0.2.44 și de unde:
 
