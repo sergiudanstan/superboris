@@ -52,7 +52,10 @@ def test_lifecycle_and_rollback_through_runner(history, m, bib, capsys):
     assert cli("canary", cid, file, "--actor", "Evaluator") == 0
     assert cli("plan", "warehouse inventory", "--dir", bib / "demo") == 0
     exported = yaml.safe_load((bib / "demo/_graf/graf.yaml").read_text())
-    assert exported["rulare"]["competente"] == ["scrie-a"]
+    planner = exported["noduri"][0]
+    assert planner["tip"] == "planner"
+    assert "warehouse inventory" in planner["brief"] and "scrie_a__a" in planner["brief"]
+    assert not exported["rulare"].get("competente")
     assert cli("plan", "warehouse inventory", "--dir", bib / "demo") != 0
     failed = suite("observed")
     failed[1]["expected"] = None
@@ -132,3 +135,18 @@ def test_solve_exports_budgeted_fallback_to_normal_runtime(history, bib):
     assert launched == [plan]
     assert g["rulare"]["aprobare"] and g["rulare"]["max_apeluri"] == 8
     assert g["noduri"][0]["tip"] == "planner"
+
+
+def test_promotion_between_selection_and_composition_blocks_plan(history, bib, monkeypatch):
+    compose = competente.compune
+
+    def changed(*args):
+        graph = compose(*args)
+        graph["rulare"]["versiuni_competente"]["scrie-a"] = "different"
+        return graph
+
+    monkeypatch.setattr(competente, "compune", changed)
+    with pytest.raises(ValueError, match="version changed"):
+        cos.cli(["--db", str(history), "plan", "Scrie fișierul a.txt cu un salut",
+                 "--dir", str(bib / "changed")], graf)
+    assert not (bib / "changed/_graf/graf.yaml").exists()

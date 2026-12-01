@@ -161,8 +161,9 @@ def choose(words, registry, program):
     return best if scores[best] >= competente.PRAG_ASEMANARE else None
 
 
-def route(db, task):
-    registry = catalog()
+def route(db, task, registry=None):
+    if registry is None:
+        registry = catalog()
     cid = active(db)
     program = load(db, cid)[1] if cid else None
     if program and program["catalog"] != registry:
@@ -280,7 +281,8 @@ def cli(argv, runtime=None):
         elif args.action == "learn":
             out = {"candidate": learn(db, args.method, args.budget)}
         elif args.action in ("route", "plan", "solve"):
-            skill = route(db, args.task)
+            registry = catalog()
+            skill = route(db, args.task, registry)
             out = {"skill": skill, "strategy": "competency" if skill else "planner"}
         elif args.action == "approve":
             authorize(db, args.candidate, args.actor)
@@ -295,7 +297,17 @@ def cli(argv, runtime=None):
             raise ValueError(msg)
         directory = args.dir.expanduser().resolve()
         if out["skill"]:
-            graph = competente.compune([out["skill"]], directory, runtime)
+            skill = out["skill"]
+            graph = competente.compune([skill], directory, runtime)
+            if graph["rulare"]["versiuni_competente"][skill] != registry[skill]["sha"]:
+                raise ValueError("competency version changed during routing; retry")
+            if graph["rulare"]["sarcina"] != args.task:
+                reference = yaml.safe_dump(graph["noduri"], allow_unicode=True, sort_keys=False)
+                graph = runtime.plan_automat(args.task, directory, "cos")
+                graph["noduri"][0]["brief"] += (
+                    "\n\nAdaptează metoda de referință la cererea actuală. Rescrie datele, ieșirile și "
+                    "verificările pentru această cerere. Exemplul anterior:\n" + reference)
+                out["strategy"] = "planner_with_reference"
         else:
             graph = runtime.plan_automat(args.task, directory, "cos")
         graph["rulare"]["sarcina"] = args.task

@@ -26,7 +26,7 @@ To run the controller and existing executor together, use a fresh workspace:
 python3 graf/scripts/graf.py cos --db "$SUPERBORIS_COS_DB" solve "task description" --dir /path/to/fresh-project --max-calls 12
 ```
 
-A miss creates the existing planner graph. A hit composes the registered competency. Both routes use the runner's call-budget enforcement, approval and normal exit status (including code 3 for approval). Resume through `graf.py resume <graf.yaml>`. Keep the database environment setting for the resumed process. A budget limits runner calls; the existing runner lets already-started work finish.
+A miss creates the existing planner graph. An exact task match reuses the pinned graph. For a different request, the planner receives the prior graph as a reference and creates task-specific briefs and acceptance checks. Adapted graphs do not receive direct competency execution credit. Both routes use the runner's call-budget enforcement, approval and normal exit status (including code 3 for approval). Resume through `graf.py resume <graf.yaml>`. Keep the database environment setting for the resumed process. A budget limits runner calls; the existing runner lets already-started work finish.
 
 ## Learning and compilation
 
