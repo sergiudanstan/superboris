@@ -7,6 +7,8 @@ de acceptare independentă de verificarea nodului. Fiecare rulare lasă un rând
   graf.py bench ablatie [--sarcina X] [--componenta C] [--repeta N] [--completa] [--dir D] [--istoric F]
                                                             aceleași sarcini cu câte o componentă oprită (rânduri cu `ablatie: C`)
   graf.py bench compara [--fata-de VERSIUNE] [--istoric F]  exit 0 fără regresie, 1 la regresie, 2 fără date
+  graf.py bench experiment --a lant --b adaptiv [--sarcina X] [--repeta N]   A/B între strategii (`STRATEGII`), cotă reală
+  graf.py bench compara --experiment A B [--istoric F]      exit 0 = se promovează B (prin PR), 1 = rămâne A, 2 = date puține
   graf.py bench compara --ablatie [--versiune V] [--istoric F]  raport pe componentă față de varianta completă (exit 0, 2 fără date)
 
 Pragul de zgomot (agenții nu sunt deterministi, deci o singură rulare nu dovedește o regresie):
@@ -36,6 +38,9 @@ PLUGIN = Path(__file__).resolve().parents[2] / "superboris" / ".claude-plugin" /
 PRAG_TIMP = 1.5   # timpul median pe sarcină cu peste 50% mai mare (și în afara zgomotului, vezi mai jos) e regresie
 # componentele opribile la `bench ablatie`: fiecare se oprește prin opțiunile existente din graf.yaml, nu prin cod nou în runner
 COMPONENTE = ("critic", "formal", "mutanti", "escaladare", "meta")
+# Strategiile experimentelor A/B (etapa 5 din docs/planuri/ORCHESTRARE_ADAPTIVA.md): opțiuni de rulare puse peste graful
+# sarcinii. „lant” e implicitul de azi; o strategie nouă intră aici, iar implicitul se schimbă doar prin PR, după un câștig.
+STRATEGII = {"lant": {}, "adaptiv": {"rutare_adaptiva": True}}
 
 
 def versiune():
@@ -100,7 +105,16 @@ def aplica_ablatie(g, componenta):
     return g
 
 
-def ruleaza(graf, sarcina, baza, ablatie=None):
+def aplica_strategie(g, strategie):
+    """Copia lui `g` cu opțiunile strategiei puse în `rulare`, sau None pentru o strategie necunoscută."""
+    if strategie not in STRATEGII:
+        return None
+    g = copy.deepcopy(g)
+    g.setdefault("rulare", {}).update(STRATEGII[strategie])
+    return g
+
+
+def ruleaza(graf, sarcina, baza, ablatie=None, strategie=None):
     """O rulare nouă a sarcinii, în procesul curent (ca `graf.py run`), apoi poarta; întoarce rândul de istoric.
     `ablatie`: componenta oprită (vezi `aplica_ablatie`); rândul primește câmpul `ablatie`."""
     acum = dt.datetime.now()
@@ -113,6 +127,8 @@ def ruleaza(graf, sarcina, baza, ablatie=None):
     g = yaml.safe_load((BENCH / sarcina / "graf.yaml").read_text(encoding="utf-8"))
     if ablatie and ablatie != "completa":
         g = aplica_ablatie(g, ablatie)
+    if strategie:
+        g = aplica_strategie(g, strategie)
     g["rulare"]["dir"] = str(d)
     gfile = d / "_graf" / "graf.yaml"
     gfile.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -129,7 +145,8 @@ def ruleaza(graf, sarcina, baza, ablatie=None):
     ok, out = poarta(sarcina, d)
     print(f"bench: {sarcina}: runner {cod}, poarta {'TRECE' if ok else 'PICĂ'}" + (f"\n{out}" if out else ""), flush=True)
     return {"t": dt.datetime.now().isoformat(timespec="seconds"), "versiune": versiune(), "sarcina": sarcina,
-            "accept": ok, "cod": cod, **metrici(d), "dir": str(d), **({"ablatie": ablatie} if ablatie else {})}
+            "accept": ok, "cod": cod, **metrici(d), "dir": str(d), **({"ablatie": ablatie} if ablatie else {}),
+            **({"strategie": strategie} if strategie else {})}
 
 
 def sarcini_bancii(sarcina):
@@ -178,6 +195,80 @@ def ablatie(graf, sarcina=None, dir_=None, istoric=None, repeta=1, componenta=No
         return eroare
     variante = ([componenta] if componenta else list(COMPONENTE)) + (["completa"] if completa else [])
     return executa(graf, sarcini, dir_, istoric, repeta, variante, ruleaza_fn)
+
+
+def experiment(graf, a, b, sarcina=None, dir_=None, istoric=None, repeta=1, ruleaza_fn=None):
+    """Fiecare sarcină cu strategiile `a` și `b`, de `repeta` ori; ordinea alternează la fiecare repetare (a,b / b,a),
+    ca o schimbare de cotă sau de model în timpul experimentului să nu cadă mereu pe aceeași strategie."""
+    istoric, ruleaza_fn = istoric or ISTORIC, ruleaza_fn or ruleaza
+    if a not in STRATEGII or b not in STRATEGII or a == b:
+        return f"bench: strategie necunoscută sau aceeași ({a!r}, {b!r}; strategii: {', '.join(STRATEGII)})"
+    if os.environ.get("HERDR_ENV") != "1":
+        return "bench: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1)"
+    sarcini, eroare = sarcini_bancii(sarcina)
+    if eroare:
+        return eroare
+    baza = Path(dir_).expanduser() if dir_ else Path.home() / "Downloads" / "_bench" / f"v{versiune()}-experiment"
+    # profilul se îngheață la pornire: altfel `adaptiv` ar învăța din rulările aceluiași experiment (revizia PR #77)
+    import competente
+    import metrici
+    baza.mkdir(parents=True, exist_ok=True)
+    inghetat = baza / f"profil-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
+    modele = graf.modele_agenti() if graf else {}   # același filtru de model ca `ordine_adaptiva`
+    inghetat.write_text(json.dumps(metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True)),
+                                                   modele=modele), ensure_ascii=False), encoding="utf-8")
+    vechi = os.environ.get("SUPERBORIS_PROFIL")
+    os.environ["SUPERBORIS_PROFIL"] = str(inghetat)
+    try:
+        return _experiment(graf, a, b, sarcini, baza, istoric, repeta, ruleaza_fn)
+    finally:
+        if vechi is None:
+            os.environ.pop("SUPERBORIS_PROFIL", None)
+        else:
+            os.environ["SUPERBORIS_PROFIL"] = vechi
+
+
+def _experiment(graf, a, b, sarcini, baza, istoric, repeta, ruleaza_fn):
+    for s in sarcini:
+        for k in range(repeta):
+            for v in ((a, b) if k % 2 == 0 else (b, a)):
+                r = ruleaza_fn(graf, s, baza, strategie=v)
+                istoric.parent.mkdir(parents=True, exist_ok=True)
+                with open(istoric, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return 0
+
+
+def compara_experiment(a, b, istoric=None):
+    """0: B se promovează (nicio sarcină nu regresează la acceptare sau timp, iar B câștigă: rata mai mare peste zgomot
+    sau, la aceeași rată, mediana timpului sub 0,8 × cea a lui A, cu n ≥ 3 și intervale interquartile separate); 1: rămâne A; 2: sub 2 rulări pe strategie și sarcină.
+    Promovarea e o recomandare: implicitul (`STRATEGII`, `rutare_adaptiva`) se schimbă doar prin PR."""
+    r = citeste_istoric(istoric or ISTORIC)
+    ra, rb = rezumat([x for x in r if x.get("strategie") == a]), rezumat([x for x in r if x.get("strategie") == b])
+    comune = sorted(set(ra) & set(rb))
+    if not comune or any(ra[s]["n"] < 2 or rb[s]["n"] < 2 for s in comune):
+        print(f"experiment {a} / {b}: date insuficiente (cel puțin 2 rulări pe strategie și sarcină)")
+        return 2
+    castig, regresii = False, []
+    for s in comune:
+        x, y = ra[s], rb[s]
+        n_min = min(x["n"], y["n"])
+        if acceptare_scade(x, y) or (x["ok"] / x["n"] - y["ok"] / y["n"] > 1 / n_min):
+            regresii.append(f"{s}: acceptare {x['ok']}/{x['n']} → {y['ok']}/{y['n']}")
+        if timp_regreseaza(x, y)[0]:
+            regresii.append(f"{s}: timp {x['minute']} → {y['minute']} min")
+        # câștig doar de timp: oglinda lui `timp_regreseaza`, dar mai strictă (n ≥ 3 pe ambele părți, intervale
+        # interquartile separate); pe 2 rulări o singură rulare întârziată decide (experimentul real din 01.12.2026)
+        timp_castiga = (y["ok"] * x["n"] == x["ok"] * y["n"] and x["minute"] and y["minute"] is not None
+                        and y["minute"] <= 0.8 * x["minute"] and x["q"] and y["q"] and y["q"][1] < x["q"][0])
+        if y["ok"] / y["n"] - x["ok"] / x["n"] > 1 / n_min or timp_castiga:
+            castig = True
+        print(f"{s}: {a} {x['ok']}/{x['n']} acceptate, {x['minute']} min; {b} {y['ok']}/{y['n']}, {y['minute']} min")
+    for l in regresii:
+        print(f"REGRESIE {l}")
+    verdict = 0 if castig and not regresii else 1
+    print(f"experiment {a} / {b}: " + (f"se promovează {b} (prin PR)" if verdict == 0 else f"rămâne {a}"))
+    return verdict
 
 
 def cheie_semver(v):
@@ -298,7 +389,8 @@ def citeste_istoric(istoric):
 
 def compara(fata_de=None, istoric=None):
     istoric = istoric or ISTORIC
-    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie")]  # ablațiile au raportul lor
+    # ablațiile și experimentele (`strategie`, jumătate pe altă rutare) au raportul lor
+    randuri = [r for r in citeste_istoric(istoric) if not r.get("ablatie") and not r.get("strategie")]
     versiuni = sorted({r["versiune"] for r in randuri}, key=cheie_semver)
     if not versiuni:
         print(f"bench compara: fără date ({istoric})")
@@ -328,7 +420,7 @@ def compara_ablatii(versiune_=None, istoric=None):
         print(f"bench compara --ablatie: nicio rulare cu ablație în {istoric}")
         return 2
     v = versiune_ or sorted({r["versiune"] for r in cu}, key=cheie_semver)[-1]
-    baza = [r for r in randuri if r["versiune"] == v and r.get("ablatie") in (None, "completa")]
+    baza = [r for r in randuri if r["versiune"] == v and r.get("ablatie") in (None, "completa") and not r.get("strategie")]
     if not baza:
         print(f"bench compara --ablatie: {v} n-are varianta completă (`bench run` sau `bench ablatie --completa`)")
         return 2
@@ -396,6 +488,20 @@ def main(a, graf=None):
                 rest.remove("--completa")
             if not rest:
                 return ablatie(graf, sarcina, dir_, istoric, repeta, componenta, completa)
+    elif cmd == "experiment":
+        a_, b_, sarcina, dir_, repeta = opt("--a"), opt("--b"), opt("--sarcina"), opt("--dir"), opt("--repeta")
+        try:
+            repeta = int(repeta) if repeta is not None else 2
+        except ValueError:
+            repeta = 0
+        if repeta < 1:
+            return "bench: --repeta cere un număr întreg >= 1"
+        if not rest and a_ and b_:
+            return experiment(graf, a_, b_, sarcina, dir_, istoric, repeta)
+    elif cmd == "compara" and "--experiment" in rest:
+        k = rest.index("--experiment")
+        if len(rest) == k + 3:
+            return compara_experiment(rest[k + 1], rest[k + 2], istoric)
     elif cmd == "compara":
         fata_de, versiune_ = opt("--fata-de"), opt("--versiune")
         abl = "--ablatie" in rest

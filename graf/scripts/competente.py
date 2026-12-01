@@ -779,6 +779,7 @@ def compune(nume_lista, dir_, g=None):
             if x.get("depinde_de"):  # ca `lista` din graf.py: un șir e un singur nod, nu o listă de litere
                 d = x["depinde_de"]
                 x["depinde_de"] = [pref + str(i) for i in ([d] if isinstance(d, str) else d)]
+            x["competente"] = [nume]  # etapa 4: profilul agent × competență se măsoară pe nodurile skill-ului
             noduri_pe_skill[nume].append(x)
             noduri.append(x)
         sarcini.append(str((gr.get("rulare") or {}).get("sarcina") or nume))
