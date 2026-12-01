@@ -4838,16 +4838,29 @@ class Rulare:
             return f0 != f1
         return not set(lista(f0)) <= set(lista(f1))
 
-    @staticmethod
-    def nod_nou_fara_risc(n, plan, permise, agenti_plan):
-        """Un nod nou fără risc nu cere aprobare: id care nu e în plan, ieșiri sub `_graf/` (după normalizare) sau în
-        `permise`, doar agenți autorizați, nu `planner`, fără `critic` explicit ≤ 0 și fără `fara_verificare`."""
+    # singurele chei ale unui nod nou fără risc; orice altă cheie (`verificare` = comandă shell, `formal`, `mutanti`,
+    # `protejat`, `cvorum`, `escaladare`, `doar`, `fara_verificare`, `cerinte`…) îl face nod cu risc
+    CHEI_NOD_LIBER = frozenset({"id", "tip", "brief", "agenti", "iesiri", "critic", "max_iter", "intrari", "resurse",
+                                "depinde_de", "competente"})
+
+    @classmethod
+    def nod_nou_fara_risc(cls, n, plan, permise, agenti_plan):
+        """Un nod nou fără risc nu cere aprobare: doar chei din `CHEI_NOD_LIBER`, id valid care nu e în plan, ieșiri
+        doar sub `_graf/noduri/<id>/` (după normalizare) sau în `permise` (la `imparte`: ieșirile nodului împărțit),
+        doar agenți autorizați, nu `planner`, fără `critic` explicit ≤ 0. Restul lui `_graf/` (starea, graful, jurnalul)
+        nu se scrie fără om."""
+        i = n.get("id")
+        if not isinstance(i, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", i) or i in plan:
+            return False
+        if not set(n) <= cls.CHEI_NOD_LIBER:
+            return False
         try:
             critic_ok = "critic" not in n or int(n["critic"]) > 0
         except (TypeError, ValueError):
             critic_ok = False
-        return (n.get("id") not in plan and critic_ok and not n.get("fara_verificare") and n.get("tip") != "planner"
-                and all(posixpath.normpath(o).startswith("_graf/") or o in permise for o in lista(n.get("iesiri")))
+        propriu = f"_graf/noduri/{i}/"
+        return (critic_ok and n.get("tip") != "planner"
+                and all(posixpath.normpath(o).startswith(propriu) or o in permise for o in lista(n.get("iesiri")))
                 and set(lista(n.get("agenti"))) <= agenti_plan)
 
     def actiuni_peste_plan(self, actiuni):
@@ -4872,9 +4885,8 @@ class Rulare:
         for a in actiuni:
             act, x = a.get("actiune"), a.get("nod")
             if act in ("adauga", "imparte"):
-                # `imparte`: ieșirile nodului împărțit; `adauga`: ale oricărui nod din plan
-                permise = lista(plan.get(x, {}).get("iesiri")) if act == "imparte" else \
-                    [o for n in plan.values() for o in lista(n.get("iesiri"))]
+                # `imparte`: și ieșirile nodului împărțit; `adauga`: doar dosarul propriu al nodului nou
+                permise = lista(plan.get(x, {}).get("iesiri")) if act == "imparte" else []
                 motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []
                            if not self.nod_nou_fara_risc(n, plan, permise, agenti_plan)]
             if act in ("reia", "modifica", "imparte") and x not in nearobate:

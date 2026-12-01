@@ -83,10 +83,17 @@ puțini; rar `planner`, `critic` 0 ori `fara_verificare`), ca să apară și nod
 def genNodNou (id : Nat) : G Nod := do
   let tip ← maybe 15 (nat 8)
   let agenti ← maybe 30 (do let l ← sample [0, 1, 2] 2; pure (if l.isEmpty then [0] else l))
-  let iesiri ← maybe 55 (sample (caiPool ++ [100, 101]) 2)
+  let iesiri ← maybe 55 (sample (caiPool ++ [100, 101, 100, 101, 200]) 2)
   let critic ← maybe 15 (do pure (Int.ofNat (← nat 3)))
   let fv ← (do if (← pct 6) then pure 1 else pure 0)
-  return { id, tip, agenti, iesiri, critic, fv, brief := id }
+  -- rar, o cheie în afara listei sigure (`verificare` e o comandă shell): nodul are risc
+  let verificare ← maybe 6 (nat 3)
+  let protejat ← maybe 4 (sample caiPool 1)
+  let doar ← pct 3
+  let escaladare ← maybe 3 (pct 50)
+  let cvorum ← maybe 2 (do pure (1 + (← nat 2)))
+  let formal ← maybe 3 (pct 50)
+  return { id, tip, agenti, iesiri, critic, fv, verificare, protejat, doar, escaladare, cvorum, formal, brief := id }
 
 /-- Valoare pentru un câmp de acțiune: de obicei copia valorii din plan (ca să existe și cazuri fără motiv),
 uneori altceva, uneori `null`. -/
@@ -193,9 +200,19 @@ def margini : List Caz := [
   mk [.imparte 1 [{ id := 3, agenti := some [3] }] {}],                -- agent neautorizat: cere
   mk [.imparte 1 [{ id := 3, iesiri := some [1] }] {}],                -- ieșirile nodului împărțit: liber
   mk [.imparte 1 [{ id := 3, iesiri := some [2] }] {}],                -- ale altui nod: cere
-  mk [.imparte 1 [{ id := 3, iesiri := some [100, 1] }] {}],           -- sub _graf/ și ale nodului: liber
-  mk [.adauga [{ id := 3, iesiri := some [2, 1] }]],                   -- adauga: ieșirile oricărui nod din plan: liber
-  mk [.adauga [{ id := 3, iesiri := some [100, 101] }]],               -- sub _graf/: liber
+  mk [.imparte 1 [{ id := 3, iesiri := some [100, 1] }] {}],           -- în dosarul propriu și ale nodului: liber
+  mk [.adauga [{ id := 3, iesiri := some [2, 1] }]],                   -- adauga: nici ieșirile din plan: cere
+  mk [.adauga [{ id := 3, iesiri := some [100, 101] }]],               -- în dosarul propriu: liber
+  mk [.adauga [{ id := 3, iesiri := some [200] }]],                    -- altă cale din _graf/ (stare.json…): cere
+  mk [.adauga [{ id := 3, verificare := some 1 }]],                    -- verificare (shell): cere
+  mk [.adauga [{ id := 3, verificare := some 0 }]],
+  mk [.adauga [{ id := 3, protejat := some [1] }]],
+  mk [.adauga [{ id := 3, doar := true }]],
+  mk [.adauga [{ id := 3, escaladare := some false }]],
+  mk [.adauga [{ id := 3, cvorum := some 1 }]],
+  mk [.adauga [{ id := 3, formal := some true }]],
+  mk [.adauga [{ id := 3, mutanti := some .oprit }]],
+  mk [.adauga [{ id := 3, iesiri := some [100] }], .reia 3 { verificare := some (some 1) }],   -- apoi verificare: cere
   mk [.adauga [{ id := 3, iesiri := some [3] }]],                      -- ieșire nouă: cere
   mk [.adauga [{ id := 3, agenti := some [1, 2] }]],                   -- agenți autorizați: liber
   mk [.adauga [{ id := 3, agenti := some [4] }]] [nX, nY] [4],         -- agent autorizat anterior (extra): liber

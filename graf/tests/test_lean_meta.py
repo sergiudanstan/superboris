@@ -36,7 +36,7 @@ CHEI_NOD = {"t": "tip", "g": "agenti", "d": "doar", "o": "iesiri", "q": "proteja
             "in": "intrari", "rs": "resurse", "fo": "formal", "mu": "mutanti"}
 
 
-def camp_py(k, v, nume):
+def camp_py(k, v, nume, nid=0):
     """Un câmp din vectori (cheie scurtă, cod) -> perechea (cheie, valoare) ca în graf.yaml."""
     k = CHEI_NOD[k]
     if v is None:
@@ -45,8 +45,8 @@ def camp_py(k, v, nume):
         v = ROLURI[v]
     elif k == "agenti":
         v = [nume[i] for i in v]
-    elif k == "iesiri":
-        v = [f"_graf/f{i}" if i >= 100 else f"f{i}" for i in v]   # codurile ≥ 100 sunt sub `_graf/` (`subGraf`)
+    elif k == "iesiri":   # 100..199: dosarul propriu al nodului (`subGraf`), ≥ 200: altă cale din `_graf/`
+        v = [f"_graf/noduri/n{nid}/f{i}" if 100 <= i < 200 else f"_graf/f{i}" if i >= 200 else f"f{i}" for i in v]
     elif k == "protejat":
         v = [f"f{i}" for i in v]
     elif k == "verificare":
@@ -69,13 +69,13 @@ def nod_py(j, nume, cu_id=True):
     n["depinde_de"] = []
     for k, v in j.items():
         if k != "i":
-            n.__setitem__(*camp_py(k, v, nume))
+            n.__setitem__(*camp_py(k, v, nume, j['i']))
     return n
 
 
 def campuri_py(j, nume):
     """Câmpurile unei acțiuni; `null` din JSON rămâne `None` (cheia e în acțiune, valoarea nu se poate folosi)."""
-    return dict(camp_py(k, v, nume) for k, v in j.items() if k in CHEI_NOD)
+    return dict(camp_py(k, v, nume, j.get('x', 0)) for k, v in j.items() if k in CHEI_NOD)
 
 
 def actiune_py(j, nume):
