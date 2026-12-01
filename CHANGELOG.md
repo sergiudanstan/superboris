@@ -17,8 +17,12 @@ on top of a good plan, the critic +1.
   `rapid` or `complet` with the reason (`alege_traseu`). `direct` = one deliverable, one module, at most 30 agent
   minutes: plan → one builder → executable gate, no graph, no herdr tabs, no critic (`superboris/SKILL.md`, "Traseul
   direct"). The fast mode is still chosen only on request.
-- Hook: "superboris complet", `--complet`, "mod complet", "full mode" force the full route; with no mode the hook
-  now reports `mod = auto` ("traseu = automat").
+- Hook: "superboris complet", `--complet`, "în mod complet" force the full route; with no mode the hook now reports
+  `mod = auto` ("traseu = automat"). The fast mode is read only from "superboris rapid", `--rapid`, "în mod rapid":
+  "fast mode" and a bare "mod rapid"/"mod complet" are too often task text ("adaugă un fast mode").
+- The runner keeps Sonnet and Haiku away from `planner`, `analiza` and `meta`, also when the chain comes from the
+  Meta-Agent (`_rutare_meta`), a node's `agenti` or the `preluare` list; a slow analyst is replaced from the `analiza`
+  chain (not `rapid`), and its time limit is measured on that chain.
 
 ### Changed
 - The plan is written only by Opus 5.5 at high effort, never by Sonnet (user decision, 02.12.2026): `rutare.planner`

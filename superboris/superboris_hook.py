@@ -28,7 +28,7 @@ FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) an
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 # modul rapid (0.6.4): doar forme explicite („superboris rapid”, --rapid, „mod rapid”, „fast mode”); „fă rapid un script”
 # nu e o opțiune. O formă negată („nu în mod rapid”) se potrivește: modelul verifică expresia, ca la celelalte opțiuni
-RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\bmod rapid\b|\bfast mode\b"
+RAPID = r"\bsuperboris rapid\b|--rapid(?![\w-])|\b(?:in|pe) mod(?:ul)? rapid\b"  # 0.7.0: „fast mode”, „un mod rapid de…” = text de sarcină
 # 0.7.0: fără mod cerut, traseul se alege automat (`graf.py traseu`); „complet” obișnuit („un raport complet”) nu e opțiune
 # „full mode” și „modul complet” fără prepoziție sunt prea des text de sarcină („adaugă un full mode”): nu se citesc
 COMPLET = r"\bsuperboris complet\b|--complet(?![\w-])|\b(?:in|pe) mod(?:ul)? complet\b"
