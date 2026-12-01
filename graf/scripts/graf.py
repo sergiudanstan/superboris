@@ -4803,9 +4803,21 @@ class Rulare:
             return f0 != f1
         return not set(lista(f0)) <= set(lista(f1))
 
+    @staticmethod
+    def nod_nou_fara_risc(n, plan, permise, agenti_plan):
+        """Un nod nou fără risc nu cere aprobare: id care nu e în plan, ieșiri sub `_graf/` (după normalizare) sau în
+        `permise`, doar agenți autorizați, nu `planner`, fără `critic` explicit ≤ 0 și fără `fara_verificare`."""
+        try:
+            critic_ok = "critic" not in n or int(n["critic"]) > 0
+        except (TypeError, ValueError):
+            critic_ok = False
+        return (n.get("id") not in plan and critic_ok and not n.get("fara_verificare") and n.get("tip") != "planner"
+                and all(posixpath.normpath(o).startswith("_graf/") or o in permise for o in lista(n.get("iesiri")))
+                and set(lista(n.get("agenti"))) <= agenti_plan)
+
     def actiuni_peste_plan(self, actiuni):
         """Motivele pentru care acțiunile Meta-Agentului extind autoritatea dincolo de planul autorizat (listă goală =
-        nu cer aprobare): noduri noi, agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
+        nu cer aprobare): noduri noi cu risc (vezi `nod_nou_fara_risc`), agenți care nu apar în plan și schimbări de iesiri, protejat, verificare, tip,
         scăderea lui `critic`, `fara_verificare` nou sau schimbat, `doar` scos (lanțul se lărgește la rutarea globală),
         `escaladare` repornită, `cvorum` schimbat (un cvorum mai mic pornește nodul cu mai puține dependențe aprobate)
         `rutare` care scoate un agent din lanțul curent al rolului (lanțurile autorizate nu se micșorează),
@@ -4825,7 +4837,11 @@ class Rulare:
         for a in actiuni:
             act, x = a.get("actiune"), a.get("nod")
             if act in ("adauga", "imparte"):
-                motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []]
+                # `imparte`: ieșirile nodului împărțit; `adauga`: ale oricărui nod din plan
+                permise = lista(plan.get(x, {}).get("iesiri")) if act == "imparte" else \
+                    [o for n in plan.values() for o in lista(n.get("iesiri"))]
+                motive += [f"nod nou `{n.get('id')}`" for n in a.get("noduri") or []
+                           if not self.nod_nou_fara_risc(n, plan, permise, agenti_plan)]
             if act in ("reia", "modifica", "imparte") and x not in nearobate:
                 p = plan.get(x, {})
                 for c in ("iesiri", "protejat", "verificare", "tip", "cvorum"):

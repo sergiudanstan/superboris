@@ -45,7 +45,9 @@ def camp_py(k, v, nume):
         v = ROLURI[v]
     elif k == "agenti":
         v = [nume[i] for i in v]
-    elif k in ("iesiri", "protejat"):
+    elif k == "iesiri":
+        v = [f"_graf/f{i}" if i >= 100 else f"f{i}" for i in v]   # codurile ≥ 100 sunt sub `_graf/` (`subGraf`)
+    elif k == "protejat":
         v = [f"f{i}" for i in v]
     elif k == "verificare":
         v = "" if v == 0 else f"v{v}"
@@ -190,7 +192,7 @@ def test_aplica_meta_ca_in_lean(rulare):
     R.log = lambda *a, **k: None
     R.salveaza = lambda *a, **k: None
     v = incarca()
-    identice = respinse_ambele = mai_strict = 0
+    identice = respinse_ambele = mai_strict = tip_nul_reparat = 0
     tipuri = {}
     campuri = graf.Rulare.CAMPURI_NOD
     for i, c in enumerate(v["cazuri"]):
@@ -216,7 +218,12 @@ def test_aplica_meta_ca_in_lean(rulare):
                 k_ = next(x for x in ERORI_NEMODELATE if x in eroare)
                 tipuri[k_] = tipuri.get(k_, 0) + 1
             continue
-        assert lean is not None, f"cazul {i}: Python a aplicat, Lean respinge\n{json.dumps(c)}"
+        if lean is None:
+            # decalaj cunoscut: `tip: null` e respins pe loc în Lean (`campuriOk`), dar în Python doar la sfârșit
+            # (`verifica_graf`), deci o acțiune ulterioară care pune alt `tip` îl repară; modelul e mai strict
+            assert any("t" in a and a["t"] is None for a in c["a"]), f"cazul {i}: Python a aplicat, Lean respinge\n{json.dumps(c)}"
+            tip_nul_reparat += 1
+            continue
         noduri_lean = lean.get("n", c["p"])   # fără `n`: nodurile n-au fost schimbate
         asteptat = {f"n{n['i']}": normal(nod_py(n, nume, cu_id=False)) for n in noduri_lean}
         real = {k: normal({f: x[f] for f in campuri if f in x}) for k, x in R.noduri.items()}
@@ -228,6 +235,7 @@ def test_aplica_meta_ca_in_lean(rulare):
         identice += 1
     assert identice > 300 and respinse_ambele > 100, (identice, respinse_ambele, mai_strict, tipuri)
     assert mai_strict <= MAI_STRICT_MAX, (mai_strict, tipuri)
+    assert tip_nul_reparat <= MAI_STRICT_MAX, tip_nul_reparat
 
 
 @pytest.mark.parametrize("v", incarca()["citire"],
@@ -409,12 +417,13 @@ def test_fragmentul_plannerului_cu_date_personale_e_respins_cu_mesaj(m):
 
 def test_sterge_pe_nod_din_plan_cere_aprobare(m):
     """Meta nu poate scoate fără om un nod din planul aprobat (de ex. cel cu testul de acceptare); un nod care nu e în
-    plan (adăugat de Meta) se poate șterge liber, iar `adauga` cere oricum."""
+    plan (adăugat de Meta) se poate șterge liber, iar `adauga` cere dacă nodul are risc (aici, o ieșire nouă)."""
     R = _rulare_cu_plan(m, [NA, NB])
     cere = R.actiuni_peste_plan
     assert cere([{"actiune": "sterge", "nod": "b"}]) == ["`b`: nod din plan șters"]
     assert cere([{"actiune": "sterge", "nod": "zzz"}]) == []
-    assert cere([{"actiune": "adauga", "noduri": [{"id": "c", "brief": "c"}]}, {"actiune": "sterge", "nod": "c"}]) \
+    assert cere([{"actiune": "adauga", "noduri": [{"id": "c", "brief": "c", "iesiri": ["c.txt"]}]},
+                 {"actiune": "sterge", "nod": "c"}]) \
         == ["nod nou `c`"]
 
 

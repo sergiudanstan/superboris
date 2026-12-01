@@ -124,7 +124,7 @@ Guvernanța e **built-in**: e în runner, deterministă, și nu depinde de bună
 | Fiecare fișier al rezultatului | al unui singur nod (`iesiri`) | `valideaza` refuză două noduri concurente care scriu același fișier; cu `iesiri_stricte: true`, o scriere în afara `iesiri` respinge nodul direct |
 | Testele de acceptare | ale nimănui dintre builderi (`protejat`) | fotografiate înaintea builderului; o atingere e restaurată și respinge iterația |
 | Starea unui nod | a runner-ului | tabelul `TRANZITII`; orice altceva rămâne în jurnal ca `tranzitie_nepermisa` |
-| Planul aprobat | al tău | oprirea pentru aprobare; cu `aprobare_meta`, o schimbare a Meta-Agentului peste planul aprobat (noduri sau agenți noi, `iesiri`, `protejat`, `verificare`, scoaterea agenților din lanț…) așteaptă din nou „da”-ul tău (`graf.py respinge_meta` la refuz) |
+| Planul aprobat | al tău | oprirea pentru aprobare; cu `aprobare_meta`, o schimbare a Meta-Agentului peste planul aprobat (noduri noi cu risc, adică cu `iesiri` în afara `_graf/` și a ieșirilor din plan, agenți neautorizați, `planner`, `critic: 0` sau `fara_verificare`; `iesiri`, `protejat`, `verificare` schimbate, scoaterea agenților din lanț…) așteaptă din nou „da”-ul tău; un nod nou fără risc se aplică fără aprobare (`graf.py respinge_meta` la refuz) |
 | Regulile și skill-urile | ale tale | Meta-Agentul propune reguli (`max_reguli_meta: 0`), un skill intră în bibliotecă doar prin `promoveaza "<cine>"` |
 | Livrabilul | al agentului și al modelului care l-au produs, apoi al tău | `responsabilitate.md` (hash, agent, model, plată, cerințe acoperite, contribuțiile din afara buclei din `contributii.json`) și semnătura ta cu HMAC |
 
