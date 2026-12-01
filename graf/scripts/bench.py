@@ -209,6 +209,25 @@ def experiment(graf, a, b, sarcina=None, dir_=None, istoric=None, repeta=1, rule
     if eroare:
         return eroare
     baza = Path(dir_).expanduser() if dir_ else Path.home() / "Downloads" / "_bench" / f"v{versiune()}-experiment"
+    # profilul se îngheață la pornire: altfel `adaptiv` ar învăța din rulările aceluiași experiment (revizia PR #77)
+    import competente
+    import metrici
+    baza.mkdir(parents=True, exist_ok=True)
+    inghetat = baza / f"profil-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
+    inghetat.write_text(json.dumps(metrici.metrici(metrici.jurnale(competente.radacini_rulari(global_=True))),
+                                   ensure_ascii=False), encoding="utf-8")
+    vechi = os.environ.get("SUPERBORIS_PROFIL")
+    os.environ["SUPERBORIS_PROFIL"] = str(inghetat)
+    try:
+        return _experiment(graf, a, b, sarcini, baza, istoric, repeta, ruleaza_fn)
+    finally:
+        if vechi is None:
+            os.environ.pop("SUPERBORIS_PROFIL", None)
+        else:
+            os.environ["SUPERBORIS_PROFIL"] = vechi
+
+
+def _experiment(graf, a, b, sarcini, baza, istoric, repeta, ruleaza_fn):
     for s in sarcini:
         for k in range(repeta):
             for v in ((a, b) if k % 2 == 0 else (b, a)):

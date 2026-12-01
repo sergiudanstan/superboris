@@ -65,3 +65,15 @@ def test_jurnalele_se_gasesc_la_doua_niveluri_si_cele_stricate_se_sar(tmp_path):
     (rau / "evenimente.jsonl").write_text("{nu e json\n", encoding="utf-8")
     m = metrici.metrici(metrici.jurnale([tmp_path]))
     assert m["rulari"] == 2 and m["profil"]["x|cod"]["incercari"] == 2   # cel stricat nu e o rulare
+
+
+def test_aprobatul_dupa_o_tura_a_altui_model_nu_se_atribuie_turei_vechi(tmp_path):
+    """Revizia PR #77: tura sărită (alt model) lăsa `aprobat`-ul să cadă pe o tură mai veche a aceluiași nod."""
+    jurnal(tmp_path / "r", [
+        ev(0, "a", "tura", agent="x", tip="cod", sec=10, model="nou"),
+        ev(1, "a", "verificare_picata", agent="x"),
+        ev(2, "a", "tura", agent="x", tip="cod", sec=10, model="vechi"),
+        ev(3, "a", "aprobat", agent="x"),
+    ])
+    p = metrici.metrici(metrici.jurnale([tmp_path]), modele={"x": "nou"})["profil"]["x|cod"]
+    assert (p["incercari"], p["acceptate"]) == (1, 0)
