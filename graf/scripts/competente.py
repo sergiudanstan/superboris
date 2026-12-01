@@ -801,7 +801,8 @@ def compune(nume_lista, dir_, g=None):
     if ciclu := _ciclu(noduri):
         raise ValueError("contractele skill-urilor fac un ciclu de dependențe: " + " → ".join(ciclu))
     return {"rulare": {"nume": "-".join(nume_lista)[:60], "dir": str(Path(dir_).expanduser()),
-                       "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista)}, "noduri": noduri}
+                       "sarcina": "\n\n".join(sarcini), "competente": list(nume_lista),
+                       "versiuni_competente": {n: reg[n]["istoric"][-1]["sha256"] for n in nume_lista}}, "noduri": noduri}
 
 
 def _ciclu(noduri):

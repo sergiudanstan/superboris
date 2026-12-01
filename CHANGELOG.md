@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
+- Add an opt-in adaptive competency router with a local experience queue, bounded deterministic or DSPy-labeled compilation, held-out evaluation, human approval, shadow canary and monitored rollback. `graf.py cos solve` hands the selected graph to the existing runner with a call budget. See [the experiment protocol](docs/COS_adaptive_learning.md).
+
 ## [0.4.1] - 2026-12-01
 
 - Accelerate plan validation and output discovery for literal paths and globs. Skip prompt cleanup on edits that cannot activate the skill.

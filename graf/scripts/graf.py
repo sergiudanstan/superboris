@@ -1536,6 +1536,7 @@ class Rulare:
         self.configuratie_aprobare = amprenta(r)
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
+        self.versiuni_competente = r.get("versiuni_competente") or {}
         # `proiect` (implicit, și `true`): memoria episodic citește doar folderul rulării.
         # `global`: și ~/Downloads (nume de clienți pot ajunge în alt proiect). `false`: oprită.
         try:
@@ -4993,6 +4994,14 @@ class Rulare:
             except Exception as e:
                 self.log("_graf", "invatare_omisa", err=repr(e)[:300])
             self.salveaza()  # ancora jurnalului din stare.json cuprinde și evenimentul învățării
+        if self.memorie and not self.analiza and self.competente and os.environ.get("SUPERBORIS_COS_DB"):
+            try:
+                import cos
+                with cos.connect(os.environ["SUPERBORIS_COS_DB"]) as db:
+                    cos.remember(db, self, toate, refuz_date_personale)
+            except Exception as e:
+                self.log("_graf", "experienta_cos_omisa", err=str(e)[:300])
+                self.salveaza()
         self.retro()
         if self.sandbox:
             self.inchide_echipa()
@@ -5314,6 +5323,17 @@ class Rulare:
                   f"  critic={n.get('critic', 'auto')}  verif={(str(n.get('verificare', '-')).splitlines() or ['-'])[0][:60]}")
 
 
+def plan_automat(sarcina, d, slug, fara_aprobare=False, sandbox_strict=False, permite_dp=False):
+    gd = d / "_graf"
+    return {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
+                    "aprobare": not fara_aprobare, "iesiri_stricte": True,
+                    "sandbox": "strict" if sandbox_strict else True, "critic_final": True,
+                    **({"permite_date_personale": True} if permite_dp else {})},
+         "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
+                     "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
+                     "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
+
+
 def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
@@ -5321,13 +5341,7 @@ def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permi
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
-    g = {"rulare": {"nume": slug[:16], "dir": str(d), "max_taburi": 6,
-                    "aprobare": not fara_aprobare, "iesiri_stricte": True,
-                    "sandbox": "strict" if sandbox_strict else True, "critic_final": True,
-                    **({"permite_date_personale": True} if permite_dp else {})},
-         "noduri": [{"id": "plan", "tip": "planner", "critic": 2, "iesiri": ["_graf/graf_nou/plan.yaml"],
-                     "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} valideaza {shlex.quote(cale(gd / 'graf_nou' / 'plan.yaml'))}",
-                     "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
+    g = plan_automat(sarcina, d, slug, fara_aprobare, sandbox_strict, permite_dp)
     (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     R = Rulare(gd / "graf.yaml")
     R.stare["sarcina"] = sarcina
@@ -5507,6 +5521,12 @@ def main(a):
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
+    if cmd == "cos":
+        import cos
+        try:
+            sys.exit(cos.cli(a[1:], sys.modules[__name__]))
+        except (ValueError, KeyError, TypeError, OSError, ImportError) as e:
+            sys.exit(f"COS: {e}")
     if cmd == "auto" and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
