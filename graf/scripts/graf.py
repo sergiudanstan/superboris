@@ -522,8 +522,13 @@ SECTIUNI_ANALIZA = {  # titlurile H2 obligatorii, fără diacritice; un titlu se
                "pachete de lucru", "merita graf"],
     "risc": ["pre-mortem", "puncte oarbe", "probe", "riscuri", "lectii aplicabile", "securitate si conformitate",
              "strategia de verificare"],
-    "sinteza": ["rezumat", "problema reala", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
-                "contracte si conventii", "riscuri si probe", "intrebari deschise", "ipoteze"],
+    # 0.6.0: ANALIZA.md urmează cei patru pași de decizie (starea finală → ce trebuie să fie adevărat → investiția →
+    # impact/efort cu listele DA și NU); aceeași formă o scriu sinteza lentilelor și analistul unic de decizie
+    "sinteza": ["rezumat", "starea finala", "ce trebuie sa fie adevarat", "investitia", "impact / efort",
+                "existent si constrangeri", "contracte si conventii", "intrebari deschise", "ipoteze"],
+    # forma de dinainte de 0.6.0: o rulare reluată după actualizare își păstrează analiza în briefuri
+    "sinteza_v05": ["rezumat", "problema reala", "cerinte", "in afara scopului", "existent si constrangeri", "abordare",
+                    "contracte si conventii", "riscuri si probe", "intrebari deschise", "ipoteze"],
 }
 CAMPURI_BLOC = {  # blocuri „### R1 — titlu” urmate de linii „- Câmp: valoare”
     "R": ("prioritate", "criteriu", "verificare", "sursa"),   # cerință
@@ -531,7 +536,7 @@ CAMPURI_BLOC = {  # blocuri „### R1 — titlu” urmate de linii „- Câmp: v
     "S": ("comanda", "rezultat"),                             # probă rulată
     "K": ("impact", "prins de"),                              # risc
 }
-LINII_MAX = {"sinteza": 300}  # lentilele: 200
+LINII_MAX = {"sinteza": 300, "sinteza_v05": 300}  # lentilele: 200
 INTREBARI_MAX = 5
 
 
@@ -589,7 +594,9 @@ def probleme_analiza(text, fel="sinteza"):
             if not substanta(v) or fara_diacritice(v).strip(" .`*_") in ("n/a", "na", "tbd", "todo"):
                 P.append(f"{b['id']}: lipsește câmpul „{c}”")
     n = {f: sum(b["fel"] == f for b in blocuri) for f in CAMPURI_BLOC}
-    if fel in ("cerinte", "sinteza"):
+    if fel == "sinteza":
+        P += probleme_da_nu(sectiuni)
+    if fel in ("cerinte", "sinteza", "sinteza_v05"):
         if not n["R"]:
             P.append("nicio cerință (bloc „### R1 — …” cu Prioritate, Criteriu, Verificare, Sursă)")
         if n["Q"] > INTREBARI_MAX:
@@ -602,6 +609,31 @@ def probleme_analiza(text, fel="sinteza"):
     if re.search(r"\{\{(SARCINA|CONTEXT|IESIRE|SABLOANE)\}\}", text):  # doar marcajele șabloanelor de analist
         P.append("au rămas marcaje de completat ({{…}})")
     return P
+
+
+def probleme_da_nu(sectiuni):
+    """Pasul 4: „## Impact / efort” are lista DA (ce intră în graf) și lista NU (costul de oportunitate, poarta
+    criticilor), fiecare cu cel puțin un element. Lipsa secțiunii întregi o raportează deja verificarea titlurilor."""
+    corp = next((v for k, v in sectiuni.items() if k.startswith("impact / efort")), None)
+    if not corp:
+        return []
+    liste, crt = {"DA": 0, "NU": 0}, None
+    for l in corp:
+        simplu = re.sub(r"\*\*|__", "", l).strip()
+        m = re.match(r"###\s*(DA|NU)\b", simplu, re.I)
+        if m:
+            crt = m[1].upper()
+        elif simplu.startswith("#"):
+            crt = None
+        elif crt and re.match(r"[-*]\s+\S", simplu):
+            liste[crt] += 1
+    return [f"„## Impact / efort” nu are lista „### {k}” cu cel puțin un element" for k, v in liste.items() if not v]
+
+
+def probleme_analiza_finala(text):
+    """ANALIZA.md e validă în forma de acum sau, pentru o rulare reluată după actualizare, în cea de dinainte de 0.6.0."""
+    p = probleme_analiza(text, "sinteza")
+    return [] if p and not probleme_analiza(text, "sinteza_v05") else p
 
 
 def probleme_limitari(f):
@@ -814,6 +846,12 @@ def graf_analiza(gfile):
             print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
         sys.exit("analiza: lipsește `rulare.sarcina` în graf.yaml")
+    mod = r.get("analiza", "decizie")  # 0.6.0: un analist de decizie (cei patru pași); `lentile` = echipa de trei
+    if mod not in ("decizie", "lentile"):
+        sys.exit(f"analiza: rulare.analiza: {mod!r} (se acceptă decizie sau lentile)")
+    succes = str(r.get("succes") or "").strip()
+    if succes:  # pasul 1, scris de Claude și acceptat de om: analiza pornește de la el, nu îl reinventează
+        context = (context + "\n\n" if context else "") + f"Starea finală acceptată de utilizator (`rulare.succes`): {succes}"
     if Rulare.SECRET.search(sarcina + "\n" + context):
         sys.exit("analiza: în sarcină sau în context apare ceva ce arată a cheie, parolă sau token. Textul ajunge la "
                  "modele din afara mașinii: scoate secretul și pornește din nou.")
@@ -839,25 +877,35 @@ def graf_analiza(gfile):
             f.rename(arhiva / f.name)
     rel = cale(os.path.relpath(ad, d))  # pe Windows relpath dă `_grafnaliza`: în brief ajung doar `/`
 
-    def nod(i, fisier, fel, agenti, **kw):
+    def nod(i, fisier, fel, agenti, sab=None, **kw):
         f = ad / fisier
         return {"id": i, "tip": "analiza", "agenti": agenti, "iesiri": [f"{rel}/{fisier}"],
                 "verificare": f"{python_curent()} {shlex.quote(cale(SCRIPT))} verifica_analiza {shlex.quote(cale(f))}"
                               + (f" --lentila {fel}" if fel != "sinteza" else ""),
-                "brief": sablon(f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=(context or "(fără context suplimentar)") + experienta,
+                "brief": sablon(sab or f"analist_{fel}.md", SARCINA=sarcina, CONTEXT=(context or "(fără context suplimentar)") + experienta,
                                 IESIRE=f, SABLOANE=SKILL / "templates"), **kw}
+    # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
+    puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
+    if mod == "decizie":
+        # acțiunea creează informație: un singur analist scrie foaia de decizie, un critic o judecă, apoi planul
+        noduri = [nod("an_decizie", "ANALIZA.md", "sinteza", puternici, sab="analist_decizie.md", critic=1, max_iter=2)]
+        return scrie_graf_analiza(r, d, ad, noduri)
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
     prime = [lant[k % len(lant)] for k in range(len(LENTILE))]  # agentul de pornire al fiecărei lentile
     rezerve = [a for a in lant if a not in prime]
     noduri = [nod(f"an_{l}", f"{l}.md", l, [prime[k]] + rezerve + [a for a in prime if a != prime[k]], critic=0,
                   max_iter=3, escaladare=False) for k, l in enumerate(LENTILE)]
-    # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
-    puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     # cvorum: o lentilă căzută pe tot lanțul ei nu mai oprește analiza; sinteza o numește la „## Limitări”
     noduri.append(nod("analiza", "ANALIZA.md", "sinteza", puternici, critic=1, max_iter=2,
                       depinde_de=[f"an_{l}" for l in LENTILE], cvorum=len(LENTILE) - 1))
-    rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": sarcina, "aprobare": False,
+    return scrie_graf_analiza(r, d, ad, noduri)
+
+
+def scrie_graf_analiza(r, d, ad, noduri):
+    rulare = {"nume": f"{r.get('nume', d.name)}-analiza", "dir": str(d), "sarcina": str(r.get("sarcina") or "").strip(),
+              "aprobare": False,
               "revizie_plan": False, "critic_final": False, "meta": "niciodata", "auditor": False,
+              "livrabil_unic": False,  # analiza e deja minimă: fără bugetul și propunerea livrabilului unic
               **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox",
                                          "permite_date_personale") if c in r}}
     g = ad / "graf.yaml"
@@ -1383,6 +1431,7 @@ def concurenta(evenimente, ids):
             "medie": minute_nod / minute_activ if minute_activ else "-"}
 
 
+PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 ZERO = "0" * 64  # `prev` al primului rând dintr-un jurnal nou
 # încercările care intră în fereastra `recente` a penalizării (1 = trecută), aceleași ca în contoarele vechi
@@ -1564,7 +1613,12 @@ class Rulare:
         self.graf_octeti, self.h_stare, self.h_prev, self.stare_atinsa = self.gfile.read_bytes(), None, None, False
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
         r = g.get("rulare", {})
-        self.configuratie_aprobare = amprenta(r)
+        self.configuratie_aprobare = amprenta(r)  # tot `rulare`, deci și `succes`: o stare finală schimbată cere „da” din nou
+        # pasul 1 (0.6.0): starea finală, o propoziție măsurabilă scrisă de Claude și acceptată de om înainte de lucru
+        self.succes = r.get("succes")
+        if self.succes is not None and not (isinstance(self.succes, str) and self.succes.strip()):
+            raise ValueError(f"rulare.succes: {self.succes!r} (se acceptă o propoziție măsurabilă)")
+        self.succes = (self.succes or "").strip()
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
         self.versiuni_competente = r.get("versiuni_competente") or {}
@@ -1632,6 +1686,9 @@ class Rulare:
         self.automat = {k: r.get(k, True) for k in ("formal", "mutanti", "auditor")}
         self.mod_meta = r.get("meta", "la_probleme")          # mereu | la_probleme | niciodata
         self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
+        # 0.6.0: `true` = un critic de plan (doi peste PRAG_PLAN_MARE noduri); `complet` = mereu doi
+        if self.revizie_plan not in (True, False, "complet"):
+            raise ValueError(f"rulare.revizie_plan: {self.revizie_plan!r} (se acceptă true, false sau complet)")
         self.max_meta = r.get("max_meta", 12)
         # bugetul rulării (opt-in): sarcini date agenților și minute de lucru ale lor, numărate pe pornire (un `resume`
         # pornește cu bugetul întreg); la 80% Meta trece pe `la_probleme`, la 100% nodurile care n-au pornit se blochează
@@ -2975,6 +3032,12 @@ class Rulare:
     def sablon(self, nume, **v):
         return sablon(nume, **v)
 
+    def sarcina_cu_succes(self):
+        """Sarcina rulării, cu starea finală acceptată (`rulare.succes`) când există: criticii planului, Meta-Agentul
+        și criticul de sistem judecă față de ea."""
+        t = self.stare.get("sarcina", "(vezi nodurile)")
+        return f"{t}\n\n**Starea finală acceptată (`rulare.succes`):** {self.succes}" if self.succes else t
+
     def ref_analiza(self, rol):
         """Trimiterea la analiza inițială, pe rol; gol dacă rularea nu are analiză (`graf.py analiza` o scrie
         în _graf/analiza/, lângă graf)."""
@@ -2987,7 +3050,7 @@ class Rulare:
             cheie = tuple(x.stat().st_mtime_ns if x.exists() else 0
                           for x in [f] + [f.parent / f"{l}.md" for l in LENTILE])
             if self.analiza_ok is None or self.analiza_ok[0] != cheie:
-                probleme = probleme_analiza(citeste_text(f), "sinteza") + probleme_limitari(f)
+                probleme = probleme_analiza_finala(citeste_text(f)) + probleme_limitari(f)
                 self.analiza_ok = (cheie, probleme)
                 if probleme:
                     self.log("_analiza", "analiza_omisa", fisier=str(f), probleme=probleme)
@@ -2995,20 +3058,26 @@ class Rulare:
                 return ""
         unde = f"`{cale(f)}`" + (f", cu răspunsurile și ipotezele adoptate în `{cale(d)}`" if d.exists() else "")
         text = {
-            "builder": f"Cerințele (R1, R2…), criteriile de acceptare, contractele dintre părți și riscurile sunt în {unde}. "
+            "builder": f"Starea finală, cerințele (R1, R2…, la „Ce trebuie să fie adevărat”), criteriile de acceptare, "
+                       f"contractele dintre părți și lista NU (ce nu se face) sunt în {unde}. "
                        "Citește ce privește sarcina ta. Dacă brieful contrazice analiza, nu alege în tăcere: întreabă "
                        "(vezi mai jos) sau scrie în rezultat ce ai ales și de ce.",
             "critic": f"Cerințele și criteriile de acceptare sunt în {unde}. Judecă lucrarea față de cele care privesc "
-                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea.",
+                      "acest nod. Ce nu cere nici sarcina, nici analiza trece la observații și nu blochează aprobarea; "
+                      "lucrul de pe lista NU („## Impact / efort”) e în afara scopului.",
             "plan": f"Planul a fost scris pornind de la {unde}. Verifică trasabilitatea: fiecare cerință obligatorie are "
                     "cel puțin un nod care o livrează și o verificare care ar pica dacă cerința n-ar fi îndeplinită; "
-                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating; planul nu "
-                    "conține lucru din afara scopului.",
-            "sistem": f"Cerințele și criteriile de acceptare sunt în {unde}. Pentru fiecare cerință scrie în răspuns "
+                    "contractele și convențiile din analiză apar în briefurile nodurilor care le ating. Fiecare nod "
+                    "pornește de la un element din lista DA („## Impact / efort”); un nod care face ceva de pe lista NU "
+                    "sau care nu se leagă de niciun element DA înseamnă `MODIFICARI`. Investiția planului (noduri, "
+                    "minute) nu depășește fără motiv scris pe cea din „## Investiția”.",
+            "sistem": f"Starea finală, cerințele și criteriile de acceptare sunt în {unde}. Spune întâi dacă starea "
+                      "finală e atinsă, cu dovada. Pentru fiecare cerință scrie în răspuns "
                       "„îndeplinită” sau „neîndeplinită” și dovada (comanda rulată și ieșirea ei, fișierul, cadrul "
                       "privit). O cerință obligatorie neîndeplinită înseamnă `MODIFICARI`.",
             "meta": f"Cerințele sunt în {unde}. Adaptările tale rămân în ele; dacă schimbi sau lași deoparte o cerință, "
-                    "scrie asta explicit în `motiv`.",
+                    "scrie asta explicit în `motiv`. Un nod nou pornește de la un element din lista DA; ceva de pe lista "
+                    "NU sau din afara ambelor e scop nou: îl propui cu motivul, nu îl adaugi în tăcere.",
         }[rol]
         return f"\n## Analiza inițială\n{text}\n"
 
@@ -4388,7 +4457,7 @@ class Rulare:
         """Planul inițial (scris de Claude) e judecat de doi critici, doi agenți diferiți (corectitudine + sistem), în
         același timp: cu `politica.critic_alt_model` poate fi și Claude, altfel din alte familii decât Anthropic.
         Meta-Agentul aplică observațiile corecte, înainte de execuție."""
-        sarcina = self.stare.get("sarcina", "(vezi nodurile)")
+        sarcina = self.sarcina_cu_succes()
         plan = self.plan_yaml()
         fplan = self.gd / "plan_initial.yaml"
         scrie_pentru_agenti(fplan, plan)
@@ -4421,18 +4490,25 @@ class Rulare:
                         herdr("tab", "close", tab, check=False)
 
         fire = []
-        for k, persp in enumerate(["corectitudine", "sistem"]):
+        # acțiunea creează informație (0.6.0): un critic de plan ajunge la un plan mic; doi doar la `complet` sau la
+        # un plan mare. Criticul unic judecă din ambele perspective.
+        doi = self.revizie_plan == "complet" or len(self.noduri) > PRAG_PLAN_MARE
+        if not doi:
+            self.log("_plan", "revizie_un_critic", noduri=len(self.noduri))
+        for k, persp in enumerate(["corectitudine", "sistem"] if doi else ["corectitudine"]):
             rc, gc, bc = (self.gd / "raspunsuri" / f"_plan.critic{k}.md", self.semn(f"_plan~critic{k}"),
                           self.gd / "briefs" / f"_plan.critic{k}.md")
             scrie_pentru_agenti(bc, self.sablon(
                 "brief_critic.md", ID="plan", DIR=self.dir, IZOLARE="", BUILDER="Claude (coordonatorul)",
                 LISTA=self.lista_verificare(f"_plan.critic{k}"),
-                PERSPECTIVA=PERSPECTIVE[persp] + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
+                PERSPECTIVA=(PERSPECTIVE[persp] if doi else PERSPECTIVE["corectitudine"] + " " + PERSPECTIVE["sistem"])
+                + " Judeci un PLAN (graf de noduri), nu cod: împărțirea, interfețele "
                 "dintre noduri, dacă fiecare verificare chiar prinde eșecul, paralelismul, tipul/modelul ales pe nod, "
                 "ce lipsește pentru a acoperi întreaga sarcină. Arată o ipoteză care ar invalida abordarea și cum o detectează "
                 "planul; urmărește o cerință până la proba de integrare. Fiecare nod își merită locul doar prin specializare "
                 "(alt model sau alte unelte), paralelism care se simte sau verificare independentă; un nod fără "
-                "niciuna se contopește cu vecinul." + self.text_forma(),
+                "niciuna se contopește cu vecinul. Planul servește starea finală (`rulare.succes` sau „## Starea finală” din "
+                "analiză): un nod care nu o apropie se scoate, iar lucrul de pe lista NU nu intră." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
                 VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
                 ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
@@ -4493,7 +4569,7 @@ class Rulare:
                            for t in ROLURI if t != "meta")
         scrie_pentru_agenti(brief, self.sablon(
             "brief_meta.md", K=k, DECLANSATOR=declansator, NOD=nid or "-",
-            DETALII=curata(detalii), SARCINA=self.stare.get("sarcina", "(vezi nodurile)"),
+            DETALII=curata(detalii), SARCINA=self.sarcina_cu_succes(),
             DIR=self.dir, STARE=stare, NODURI=noduri, EVENIMENTE=curata(ev),
             AGENTI=agenti, SABLOANE=SKILL / "templates", RASPUNS=rasp, GATA=gata,
             ANALIZA=self.ref_analiza("meta"), PE_WINDOWS=self.pe_windows()))
@@ -4781,7 +4857,8 @@ class Rulare:
         fiecăruia. Verdictul lui ține doar cât amprenta rămâne aceeași: o sarcină rescrisă ori un nod adăugat,
         editat, scos sau refăcut îl anulează."""
         return amprenta({"sarcina": self.stare.get("sarcina"),
-                         "noduri": {i: [n, self.stare["noduri"][i].get("nr")] for i, n in self.noduri.items()}})
+                         "noduri": {i: [n, self.stare["noduri"][i].get("nr")] for i, n in self.noduri.items()},
+                         **({"succes": self.succes} if self.succes else {})})  # fără `succes`: amprenta de dinainte
 
     def critic_sistem(self):
         n = {"id": "_sistem", "tip": "critic", "brief": "Întregul rezultat al grafului."}
@@ -4796,7 +4873,7 @@ class Rulare:
         scrie_pentru_agenti(bc, self.sablon(
             "brief_sistem.md", RULARE=self.nume, DIR=self.dir, GRAF=self.context_graf(""),
             RESPONSABILITATE=self.gd / "responsabilitate.md",
-            SARCINA=self.stare.get("sarcina", "(vezi nodurile)"), RASPUNS=rc, GATA=gc,
+            SARCINA=self.sarcina_cu_succes(), RASPUNS=rc, GATA=gc,
             ANALIZA=self.ref_analiza("sistem"), PE_WINDOWS=self.pe_windows()))
         builderi = {s.get("agent_final") for s in self.stare["noduri"].values()} & set(self.cfg["agenti"])
         cs = self.executa("_sistem", n, "judecata", bc, gc,
@@ -5415,7 +5492,11 @@ class Rulare:
         for i, s in self.stare["noduri"].items():
             if s.get("status") in ("esuat", "blocat"):
                 pe_cauza.setdefault(s.get("cauza") or "necunoscută (rulare de dinainte de `cauza`)", []).append(i)
-        return ["\n## Eșecuri pe cauză"] + ([f"- {c}: {', '.join(n)}" for c, n in sorted(pe_cauza.items())] or ["- niciunul"])
+        L = ["\n## Eșecuri pe cauză"] + ([f"- {c}: {', '.join(n)}" for c, n in sorted(pe_cauza.items())] or ["- niciunul"])
+        conditii = [(n["id"], c) for n in competente.reflectie(self)["negative"] for c in n.get("conditii") or []]
+        if conditii:  # pasul 2 al rulării următoare: memoria negativă le duce la analist ca cerințe candidate
+            L += ["\n## Ce trebuie să fie adevărat ca să nu se repete"] + [f"- `{i}`: {c}" for i, c in conditii]
+        return L
 
     @staticmethod
     def retro_feedback_ignorat(ev):
@@ -6174,6 +6255,10 @@ def main(a):
                         f"livrabil unic: {len(de_lucru)} noduri; scrie `livrabil_unic: true` în `rulare` (fără revizia "
                         "planului, Meta doar la probleme, fără critic de sistem, buget de "
                         f"{MINUTE_LIVRABIL_UNIC} minute de agent) sau `livrabil_unic: false` dacă rularea cere toate etapele")
+                if not str(rul.get("succes") or "").strip() and any(n.get("tip") != "analiza" for n in din_yaml.values()):
+                    r["avertismente"].append(
+                        "pasul 1: lipsește `rulare.succes` (starea finală, o propoziție măsurabilă acceptată de "
+                        "utilizator); criticul de sistem și REZUMAT.md o judecă")
                 mesaj = f"OK: {len(din_yaml)} noduri valide: {list(din_yaml)}"
             else:
                 R = Rulare(f.parent.parent / "graf.yaml", resume=True, descopera=False, reia=False)

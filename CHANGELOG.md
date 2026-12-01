@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+The four steps of fast decision making (begin with the end, what must be true, the investment, impact vs effort with
+a NO list), plus “action creates information” and “what must be true so it does not happen again”, merged into the
+method. Each step sits on the mechanism that already did part of its job; only the missing part is new.
+
+### Added
+- `rulare.succes` (step 1): one measurable sentence, written by the dispatcher and shown to the user before work
+  starts. It reaches the analyst, the plan critic, the Meta-Agent and the system critic, is part of the approval
+  fingerprint and of the system critic's verdict fingerprint; `graf.py valideaza` warns when it is missing. A blank
+  value is refused.
+- The decision analyst (`analiza: decizie`, the new default; `templates/analist_decizie.md`): one node, `an_decizie`,
+  on the strongest agents of the `analiza` chain with one critic, instead of three lenses plus a synthesis.
+  `analiza: lentile` keeps the three-lens team.
+- `ANALIZA.md` follows the four steps in both modes: `## Starea finală` (with the real problem), `## Ce trebuie să
+  fie adevărat` (the R blocks, unchanged), `## Investiția`, `## Impact / efort` (2×2, `### DA`, `### NU`).
+  `verifica_analiza` rejects a sheet without a DA or a NU list holding at least one item. An analysis in the
+  pre-0.6.0 shape stays valid for a resumed run (`probleme_analiza_finala`).
+- Failure conditions (step “so it does not happen again”): a failed or blocked node's negative-memory entry gets
+  `conditii`, the first objections of the last critic that rejected it, or its gate command when no critic did.
+  They reach the next similar run's analyst and appear in `retro.md` under “Ce trebuie să fie adevărat ca să nu se
+  repete”.
+
+### Changed
+- Plan review: `revizie_plan: true` now means one plan critic that judges from both perspectives (correctness and
+  system); two critics only with `revizie_plan: complet` or above 6 nodes (`PRAG_PLAN_MARE`). Values other than
+  `true`, `false` and `complet` are refused.
+- Briefs: the planner builds nodes only from the DA list; the plan critic, the Meta-Agent and the auditor treat work
+  from the NU list as out of scope; the system critic and `REZUMAT.md` say first whether the end state was reached.
+- The analysis graph sets `livrabil_unic: false` explicitly, so `valideaza` no longer proposes it there.
+- README principles, the “Cum decurge o rulare” diagram and the steps in `graf/SKILL.md` and `superboris/SKILL.md`
+  are rewritten around the four steps.
+
 ## [0.5.11] - 2026-12-01
 
 ### Added

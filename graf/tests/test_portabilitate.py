@@ -425,6 +425,9 @@ def test_caile_fara_spatii_raman_scrise_ca_pana_acum(m):
 
 def test_iesirile_analizei_au_doar_slash(m):
     """os.path.relpath dă pe Windows `_graf\\analiza`: lipit de `/cerinte.md`, ajungea în brief cu separatori amestecați."""
-    m.scrie([], sarcina="Scrie un calculator mic.")
+    m.scrie([], sarcina="Scrie un calculator mic.", analiza="lentile")
     noduri = yaml.safe_load(graf.citeste_text(graf.graf_analiza(m.gfile)))["noduri"]
     assert [n["iesiri"] for n in noduri] == [[f"_graf/analiza/{f}"] for f in ("cerinte.md", "tehnic.md", "risc.md", "ANALIZA.md")]
+    m.scrie([], sarcina="Scrie un calculator mic.")       # analistul de decizie, implicit din 0.6.0
+    noduri = yaml.safe_load(graf.citeste_text(graf.graf_analiza(m.gfile)))["noduri"]
+    assert [n["iesiri"] for n in noduri] == [["_graf/analiza/ANALIZA.md"]]

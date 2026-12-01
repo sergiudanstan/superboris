@@ -76,8 +76,9 @@ def test_analiza_fara_problema_reala_e_respinsa(fel):
     import mostre
     text = mostre.CERINTE if fel == "cerinte" else mostre.SINTEZA
     assert graf.probleme_analiza(text, fel) == []                        # control: mostra are secțiunea
-    fara = text.replace("## Problema reală\n", "## Altceva\n")
-    assert any("problema reala" in p for p in graf.probleme_analiza(fara, fel))
+    sectiune, cheie = ("## Problema reală\n", "problema reala") if fel == "cerinte" else ("## Starea finală\n", "starea finala")
+    fara = text.replace(sectiune, "## Altceva\n")
+    assert any(cheie in p for p in graf.probleme_analiza(fara, fel))
 
 
 # ---------- criticii care învață din calitatea lor ----------
@@ -719,7 +720,8 @@ def test_reflectie_separa_metodele_reusite_de_cele_esuate():
                        "b": {"brief": "scrie b.txt", "verificare": "test -f b.txt"}}, final="esec")
     ref = competente.reflectie(R)
     assert ref["pozitive"] == [{"id": "a", "metoda": "scrie a.txt", "verificare": "test -f a.txt"}]
-    assert ref["negative"] == [{"id": "b", "metoda": "scrie b.txt", "cauza": "fișier lipsă"}]
+    assert ref["negative"] == [{"id": "b", "metoda": "scrie b.txt", "cauza": "fișier lipsă",
+                                "conditii": ["`test -f b.txt` iese cu 0"]}]
     assert ref["provenienta"]["jurnal"] == "abc"
 
 
@@ -1051,3 +1053,29 @@ def test_hmac_valid_cu_potrivire_numerica_nu_este_continut_personal(m, bib, monk
     assert competente.valideaza(cand, graf) == []
     (cand / ".semnatura").write_text("0" * 64)
     assert competente.valideaza(cand, graf) == ["semnatura conține o potrivire numerică"]
+
+
+# ---------- 0.6.0: ce trebuie să fie adevărat ca să nu se repete ----------
+def test_conditiile_vin_din_ultimul_critic_care_a_respins(tmp_path):
+    import os
+    import types
+    rasp = tmp_path / "raspunsuri"
+    rasp.mkdir()
+    (rasp / "b.critic0.1.md").write_text("MODIFICARI\n- veche obiecție\n", encoding="utf-8")
+    (rasp / "b.critic0.2.md").write_text("MODIFICARI\n- b.txt are antetul CSV\n- coloana x e numerică\n- a treia\n",
+                                         encoding="utf-8")
+    (rasp / "bb.critic0.9.md").write_text("MODIFICARI\n- alt nod\n", encoding="utf-8")
+    os.utime(rasp / "b.critic0.1.md", (1, 1))
+    R = types.SimpleNamespace(gd=tmp_path, stare={"sarcina": "s", "noduri": {"b": {"status": "esuat", "cauza": "c"}}},
+                              noduri={"b": {"brief": "scrie b.txt", "verificare": "test -f b.txt"}}, nume="r", dir="/tmp/r")
+    assert competente.reflectie(R)["negative"][0]["conditii"] == ["b.txt are antetul CSV", "coloana x e numerică"]
+    (rasp / "b.critic0.2.md").write_text("APROBAT\n- bun\n", encoding="utf-8")       # ultimul a aprobat: cel dinainte
+    assert competente.reflectie(R)["negative"][0]["conditii"] == ["veche obiecție"]
+
+
+def test_conditiile_ajung_la_analist_prin_memoria_negativa(m, bib):
+    R = _rulare_falsa("Scrie a.txt", {"a": {"status": "esuat", "cauza": "verificare picată"}},
+                      {"a": {"brief": "scrie a.txt", "verificare": "test -s a.txt"}}, final="esec")
+    competente.invata(R, graf)
+    text = competente.context_competente("Scrie a.txt", g=graf)
+    assert "ca să nu se repete: `test -s a.txt` iese cu 0" in text

@@ -9,7 +9,7 @@ Director: `{{DIR}}`. Toate nodurile au trecut de verificări și de critici lua�
 {{GRAF}}
 
 ## Ce verifici
-1. Rezultatul, luat ca întreg, rezolvă sarcina utilizatorului? Sau doar bucățile ei?
+1. Starea finală (pasul 1: `rulare.succes` sau „## Starea finală” din analiză) e atinsă? Spune întâi asta, cu dovada. Rezultatul, luat ca întreg, rezolvă sarcina utilizatorului? Sau doar bucățile ei?
 2. Interfețele dintre noduri se potrivesc (formate, nume, unități, presupuneri)?
 3. Există goluri pe care niciun nod nu le-a acoperit?
 4. Ce se strică la utilizarea reală: moduri de defectare, efecte de ordinul doi?

@@ -15,7 +15,7 @@ def verdicte(m):
 
 
 def ruleaza(m, **rulare):
-    m.scrie([A], sarcina=SARCINA, revizie_plan=True, **rulare)
+    m.scrie([A], sarcina=SARCINA, revizie_plan="complet", **rulare)
     assert m.run() == 0
     return verdicte(m)
 
@@ -128,7 +128,7 @@ def test_criticul_tacut_e_predat_fara_sa_ia_agentul_celuilalt(m, celalalt_lucrea
     if celalalt_lucreaza_inca:           # „mediu” răspunde abia după ce „slab” a fost predat
         m.fals.stare_agent = {"mediu": "working"}
         m.fals.retine = lambda ctx: ctx.fel == "critic_plan" and ctx.agent == "mediu" and not m.ev("predare")
-    m.scrie([dict(A, agenti=["jude"], doar=True, critic=0)], sarcina=SARCINA, revizie_plan=True)
+    m.scrie([dict(A, agenti=["jude"], doar=True, critic=0)], sarcina=SARCINA, revizie_plan="complet")
     assert m.run() == 0
     assert verdicte(m) == {"corectitudine": "tare", "sistem": "mediu"}
     assert [(e["nod"], e["motiv"]) for e in m.ev("predare")] == [("_plan~critic0", "tacut")]
@@ -175,3 +175,41 @@ def test_criticul_cazut_nu_lasa_deschis_tabul_lui(m, monkeypatch):
     assert m.ev("eroare", nod="_plan~critic1")
     assert "mediu · _plan~critic1" in [t["label"] for t in m.fals.taburi.values()]
     assert not [t["label"] for t in m.fals.taburi.values() if t["deschis"]]
+
+
+# ---------- 0.6.0: un critic de plan implicit (acțiunea creează informație) ----------
+def test_revizia_implicita_are_un_singur_critic_care_judeca_din_ambele_perspective(m):
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True)
+    assert m.run() == 0
+    assert list(verdicte(m)) == ["corectitudine"]
+    assert m.ev("revizie_un_critic")
+    brief = m.brief("_plan.critic0.md")
+    assert "CORECTITUDINEA" in brief and "SISTEMIC" in brief                   # ambele perspective într-un critic
+    assert not (m.gd / "briefs" / "_plan.critic1.md").exists()
+
+
+def test_plan_mare_primeste_doi_critici_si_fara_complet(m):
+    noduri = [dict(A, id=f"n{k}", iesiri=[f"n{k}.txt"], verificare=f"test -f n{k}.txt", brief=f"Scrie n{k}.txt.")
+              for k in range(graf.PRAG_PLAN_MARE + 1)]
+    m.scrie(noduri, sarcina=SARCINA, revizie_plan=True)
+    assert m.run() == 0
+    assert set(verdicte(m)) == {"corectitudine", "sistem"} and not m.ev("revizie_un_critic")
+
+
+def test_revizie_plan_necunoscuta_e_refuzata(m):
+    m.scrie([A], sarcina=SARCINA, revizie_plan="dubla")
+    with pytest.raises(ValueError, match="revizie_plan"):
+        graf.Rulare(m.gfile)
+
+
+def test_succesul_ajunge_la_criticul_planului_si_la_criticul_de_sistem(m):
+    m.scrie([A], sarcina=SARCINA, revizie_plan=True, critic_final=True, succes="a.txt există și conține „gata”")
+    assert m.run() == 0
+    for b in ("_plan.critic0.md", "_sistem.md"):
+        assert "Starea finală acceptată" in m.brief(b) and "a.txt există și conține „gata”" in m.brief(b), b
+
+
+def test_succes_gol_e_refuzat(m):
+    m.scrie([A], sarcina=SARCINA, succes="   ")
+    with pytest.raises(ValueError, match="succes"):
+        graf.Rulare(m.gfile)
