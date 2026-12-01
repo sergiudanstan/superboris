@@ -1,5 +1,6 @@
 """0.5.11: REZUMAT.md comprimat (forma verificată, abaterea în avertismentele auditului), paralelismul realizat față de
 cel planificat, buclele pe nod și memoria scrisă de rulare (format, git) în retro."""
+import json
 import subprocess
 
 import graf
@@ -152,5 +153,29 @@ def test_rezumat_refuzat_cat_rularea_nu_s_a_incheiat(m):
     assert m.run() == 0
     s = m.stare()
     s.pop("final", None)
-    (m.gd / "stare.json").write_text(__import__("json").dumps(s), encoding="utf-8")
+    (m.gd / "stare.json").write_text(json.dumps(s), encoding="utf-8")
     assert m.cli("rezumat", m.gfile) == 2
+
+
+# ---------- a doua revizie: regresii ale reparației ----------
+def test_dovezi_ingrosat_sau_in_lista(tmp_path):
+    d = dovezi(tmp_path)
+    assert graf.probleme_rezumat(BUN.replace("Dovezi:", "**Dovezi:**"), d) == []
+    assert graf.probleme_rezumat(BUN.replace("Dovezi:", "- Dovezi:"), d) == []
+
+
+def test_verdict_cu_propozitii_fara_majuscula_ramane_respins(tmp_path):
+    d = dovezi(tmp_path)
+    for v in ("Verdict: DA. 3 motive. 4 motive. 5 motive.", "Verdict: x. si y. apoi z."):
+        text = "\n".join(v if l.startswith("Verdict") else l for l in BUN.splitlines())
+        assert any("propoziții" in x for x in graf.probleme_rezumat(text, d)), v
+
+
+def test_al_doilea_rand_cauza_valid_ajunge(tmp_path):
+    text = BUN.replace("Cauza principală", "Cauza x:\nCauza principală")
+    assert graf.probleme_rezumat(text, dovezi(tmp_path)) == []
+
+
+def test_optiuni_in_lista_cu_liniuta(tmp_path):
+    text = BUN.replace("\n1. ", "\n- 1. ").replace("\n2. ", "\n- 2. ").replace("\n3. ", "\n- 3. ").replace("\n4. ", "\n- 4. ")
+    assert graf.probleme_rezumat(text, dovezi(tmp_path)) == []

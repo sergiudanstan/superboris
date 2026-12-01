@@ -82,6 +82,7 @@ import signal
 import subprocess
 import sys
 import threading
+import unicodedata
 import time
 import unicodedata
 from collections import Counter
@@ -5831,10 +5832,8 @@ def probleme_rezumat(text, radacina):
     căi care există (relative la folderul rulării; o cale cu spații stă între backticks). Viteza de citire a omului
     e strangularea: restul rulării e dovadă, deschisă doar când rezumatul trimite acolo. Formele scrise des de un
     model trec: eticheta îngroșată, fără diacritice, numerotarea `1)`, punctul după ultima cale, abrevierile."""
-    import unicodedata
-
-    def simplu(l):  # eticheta fără marcaje Markdown și fără diacritice, pentru comparație
-        l = l.strip().lstrip("#>*_ ").replace("**", "").replace("__", "")
+    def simplu(l):  # eticheta fără marcaje Markdown (titlu, citat, listă, îngroșare) și fără diacritice
+        l = l.strip().lstrip("#>*_-•+ ").replace("**", "").replace("__", "")
         return "".join(c for c in unicodedata.normalize("NFKD", l) if not unicodedata.combining(c))
 
     P, linii = [], [simplu(l) for l in text.splitlines()]
@@ -5847,12 +5846,17 @@ def probleme_rezumat(text, radacina):
     v = rand("verdict:")
     if v is None:
         P.append("lipsește rândul `Verdict:`")
-    else:  # o propoziție nouă începe cu majusculă: „cf. raport” sau „3.5 s” nu taie verdictul
-        prop = [x for x in re.split(r"[.!?]+\s+(?=[A-Z])", v) if x.strip(" .!?")]
+    else:  # „3.5 s” nu taie (fără spațiu); o abreviere („cf.”, „ex.”, „nr.”) nu încheie propoziția
+        prop = []
+        for x in re.split(r"(?<=[.!?])\s+", v):
+            if prop and re.search(r"(?:^|\s)(?:cf|ex|nr|vs|etc|fig|art|pag|dl|dna|dvs)\.$", prop[-1], re.I):
+                prop[-1] += " " + x
+            elif x.strip(" .!?"):
+                prop.append(x)
         if not 1 <= len(prop) <= 2:
             P.append(f"verdictul are {len(prop)} propoziții, nu 1–2")
-    c = next((re.search(r"\S.*\(increderes?:\s*(\d{1,3})\s*%\)", l[l.index(":") + 1:], re.I)
-              for l in linii if l.lower().startswith("cauza") and ":" in l), None)
+    c = next((m for l in linii if l.lower().startswith("cauza") and ":" in l
+              for m in [re.search(r"\S.*\(incredere:\s*(\d{1,3})\s*%\)", l.split(":", 1)[1], re.I)] if m), None)
     if not c:
         P.append("lipsește rândul `Cauza …: … (încredere: N%)`")
     elif int(c.group(1)) > 100:
@@ -5867,8 +5871,7 @@ def probleme_rezumat(text, radacina):
                 break
     if optiuni != 4:
         P.append(f"{optiuni} opțiuni numerotate după `Opțiuni:`, nu 4")
-    d = next((l.strip()[len("dovezi:"):] for l in text.splitlines()
-              if simplu(l).lower().startswith("dovezi:")), None)
+    d = next((l.split(":", 1)[1] for l in text.splitlines() if simplu(l).lower().startswith("dovezi:")), None)
     if d is None:
         P.append("lipsește rândul `Dovezi:`")
     else:
