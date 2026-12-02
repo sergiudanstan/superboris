@@ -244,6 +244,11 @@ def construieste(R):
         de_ce = ("`critic_final: false` scris în graf.yaml" if getattr(R, "critic_final_oprit_explicit", False)
                  else "oprit de `livrabil_unic`")
         avertismente.append(f"rulare fără critic de sistem: {de_ce}")
+    # 0.7.12: un consumator aprobat pe un contract pe care producătorul l-a schimbat după, cu avalul deja pornit
+    tarzii = sorted({(e["nod"], e.get("producator") or "?") for e in ev if e["ev"] == "contract_schimbat_tarziu"})
+    if tarzii:
+        avertismente.append("contract schimbat după aprobarea consumatorului, cu avalul deja pornit (nodul nu s-a "
+                            "reluat): " + ", ".join(f"`{c}` de la `{a}`" for c, a in tarzii))
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
