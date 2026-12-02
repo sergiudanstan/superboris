@@ -101,8 +101,11 @@ def test_caile_git_bash_cu_litera_de_disc_sunt_recunoscute(tmp_path):
     """În Git Bash, Claude Code scrie căile ca `/c/Users/...`: garda le citea ca `C:/c/Users/...` și le lăsa să treacă."""
     r = rulare(tmp_path)
     msys = "/" + r.drive[0].lower() + r.as_posix()[2:]
+    sub = msys[3:]   # calea fără `/c/`
     for cmd in (f"mkdir -p {msys}/porti", f"cd {msys} && touch porti/p.py"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    cmd = f"cd /{msys[1]} && mkdir -p {sub}/porti"   # `/c` singur e rădăcina discului, nu cwd-ul de pe disc
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r.parent)}), cmd
     assert garda.decide({"tool_name": "Write", "tool_input": {"file_path": f"{msys}/porti/p.py"}})
 
 

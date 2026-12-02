@@ -57,7 +57,9 @@ def zavor(cale):
 
 def cale_msys(x):
     """Pe Windows, forma Git Bash `/c/Users/...` e `C:/Users/...` (altfel `os.path.join` păstrează discul din cwd)."""
-    return re.sub(r"^/([A-Za-z])(?=/|$)", lambda m: m.group(1).upper() + ":", x) if os.name == "nt" else x
+    if os.name != "nt":   # copie a lui superboris/garda/cai.py:expanda (invatare/ se instalează separat)
+        return x
+    return re.sub(r"^/([A-Za-z])(?:/|$)", lambda m: m.group(1).upper() + ":/", x)
 
 
 def director():
