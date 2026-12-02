@@ -37,7 +37,7 @@ def test_livrabil_unic_cu_aprobare_se_opreste(m):
     assert m.cli("resume", m.gfile) == 0
 
 
-# ---------- 0.7.3: aprobarea dată de Claude se vede ca atare în jurnal și în audit (revizia PR #103) ----------
+# ---------- 0.7.4: aprobarea dată de Claude se vede ca atare în jurnal și în audit (revizia PR #103) ----------
 def test_aprobarea_data_de_claude_nu_e_umana_si_apare_in_avertismente(m):
     audit = importlib.import_module("audit")
     m.scrie([A], aprobare=True, revizie_plan=False, aprobator="claude")
