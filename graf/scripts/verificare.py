@@ -570,10 +570,10 @@ def copiaza_tolerant(src, dst, ignora, incercari=3):
             shutil.copytree(src, dst, ignore=ignora, symlinks=True)
             return
         except shutil.Error as e:
-            ramase = [x for x in e.args[0] if isinstance(x, tuple) and len(x) == 3
-                      and (os.path.exists(x[0]) or os.path.islink(x[0]))]
-            if not ramase:
-                return
+            erori = e.args[0] if e.args and isinstance(e.args[0], list) else None
+            if erori is not None and all(isinstance(x, tuple) and len(x) == 3 and not os.path.lexists(x[0])
+                                         for x in erori):
+                return   # doar fișiere dispărute între listare și copiere
             if k == incercari - 1:
                 raise
         shutil.rmtree(dst, ignore_errors=True)

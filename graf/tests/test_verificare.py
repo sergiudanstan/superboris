@@ -436,14 +436,14 @@ def test_copia_curata_esueaza_inaintea_mutantilor(m, monkeypatch):
     def copiaza(*a, **kw):
         nonlocal apeluri
         apeluri += 1
-        if apeluri == 1:
+        if apeluri <= 3:   # o eroare care nu e un fișier dispărut se reîncearcă de trei ori (0.7.9), apoi pică
             raise shutil.Error("copia curată a eșuat")
         return copytree(*a, **kw)
 
     monkeypatch.setattr(vf().shutil, "copytree", copiaza)
     nod = R.noduri["teste_calc"]
     ok, text = vf().dupa_poarta(R, "teste_calc", nod, "x", 1, 1.0)
-    assert apeluri == 1
+    assert apeluri == 3
     assert not ok and "copia nemutată" in text
     assert m.ev("mutanti_nemasurati", nod="teste_calc") and not m.ev("mutanti_trecut")
 
