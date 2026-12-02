@@ -11,9 +11,10 @@
 
 Se rulează din worktree-ul ramurii, care are un PR deschis. Refuză livrarea dacă: lucrul nu e comis și urcat, repo-ul
 nu e privat, există fișiere peste 100 MB, diff-ul aduce un secret, testele pică, versiunea nu a crescut sau PR-ul nu
-are o revizie independentă a exact acestui cod: un comentariu care începe cu „## Revizie independentă” și conține
-rândul „Revizuit: <sha-ul ultimului commit>”, scris după ce un agent care a primit doar diff-ul l-a citit
-(vezi .claude/commands/livrare.md). Scriptul verifică doar că revizia poartă sha-ul; că a scris-o alt agent ține de
+are o revizie independentă a ramurii: un comentariu care începe cu „## Revizie independentă” și conține rândul
+„Revizuit: <sha>” (al ultimului commit sau al unui commit al ramurii, dinaintea reparațiilor cerute de revizie),
+scris după ce un agent care a primit doar diff-ul l-a citit (vezi .claude/commands/livrare.md). O revizie pe livrare;
+a doua doar în cazuri speciale. Scriptul verifică doar că revizia poartă un sha al ramurii; că a scris-o alt agent ține de
 procedură. Dacă livrarea se oprește după merge, aceeași comandă (cu același --zip), rulată din nou din worktree, o termină.
 """
 import json
@@ -54,11 +55,24 @@ def secrete(diff):
             if l.startswith("+") and not l.startswith("+++ ") and Rulare.SECRET.search(l)]
 
 
-def revizuit(comentarii, sha):
-    """Există o revizie independentă a exact acestui commit? Un commit făcut după revizie îi schimbă sha-ul,
-    deci codul reparat după o revizie cere una nouă."""
-    return any(c["body"].lstrip().startswith(ANTET_REVIZIE) and re.search(rf"(?m)^Revizuit: {sha}\s*$", c["body"])
-               for c in comentarii)
+def revizuit(comentarii, sha, din_ramura=None):
+    """Există o revizie independentă a acestui cod? Revizia poartă sha-ul commit-ului citit de revizor: e bun cel de
+    acum sau, cu `din_ramura` (predicat: commit al ramurii, strămoș al lui HEAD), unul de dinainte de reparațiile ei.
+    O livrare are o singură revizie; a doua e opțională, pentru cazuri speciale (vezi .claude/commands/livrare.md)."""
+    for c in comentarii:
+        if not c["body"].lstrip().startswith(ANTET_REVIZIE):
+            continue
+        for m in re.finditer(r"(?m)^Revizuit: ([0-9a-f]{40})\s*$", c["body"]):
+            if m.group(1) == sha or (din_ramura is not None and din_ramura(m.group(1))):
+                return True
+    return False
+
+
+def din_ramura(sha, cwd=REPO):
+    """`sha` e un commit al ramurii: strămoș al lui HEAD, dar nu și al lui origin/main (nu codul altcuiva)."""
+    def stramos(a, b):
+        return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True).returncode == 0
+    return stramos(sha, "HEAD") and not stramos(sha, "origin/main")
 
 
 def versiune(text):
@@ -162,9 +176,9 @@ def probleme(pr, tinta):
         P.append(f"versiunea nu a crescut ({veche} → {v})")
     if sh("git", "tag", "-l", f"v{v}") or sh("git", "ls-remote", "--tags", "origin", f"v{v}"):
         P.append(f"eticheta v{v} există deja")
-    if not revizuit(pr["comments"], cap):
-        P.append(f"PR-ul nu are o revizie independentă a acestui commit (comentariu care începe cu „{ANTET_REVIZIE}” "
-                 f"și conține rândul „Revizuit: {cap}”)")
+    if not revizuit(pr["comments"], cap, din_ramura):
+        P.append(f"PR-ul nu are o revizie independentă a acestei ramuri (comentariu care începe cu „{ANTET_REVIZIE}” "
+                 f"și conține rândul „Revizuit: <sha>”, cu sha-ul lui HEAD ({cap}) sau al unui commit al ramurii)")
     P += [x for x in [instalata_curata(principal()), fixare()] if x]
     d = tinta and next(d for d in [tinta, *tinta.parents] if d.exists())
     if tinta and not (d.is_dir() and os.access(d, os.W_OK)):   # un fișier cu numele folderului: mkdir ar pica după merge

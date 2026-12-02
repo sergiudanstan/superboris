@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md` (time to delivery). The user's correction after PR #100, which went through six rounds
+of independent review: one review per delivery is enough.
+
+### Changed
+- `/livrare`: a delivery has a single independent review. Its fixes are committed on the branch without a new round,
+  and `livrare.py` accepts a review whose `Revizuit: <sha>` is a commit of the branch (an ancestor of HEAD, not of
+  `origin/main`), not only the last commit. A second review is optional, for special cases (large fixes, or fixes that
+  touch security, permissions or the user's data).
+
 ## [0.7.2] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round 2 of the review of PR #99, and everything found on the way (PR #100).
