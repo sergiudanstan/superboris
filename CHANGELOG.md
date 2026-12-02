@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.12] - 2026-12-03
+
+Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, after
+`mqtt-ai-agent-orchestration.md`): "MQTT transports events, the journal keeps the truth".
+
+### Added
+
+- **Live observation over MQTT (`rulare.observare: mqtt`, or `SUPERBORIS_OBSERVARE=mqtt`; off by default).**
+  Every row of `_graf/log/evenimente.jsonl` is published after it is written to disk (outbox pattern), under the
+  same lock, so the broker sees the journal's order:
+  - `superboris/v1/run/<rulare>/ev/<nod>/<ev>`: `{seq, rand}`, the exact line, QoS 1, not retained;
+  - `nod/<nid>/stare`: each node's state, retained, published from `trece`;
+  - `runner`: retained `online` at start and `offline` on exit, with a Last Will `offline` for a crash.
+  Without a broker, or when it goes down mid-run, the run is unchanged; paho reconnects on its own.
+- `graf.py urmareste <graf.yaml> [--durata N]`: the run's events live in a terminal, with seq gaps and the `prev`
+  hash chain checked on the stream (exit 1 on a gap or a broken chain).
+- `docs/observare/node-red-flow.json`: an importable Node-RED flow (core nodes only) with a live page at
+  `http://localhost:1880/superboris`: node states, runner presence, the last events and seq gaps.
+- **`memorie_folosita` event.** The analysis records what memory found for the task (earlier runs, skills, negative
+  memory), with the score, the method (jaccard or vectors), the threshold and what went into the brief. It is
+  logged once per memory file, not again on `resume`.
+
+### Verified
+
+- Real runs on macOS (two Claude agents, `proba_canal/proba.py` with `observare: mqtt`): `VERDICT: TRECE`. This also
+  closes the macOS half of the 0.7.9 channel criterion. `urmareste` saw 22 events, 0 seq gaps and 0 chain breaks,
+  matching the 22 journal rows. With the broker killed 14 s into a run and restarted 8 s later, the run still
+  passed, the chain stayed whole and the runner resumed publishing after reconnecting.
+
 ## [0.7.10] - 2026-12-03
 
 ### Fixed
