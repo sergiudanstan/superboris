@@ -26,6 +26,10 @@ Serves T2 in `docs/DECIZIE.md`: lessons from the live run „path planning docum
   auditor found `profile` scored on 31 of 40 mutants; re-measured alone: 34/40).
 - The routing reason of a `start` event names the agents moved down by the penalty or by adaptive routing („slab
   coborât: penalizat …”); before, the log said only „poziția 1 în lanțul cod”.
+- The audit no longer reports a file as „deleted after approval” when a later approved node declares it (or its folder)
+  in `iesiri` and no longer has it at approval: it is a warning naming that node. The corrections node rebuilt the
+  document with one more page and the old contact sheet approved at `integrare` disappeared; the run ended with an
+  incomplete audit for that alone.
 - `superboris/SKILL.md`, speed rules: interpretive text is not judged by the gate alone; the last node's critic gets
   every chapter on its list. In the run, seven substantive errors in chapters 2–10 (a joint-space line with regular
   end points cannot meet a singularity; the J̇ share grows with speed) passed all gates and were caught by a separate
