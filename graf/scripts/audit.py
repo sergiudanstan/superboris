@@ -71,7 +71,8 @@ DECLARATIE = (
 EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
 EMAIL_REZERVAT = re.compile(r"@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|test|invalid|localhost)$|^no-?reply@",
                             re.I)
-TELEFON = re.compile(r"(?<![\d+])(?:(?:\+|00)40[\s.-]?|0)7\d{2}[\s.-]?\d{3}[\s.-]?\d{3}(?!\d)"
+# telefonul nu începe și nu se termină lipit de litere: un `07…` din mijlocul unui hash hex nu e telefon
+TELEFON = re.compile(r"(?<![\w+])(?:(?:\+|00)40[\s.-]?|0)7\d{2}[\s.-]?\d{3}[\s.-]?\d{3}(?!\w)"
                      r"|(?<![\d+])\+\d{1,3}[\s.-]?\d{3}[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)")
 CNP = re.compile(r"(?<!\d)[1-9]\d{12}(?!\d)")
 

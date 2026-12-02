@@ -14,7 +14,7 @@ garda = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(garda)
 tinte_executabil = sys.modules["garda.scripturi"].tinte_executabil   # legat de integrator la `tinte_bash`
 
-GRAF = Path("/Users/sara/code/superboris-wt-garda99/graf/scripts/graf.py")
+GRAF = Path(__file__).resolve().parent.parent / "graf" / "scripts" / "graf.py"
 
 
 @pytest.fixture(autouse=True)
@@ -102,7 +102,6 @@ def test_script_shell_cd_in_script(tmp_path):
 
 # ---- runner-ul graf.py nu e refuzat
 
-@pytest.mark.skipif(not GRAF.is_file(), reason="graf.py lipsește")
 @pytest.mark.parametrize("cmd", [f"uv run --script {GRAF} status _graf/graf.yaml", f"python3 {GRAF} reguli",
                                  f"uv run --script {GRAF} valideaza _graf/graf.yaml", f"python3 {GRAF} run"])
 def test_runner_graf_nu_e_refuzat(tmp_path, cmd):
