@@ -57,6 +57,12 @@ Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by
   `worktree add P` name their paths. `git checkout -b x origin/main` and `git switch main` are still refused.
 - Dispatcher guard: `sed -I` (BSD) is in place like `-i`, and the macOS separate suffix (`sed -i .bak …`, `-i ''`) is
   neither the expression nor a file; `chmod --reference F` (with a space) reads `F`, it does not write it.
+- Dispatcher guard, after the independent review of PR #100: `<<` inside `$(( … ))`/`(( … ))` is a shift, not a
+  heredoc (a multi-line command with a shift used to hide every following line); prefix options are skipped
+  (`sudo -n`, `sudo -u me`, `env -i`, `command -p`, `time -p`), `env -C DIR` moves the cwd and `time -o F` writes F;
+  script chains run directly (`./a.sh` → `./b.sh`) get the same depth as `bash a.sh`; a script's arguments reach it
+  (`$1` in a shell script, `sys.argv`/`process.argv`/`ARGV` in code that writes); `$PWD` is the cwd; a command over
+  200 KB counts as a write in the cwd instead of passing unanalyzed.
 
 ## [0.6.8] - 2026-12-01
 

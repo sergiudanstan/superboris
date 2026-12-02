@@ -14,7 +14,7 @@ COMENZI_SCRIPT = {"make", "npm", "pnpm", "yarn", "npx", "uv", "source", "."}   #
 
 MAX_FISIER = 200_000   # octeți: un script mai mare nu se citește (același plafon ca analiza codului, `cod.PLAFON`)
 MAX_TINTE_MAKE = 50    # ținte make analizate, cel mult
-ADANCIME_MAX = 3
+ADANCIME_MAX = 6   # lanțuri de scripturi (`run.sh` → `build.sh` → scriere)
 SPECIALE = {"all", "test", "tests", "check", "clean", "distclean", "install", "build", "default", "help", "run", "lint",
             "format", "fmt", "dist", "docs", "doc", "deploy", "dev", "start", "stop", "setup", "bench", "coverage"}
 _VAL_UV = {"--with", "-w", "--with-requirements", "--with-editable", "--python", "-p", "--project", "--directory",
@@ -41,9 +41,17 @@ def _cale(cwd, x) -> Path:
     return Path(cwd, os.path.expanduser(x))
 
 
-def _bash(cod, cwd, adancime) -> list[str]:
+def _bash(cod, cwd, adancime, argumente=()) -> list[str]:
     from .bash import tinte_bash   # import local: `garda.bash` importă acest modul
-    return tinte_bash(cod, str(cwd), adancime + 1)
+    from .variabile import Mediu
+    m = Mediu(cwd=cwd)
+    for i, a in enumerate(argumente, 1):   # `$1`, `$2`…: argumentele scriptului
+        m.atribuie(str(i), a)
+    return tinte_bash(cod, str(cwd), adancime + 1, m)
+
+
+# codul care își ia căile din argumente: atunci argumentele (fără flaguri) sunt ținte posibile
+ARGV = re.compile(r"\bsys\.argv\b|\bargparse\b|\bprocess\.argv\b|\bARGV\b|@ARGV|\$ARGV\[")
 
 
 def _din_cod(cod, familie, cwd, adancime) -> list[str]:
@@ -85,13 +93,16 @@ def _interpretor(nume, args, cwd, adancime) -> list[str]:
     s = _fisier_script(nume, args)
     if not s:
         return []
-    fam, f, _ = s
+    fam, f, rest = s
     cod = _citeste(_cale(cwd, f))
     if cod is None:
         return []
     if fam == "shell":
-        return _bash(cod, cwd, adancime)
-    return _din_cod(cod, fam, cwd, adancime)
+        return _bash(cod, cwd, adancime, rest)
+    rez = _din_cod(cod, fam, cwd, adancime)
+    if rest and ARGV.search(cod) and scrie_cod(cod, fam):
+        rez += [a for a in rest if not a.startswith("-")]
+    return rez
 
 
 def _uv(args, cwd, adancime) -> list[str]:
@@ -374,7 +385,7 @@ def tinte_script(nume: str, args: list[str], cwd: str, adancime: int) -> list[st
         return []
 
 
-def tinte_executabil(cale: str, cwd: str, adancime: int) -> list[str]:
+def tinte_executabil(cale: str, cwd: str, adancime: int, argumente=()) -> list[str]:
     """Țintele unui fișier rulat direct (`./x.sh`, `/cale/x.py`): interpretorul vine din shebang (`#!/usr/bin/env python3`),
     iar fără shebang din extensie (`.py`, `.sh`, `.js`, `.rb`, `.pl`). Fișier lipsă sau necunoscut: []."""
     try:
@@ -392,6 +403,6 @@ def tinte_executabil(cale: str, cwd: str, adancime: int) -> list[str]:
                     nume = Path(parti[2]).name
         if not nume or not e_interpretor(nume):
             nume = {".py": "python3", ".sh": "bash", ".js": "node", ".rb": "ruby", ".pl": "perl"}.get(f.suffix)
-        return _interpretor(nume, [str(f)], str(cwd), adancime) if nume else []
+        return _interpretor(nume, [str(f), *argumente], str(cwd), adancime) if nume else []
     except Exception:
         return []

@@ -37,6 +37,12 @@ def _citeste_eticheta(cmd, i):
     return "".join(tag), i
 
 
+def _in_aritmetica(cmd, i):
+    """`<<` la poziția `i` stă într-o expresie aritmetică (`$((1<<3))`, `(( x << 2 ))`) de pe aceeași linie."""
+    linie = cmd[cmd.rfind("\n", 0, i) + 1:i]
+    return linie.rfind("((") > linie.rfind("))")
+
+
 def preproceseaza(cmd):
     out = []
     corpuri = []
@@ -74,7 +80,7 @@ def preproceseaza(cmd):
         elif cmd.startswith("<<<", i):
             out.append("<<<")
             i += 3
-        elif cmd.startswith("<<", i):
+        elif cmd.startswith("<<", i) and not _in_aritmetica(cmd, i):
             j = i + 2
             taie = False
             if j < n and cmd[j] == "-":
@@ -84,7 +90,7 @@ def preproceseaza(cmd):
             while k < n and cmd[k] in " \t":
                 k += 1
             tag, fin = _citeste_eticheta(cmd, k)
-            if tag == "" and fin == k:
+            if (tag == "" and fin == k) or not re.fullmatch(r"[A-Za-z_][\w.-]*", tag):   # `1<<3`: nu e etichetă
                 out.append(cmd[i:j])  # << fara eticheta: nu e heredoc
                 i = j
                 continue
@@ -179,7 +185,11 @@ SEPARATORI = {";", "&&", "||", "|", "|&", "&", "(", ")"}
 PREFIXE = {"sudo", "env", "command", "nohup", "exec", "time", "builtin"}
 # cuvintele cheie ale compuselor shell: comanda următoare e tot în poziție de comandă (`if true; then touch f; fi`)
 CHEI = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "esac"}
-PLAFON_BASH = 200_000  # caractere: peste, comanda nu se analizează (hook-ul nu blochează și nu întârzie)
+PLAFON_BASH = 200_000  # caractere: peste, comanda nu se analizează și contează ca scriere în cwd
+ADANCIME_BASH = 8      # recursie: `bash -c`, substituții, scripturi care rulează scripturi
+# opțiunile cu valoare ale prefixelor (`sudo -u me cp …`); `env -C DIR` mută cwd-ul, `time -o F` scrie F
+VAL_PREFIX = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "-R", "-T"}, "env": {"-u", "-C", "-S", "-P"},
+              "time": {"-f", "-o"}, "command": set(), "nohup": set(), "exec": {"-a"}, "builtin": set()}
 VARIANTE = 16  # combinații de expansiuni ale argumentelor unei comenzi, cel mult (restul se ignoră)
 ATRIBUIRE = re.compile(r"(\w+)=(.*)")
 _NUME_VAR = re.compile(r"\w+")
@@ -221,9 +231,13 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     corpurile heredoc devin stdin-ul comenzii lor. O țintă relativă se rezolvă față de cwd-ul inițial și față de cel
     de după `cd`/`pushd` (un `cd` eșuat lasă comanda în cwd-ul vechi); `( … )` își păstrează cwd-ul și variabilele.
     `mediu` (`Mediu`) ține variabilele cunoscute; recursia și subshell-ul primesc o copie."""
-    if adancime > 3 or len(cmd) > PLAFON_BASH:
+    if adancime > ADANCIME_BASH:
         return []
-    mediu = Mediu() if mediu is None else mediu
+    if len(cmd) > PLAFON_BASH:   # nu se analizează: conservator, scrie în cwd (refuz doar dacă cwd-ul e într-o rulare activă)
+        return [str(Path(cwd))]
+    mediu = Mediu(cwd=cwd) if mediu is None else mediu
+    if mediu.cwd is None:
+        mediu.cwd = cwd
     cmd, corpuri = preproceseaza(cmd)
     sub = [x for c in substitutii(cmd) for x in tinte_bash(c, cwd, adancime + 1, mediu.copie())]   # `"$(touch f)"`, `` `rm f` ``
     t = tokeni(cmd)
@@ -233,6 +247,7 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     cmd_poz, grup, sari, cd_pend = True, None, False, False
     decl, pentru = False, None   # `export X=v`; `for NUME in CUVINTE` ([nume, în-lista?, valori])
     comanda, produc = [], None   # tokenii comenzii curente; textul comenzii din stânga unui `|`
+    pref, pref_val = None, None  # prefixul curent (`sudo`, `env`…) și opțiunea lui care așteaptă valoarea
 
     def adauga(lista, baza):
         for x in lista:
@@ -253,6 +268,7 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
                 grupa()
             produc = shlex.join(comanda) if x in ("|", "|&") and comanda else None
             grup, cmd_poz, cd_pend, comanda, decl = None, True, False, [], False
+            pref, pref_val = None, None
             if pentru:
                 if pentru[0] and pentru[1]:
                     mediu.leaga_bucla(pentru[0], pentru[2])
@@ -284,8 +300,27 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
             if not x.startswith("-"):
                 cur, cd_pend = Path(cur, os.path.expanduser(expandeaza(x, mediu)[0])), False
         elif cmd_poz:
-            if x in PREFIXE or x in CHEI:
+            if pref_val:   # valoarea unei opțiuni de prefix
+                if pref_val == ("env", "-C"):
+                    cur = Path(cur, os.path.expanduser(x))
+                elif pref_val == ("time", "-o"):
+                    adauga([x], cur)
+                pref_val = None
                 continue
+            if pref and x.startswith("-") and len(x) > 1:   # `sudo -n`, `env -i`, `time -p`, `env -C DIR`, `-uroot`
+                o = x[:2]
+                if o in VAL_PREFIX.get(pref, ()) and len(x) == 2:
+                    pref_val = (pref, o)
+                elif pref == "env" and o == "-C":
+                    cur = Path(cur, os.path.expanduser(x[2:]))
+                elif pref == "time" and o == "-o":
+                    adauga([x[2:]], cur)
+                continue
+            x = x[1:] if x.startswith("\\") and len(x) > 1 else x   # `\cp` ocolește doar aliasurile
+            if x in PREFIXE or x in CHEI:
+                pref = x if x in PREFIXE else None
+                continue
+            pref = None
             if x == "for":
                 pentru = [None, False, []]
                 continue
@@ -301,9 +336,10 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
             cmd_poz = False
             orig = x
             x = x.rsplit("/", 1)[-1] if "/" in x and not x.endswith("/") else x   # `/usr/bin/cp` = `cp`
-            if x != orig and x not in SCRIE and x not in IMBRICATE and x not in COMENZI_SCRIPT and not e_interpretor(x):
-                adauga(tinte_executabil(orig, str(cur), adancime + 1), cur)   # `./x.sh`, `/cale/x.py`: scriptul rulat direct
             comanda = [x]
+            if x != orig and x not in SCRIE and x not in IMBRICATE and x not in COMENZI_SCRIPT and not e_interpretor(x):
+                grup = [EXECUTABIL + orig, [], None, produc]   # `./x.sh a b`, `/cale/x.py`: scriptul rulat direct, cu argumentele
+                continue
             if x in ("cd", "pushd"):
                 cd_pend = True
             elif x in SCRIE or x in IMBRICATE or x in COMENZI_SCRIPT or x == "sed" or e_interpretor(x):
@@ -317,6 +353,9 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     return list(dict.fromkeys(tinte + sub))
 
 
+EXECUTABIL = "\x00exec:"   # marcajul grupului unui fișier rulat direct
+
+
 def tinte_grup(grup, cwd, adancime, mediu=None):
     """Țintele unei comenzi `[nume, argumente, stdin, producator]` (`producator`: comanda din stânga unui pipe).
     Comenzile care rulează alte comenzi (`eval`, `xargs`, `find -exec/-delete`, `timeout`…) se parsează recursiv
@@ -328,6 +367,8 @@ def tinte_grup(grup, cwd, adancime, mediu=None):
     `tinte_comanda`."""
     nume, a, stdin, producator = grup
     mediu = Mediu() if mediu is None else mediu
+    if nume.startswith(EXECUTABIL):
+        return tinte_executabil(nume[len(EXECUTABIL):], str(cwd), adancime + 1, a)
     if nume in IMBRICATE:
         rez = []
         for c, d in comenzi_imbricate(nume, a, producator):

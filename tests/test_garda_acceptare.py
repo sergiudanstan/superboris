@@ -198,9 +198,10 @@ def test_shell_imbricat_pana_la_trei_nivele_refuzat(tmp_path):
     assert motiv and "an_decizie" in motiv
 
 
-def test_tinte_bash_peste_adancime_e_gol():
-    assert garda.tinte_bash("touch src/a", "/tmp", 4) == []
-    assert garda.tinte_bash("touch src/a", "/tmp", 3) == ["/tmp/src/a"]
+def test_tinte_bash_peste_adancime_e_gol():   # 0.6.9 (revizia finală): limita e ADANCIME_BASH, nu 3
+    n = garda.ADANCIME_BASH
+    assert garda.tinte_bash("touch src/a", "/tmp", n + 1) == []
+    assert garda.tinte_bash("touch src/a", "/tmp", n) == ["/tmp/src/a"]
 
 
 # --- val 2: comenzi noi (curl/wget/tar/git/...) ---
@@ -409,8 +410,7 @@ def test_cp_prefix_scurt_de_optiune_lunga_refuzat(tmp_path):
 
 # --- val 3: substituții, plafon, literali atribuiți unei variabile (cwd = rularea) ---
 REFUZ_S = ['git commit -m "$(touch o)"', "echo `touch o`", "python3 -c \"p='o'; open(p,'w')\""]
-PERMIS_S = ["echo '$(touch o)'", 'git commit -m "$(cat <<\'EOF\'\nmesaj\nEOF\n)"', 'echo "$(date)"',
-            "echo " + "a" * 250_000]
+PERMIS_S = ["echo '$(touch o)'", 'git commit -m "$(cat <<\'EOF\'\nmesaj\nEOF\n)"', 'echo "$(date)"']
 
 
 @pytest.mark.parametrize("cmd", REFUZ_S, ids=["git_commit_subst", "backticks", "variabila_literal"])
@@ -420,10 +420,18 @@ def test_v3_refuz(tmp_path, cmd):
     assert motiv and "an_decizie" in motiv, cmd
 
 
-@pytest.mark.parametrize("cmd", PERMIS_S, ids=["ghilimele_simple", "heredoc_in_subst", "date", "plafon_250k"])
+@pytest.mark.parametrize("cmd", PERMIS_S, ids=["ghilimele_simple", "heredoc_in_subst", "date"])
 def test_v3_permis(tmp_path, cmd):
     r = rulare(tmp_path / "rul")
     assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None
+
+
+def test_v3_plafon_250k_e_scriere_in_cwd(tmp_path):
+    """0.6.9 (revizia finală): o comandă peste plafon nu se analizează și contează ca scriere în cwd: refuz doar în rulare."""
+    r = rulare(tmp_path / "rul")
+    mare = "echo " + "a" * 250_000
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": mare}, "cwd": str(r)})
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": mare}, "cwd": "/tmp"}) is None
 
 
 def test_dupa_redirectie_urmatoarele_comenzi_sunt_analizate(tmp_path):
@@ -433,6 +441,7 @@ def test_dupa_redirectie_urmatoarele_comenzi_sunt_analizate(tmp_path):
     assert motiv and "an_decizie" in motiv
 
 
-def test_substitutie_la_adancime_trei_inca_analizata():
-    assert garda.tinte_bash("echo $(touch src/a)", "/tmp", 3) == ["/tmp/src/a"]
-    assert garda.tinte_bash("echo $(touch src/a)", "/tmp", 4) == []
+def test_substitutie_la_ultima_adancime_inca_analizata():   # 0.6.9 (revizia finală): limita e ADANCIME_BASH
+    n = garda.ADANCIME_BASH
+    assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n - 1) == ["/tmp/src/a"]   # în ghilimele: doar recursia o vede
+    assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n) == []

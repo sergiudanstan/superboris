@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from garda import (ACTIVE, PLAFON, PROASPAT, activa, cod_interpretor, comenzi_imbricate, decide, e_interpretor,  # noqa: E402,F401
                    literali, main, preproceseaza, radacina_rularii, scrie_cod, stari_rulare, tinte_bash, tinte_cod,
                    tinte_comanda, tinte_grup, tokeni)
+from garda.bash import ADANCIME_BASH  # noqa: E402,F401
 
 if __name__ == "__main__":
     main()
