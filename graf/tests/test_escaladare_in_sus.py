@@ -46,3 +46,18 @@ def test_fara_penalizare_motivul_nu_numeste_coborari(m):
     m.run()
     (start,) = m.ev("start", nod="a")
     assert start["agent"] == "slab" and "coborât" not in start["rutare"]
+
+
+def test_varful_scarii_respins_reincearca_cat_mai_are_iteratii(m):
+    # Rularea path planning din 02.12.2026: Sonnet penalizat, Opus (vârful scării `cod`) a pornit primul; după o
+    # singură verificare picată lanțul era „epuizat” și nodul eșua cu 3 iterații nefolosite. Vârful respins nu mai are
+    # pe cine să escaladeze, deci își repară lucrarea în aceeași conversație cât mai are iterații.
+    (m.skill / "stare_agenti.json").write_text(json.dumps({
+        "slab": {"recente": {"mecanic": [0, 0, 0, 1]}}, "mediu": {"recente": {"mecanic": [0, 0, 0, 1]}}}),
+        encoding="utf-8")
+    m.fals.builderi["a"] = scrie(["nu trece", "TRECE"])
+    m.scrie([nd("a", max_iter=4)])
+    m.run()
+    assert [e["agent"] for e in m.ev("start", nod="a")] == ["tare"]
+    assert m.ev("reincercare_varf", nod="a")
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
