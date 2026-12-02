@@ -169,11 +169,27 @@ def test_contextul_cere_si_skill_ul_herdr_dupa_verificarea_optiunilor_si_doar_in
     ("superboris rapid fă pachetul delta/", "rapid"),
     ("superboris --rapid: un modul cu teste", "rapid"),
     ("superboris în mod rapid, fă X", "rapid"),
-    ("superboris fast mode: build X", "rapid"),
-    ("superboris fă rapid un script de 20 de linii", "complet"),   # „rapid” obișnuit nu schimbă metoda
-    ("superboris fă X", "complet"),
+    ("superboris fast mode: build X", "auto"),                     # 0.7.0: prea des text de sarcină
+    ("superboris adaugă un fast mode în aplicație", "auto"),
+    ("superboris scrie un mod rapid de sortare", "auto"),
+    ("superboris fă rapid un script de 20 de linii", "auto"),   # „rapid” obișnuit nu schimbă metoda
+    ("superboris fă X", "auto"),                                  # 0.7.0: traseul se alege automat
+    ("superboris complet: fă X", "complet"),
+    ("superboris --complet fă X", "complet"),
+    ("superboris în mod complet, fă X", "complet"),
+    ("superboris fă un raport complet", "auto"),                  # „complet” obișnuit nu schimbă metoda
+    ("superboris adaugă un full mode în aplicație", "auto"),      # revizia PR #101: text de sarcină
+    ("superboris scrie un mod complet de configurare", "auto"),
 ])
 def test_modul_rapid_se_citeste_doar_din_forme_explicite(mesaj, mod):
     o = hook.citeste(mesaj)
     assert o["mod"] == mod
-    assert (f"mod = rapid" in hook.context(o, in_herdr=False)) == (mod == "rapid")
+    text = hook.context(o, in_herdr=False)
+    assert (f"mod = rapid" in text) == (mod == "rapid")
+    assert ("traseu = automat" in text) == (mod == "auto")
+    assert ("mod = complet" in text) == (mod == "complet")
+
+
+def test_rapid_si_complet_in_acelasi_mesaj_se_arata_amandoua():
+    o = hook.citeste("superboris rapid, nu în mod complet, fă X")
+    assert o["mod"] == "rapid" and "rapid" in o["din_mod"] and "complet" in o["din_mod"]

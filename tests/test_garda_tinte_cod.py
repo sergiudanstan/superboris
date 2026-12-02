@@ -1,4 +1,4 @@
-"""Țintele codului inline al interpretoarelor (`tinte_cod`, 0.6.9): argumentele-țintă literale ale apelurilor de scriere,
+"""Țintele codului inline al interpretoarelor (`tinte_cod`, 0.7.1): argumentele-țintă literale ale apelurilor de scriere,
 comenzile lansate, `incert` la ținte din variabile, argumentele prin cuvânt cheie, performanța pe intrări patologice.
 Cazurile care omoară mutanții supraviețuitori ai rundei de mutanți din PR #100."""
 import importlib.util

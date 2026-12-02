@@ -6,9 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.9] - 2026-12-01
+## [0.7.1] - 2026-12-02
 
-Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by round 2 of the review of PR #99.
+Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round 2 of the review of PR #99, and everything found on the way (PR #100).
 
 ### Fixed
 - Dispatcher guard: abbreviated GNU long options count as the full option when the prefix is unique among the
@@ -63,6 +63,30 @@ Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by
   script chains run directly (`./a.sh` → `./b.sh`) get the same depth as `bash a.sh`; a script's arguments reach it
   (`$1` in a shell script, `sys.argv`/`process.argv`/`ARGV` in code that writes); `$PWD` is the cwd; a command over
   200 KB counts as a write in the cwd instead of passing unanalyzed.
+
+## [0.7.0] - 2026-12-02
+
+Serves T2 and T4 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026, after the five-bar test (one-page sheet,
+blind evaluator, 100-point hidden gate): the plan added +26 points with Sonnet and +12 with Opus, the stronger model +6
+on top of a good plan, the critic +1.
+
+### Added
+- Automatic route selection: `graf.py traseu --livrabile N --module M --minute K [--mod] [--analiza]` returns `direct`,
+  `rapid` or `complet` with the reason (`alege_traseu`). `direct` = one deliverable, one module, at most 30 agent
+  minutes: plan → one builder → executable gate, no graph, no herdr tabs, no critic (`superboris/SKILL.md`, "Traseul
+  direct"). The fast mode is still chosen only on request.
+- Hook: "superboris complet", `--complet`, "în mod complet" force the full route; with no mode the hook now reports
+  `mod = auto` ("traseu = automat"). The fast mode is read only from "superboris rapid", `--rapid`, "în mod rapid":
+  "fast mode" and a bare "mod rapid"/"mod complet" are too often task text ("adaugă un fast mode").
+- The runner keeps Sonnet and Haiku away from `planner`, `analiza` and `meta`, also when the chain comes from the
+  Meta-Agent (`_rutare_meta`), a node's `agenti` or the `preluare` list; a slow analyst is replaced from the `analiza`
+  chain (not `rapid`), and its time limit is measured on that chain.
+
+### Changed
+- The plan is written only by Opus 5.5 at high effort, never by Sonnet (user decision, 02.12.2026): `rutare.planner`
+  and `preluare.planner` are `claude-opus-xhigh → claude`.
+- The analysis runs only on Opus as well: new alias `claude-opus-high` (Opus 5.5, effort high); the lenses start on
+  `claude-opus-high`, `claude`, `claude-opus-xhigh`, and `preluare.analiza` is `claude → claude-opus-xhigh`.
 
 ## [0.6.8] - 2026-12-01
 

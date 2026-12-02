@@ -1,4 +1,4 @@
-"""Acceptare black-box (țintă 0.6.9, runda 3) pe decide(): scripturi din fișiere, make, npm, variabile shell.
+"""Acceptare black-box (țintă 0.7.1, runda 3) pe decide(): scripturi din fișiere, make, npm, variabile shell.
 
 Scrise înainte de implementare: garda nu citește încă scripturile, Makefile-urile, package.json și nu ține variabile.
 """
