@@ -323,9 +323,10 @@ def urmareste(gd, hash_rand, zero, durata=None, iesire=print):
 
 
 def _gd(arg):
-    """`_graf` dintr-un graf.yaml sau direct dintr-un folder `_graf`."""
+    """`_graf` dintr-un graf.yaml sau direct dintr-un folder `_graf`, și când acesta nu există încă (`urmareste`
+    pornit înaintea rulării ar fi luat părintele, deci alt topic)."""
     p = Path(arg).expanduser().resolve()
-    return p if p.is_dir() else p.parent
+    return p.parent if p.suffix in (".yaml", ".yml") or p.is_file() else p
 
 
 def cli(a):

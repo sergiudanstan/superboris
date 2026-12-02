@@ -140,6 +140,14 @@ def test_observare_din_mediu_si_valoare_invalida(m, monkeypatch):
         graf.Rulare(m.gfile)
 
 
+def test_urmareste_pornit_inaintea_rularii_alege_topicul_rularii(tmp_path):
+    """Folderul `_graf` nu există încă: topicul trebuie să fie al lui, nu al părintelui (proba din 03.12.2026)."""
+    gd = tmp_path / "proba" / "_graf"
+    assert canal._gd(gd) == gd.resolve() and canal._gd(gd / "graf.yaml") == gd.resolve()
+    gd.mkdir(parents=True)
+    assert canal.baza_run(canal._gd(gd)) == canal.baza_run(gd)
+
+
 def test_segmentele_de_topic_nu_schimba_ierarhia():
     assert canal._segment("a/b+c#d e") == "a_b_c_d_e" and canal._segment("") == "_"
 

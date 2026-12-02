@@ -6408,7 +6408,7 @@ def main(a):
         import canal  # observarea live (`rulare.observare: mqtt`): evenimentele rulării, cu lanțul verificat pe flux
         try:
             durata = float(a[3]) if len(a) == 4 else None
-            r = canal.urmareste(canal._gd(a[1]), hash_rand, ZERO, durata)
+            r = canal.urmareste(canal._gd(a[1]), hash_rand, ZERO, durata, iesire=lambda x: print(x, flush=True))
         except ValueError:
             sys.exit("urmareste: --durata cere un număr de secunde")
         except (ImportError, OSError) as e:

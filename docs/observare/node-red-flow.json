@@ -1,0 +1,179 @@
+[
+ {
+  "id": "sb_tab",
+  "type": "tab",
+  "label": "superboris live",
+  "info": "Observarea live a rulărilor superboris (`rulare.observare: mqtt`). Tabloul: http://localhost:1880/superboris"
+ },
+ {
+  "id": "superboris_broker",
+  "type": "mqtt-broker",
+  "name": "Mosquitto local",
+  "broker": "localhost",
+  "port": "1883",
+  "clientid": "",
+  "autoConnect": true,
+  "usetls": false,
+  "protocolVersion": "4",
+  "keepalive": "30",
+  "cleansession": true
+ },
+ {
+  "id": "sb_in_nod",
+  "type": "mqtt in",
+  "z": "sb_tab",
+  "name": "",
+  "topic": "superboris/v1/run/+/nod/+/stare",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "superboris_broker",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "x": 200,
+  "y": 80,
+  "wires": [
+   [
+    "sb_f_nod"
+   ]
+  ]
+ },
+ {
+  "id": "sb_f_nod",
+  "type": "function",
+  "z": "sb_tab",
+  "name": "stările nodurilor",
+  "func": "// superboris/v1/run/<rulare>/nod/<nid>/stare (retained): ultima stare a fiecărui nod, pe rulare\nconst p = msg.topic.split('/');\nconst rulare = p[3], nod = p[5];\nconst toate = flow.get('noduri') || {};\ntoate[rulare] = toate[rulare] || {};\ntoate[rulare][nod] = Object.assign({t: new Date().toLocaleTimeString('ro-RO')}, msg.payload);\nflow.set('noduri', toate);\nconst n = Object.values(toate).reduce((s, r) => s + Object.keys(r).length, 0);\nnode.status({fill: 'blue', shape: 'dot', text: `${n} noduri`});\nreturn null;",
+  "outputs": 1,
+  "x": 470,
+  "y": 80,
+  "wires": [
+   []
+  ]
+ },
+ {
+  "id": "sb_in_runner",
+  "type": "mqtt in",
+  "z": "sb_tab",
+  "name": "",
+  "topic": "superboris/v1/run/+/runner",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "superboris_broker",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "x": 190,
+  "y": 140,
+  "wires": [
+   [
+    "sb_f_runner"
+   ]
+  ]
+ },
+ {
+  "id": "sb_f_runner",
+  "type": "function",
+  "z": "sb_tab",
+  "name": "prezența runner-ului",
+  "func": "// superboris/v1/run/<rulare>/runner (retained, Last Will = offline)\nconst rulare = msg.topic.split('/')[3];\nconst r = flow.get('runner') || {};\nr[rulare] = msg.payload;\nflow.set('runner', r);\nconst on = Object.values(r).filter(x => x.stare === 'online').length;\nnode.status({fill: on ? 'green' : 'grey', shape: 'dot', text: `${on} online`});\nreturn null;",
+  "outputs": 1,
+  "x": 470,
+  "y": 140,
+  "wires": [
+   []
+  ]
+ },
+ {
+  "id": "sb_in_ev",
+  "type": "mqtt in",
+  "z": "sb_tab",
+  "name": "",
+  "topic": "superboris/v1/run/+/ev/#",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "superboris_broker",
+  "nl": false,
+  "rap": true,
+  "rh": 0,
+  "inputs": 0,
+  "x": 180,
+  "y": 200,
+  "wires": [
+   [
+    "sb_f_ev"
+   ]
+  ]
+ },
+ {
+  "id": "sb_f_ev",
+  "type": "function",
+  "z": "sb_tab",
+  "name": "evenimente + goluri de seq",
+  "func": "// superboris/v1/run/<rulare>/ev/<nod>/<ev>: {seq, rand}; păstrează ultimele 40 și numără golurile de seq\nconst rulare = msg.topic.split('/')[3];\nconst ev = flow.get('ev') || {}, ult = flow.get('seq') || {}, gol = flow.get('goluri') || {};\nlet r;\ntry { r = JSON.parse(msg.payload.rand); } catch (e) { return null; }\nconst seq = msg.payload.seq;\nif (ult[rulare] !== undefined && seq !== ult[rulare] + 1) gol[rulare] = (gol[rulare] || 0) + 1;\nult[rulare] = seq;\nev[rulare] = (ev[rulare] || []).concat([{seq, t: (r.t || '').slice(11), nod: r.nod, ev: r.ev}]).slice(-40);\nflow.set('ev', ev); flow.set('seq', ult); flow.set('goluri', gol);\nnode.status({fill: gol[rulare] ? 'red' : 'green', shape: 'dot', text: `seq ${seq}` + (gol[rulare] ? `, ${gol[rulare]} goluri` : '')});\nreturn {payload: `#${seq} ${r.nod}: ${r.ev}`, topic: rulare};",
+  "outputs": 1,
+  "x": 480,
+  "y": 200,
+  "wires": [
+   [
+    "sb_debug"
+   ]
+  ]
+ },
+ {
+  "id": "sb_debug",
+  "type": "debug",
+  "z": "sb_tab",
+  "name": "evenimente",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "complete": "payload",
+  "x": 730,
+  "y": 200,
+  "wires": []
+ },
+ {
+  "id": "sb_http",
+  "type": "http in",
+  "z": "sb_tab",
+  "name": "",
+  "url": "/superboris",
+  "method": "get",
+  "x": 180,
+  "y": 280,
+  "wires": [
+   [
+    "sb_f_pag"
+   ]
+  ]
+ },
+ {
+  "id": "sb_f_pag",
+  "type": "function",
+  "z": "sb_tab",
+  "name": "tabloul",
+  "func": "// GET /superboris: tabloul rulărilor (se reîncarcă la 2 s)\nconst esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst noduri = flow.get('noduri') || {}, runner = flow.get('runner') || {}, ev = flow.get('ev') || {}, gol = flow.get('goluri') || {};\nconst culoare = {aprobat: '#1a7f37', ruleaza: '#0969da', asteapta: '#6e7781', coordonare: '#8250df', esuat: '#cf222e', blocat: '#bc4c00'};\nlet h = `<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"2\"><title>superboris live</title>\n<style>body{font:14px -apple-system,Segoe UI,sans-serif;margin:24px;color:#1f2328}h2{margin:24px 0 6px}\ntable{border-collapse:collapse;margin:6px 0 12px}td,th{border:1px solid #d0d7de;padding:4px 10px;text-align:left}\nth{background:#f6f8fa}.st{color:#fff;border-radius:10px;padding:1px 8px}code{font-size:12px}</style><h1>superboris: observare live</h1>`;\nconst rulari = new Set([...Object.keys(noduri), ...Object.keys(runner), ...Object.keys(ev)]);\nif (!rulari.size) h += '<p>Nicio rulare văzută încă pe <code>superboris/v1/run/#</code>.</p>';\nfor (const r of rulari) {\n  const ru = runner[r] || {};\n  h += `<h2>${esc(ru.rulare || r)} <small style=\"color:${ru.stare === 'online' ? '#1a7f37' : '#6e7781'}\">runner ${esc(ru.stare || '?')}</small></h2>`;\n  h += `<div><code>${esc(r)}</code> · goluri de seq: ${gol[r] || 0}</div><table><tr><th>nod</th><th>stare</th><th>detalii</th><th>văzut</th></tr>`;\n  for (const [n, s] of Object.entries(noduri[r] || {}).sort()) {\n    const det = Object.entries(s).filter(([k]) => !['nod', 'status', 't'].includes(k)).map(([k, v]) => `${k}=${v}`).join(' ');\n    h += `<tr><td>${esc(n)}</td><td><span class=\"st\" style=\"background:${culoare[s.status] || '#6e7781'}\">${esc(s.status)}</span></td><td>${esc(det)}</td><td>${esc(s.t)}</td></tr>`;\n  }\n  h += '</table><table><tr><th>seq</th><th>ora</th><th>nod</th><th>eveniment</th></tr>';\n  for (const e of (ev[r] || []).slice().reverse().slice(0, 15)) h += `<tr><td>${e.seq}</td><td>${esc(e.t)}</td><td>${esc(e.nod)}</td><td>${esc(e.ev)}</td></tr>`;\n  h += '</table>';\n}\nmsg.payload = h;\nmsg.headers = {'Content-Type': 'text/html; charset=utf-8'};\nreturn msg;",
+  "outputs": 1,
+  "x": 420,
+  "y": 280,
+  "wires": [
+   [
+    "sb_resp"
+   ]
+  ]
+ },
+ {
+  "id": "sb_resp",
+  "type": "http response",
+  "z": "sb_tab",
+  "name": "",
+  "statusCode": "",
+  "headers": {},
+  "x": 620,
+  "y": 280,
+  "wires": []
+ }
+]

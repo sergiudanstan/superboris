@@ -111,6 +111,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `sandbox` | `true` / `strict`: agenții cu intrare în `agenti.yaml` pornesc izolați; `false` lasă auto-aprobarea | `true` |
 | `izolare` | `auto`: nodurile paralele în copii separate (experimental) | `niciuna` |
 | `memorie_vectoriala` | `true`: memoria (episoade, skill-uri, memoria negativă) caută și după sens: embeddings Ollama (`nomic-embed-text`) în SQLite + sqlite-vec (`~/.claude/superboris/vectori.db`), scor `max(Jaccard, (cos − 0,64)/0,36)`; fără Ollama rămâne Jaccard; și `SUPERBORIS_MEMORIE=vectori` | `false` |
+| `observare` | `mqtt`: fiecare rând din `evenimente.jsonl` pleacă și pe MQTT după ce e scris pe disc: `superboris/v1/run/<rulare>/ev/<nod>/<ev>` (`{seq, rand}`, QoS 1), `nod/<nid>/stare` și `runner` retained (`runner` are Last Will `offline`); fără broker, rularea e identică; și `SUPERBORIS_OBSERVARE=mqtt`; flow Node-RED în `docs/observare/` | `niciuna` |
 | `canal` | `mqtt`: builderii care pot rula deodată își trimit mesaje (`graf.py mesaj`) prin MQTT; cutia poștală e `_graf/mesaje.jsonl`; și `SUPERBORIS_CANAL=mqtt`, broker `SUPERBORIS_MQTT=host:port` (implicit `localhost:1883`) | `niciunul` |
 | `formal`, `mutanti` | `false` oprește valoarea implicită pe toate nodurile | `true` |
 | `permite_api`, `permite_date_personale` | agenți pe chei API / date personale în sarcină și briefuri (secretele refuză oricum) | `false` |
@@ -234,6 +235,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 | `audit` / `lant <graf.yaml>` | auditul deciziilor / lanțul de hash-uri al jurnalului |
 | `semneaza <graf.yaml> "<nume>"` / `responsabilitate <graf.yaml>` | semnătura ta / documentul de responsabilitate (exit 0 doar cu audit complet și semnătură) |
 | `nota <graf.yaml> <1-5> ["<fraza>"]` | nota ta pentru rulare |
+| `urmareste <graf.yaml> [--durata N]` | (om, cu `observare: mqtt`) evenimentele rulării live de pe broker; verifică pe flux golurile de `seq` și lanțul `prev` (exit 0 întreg, 1 gol sau lanț rupt) |
 | `mesaj trimite <graf.yaml> <de> <catre> "<text>"` / `mesaj inbox <graf.yaml> <nod> [--asteapta N] [--toate]` | (agenți, cu `canal: mqtt`) mesaj către un nod paralel / mesajele noi primite (cursor per nod; `--toate` = istoricul), live prin MQTT sau din `_graf/mesaje.jsonl` fără broker (`SUPERBORIS_MQTT=off` sare MQTT); exit 3 = niciun mesaj nou |
 | `rezumat <graf.yaml>` | forma lui `REZUMAT.md` (≤120 cuvinte, verdict, cauză cu % încredere, 4 opțiuni, dovezi care există); abaterile intră în avertismentele auditului; exit 0 / 1 |
 | `memorie "<sarcina>"` | rulările anterioare asemănătoare și skill-urile potrivite |
