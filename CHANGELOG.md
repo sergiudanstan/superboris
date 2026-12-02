@@ -62,7 +62,8 @@ Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round
   (`sudo -n`, `sudo -u me`, `env -i`, `command -p`, `time -p`), `env -C DIR` moves the cwd and `time -o F` writes F;
   script chains run directly (`./a.sh` → `./b.sh`) get the same depth as `bash a.sh`; a script's arguments reach it
   (`$1` in a shell script, `sys.argv`/`process.argv`/`ARGV` in code that writes); `$PWD` is the cwd; a command over
-  200 KB counts as a write in the cwd instead of passing unanalyzed.
+  200 KB counts as a write in the cwd instead of passing unanalyzed; so does a command that cannot be read (unclosed
+  quote) and a recursion deeper than the limit; `awk` programs that write (`print … > "f"`) name their files.
 
 ## [0.7.0] - 2026-12-02
 

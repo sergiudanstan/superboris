@@ -170,8 +170,8 @@ def tokeni(cmd):
         lx.whitespace = " \t\r"
         lx.commenters = ""
         brut = list(lx)
-    except ValueError:
-        return []
+    except ValueError:   # ghilimele neînchise: comanda nu se poate citi
+        return None
     t = []
     for x in brut:
         if x and all(c in PUNCT + "\n" for c in x):
@@ -231,9 +231,9 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     corpurile heredoc devin stdin-ul comenzii lor. O țintă relativă se rezolvă față de cwd-ul inițial și față de cel
     de după `cd`/`pushd` (un `cd` eșuat lasă comanda în cwd-ul vechi); `( … )` își păstrează cwd-ul și variabilele.
     `mediu` (`Mediu`) ține variabilele cunoscute; recursia și subshell-ul primesc o copie."""
-    if adancime > ADANCIME_BASH:
-        return []
-    if len(cmd) > PLAFON_BASH:   # nu se analizează: conservator, scrie în cwd (refuz doar dacă cwd-ul e într-o rulare activă)
+    # ce nu se analizează (prea adânc, prea mare, ghilimele neînchise) contează conservator ca scriere în cwd:
+    # refuz doar dacă cwd-ul e într-o rulare activă
+    if adancime > ADANCIME_BASH or len(cmd) > PLAFON_BASH:
         return [str(Path(cwd))]
     mediu = Mediu(cwd=cwd) if mediu is None else mediu
     if mediu.cwd is None:
@@ -241,6 +241,8 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     cmd, corpuri = preproceseaza(cmd)
     sub = [x for c in substitutii(cmd) for x in tinte_bash(c, cwd, adancime + 1, mediu.copie())]   # `"$(touch f)"`, `` `rm f` ``
     t = tokeni(cmd)
+    if t is None:
+        return [str(Path(cwd))]
     t = [x for i, x in enumerate(t) if not (x.isdigit() and t[i + 1:i + 2] and t[i + 1][0] in "<>")]  # `2>`, `2>&1`
     cur = Path(cwd)
     stiva, tinte, k = [], [], 0

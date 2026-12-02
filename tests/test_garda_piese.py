@@ -172,9 +172,9 @@ def test_ghilimele_cu_newline():
     assert tokeni("echo 'a\nb'\ncp x y") == ["echo", "a\nb", ";", "cp", "x", "y"]
 
 
-def test_ghilimele_neinchise():
-    assert tokeni('echo "abc\ncp x y') == []
-    assert tokeni("echo 'a") == []
+def test_ghilimele_neinchise():   # 0.7.1: None = comanda nu se poate citi (garda o tratează conservator)
+    assert tokeni('echo "abc\ncp x y') is None
+    assert tokeni("echo 'a") is None
 
 
 def test_linie_goala_si_final():
@@ -484,7 +484,7 @@ def test_preproceseaza_heredoc_la_capat_fara_eticheta():
 
 
 def test_tokeni_backslash_la_capat():
-    assert tokeni("a \\") == []
+    assert tokeni("a \\") is None
 
 
 def test_tokeni_comentariu_lungime_impara():

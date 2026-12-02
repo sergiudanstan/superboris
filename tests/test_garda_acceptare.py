@@ -200,7 +200,7 @@ def test_shell_imbricat_pana_la_trei_nivele_refuzat(tmp_path):
 
 def test_tinte_bash_peste_adancime_e_gol():   # 0.7.1 (revizia finală): limita e ADANCIME_BASH, nu 3
     n = garda.ADANCIME_BASH
-    assert garda.tinte_bash("touch src/a", "/tmp", n + 1) == []
+    assert garda.tinte_bash("touch src/a", "/tmp", n + 1) == ["/tmp"]   # nu se analizează: scriere conservatoare în cwd
     assert garda.tinte_bash("touch src/a", "/tmp", n) == ["/tmp/src/a"]
 
 
@@ -444,4 +444,4 @@ def test_dupa_redirectie_urmatoarele_comenzi_sunt_analizate(tmp_path):
 def test_substitutie_la_ultima_adancime_inca_analizata():   # 0.7.1 (revizia finală): limita e ADANCIME_BASH
     n = garda.ADANCIME_BASH
     assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n - 1) == ["/tmp/src/a"]   # în ghilimele: doar recursia o vede
-    assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n) == []
+    assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n) == ["/tmp"]   # recursia prea adâncă: cwd-ul

@@ -85,3 +85,23 @@ def test_plafonul_e_conservator_doar_in_rulare(r, tmp_path):
 def test_pwd_e_cwd_ul(r):
     assert refuz(r, "cp /tmp/a $PWD/src/a")
     assert refuz(r, 'echo x > "$PWD/src/b"')
+
+
+# runda 3 a reviziei finale: ce nu se poate analiza e conservator; awk care scrie din program
+def test_awk_scrie_din_program(r):
+    assert refuz(r, """awk 'BEGIN{print 1 > "src/a"}'""")
+    assert refuz(r, """awk '{print >> "src/log"}' /tmp/in""")
+    assert not refuz(r, """awk 'BEGIN{print 1 > "/tmp/a"}'""")
+    assert not refuz(r, "awk '{print $1}' src/a")
+
+
+def test_ghilimele_neinchise_sunt_conservatoare(r):
+    assert refuz(r, "echo 'neinchis > src/a")
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": "echo 'neinchis"}, "cwd": "/tmp"}) is None
+
+
+def test_peste_adancime_e_conservator(r):
+    cmd = "touch src/a"
+    for _ in range(12):
+        cmd = "bash -c " + __import__("shlex").quote(cmd)
+    assert refuz(r, cmd)
