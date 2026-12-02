@@ -59,6 +59,7 @@ FEL = {
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
     "aprobare_dispecer": "aprobare_dispecer", "meta_aprobata_de_dispecer": "aprobare_dispecer",
+    "meta_aprobata_de_utilizator": "aprobare_umana",
     "aprobat": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
 }
 DECLARATIE = (
@@ -227,12 +228,15 @@ def construieste(R):
         avertismente.append("aprobarea planului a dat-o Claude (dispecerul), nu un om: `rulare.aprobator: claude`")
     if any(e["ev"] == "meta_aprobata_de_dispecer" for _, e in alese):
         avertismente.append("o schimbare a Meta-Agentului peste planul aprobat a aprobat-o Claude (dispecerul), nu un om")
-    fara_critic = [i for i, n in R.noduri.items() if n.get("tip") != "planner" and _g(R).Rulare.critici_efectivi(n) == 0
+    # doar criticul scăzut explicit sub implicitul tipului: un nod mecanic cu poartă n-a avut niciodată critic
+    ce = _g(R).Rulare.critici_efectivi
+    fara_critic = [i for i, n in R.noduri.items() if "critic" in n and ce(n) < ce({k: v for k, v in n.items() if k != "critic"})
                    and R.stare["noduri"].get(i, {}).get("status") == "aprobat"]
     if fara_critic:
-        avertismente.append("noduri aprobate fără critic (doar poarta lor): " + ", ".join(f"`{i}`" for i in fara_critic))
-    if not getattr(R, "critic_final", True):
-        avertismente.append("rulare fără critic de sistem (`critic_final: false`)")
+        avertismente.append("critic scăzut în plan sub implicitul tipului, pe nodurile aprobate: "
+                            + ", ".join(f"`{i}`" for i in fara_critic))
+    if getattr(R, "critic_final_oprit_explicit", False):
+        avertismente.append("rulare fără critic de sistem: `critic_final: false` scris în graf.yaml")
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv

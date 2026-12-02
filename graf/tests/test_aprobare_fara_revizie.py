@@ -54,10 +54,20 @@ def test_aprobator_invalid_se_refuza(m):
         graf.Rulare(m.gfile, reia=False)
 
 
-def test_noduri_fara_critic_si_fara_critic_de_sistem_apar_in_avertismente(m):
+def test_criticul_scazut_explicit_si_criticul_de_sistem_oprit_apar_in_avertismente(m):
     audit = importlib.import_module("audit")
-    m.scrie([A], aprobare=False, revizie_plan=False, critic_final=False)
+    B = dict(A, id="b", iesiri=["b.txt"], verificare="test -f b.txt", tip="cod", critic=0)   # cod: implicit 1
+    m.scrie([A, B], aprobare=False, revizie_plan=False, critic_final=False)
     assert m.cli("run", m.gfile) == 0
     a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
-    assert any("fără critic" in x and "`a`" in x for x in a["avertismente"])
+    linie = [x for x in a["avertismente"] if "critic scăzut" in x]
+    assert linie and "`b`" in linie[0] and "`a`" not in linie[0]     # mecanic cu poartă: implicitul e oricum 0
     assert any("fără critic de sistem" in x for x in a["avertismente"])
+
+
+def test_fara_scaderi_explicite_nu_apar_avertismente_de_critic(m):
+    audit = importlib.import_module("audit")
+    m.scrie([A], aprobare=False, revizie_plan=False, critic_final=True)  # mediul de test scrie implicit false
+    assert m.cli("run", m.gfile) == 0
+    a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert not [x for x in a["avertismente"] if "critic" in x]
