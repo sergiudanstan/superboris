@@ -8,7 +8,7 @@ Până la 01.03.2027, pe banca superboris și judecat de poarta ascunsă (`/test
 
 ## Comenzi
 
-- Toate testele (offline, pe un herdr fals, cu demonstrațiile Lean dacă `lake` e instalat, ~38 s): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
+- Toate testele (offline, pe un herdr fals, cu demonstrațiile Lean dacă `lake` e instalat, 102,0 s pentru 3527 de teste, o rulare pe 02.12.2026): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
   (sau `python3 -B -m pytest`, pe un Python care are PyYAML și pytest, de exemplu `python3.14`)
 - Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
 - Manifestul modului: `claude plugin validate superboris`

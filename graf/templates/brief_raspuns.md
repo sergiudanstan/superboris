@@ -8,4 +8,4 @@ Director: `{{DIR}}`. Răspunde scurt și concret; nu modifica fișierele.
 ## Întrebarea
 {{INTREBARE}}
 
-Scrie răspunsul în `{{RASPUNS}}`, apoi rulează `echo GATA > {{GATA}}`.
+Scrie răspunsul în `{{RASPUNS}}`, apoi `echo GATA > {{GATA}}`.
