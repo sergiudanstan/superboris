@@ -10,6 +10,7 @@ Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatoru
 
 ## Locul tău în graf
 {{GRAF}}
+{{CANAL}}
 
 ## Ieșiri așteptate
 {{IESIRI}}
