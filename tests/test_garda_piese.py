@@ -1,4 +1,4 @@
-"""Revizia PR #99/#100 (0.6.9): teste pe piesele gărzii dispecerului (preproceseaza, tokeni, interpretoare, scrie_cod, literali)."""
+"""Revizia PR #99/#100 (0.7.1): teste pe piesele gărzii dispecerului (preproceseaza, tokeni, interpretoare, scrie_cod, literali)."""
 import importlib.util
 import shlex
 import time
@@ -472,7 +472,7 @@ def test_cazuri(cod, asteptat):
     assert L(cod) == asteptat
 
 
-# --- ținte pentru mutanți (revizia 0.6.9) ---
+# --- ținte pentru mutanți (revizia 0.7.1) ---
 def test_preproceseaza_diez_la_inceput_e_comentariu():
     cmd = "# <<EOF\nrm x"
     assert p(cmd) == (cmd, [])

@@ -1,4 +1,4 @@
-"""Revizia independentă finală a PR #100 (0.6.9): `<<` aritmetic, prefixe cu opțiuni, lanțuri de scripturi,
+"""Revizia independentă finală a PR #100 (0.7.1): `<<` aritmetic, prefixe cu opțiuni, lanțuri de scripturi,
 argumentele scriptului, plafonul închis, `$PWD`. Fiecare caz a trecut de gardă înainte de reparație."""
 import importlib.util
 import json

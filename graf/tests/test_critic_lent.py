@@ -210,7 +210,9 @@ def test_si_analistul_prea_lent_e_inlocuit(m):
     assert m.cli("analiza", m.gfile) == 0
     ev = [json.loads(l) for l in (m.gd / "analiza" / "log" / "evenimente.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(e["nod"], e["de_la"], e["motiv"]) for e in ev if e["ev"] == "predare"] == [("an_cerinte", "slab", "lent")]
-    assert [e["agent"] for e in ev if e["ev"] == "aprobat" and e["nod"] == "an_cerinte"] == ["tare"]
+    # 0.7.0: înlocuitorul analistului vine din lanțul `analiza` (doar Opus), nu din `rapid`; „mediu” și „tare” lucrează
+    # la celelalte lentile, deci preia „jude”
+    assert [e["agent"] for e in ev if e["ev"] == "aprobat" and e["nod"] == "an_cerinte"] == ["jude"]
 
 
 def test_criticul_lent_al_sintezei_e_inlocuit_si_el(m):

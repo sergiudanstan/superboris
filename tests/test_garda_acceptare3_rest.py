@@ -1,4 +1,4 @@
-"""Acceptare black-box (țintă 0.6.9, runda 3) pe decide(): xargs cu producător, git, propagare în cod inline.
+"""Acceptare black-box (țintă 0.7.1, runda 3) pe decide(): xargs cu producător, git, propagare în cod inline.
 
 Scrise înainte de implementare: garda nu urmărește încă producătorul din fața lui xargs, subcomenzile git și
 variabilele din codul inline. cwd = o rulare activă cu src/.

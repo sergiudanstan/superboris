@@ -17,6 +17,8 @@
   graf.py verifica <graf.yaml> <nod>  rulează verificarea unui nod exact ca runner-ul (exit 0 / 1); pe Windows,
                                  în Git Bash: așa o poate rula și un agent al cărui shell e PowerShell
   graf.py verifica_analiza <fișier> [--lentila cerinte|tehnic|risc]   forma unui raport de analiză
+  graf.py traseu --livrabile N --module M --minute K [--mod auto|rapid|complet] [--analiza auto|da|nu]
+                                 traseul rulării după mărimea sarcinii: direct, rapid sau complet (JSON)
   graf.py modele                 ce modele a descoperit și unde le-a pus în lanțuri
   graf.py reguli                 regulile învățate: câte, cât ocupă, care par înrudite (exit 2 = de consolidat)
   graf.py bench run [--sarcina X] [--repeta N] [--dir D] [--istoric F]   banca de evaluare: sarcinile din graf/bench/, cu agenți reali
@@ -1474,6 +1476,29 @@ def concurenta(evenimente, ids):
 
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
+TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
+PRAG_MINUTE_DIRECT = 30  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
+
+
+def alege_traseu(livrabile, module, minute, mod="auto", analiza="auto"):
+    """Traseul rulării după mărimea sarcinii, estimată de Claude: `direct`, `rapid` (doar cerut) sau `complet`.
+
+    Testul din 02.12.2026 (fișa five-bar): planul a adus +12…+26 puncte, criticul peste un plan bun +1; la un singur
+    livrabil scurt graful costă mai mult decât lucrul. Modul rapid nu se alege automat (secțiunea lui din skill)."""
+    for nume, v in (("livrabile", livrabile), ("module", module), ("minute", minute)):
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            raise ValueError(f"traseu: {nume} = {v!r} (întreg ≥ 1)")
+    if mod not in ("auto", "rapid", "complet") or analiza not in ("auto", "da", "nu"):
+        raise ValueError(f"traseu: mod = {mod!r} (auto, rapid, complet), analiza = {analiza!r} (auto, da, nu)")
+    if mod != "auto":
+        return mod, f"cerut de utilizator (mod {mod})"
+    if analiza == "da":
+        return "complet", "analiza cerută de utilizator"
+    if livrabile == 1 and module == 1 and minute <= PRAG_MINUTE_DIRECT:
+        return "direct", f"un livrabil, un modul, ≤ {PRAG_MINUTE_DIRECT} min de agent: plan → un builder → poartă"
+    motiv = (f"{livrabile} livrabile" if livrabile > 1 else f"{module} module" if module > 1
+             else f"{minute} min de agent > {PRAG_MINUTE_DIRECT}")
+    return "complet", motiv + (" (cu `livrabil_unic`)" if livrabile == 1 else "")
 
 # ieșiri care nu sunt livrabile de produs: teste, configurarea lor și documentele metodei
 _ARTEFACTE_METODA = {"graf_propus.md", "analiza.md", "rezumat.md", "defecte_prinse.md", "plan.md", "log.md"}
@@ -2127,10 +2152,11 @@ class Rulare:
     def limita_timp(self, agent, tip):
         """Câte secunde de lucru are un critic sau un analist până e socotit prea lent. Nu e fixă, fiindcă modelele
         nu lucrează la fel de repede, iar sarcinile nu sunt la fel de mari: e de LENT_FACTOR ori durata obișnuită a
-        celui mai rapid agent care l-ar putea înlocui (lanțul `rapid`), dar cel puțin `timp_critic` (la analiști,
+        celui mai rapid agent care l-ar putea înlocui (lanțul `rapid`; la analiză, lanțul `analiza`), dar cel puțin `timp_critic` (la analiști,
         de două ori atât: un raport cere mai mult decât o critică)."""
         jos = self.timp_critic * (2 if tip == "analiza" else 1)
-        rapide = [d for d in (self.durata(a, tip) for a in self.cfg["rutare"].get("rapid", []) if a != agent) if d]
+        inlocuitori = self.lant({}, tip) if tip in TIPURI_DOAR_OPUS else self.cfg["rutare"].get("rapid", [])
+        rapide = [d for d in (self.durata(a, tip) for a in inlocuitori if a != agent) if d]
         return max(jos, LENT_FACTOR * min(rapide)) if rapide else jos
 
     def descopera(self):
@@ -2288,9 +2314,17 @@ class Rulare:
                      **({"competente": list(comp_nod)} if comp_nod else {}))
         return ordine
 
+    def fara_sonnet(self, agenti):
+        """Planul și analiza le scrie doar Opus (cerut de utilizator pe 02.12.2026): scoate Sonnet și Haiku."""
+        return [a for a in agenti if not any(x in str(model_din(self.cfg["agenti"].get(a, {}).get("args", [])) or "")
+                                             for x in ("sonnet", "haiku"))]
+
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
+        if tip in TIPURI_DOAR_OPUS:  # nici din agenti.yaml, nici de la Meta (`_rutare_meta`), nici din nod
+            glob = self.fara_sonnet(glob) or self.fara_sonnet(self.cfg["rutare"].get(tip) or [])
+            pref = self.fara_sonnet(pref) if pref else pref
         if pref and n.get("doar"):
             return list(pref)
         baza = list(dict.fromkeys((pref or []) + glob))
@@ -2338,7 +2372,8 @@ class Rulare:
         """Cine preia când agentul n-a mers (secțiunea `preluare` din agenti.yaml): lista tipului sau `implicit`.
         Fără secțiune, nimic: predarea merge la următorul din lanț."""
         p = self.cfg.get("preluare") or {}
-        return [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
+        l = [a for a in lista(p.get(tip, p.get("implicit"))) if a in self.cfg["agenti"]]
+        return self.fara_sonnet(l) if tip in TIPURI_DOAR_OPUS else l
 
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
@@ -3049,6 +3084,7 @@ class Rulare:
                     rez, txt = "inchis", ""  # agentul a ieșit din tabul lui: sarcina se predă, nimic nu ajunge în shell
             doar_asteapta = False
             limita = self.limita_timp(agent, tip) if cu_limita else 0
+            inlocuitor = tip if tip in TIPURI_DOAR_OPUS else "rapid"  # analistul lent nu trece la Sonnet
 
             def scris():  # și-a scris deja rezultatul în această încercare: mai are doar de încheiat
                 try:
@@ -3058,7 +3094,7 @@ class Rulare:
 
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
-                    lambda sec: sec > limita and not scris() and alege("rapid", exclude | {agent}, noteaza=False)),
+                    lambda sec: sec > limita and not scris() and alege(inlocuitor, exclude | {agent}, noteaza=False)),
                     a_lucrat=vazut)
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
@@ -3082,7 +3118,7 @@ class Rulare:
                     self.log(nid, "oprire_esuata", agent=agent)
                     doar_asteapta = True
                     continue
-                lant = "rapid"
+                lant = inlocuitor
             pe_ecran = rez in ("tacut", "blocat", "timeout") and QUOTA.findall("\n".join(txt.splitlines()[-30:]))
             if pe_ecran:
                 rez = "epuizat"  # mesajul de cotă era deja pe ecran la pornire: agentul n-avea tokeni dinainte
@@ -6177,6 +6213,23 @@ def main(a):
             sys.exit("auto: lipsește sarcina (graf.py auto \"<sarcina>\" [folder] [--fara-aprobare])")
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
                       sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
+    if cmd == "traseu":
+        try:
+            uz = "traseu: argumente: --livrabile N --module M --minute K [--mod M] [--analiza A], fiecare o dată"
+            chei, o = a[1::2], dict(zip(a[1::2], a[2::2]))
+            if len(a) % 2 == 0 or len(set(chei)) != len(chei) or set(o) - {"--livrabile", "--module", "--minute", "--mod", "--analiza"} \
+                    or not {"--livrabile", "--module", "--minute"} <= set(o):
+                raise ValueError(uz)
+            for k in ("--livrabile", "--module", "--minute"):
+                if not re.fullmatch(r"[0-9]+", o[k]):
+                    raise ValueError(f"traseu: {k} = {o[k]!r} (întreg ≥ 1, doar cifre)")
+            numar = {k: int(o[k]) for k in ("--livrabile", "--module", "--minute")}
+            t, motiv = alege_traseu(numar["--livrabile"], numar["--module"], numar["--minute"],
+                                    o.get("--mod", "auto"), o.get("--analiza", "auto"))
+        except ValueError as e:
+            sys.exit(str(e))
+        print(json.dumps({"traseu": t, "motiv": motiv}, ensure_ascii=False))
+        sys.exit(0)
     if cmd == "modele":
         R = Rulare.__new__(Rulare)
         R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Garda dispecerului (0.6.9): scripturi și rețete din fișiere (`python3 x.py`, `bash x.sh`, `make`, `npm run`, `uv run`).
+"""Garda dispecerului (0.7.1): scripturi și rețete din fișiere (`python3 x.py`, `bash x.sh`, `make`, `npm run`, `uv run`).
 Țintele se iau din fișierul rulat; runner-ul `graf.py` nu trebuie refuzat fals."""
 import importlib.util
 import json

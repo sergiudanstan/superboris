@@ -5,22 +5,65 @@ description: Cuvânt magic al utilizatorului. Când utilizatorul scrie „superb
 
 # superboris
 
-Mesajul cere o sarcină și conține cuvântul magic. Sarcina (mesajul fără cuvântul magic și fără opțiuni) se rulează cu metoda **graf**. Invocă skill-ul `graf` și urmează-l; pașii de mai jos sunt aceiași, pe scurt.
+Mesajul cere o sarcină și conține cuvântul magic. Sarcina este mesajul fără cuvântul magic și fără opțiuni. Întâi se alege traseul (secțiunea „Alegerea traseului”). Pe traseul direct nu se pornește graful. Pe traseele rapid și complet sarcina se rulează cu metoda **graf**: invocă skill-ul `graf` și urmează-l; pașii de mai jos sunt aceiași, pe scurt.
 
-În herdr (`HERDR_ENV=1`), încarcă și skill-ul oficial `herdr` (Skill tool), odată cu `graf`, cum cere pasul „Înainte de orice rulare” din `graf/SKILL.md`: taburile, panourile și agenții se inspectează și se controlează doar după regulile lui. Dacă lipsește, `install.sh` îl scrie cu `herdr --skill`.
+Pe traseele rapid și complet, în herdr (`HERDR_ENV=1`), încarcă și skill-ul oficial `herdr` (Skill tool), odată cu `graf`, cum cere pasul „Înainte de orice rulare” din `graf/SKILL.md`: taburile, panourile și agenții se inspectează și se controlează doar după regulile lui. Dacă lipsește, `install.sh` îl scrie cu `herdr --skill`.
 
 ## Opțiunile din mesaj
 Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. Verifică dacă expresia chiar asta voia să spună. La `/superboris <sarcina>` hook-ul nu rulează: citește tu opțiunile din argumente, după aceleași reguli.
 
 | În mesaj | Înseamnă |
 |---|---|
-| nimic, `superboris auto …`, `--auto` | oprire pentru aprobarea grafului; analiză proporțională |
+| nimic, `superboris auto …`, `--auto` | traseul se alege automat (secțiunea „Alegerea traseului”); pe traseul complet, oprire pentru aprobarea grafului și analiză proporțională |
 | „fără aprobare”, `--fara-aprobare`, „no approval”, „without approval” | fără oprire pentru aprobare (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
-| „superboris rapid”, `--rapid`, „mod rapid”, „fast mode” | **modul rapid** (secțiunea de mai jos) |
+| „superboris rapid”, `--rapid`, „în mod rapid” | **modul rapid** (secțiunea de mai jos) |
+| „superboris complet”, `--complet`, „în mod complet” | **traseul complet**, fără alegere automată |
 
 Analiză proporțională: rulează la orice sarcină de mărimea unui proiect (mai multe livrabile, părți care trebuie să se potrivească, rezultat vizual, lucru de peste o oră) și se sare la sarcinile banale, pur mecanice sau cu un singur livrabil (un document, oricât de lung, un script, o pagină). La un singur livrabil de produs, `graf.yaml` are `livrabil_unic: true`; testele, configurarea lor și documentele metodei nu se numără ca livrabile, iar un `livrabil_unic: false` scris de dispecer peste un astfel de plan e suprascris de runner (vezi skill-ul graf).
+
+## Alegerea traseului (0.7.0)
+
+Primul lucru după prima verificare: Claude estimează câte **livrabile de produs** are sarcina (testele și documentele metodei nu se numără), câte **module** trebuie să se potrivească între ele și câte **minute de agent** cere, apoi rulează
+
+`uv run --script ~/.claude/skills/graf/scripts/graf.py traseu --livrabile N --module M --minute K --mod <auto|rapid|complet> --analiza <auto|da|nu>`
+
+cu modul și analiza citite de hook. Traseul din JSON se spune utilizatorului într-un rând, cu motivul:
+- **direct**: un livrabil, un modul, cel mult 30 de minute de agent, fără mod sau analiză cerute (secțiunea „Traseul direct”);
+- **rapid**: doar la cerere (secțiunea „Modul rapid”);
+- **complet**: restul, cu pașii de mai jos (`livrabil_unic` îl ușurează când livrabilul e unul singur).
+
+De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă de 100 de puncte), planul a adus +26 de puncte la Sonnet și +12 la Opus, modelul mai puternic +6 peste un plan bun, iar criticul +1. La un livrabil scurt, câștigul e planul; graful costă mai mult decât lucrul.
+
+**Planul îl scrie doar Opus 5.5 pe effort mare, pe orice traseu** (cerut de utilizator pe 02.12.2026). Nu îl scrie Sonnet, nici ca rezervă. Lanțul `planner` din `agenti.yaml` e `claude-opus-xhigh → claude`. Pe traseul direct, planul îl scrie dispecerul doar dacă sesiunea rulează pe Opus 5.5 cu effort high sau mai mare; altfel îl deleagă unui subagent Opus cu effort `xhigh`.
+
+## Traseul direct (0.7.0)
+
+Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. Ținta e cel mult 10 minute până la livrare.
+
+1. **Folderul și planul.** Livrabilul stă în `~/Downloads/<nume_scurt>/`. În `_graf/PLAN.md` se scriu:
+   - starea finală, ca propoziție măsurabilă;
+   - cerințele R1… (cel mult 9), fiecare cu verificarea ei;
+   - pașii, cu orice calcul făcut de un script, nu din cap.
+
+   Planul nu dictează textul livrabilului.
+2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
+3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
+   - sarcina, cu cuvintele utilizatorului;
+   - calea lui `PLAN.md`;
+   - folderul în care scrie și interdicția de a scrie în afara lui;
+   - cererea de a se autoverifica pe R1….
+
+   Planul se arată utilizatorului în același mesaj în care pornește builderul; nu se oprește pentru aprobare.
+4. **Verificarea.** Claude rulează poarta și verifică după domeniu (pagina randată și privită, testele rulate, cifrele recalculate). Dacă pică, trimite builderului lista exactă, o singură dată (SendMessage). La a doua cădere, sarcina trece pe traseul complet, cu `PLAN.md` ca punct de plecare.
+5. **Încheierea.** În `REZUMAT.md` intră:
+   - verdictul pe starea finală;
+   - ieșirea porții;
+   - timpul;
+   - ce n-a fost verificat.
+
+   Raportul către utilizator e conținutul lui.
 
 ## Modul rapid (0.6.4)
 
