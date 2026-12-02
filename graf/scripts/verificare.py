@@ -112,11 +112,16 @@ def formal_activ(R, n):
 
 
 # fișierele randate: un nod de cod care le produce desenează, iar mutanții lui schimbă culori și grosimi (0.7.5)
-RANDATE = (".mp4", ".mov", ".webm", ".gif", ".pdf", ".png", ".jpg", ".jpeg", ".svg")
+RANDATE = (".mp4", ".mov", ".webm", ".mkv", ".avi", ".gif", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".svg")
 
 
 def randeaza(R, n):
     return any(str(x).lower().endswith(RANDATE) for x in _lista_iesiri(R, n))
+
+
+def mutanti_impliciti(R, n):
+    return bool(R.automat.get("mutanti", True)) and (
+        str(n["id"]).startswith("teste_") or (n.get("tip") == "cod" and are_teste(R, n)))
 
 
 def config_mutanti(R, n):
@@ -126,9 +131,7 @@ def config_mutanti(R, n):
     if v is False or not n.get("verificare"):
         return None
     if v is None:
-        if not R.automat.get("mutanti", True):
-            return None
-        if not (str(n["id"]).startswith("teste_") or (n.get("tip") == "cod" and are_teste(R, n))) or randeaza(R, n):
+        if not mutanti_impliciti(R, n) or randeaza(R, n):
             return None
     c = v if isinstance(v, dict) else {}
     return {"prag": float(c.get("prag", PRAG)), "max": int(c.get("max", MAX)), "fisiere": c.get("fisiere")}
@@ -665,6 +668,8 @@ def dupa_poarta(R, nid, n, builder, nr, durata):
                       "Verificarea formală: trecută.\n") + text)
     cfg = config_mutanti(R, n)
     motiv = cfg and fara_mutanti(R, n)
+    if cfg is None and n.get("mutanti") is None and n.get("verificare") and randeaza(R, n) and mutanti_impliciti(R, n):
+        motiv = "nodul randează (film, PDF, imagine); `mutanti: true` îi pornește"  # vizibil în audit (revizia PR #105)
     if motiv:
         R.log(nid, "mutanti_sariti", motiv=motiv)
         texte.append(f"Mutanți: săriți ({motiv}).")
