@@ -222,10 +222,10 @@ REFUZ_V6 = [
     "tar czf porti/a.tgz src", "tar -cf a.tar x", "tar --create --file=a.tar x",
     "unzip a.zip", "unzip a.zip -d porti", "unzip -o -d porti a.zip",
     "patch -p1 < x.patch", "patch -p1 -d porti -i x.patch", "patch porti/f x.patch",
-    "git checkout main", "git switch -c nou", "git restore f", "git reset --hard", "git reset -- f", "git clean -fd",
+    "git checkout main", "git switch main", "git restore f", "git reset --hard", "git reset --hard HEAD~1", "git clean -fd",
     "git stash", "git stash pop", "git apply x.patch", "git pull", "git merge x", "git rebase main", "git rm f",
     "git cherry-pick abc", "git revert abc", "git mv a b", "git init", "git clone https://x/r", "git -C porti checkout .",
-    "git branch -D x", "git am x.mbox", "git -c core.x=1 checkout x",
+    "git am x.mbox", "git -c core.x=1 checkout x",
 ]
 
 
@@ -248,6 +248,7 @@ CITIRI_V6 = [
     "git status", "git diff", "git log", "git show", "git fetch", "git branch", "git branch -a", "git rev-parse HEAD",
     "git ls-files", "git remote -v", "git config --get x", "git stash list", "git stash show", "git reset",
     "git reset HEAD~1", "git clean -n", "git apply --check x.patch", "git -C /tmp/afara status", "git add f", "git commit -m x",
+    "git switch -c nou", "git checkout -b nou", "git reset -- f", "git branch -D x",
 ]
 
 
