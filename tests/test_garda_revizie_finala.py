@@ -105,3 +105,45 @@ def test_peste_adancime_e_conservator(r):
     for _ in range(12):
         cmd = "bash -c " + __import__("shlex").quote(cmd)
     assert refuz(r, cmd)
+
+
+# runda 4 a reviziei finale: memoria la valori care cresc exponențial; `2>&1 >F`; `cd`, `cd -`
+def test_dublarile_nu_umfla_memoria(r):
+    import resource
+    cod = "x='a'\n" + "x=x+x\n" * 40 + "open(x,'w')"
+    garda.decide({"tool_name": "Bash", "tool_input": {"command": f'python3 -c "{cod}"'}, "cwd": str(r)})
+    sh = "X=a; " + "X=$X$X; " * 40 + "touch /tmp/$X"
+    garda.decide({"tool_name": "Bash", "tool_input": {"command": sh}, "cwd": str(r)})
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 2_000_000_000   # octeți pe macOS: sub 2 GB, fără OOM
+
+
+@pytest.mark.parametrize("cmd", ["ls 2>&1 >/dev/null", "ls 2>&1 > /dev/null", "ls >&2 >/dev/null", "ls >/dev/null 2>&1"])
+def test_redirectionari_cu_descriptor_fara_refuz_fals(r, cmd):
+    assert not refuz(r, cmd)
+
+
+def test_redirectionare_dupa_descriptor_e_tinta(r):
+    assert refuz(r, "make 2>&1 > src/a")
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": f"make 2>&1 > {r}/src/a"}, "cwd": "/tmp"})
+
+
+def test_cd_fara_argument_si_cd_minus(r):
+    assert not refuz(r, "cd; touch x")                  # în $HOME, nu în rulare
+    assert not refuz(r, "cd /tmp; cd src2; cd -; touch y")   # înapoi în /tmp
+    assert refuz(r, "cd /tmp; cd -; touch src/a")       # înapoi în rulare
+
+
+# runda 4: comenzile care scriu și nu erau văzute
+@pytest.mark.parametrize("cmd", ["gzip src/a", "bzip2 src/a", "xz -d src/a.xz", "zip src/a.zip /tmp/x", "zip -m /tmp/a.zip src/b",
+                                 "shred -u src/a", "mkfifo src/p", "pip install -t src/lib x", "pip install -e .",
+                                 "uv sync", "uv add requests", "cargo build", "sed -n 'w src/out' /tmp/in",
+                                 "sed 's/a/b/w src/log' /tmp/in", "sed -e '/x/w src/o' /tmp/in"])
+def test_comenzi_noi_refuzate(r, cmd):
+    assert refuz(r, cmd)
+
+
+@pytest.mark.parametrize("cmd", ["gzip -c src/a > /tmp/a.gz", "gzip -t src/a.gz", "zip /tmp/a.zip src/b", "pip install x",
+                                 "pip list", "uv run --script /tmp/x.py", "uv sync --directory /tmp/p", "cargo --version",
+                                 "sed -n '1,5p' src/a", "sed 's/w x/y/' src/a"])
+def test_comenzi_noi_fara_refuz_fals(r, cmd):
+    assert not refuz(r, cmd)

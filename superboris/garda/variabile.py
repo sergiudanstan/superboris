@@ -12,6 +12,8 @@ _OP = re.compile(r"(\w+)(:-|##|#|%%|%)(.*)", re.S)
 _NUME = re.compile(r"\w+")
 
 
+MAX_LUNG = 4096   # caractere: o expansiune mai lungă rămâne textuală (memoria nu crește exponențial)
+
 class Mediu:
     """Variabilele shell cunoscute într-un punct al comenzii. `tinte_bash` ține un `Mediu` pe comandă; un subshell și
     recursia (`$( … )`, `bash -c`, `eval`) primesc o `copie()`. `variabile`: valoarea unică; `bucle`: variabilele cu mai
@@ -109,5 +111,7 @@ def expandeaza(cuvant: str, mediu: Mediu) -> list[str]:
         i = m.end()
     if i < len(cuvant):
         bucati.append([cuvant[i:]])
+    if sum(max(map(len, b), default=0) for b in bucati) > MAX_LUNG:   # `X=$X$X` repetat: necunoscut, nu exponențial
+        return [cuvant]
     rez = ["".join(c) for c in islice(product(*bucati), MAXIM)]
     return list(dict.fromkeys(rez)) or [cuvant]

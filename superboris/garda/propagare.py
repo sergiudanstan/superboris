@@ -11,6 +11,7 @@ import warnings
 SEP = "\x00"
 _PLAFON = 200_000
 _MAX_VAL = 16       # peste atâtea valori posibile, variabila e socotită necunoscută
+_MAX_LUNG = 4096    # caractere: o valoare mai lungă nu e o cale, e socotită necunoscută (memoria rămâne mică)
 _FAM = ("python", "node", "ruby", "perl")
 
 
@@ -19,6 +20,8 @@ def _uniune(*liste):
     ies = []
     for lst in liste:
         for v in lst:
+            if v is not None and len(v) > _MAX_LUNG:   # o cale nu e atât de lungă: `x = x + x` repetat crește exponențial
+                return [None]
             if v not in ies:
                 ies.append(v)
     return ies if len(ies) <= _MAX_VAL else [None]
@@ -26,6 +29,8 @@ def _uniune(*liste):
 
 def _produs(a, b, f):
     if None in a or None in b or len(a) * len(b) > _MAX_VAL:
+        return [None]
+    if max(map(len, a), default=0) + max(map(len, b), default=0) > _MAX_LUNG:
         return [None]
     return _uniune([f(x, y) for x in a for y in b])
 

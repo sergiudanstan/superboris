@@ -64,6 +64,11 @@ Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round
   (`$1` in a shell script, `sys.argv`/`process.argv`/`ARGV` in code that writes); `$PWD` is the cwd; a command over
   200 KB counts as a write in the cwd instead of passing unanalyzed; so does a command that cannot be read (unclosed
   quote) and a recursion deeper than the limit; `awk` programs that write (`print … > "f"`) name their files.
+- Dispatcher guard, final review rounds: values that grow by doubling (`x = x + x`, `X=$X$X`) stop at 4 KB and become
+  unknown (40 doublings used to exhaust memory); `2>&1 >F` targets `F` (the `1` after `>&` was dropped and `>` became
+  the target); `cd` with no argument goes to `$HOME`, `cd -` goes back; more commands that write: `gzip`/`bzip2`/`xz`/
+  `zstd` (in place), `zip` (the archive, the files with `-m`), `shred`, `mkfifo`, `mknod`, `pip install -t/-e`,
+  `uv sync|lock|add|venv`, `cargo build|test|…`, and sed's `w FILE` command and `s///w FILE` flag.
 
 ## [0.7.0] - 2026-12-02
 
