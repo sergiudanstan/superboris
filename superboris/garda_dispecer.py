@@ -14,7 +14,7 @@ dd of=, git care schimbă arborele, …), pe fiecare linie, urmărește `cd`/`pu
 producătorul din stânga pipe-ului: `find /tmp | xargs rm` e permis), iar la codul inline al unui interpretor
 (`python3 -c`, `node -e`, `ruby -e`, `perl -e`/`-i`) ia ținte din apelurile de scriere, cu constantele propagate prin
 variabile. Citește și scripturile rulate din fișiere (python, node, ruby, perl, shell, `./x.sh` cu shebang, `make`,
-`npm`/`pnpm`/`yarn run`), până la 300 KB. Nu vede căile construite la rulare (intrare, rețea, `$(…)`): refuzul ei e o
+`npm`/`pnpm`/`yarn run`), până la 200 KB. Nu vede căile construite la rulare (intrare, rețea, `$(…)`): refuzul ei e o
 plasă, nu o garanție.
 
 Codul e în pachetul `garda/` de alături; acest fișier e punctul de intrare al hook-ului (calea din settings.json).
