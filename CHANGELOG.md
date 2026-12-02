@@ -30,14 +30,31 @@ Serves T2 in `docs/DECIZIE.md`. The three limits of the dispatcher guard left by
   given as keyword arguments: `rename(target=…)`, `shutil.copy(dst=…)`), and the
   commands it launches (`os.system`, `subprocess`, `execSync`, `system`, backticks) are parsed as Bash. Only a target
   held in a variable falls back to the path-like literals and to the literals assigned to a variable. Reading a file of the run and writing elsewhere is no longer
-  refused. Script files (`python3 script.py`) are not read.
+  refused.
 - Dispatcher guard, more commands that write: `unlink`, `install -d`, `mktemp`, `awk -i inplace`, `curl -o/-O`,
   `wget`, `tar x/c`, `unzip`, `patch` (the tree, `-o`), `git` subcommands that change the work tree (checkout, switch,
   restore, reset, clean, stash, apply, pull, merge, rebase, worktree, submodule, …; `-C DIR`), and the commands that run
   other commands (`eval`, `xargs`, `find -delete/-exec`, `timeout`, `nice`, `stdbuf`, `watch`, `flock`).
 - Dispatcher guard: the hook stays linear on pathological input (10 000 unclosed `open(` in 14 ms, a 200 KB cap on
   the code and on the whole command); as a
-  process it takes about 37 ms per call (29 ms before).
+  process it takes about 25 ms per call (29 ms before; 94 ms when it reads a 145 KB script).
+- Dispatcher guard split into the package `superboris/garda/` (`garda_dispecer.py` stays the entry point named in
+  `settings.json`); the compiled package is cached, so the hook starts faster than the single-file script.
+- Dispatcher guard, script files: `python3 x.py`, `node`, `ruby`, `perl`, `bash x.sh`, `source`, `./x.sh` (shebang or
+  extension) and `uv run [--script] x.py` are read (up to 300 KB) and their writes are targets; `make` (Makefile
+  recipes, `-C`, `-f`, dependencies, up to 50 targets) and `npm`/`pnpm`/`yarn run` (package.json scripts, pre/post)
+  are followed; `npm install` writes `node_modules` and the lockfile. The runner (`graf.py`, over the size cap) is
+  not refused.
+- Dispatcher guard, variables: `X=v`, `export`/`declare`/`local`, `for f in a b; do …`, `$X`, `${X}`, `${X:-d}`,
+  `${X%suf}`, `${X#pre}`, `~`; a variable assigned once or in branches in inline code (`d='src'; open(d+'/a','w')`,
+  `Path(d)/'a'`, f-strings, `os.path.join`) is resolved instead of falling back to every path-like literal. Alternatives
+  are expanded to at most 16 combinations per command.
+- Dispatcher guard, `xargs`: the candidates come from the producer of the pipe (`find ROOT`, `ls DIR`, `echo`, `printf`,
+  `grep`); `find /tmp … | xargs rm` and `echo /tmp/a | xargs rm` pass, `find src | xargs rm` and `ls | xargs rm` are
+  refused; an unknown producer still means the cwd. `-I`, `-J`, long options and `xargs env/command/sudo rm` are parsed.
+- Dispatcher guard, git: `checkout -b`/`switch -c` without a start point, `reset` without `--hard`, `restore --staged`,
+  `stash list|show`, `rm --cached`, `clean -n` and `branch` write nothing; `checkout -- f`, `rm f`, `mv a b` and
+  `worktree add P` name their paths. `git checkout -b x origin/main` and `git switch main` are still refused.
 - Dispatcher guard: `sed -I` (BSD) is in place like `-i`, and the macOS separate suffix (`sed -i .bak …`, `-i ''`) is
   neither the expression nor a file; `chmod --reference F` (with a space) reads `F`, it does not write it.
 
