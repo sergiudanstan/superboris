@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.3] - 2026-12-02
+## [0.7.4] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026 ("Prompts → Agents → Loops → Graphs → Agents That
 Build Agents, all much faster; focus on the plan"). Measured on the five-bar full-route run of 02.12.2026: decision
@@ -28,6 +28,17 @@ builder (pinned to Opus).
   escalates); `critic: 0` on nodes with a probed gate and one critic on the last node; `critic_final: false`.
 - Direct route: one deliverable, up to 2 modules and 45 agent minutes (`PRAG_MODULE_DIRECT`, `PRAG_MINUTE_DIRECT`;
   was 1 module and 30 minutes).
+
+## [0.7.3] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md` (time to delivery). The user's correction after PR #100, which went through six rounds
+of independent review: one review per delivery is enough.
+
+### Changed
+- `/livrare`: a delivery has a single independent review. Its fixes are committed on the branch without a new round,
+  and `livrare.py` accepts a review whose `Revizuit: <sha>` is a commit of the branch (an ancestor of HEAD, not of
+  `origin/main`), not only the last commit. A second review is optional, for special cases (large fixes, or fixes that
+  touch security, permissions or the user's data).
 
 ## [0.7.2] - 2026-12-02
 
