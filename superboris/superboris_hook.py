@@ -24,6 +24,8 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 # descrierea unei mașini nu sunt opțiuni
 # „auto” și „--auto” nu mai sar aprobarea: erau prea ușor de scris pe un arbore de client.
 FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
+# 0.7.2: aprobarea o dă Claude după ce citește planul (delegată de utilizator pe 02.12.2026); utilizatorul o ia înapoi așa
+APROBARE_MANUALA = r"\bcu aprobarea mea\b|--aprobare-manuala(?![\w-])|\bwith my approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"
 # modul rapid (0.6.4; formele din 0.7.0): doar „superboris rapid”, --rapid, „în/pe mod(ul) rapid”; „fă rapid un script”,
@@ -178,10 +180,11 @@ def citeste(p):
     if not re.search(TIPAR, c, re.I):
         return None
     f = fara_diacritice(c)
-    auto = re.search(FARA_APROBARE, f, re.I)
+    auto, manual = re.search(FARA_APROBARE, f, re.I), re.search(APROBARE_MANUALA, f, re.I)
     nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
     rapid, complet = re.search(RAPID, f, re.I), re.search(COMPLET, f, re.I)
     return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
+            "aprobator": "utilizator" if manual else "claude", "din_aprobator": manual[0].strip() if manual else None,
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
             "mod": "rapid" if rapid else "complet" if complet else "auto",
             # ambele cerute: rămâne rapid, dar expresia le arată pe amândouă, ca modelul să vadă conflictul
@@ -192,7 +195,13 @@ def context(o, in_herdr=None):
     """`in_herdr`: sesiunea rulează într-un panou herdr (implicit din HERDR_ENV=1); doar atunci se cere skill-ul `herdr`."""
     if in_herdr is None:
         in_herdr = os.environ.get("HERDR_ENV") == "1"
-    aprobare = "da" if o["aprobare"] else f"nu (din „{o['din_aprobare']}”)"
+    if not o["aprobare"]:
+        aprobare = f"nu (din „{o['din_aprobare']}”)"
+    elif o.get("aprobator") == "utilizator":
+        aprobare = f"da, o dă utilizatorul (din „{o.get('din_aprobator')}”)"
+    else:
+        aprobare = ("da, o dă Claude după ce citește planul, fără să întrebe utilizatorul (delegat pe 02.12.2026; "
+                    "„cu aprobarea mea” o lasă utilizatorului)")
     analiza = {"auto": "proporțională (decizi tu după mărimea sarcinii)", "da": f"da (din „{o['din_analiza']}”)",
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "

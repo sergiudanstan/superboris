@@ -193,3 +193,17 @@ def test_modul_rapid_se_citeste_doar_din_forme_explicite(mesaj, mod):
 def test_rapid_si_complet_in_acelasi_mesaj_se_arata_amandoua():
     o = hook.citeste("superboris rapid, nu în mod complet, fă X")
     assert o["mod"] == "rapid" and "rapid" in o["din_mod"] and "complet" in o["din_mod"]
+
+
+@pytest.mark.parametrize("mesaj,aprobator", [
+    ("superboris fă X", "claude"),                                   # 0.7.2: aprobarea o dă Claude (02.12.2026)
+    ("superboris cu aprobarea mea: fă X", "utilizator"),
+    ("superboris --aprobare-manuala fă X", "utilizator"),
+    ("superboris build X with my approval", "utilizator"),
+])
+def test_aprobarea_o_da_claude_implicit(mesaj, aprobator):
+    o = hook.citeste(mesaj)
+    assert o["aprobator"] == aprobator and o["aprobare"] is True
+    text = hook.context(o, in_herdr=False)
+    assert ("o dă Claude" in text) == (aprobator == "claude")
+    assert ("o dă utilizatorul" in text) == (aprobator == "utilizator")

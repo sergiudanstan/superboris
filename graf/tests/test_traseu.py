@@ -14,10 +14,12 @@ import graf
     (1, 1, 10, "direct"),                        # fișa five-bar: o pagină, un builder, ~3 min
     (1, 1, graf.PRAG_MINUTE_DIRECT, "direct"),   # pragul e inclus
     (1, 1, graf.PRAG_MINUTE_DIRECT + 1, "complet"),
-    (1, 2, 10, "complet"),                       # părți care trebuie să se potrivească
+    (1, 2, 40, "direct"),                        # 0.7.2: până la 2 module și 45 de minute
+    (1, 3, 10, "complet"),                       # părți care trebuie să se potrivească
     (2, 1, 10, "complet"),                       # mai multe livrabile
 ])
 def test_traseul_dupa_marimea_sarcinii(livrabile, module, minute, traseu):
+    assert graf.PRAG_MINUTE_DIRECT == 45 and graf.PRAG_MODULE_DIRECT == 2
     t, motiv = graf.alege_traseu(livrabile, module, minute)
     assert t == traseu and motiv
 

@@ -930,8 +930,9 @@ def graf_analiza(gfile):
     # cei mai puternici agenți dinaintea Claude-ului; cu un lanț doar Claude (01.12.2026), cei mai puternici Claude
     puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     if mod == "decizie":
-        # acțiunea creează informație: un singur analist scrie foaia de decizie, un critic o judecă, apoi planul
-        noduri = [nod("an_decizie", "ANALIZA.md", "sinteza", puternici, sab="analist_decizie.md", critic=1, max_iter=2)]
+        # acțiunea creează informație: un singur analist scrie foaia de decizie, apoi planul
+        # 0.7.2: fără critic: planul care urmează o citește critic (criticul a costat ~5 min în rularea din 02.12.2026)
+        noduri = [nod("an_decizie", "ANALIZA.md", "sinteza", puternici, sab="analist_decizie.md", critic=0, max_iter=2)]
         return scrie_graf_analiza(r, d, ad, noduri)
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
     prime = [lant[k % len(lant)] for k in range(len(LENTILE))]  # agentul de pornire al fiecărei lentile
@@ -1477,7 +1478,8 @@ def concurenta(evenimente, ids):
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
-PRAG_MINUTE_DIRECT = 30  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
+PRAG_MINUTE_DIRECT = 45  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
+PRAG_MODULE_DIRECT = 2  # … și până la atâtea module (0.7.2: mai multe sarcini sar peste graf)
 
 
 def alege_traseu(livrabile, module, minute, mod="auto", analiza="auto"):
@@ -1494,9 +1496,10 @@ def alege_traseu(livrabile, module, minute, mod="auto", analiza="auto"):
         return mod, f"cerut de utilizator (mod {mod})"
     if analiza == "da":
         return "complet", "analiza cerută de utilizator"
-    if livrabile == 1 and module == 1 and minute <= PRAG_MINUTE_DIRECT:
-        return "direct", f"un livrabil, un modul, ≤ {PRAG_MINUTE_DIRECT} min de agent: plan → un builder → poartă"
-    motiv = (f"{livrabile} livrabile" if livrabile > 1 else f"{module} module" if module > 1
+    if livrabile == 1 and module <= PRAG_MODULE_DIRECT and minute <= PRAG_MINUTE_DIRECT:
+        return "direct", (f"un livrabil, ≤ {PRAG_MODULE_DIRECT} module, ≤ {PRAG_MINUTE_DIRECT} min de agent: "
+                          "plan → un builder → poartă")
+    motiv = (f"{livrabile} livrabile" if livrabile > 1 else f"{module} module" if module > PRAG_MODULE_DIRECT
              else f"{minute} min de agent > {PRAG_MINUTE_DIRECT}")
     return "complet", motiv + (" (cu `livrabil_unic`)" if livrabile == 1 else "")
 
