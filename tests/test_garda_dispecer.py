@@ -18,9 +18,12 @@ spec.loader.exec_module(garda)
 
 
 @pytest.fixture(autouse=True)
-def _sesiune_dispecer(monkeypatch):
+def _sesiune_dispecer(monkeypatch, tmp_path_factory):
     monkeypatch.delenv("INVATARE_OPRIT", raising=False)
     monkeypatch.delenv("SUPERBORIS_DISPECER_LIBER", raising=False)
+    # intrările fără `cwd` se rezolvă față de os.getcwd(): suita rulată dintr-o rulare vie (repo/ sub un folder cu
+    # `_graf/`) ar vedea agentul acelei rulări, deci testul pornește dintr-un folder neutru
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd_neutru"))
 
 
 def rulare(tmp_path, status="ruleaza", final=None, analiza=True):
