@@ -560,6 +560,25 @@ def fara_mutanti(R, n):
     return None
 
 
+def copiaza_tolerant(src, dst, ignora, incercari=3):
+    """`shutil.copytree` care tolerează fișierele șterse de alt nod în timpul copiei (rularea path planning din
+    02.12.2026: un nod paralel își ștergea copiile de probă din build/tmp/, iar copia nemutată a picat pe
+    FileNotFoundError, deci nodul a picat fără vina lui). Un fișier dispărut e ca unul șters o clipă mai devreme:
+    copia rămâne valabilă. Orice altă eroare se reîncearcă de la zero, apoi se propagă."""
+    for k in range(incercari):
+        try:
+            shutil.copytree(src, dst, ignore=ignora, symlinks=True)
+            return
+        except shutil.Error as e:
+            ramase = [x for x in e.args[0] if isinstance(x, tuple) and len(x) == 3
+                      and (os.path.exists(x[0]) or os.path.islink(x[0]))]
+            if not ramase:
+                return
+            if k == incercari - 1:
+                raise
+        shutil.rmtree(dst, ignore_errors=True)
+
+
 def mutanti(R, n, cfg=None, durata=None):
     """Rulează verificarea nodului pe fiecare mutant, în copii temporare ale folderului de lucru. Întoarce
     {scor, omorati, total, prag, supravietuitori: [{fisier, linie, mutatie}], fisiere}."""
@@ -586,7 +605,7 @@ def mutanti(R, n, cfg=None, durata=None):
         try:
             copie = tmp / "d"
             try:  # fără izolare, alt nod poate scrie (sau șterge) în folder chiar acum
-                shutil.copytree(w, copie, ignore=ignora, symlinks=True)
+                copiaza_tolerant(w, copie, ignora)
                 if rel:
                     (copie / rel).write_text(src, encoding="utf-8")
             except (shutil.Error, OSError):
