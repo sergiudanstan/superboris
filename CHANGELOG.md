@@ -26,6 +26,10 @@ Serves T2 in `docs/DECIZIE.md`: lessons from the live run „path planning docum
   auditor found `profile` scored on 31 of 40 mutants; re-measured alone: 34/40).
 - The routing reason of a `start` event names the agents moved down by the penalty or by adaptive routing („slab
   coborât: penalizat …”); before, the log said only „poziția 1 în lanțul cod”.
+- `superboris/SKILL.md`, speed rules: interpretive text is not judged by the gate alone; the last node's critic gets
+  every chapter on its list. In the run, seven substantive errors in chapters 2–10 (a joint-space line with regular
+  end points cannot meet a singularity; the J̇ share grows with speed) passed all gates and were caught by a separate
+  content review.
 - Planner rules: probe the requested scenario numerically on real data before the brief, interpolate angles on the
   wrapped difference, `max_minute_agent` ≥ 1.5 × the summed estimates, gate artefacts in `iesiri`, coverage judged in
   the delivered text; an obsolete clause (plan shown to the user before `run`) now follows `rulare.aprobator`.
