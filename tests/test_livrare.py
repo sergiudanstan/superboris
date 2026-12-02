@@ -40,6 +40,34 @@ def test_o_singura_revizie_acopera_reparatiile_de_dupa_ea():
     assert not livrare.revizuit([rev], SHA)
 
 
+def test_din_ramura_pe_un_repo_git_real(tmp_path):
+    """Commit-urile ramurii (de după origin/main) sunt acceptate; origin/main, un commit străin și un sha inexistent, nu."""
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (tmp_path / "f").write_text("1")
+    git("add", "f")
+    git("commit", "-qm", "c1")
+    baza = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", baza)   # origin/main = c1; ramura = c2, c3
+    for i in (2, 3):
+        (tmp_path / "f").write_text(str(i))
+        git("commit", "-qam", f"c{i}")
+    mijloc, cap = git("rev-parse", "HEAD~1"), git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "strain", baza)
+    (tmp_path / "g").write_text("x")
+    git("add", "g")
+    git("commit", "-qm", "strain")
+    strain = git("rev-parse", "HEAD")
+    git("checkout", "-q", cap)
+    assert livrare.din_ramura(mijloc, tmp_path) and livrare.din_ramura(cap, tmp_path)
+    assert not livrare.din_ramura(baza, tmp_path)          # e și pe origin/main
+    assert not livrare.din_ramura(strain, tmp_path)        # nu e strămoș al lui HEAD
+    assert not livrare.din_ramura("d" * 40, tmp_path)      # nu există
+
+
 def test_o_mentiune_in_text_nu_tine_loc_de_revizie():
     assert not livrare.revizuit([com(f"urmează ## Revizie independentă\nRevizuit: {SHA}")], SHA)
     assert not livrare.revizuit([com(f"## Revizie independentă\nnu am Revizuit: {SHA}")], SHA)
