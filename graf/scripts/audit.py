@@ -46,7 +46,7 @@ except ImportError:  # Python 3.10: pyproject.toml rămâne necitit, semnalat
 FEL = {
     "start": "rutare", "preluare": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
     "critic_aceeasi_familie": "rutare", "preluare_in_afara_listei": "rutare", "niciun_agent_disponibil": "rutare",
-    "fara_credite_api": "rutare",
+    "fara_credite_api": "rutare", "reincercare_varf": "rutare",
     "poarta": "verificare", "verificare_picata": "verificare", "feedback_ignorat": "verificare", "formal_trecut": "verificare",
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
@@ -154,6 +154,12 @@ def motiv_rutare(R, n, lant, agent, exclude, fara_familii, lista=None, preluare=
             sarite.append(f"{a} oprit pentru lentoare")
         else:
             sarite.append(f"{a} ocupat de o sarcină paralelă")
+    # agenții de deasupra lui pe scara din agenti.yaml pe care penalizarea sau rutarea adaptivă i-a pus după el
+    scara = _g(R).lista(n.get("agenti")) + list(R.sa.get("_rutare_meta", {}).get(lant) or R.cfg["rutare"].get(lant) or [])
+    if lista is None and agent in scara:
+        sarite += [f"{a} coborât: penalizat (respins în peste jumătate din încercările recente pe {lant})"
+                   if R.penalizare(a, lant) else f"{a} coborât de rutarea adaptivă (profilul din jurnale)"
+                   for a in ordine[i + 1:] if a in scara[:scara.index(agent)]]
     t = f"poziția {i + 1} în lanțul {lant}"
     if lant == "rapid":
         t += " (înlocuiește un critic prea lent)"
