@@ -46,7 +46,7 @@ except ImportError:  # Python 3.10: pyproject.toml rămâne necitit, semnalat
 FEL = {
     "start": "rutare", "preluare": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
     "critic_aceeasi_familie": "rutare", "preluare_in_afara_listei": "rutare", "niciun_agent_disponibil": "rutare",
-    "fara_credite_api": "rutare",
+    "fara_credite_api": "rutare", "reincercare_varf": "rutare",
     "poarta": "verificare", "verificare_picata": "verificare", "feedback_ignorat": "verificare", "formal_trecut": "verificare",
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
