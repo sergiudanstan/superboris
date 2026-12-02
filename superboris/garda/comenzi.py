@@ -75,7 +75,8 @@ def _mktemp(a):
 
 
 def _awk(a):
-    """`awk -i inplace … fișiere`: fișierele (după program; cu `-f`/`-e` toate poziționalele); altfel nimic."""
+    """`awk -i inplace … fișiere`: fișierele (după program; cu `-f`/`-e` toate poziționalele); plus fișierele în care
+    scrie programul inline (`print … > "f"`)."""
     poz, inplace, prog, i = [], False, False, 0
     while i < len(a):
         x = a[i]
@@ -99,10 +100,12 @@ def _awk(a):
         else:
             poz.append(x)
         i += 1
+    # programul inline poate scrie el însuși: `print … > "f"`, `>> "f"`, `printf … > "f"`
+    din_program = [] if prog or not poz else re.findall(r'>>?\s*"([^"\n]+)"', poz[0])
     if not inplace:
-        return []
+        return din_program
     poz = poz if prog else poz[1:]
-    return [x for x in poz if not re.fullmatch(r"[A-Za-z_]\w*=.*", x)]
+    return din_program + [x for x in poz if not re.fullmatch(r"[A-Za-z_]\w*=.*", x)]
 
 
 def _curl(a):
