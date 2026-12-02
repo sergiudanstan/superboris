@@ -30,6 +30,16 @@ def test_revizia_trebuie_sa_fie_a_exact_acestui_commit():
     assert livrare.revizuit([alt, bun], SHA)
 
 
+def test_o_singura_revizie_acopera_reparatiile_de_dupa_ea():
+    """0.7.3: o livrare are o singură revizie; reparațiile făcute după ea (commit-uri noi pe ramură) nu cer o rundă
+    nouă. Revizia unui commit din afara ramurii (de pe main, sau necunoscut) nu ține loc de revizie."""
+    vechi = "c" * 40
+    rev = com(f"## Revizie independentă\nRevizuit: {vechi}\nreparat după: …")
+    assert livrare.revizuit([rev], SHA, din_ramura=lambda s: s == vechi)
+    assert not livrare.revizuit([rev], SHA, din_ramura=lambda s: False)
+    assert not livrare.revizuit([rev], SHA)
+
+
 def test_o_mentiune_in_text_nu_tine_loc_de_revizie():
     assert not livrare.revizuit([com(f"urmează ## Revizie independentă\nRevizuit: {SHA}")], SHA)
     assert not livrare.revizuit([com(f"## Revizie independentă\nnu am Revizuit: {SHA}")], SHA)
