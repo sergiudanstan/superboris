@@ -11,6 +11,7 @@ Până la 01.03.2027, pe banca superboris și judecat de poarta ascunsă (`/test
 - Toate testele (offline, pe un herdr fals, cu demonstrațiile Lean dacă `lake` e instalat, 102,0 s pentru 3527 de teste, o rulare pe 02.12.2026): `uv run --no-project --with pytest --with pyyaml python -B -m pytest`
   (sau `python3 -B -m pytest`, pe un Python care are PyYAML și pytest, de exemplu `python3.14`)
 - Un singur test: același început, cu `graf/tests/test_viteza.py -k nume` la coadă
+- Numărătorile de teste (trecute, picate, sărite) se citesc din `--junitxml=<fișier temporar>`, nu din linia de sumar: `pytest.ini` are deja `-q`, iar un `-q` în plus o ascunde (lecția L71)
 - Manifestul modului: `claude plugin validate superboris`
 - Regulile învățate: `uv run --script graf/scripts/graf.py reguli` (exit 2 = un fișier de reguli e de consolidat)
 - Învățare (registru în `~/.claude/invatare`, în teste `INVATARE_DIR` temporar): `python3 invatare/invatare.py stare`, `lectii`, `potriveste "<text>"`, `curata`, `importa` (doar raportează fără `--scrie`); procedura: `invatare/SKILL.md`
