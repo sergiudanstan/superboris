@@ -167,8 +167,10 @@ def inbox(gd, nod, asteapta=0, toate=False):
     """Mesajele noi pentru `nod` (de la ultimul inbox); cu `toate`, tot istoricul. Dacă nu e niciunul nou și
     `asteapta` > 0, așteaptă până la atâtea secunde: trezit de MQTT când există broker, altfel la o secundă."""
     valideaza(nod)
-    if toate:
-        return citeste(gd, nod)
+    if toate:  # tot istoricul e văzut: cursorul trece la capăt (altfel poarta contractului l-ar crede necitit)
+        lista = citeste(gd, nod)
+        _avanseaza(gd, nod, len(lista))
+        return lista
     lista, noi = _noi(gd, nod)
     if noi or asteapta <= 0:
         _avanseaza(gd, nod, len(lista))
@@ -217,6 +219,9 @@ class Oglinda:
     def __init__(self, gd, info=None):
         self.gd, self.info = gd, dict(info or {})
         self.c, self.incercat = None, False
+        # până la prima conectare (și cât brokerul e căzut) rândurile stau aici, în ordine: paho nu publică fără
+        # conexiune, iar primul rând al rulării se pierdea (revizia #115); `gata` îl pune doar on_connect, după golire
+        self.lk, self.asteptare, self.gata, self.ultim = threading.Lock(), [], False, None
 
     def _conectat(self):
         if self.incercat:
@@ -231,25 +236,48 @@ class Oglinda:
             c.max_queued_messages_set(self.COADA)
             c.will_set(f"{baza_run(self.gd)}/runner", json.dumps({**self.info, "stare": "offline", "cauza": "will"}),
                        qos=1, retain=True)
+            # `online` la fiecare conectare, și după un broker repornit; connect_async + loop_start: paho încearcă
+            # singur și când brokerul lipsește la pornirea rulării (revizia #115), fără să țină runner-ul
+            c.on_connect = self._la_conectare
+            c.on_disconnect = self._la_deconectare
+            c.reconnect_delay_set(1, 30)
             host, port = broker()
-            c.connect(host, port, keepalive=30)
-            c.loop_start()  # paho se reconectează singur dacă brokerul cade și revine
-            c.publish(f"{baza_run(self.gd)}/runner",
-                      json.dumps({**self.info, "stare": "online", "t": time.strftime("%Y-%m-%dT%H:%M:%S")}),
-                      qos=1, retain=True)
+            c.connect_async(host, port, keepalive=30)
+            c.loop_start()
             self.c = c
         except Exception:  # fără paho, paho 1.x, broker oprit: rularea merge fără observare
             self.c = None
         return self.c
 
+    def _la_conectare(self, cl, *a):
+        with self.lk:
+            try:
+                cl.publish(f"{baza_run(self.gd)}/runner", json.dumps(
+                    {**self.info, "stare": "online", "t": time.strftime("%Y-%m-%dT%H:%M:%S")}), qos=1, retain=True)
+                for t, p, r in self.asteptare:
+                    self.ultim = cl.publish(t, p, qos=1, retain=r)
+                self.asteptare.clear()
+                self.gata = True
+            except Exception:
+                pass
+
+    def _la_deconectare(self, *a):
+        with self.lk:
+            self.gata = False
+
     def _publica(self, sub, payload, retain=False):
         c = self._conectat()
         if c is None:
             return
-        try:
-            c.publish(f"{baza_run(self.gd)}/{sub}", json.dumps(payload, ensure_ascii=False), qos=1, retain=retain)
-        except Exception:
-            pass
+        m = (f"{baza_run(self.gd)}/{sub}", json.dumps(payload, ensure_ascii=False), retain)
+        with self.lk:
+            try:
+                if self.gata:
+                    self.ultim = c.publish(m[0], m[1], qos=1, retain=m[2])
+                elif len(self.asteptare) < self.COADA:
+                    self.asteptare.append(m)
+            except Exception:
+                pass
 
     def eveniment(self, seq, nod, ev, rand):
         """`rand` e rândul exact de pe disc: un observator reverifică lanțul `prev` cu sha256 pe el."""
@@ -264,9 +292,12 @@ class Oglinda:
         if c is None:
             return
         try:
-            info = c.publish(f"{baza_run(self.gd)}/runner", json.dumps({**self.info, "stare": "offline",
-                                                                         "cauza": "oprire"}), qos=1, retain=True)
-            info.wait_for_publish(5)
+            if self.gata:  # fără broker nu se așteaptă: rularea se încheie pe loc
+                if self.ultim is not None:
+                    self.ultim.wait_for_publish(5)  # ultimele rânduri pleacă înainte de deconectare
+                info = c.publish(f"{baza_run(self.gd)}/runner", json.dumps({**self.info, "stare": "offline",
+                                                                             "cauza": "oprire"}), qos=1, retain=True)
+                info.wait_for_publish(5)
         except Exception:
             pass
         finally:
@@ -275,6 +306,25 @@ class Oglinda:
                 c.disconnect()
             except Exception:
                 pass
+
+
+def pas_flux(st, seq, rand, hash_rand, zero):
+    """Un rând de pe flux: "dup" (redat de QoS 1, ignorat), "gol" (lipsesc rânduri), "rupt" (lanțul `prev` nu se
+    leagă) sau "ok". `st` ține ultimul seq și hash-ul lui; primul rând văzut fixează începutul."""
+    if st["seq"] is not None and seq <= st["seq"]:
+        return "dup"
+    rez = "ok"
+    if st["seq"] is not None and seq != st["seq"] + 1:
+        rez = "gol"
+    elif st["h"] is not None or seq == 1:
+        try:
+            prev = json.loads(rand).get("prev")
+        except ValueError:
+            prev = None
+        if prev != (st["h"] if st["h"] is not None else zero):
+            rez = "rupt"
+    st["seq"], st["h"] = seq, hash_rand(rand)
+    return rez
 
 
 def urmareste(gd, hash_rand, zero, durata=None, iesire=print):
@@ -292,14 +342,16 @@ def urmareste(gd, hash_rand, zero, durata=None, iesire=print):
         except (ValueError, KeyError, TypeError):
             return
         with lock:
-            if st["seq"] is not None and seq != st["seq"] + 1:
+            inainte = st["seq"]
+            fel = pas_flux(st, seq, rand, hash_rand, zero)
+            if fel == "dup":
+                return
+            if fel == "gol":
                 st["goluri"] += 1
-                iesire(f"!! gol: după seq {st['seq']} a venit {seq}")
-            elif st["h"] is not None or seq == 1:
-                if r.get("prev") != (st["h"] if st["h"] is not None else zero):
-                    st["lant_rupt"] += 1
-                    iesire(f"!! lanț rupt la seq {seq}")
-            st["seq"], st["h"] = seq, hash_rand(rand)
+                iesire(f"!! gol: după seq {inainte} a venit {seq}")
+            elif fel == "rupt":
+                st["lant_rupt"] += 1
+                iesire(f"!! lanț rupt la seq {seq}")
             st["vazute"] += 1
         extra = {k: v for k, v in r.items() if k not in ("t", "nod", "ev", "prev")}
         iesire(f"[{str(r.get('t', ''))[11:]}] #{seq} {r.get('nod')}: {r.get('ev')} {json.dumps(extra, ensure_ascii=False) if extra else ''}".rstrip())
