@@ -301,6 +301,14 @@ def test_numar_lipit_de_an_sau_data_nu_e_telefon(text):
     assert "telefon" not in tipuri(text), text
 
 
+@pytest.mark.parametrize("text", [
+    "jurnal: 0312345678abcdef0123456789abcdef", "sha 0722123456ab", "id=0822345678f9", "hash 0212345678E"])
+def test_hash_hex_lipit_de_litere_nu_e_telefon(text):
+    """Un sha256 care începe cu `0[2378]` + 8 cifre și continuă cu o literă (~1 din 7.500) nu e telefon: altfel
+    SKILL.md-ul unei competențe, cu hash-ul jurnalului în proveniență, e refuzat la promovare din când în când."""
+    assert "telefon" not in tipuri(text), text
+
+
 def test_textul_dat_agentilor_nu_e_modificat_de_normalizare():
     text = "tel 0722 123 456"
     graf.date_personale(text)

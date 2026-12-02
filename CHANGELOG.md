@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Serves T5 in `docs/DECIZIE.md`: findings from a full test run of 0.7.8 on 02.12.2026.
+
+### Fixed
+- `DP_TEL` (the personal-data detector in `graf.py`) no longer takes a hex hash for a Romanian phone number: a
+  sha256 that starts with `0[2378]` and eight digits and then goes on with a letter (about 1 in 7,500) was flagged,
+  so the promotion of a competence, whose `SKILL.md` carries the journal hash, was refused now and then
+  (`graf/tests/test_cos.py` erred once in a full run).
+- `audit.py` (`TELEFON`) no longer reports a `07…` run inside a hex hash as a phone number in the GDPR section.
+- `tests/test_garda_scripturi.py` and `tests/test_garda_acceptare3_scripturi.py` pointed at a deleted worktree
+  (`superboris-wt-garda99`): four runner cases were always skipped and ten ran against a missing `graf.py`. They now
+  use the repo's own runner, with a test that the path exists.
+
 ## [0.7.8] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`: lessons from the A/B test on `delta_py` with 0.7.7 (`~/Downloads/AB_delta_20261202-1339`).

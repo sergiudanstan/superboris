@@ -717,13 +717,14 @@ DP_IBAN = re.compile(r"\b[A-Z]{2}[ -]?\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z
 # scanarea lui, adică timp pătratic (40 KB de litere = 30 s). Fără limite de lungime ale RFC (64/63/253): un prefix de peste
 # 64 de caractere ar ascunde adresa, iar liniaritatea nu depinde de ele.
 DP_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|-)+(?:\.(?:[^\W_]|-)+)*\.[^\W\d_]{2,}(?![\w-])(?!:[\w~/.])")
-# nu se potrivește nici cu cifre după număr, nici cu un separator urmat de cifră (restul unei date sau al unui număr mai lung)
+# nu se potrivește nici cu cifre sau litere lipite după număr (un hash hex ca `0312345678abc…`), nici cu un separator urmat
+# de cifră (restul unei date sau al unui număr mai lung)
 # prefix: 0, +40 / 0040, cu `(` în jurul prefixului național sau `(0)` după +40; separatori ` .-/` și `)` între cifre;
 # după număr: nu cifră, nu `.cifră`, iar `-`/`/` + cifră doar dacă urmează un interior/variantă de 1-3 cifre
 # (`0722123456/7`) sau un al doilea număr (`0722123456-0733123456`), nu un an sau o dată (`0722123456/2026`)
 DP_TEL = re.compile(
     r"(?<![\w+.-])(?:(?:\+|00)40[ .\-/]?(?:\(0\)[ .\-/]?)?|\(?0)[2378](?:[ .\-/]?\)?[ .\-/]?\d){8}"
-    r"(?!\d)(?!\.\d)(?![-/](?!(?:\d{1,3}(?!\d|[./-]\d)|0[2378]\d{8}(?!\d)))\d)")
+    r"(?!\d)(?![^\W\d_])(?!\.\d)(?![-/](?!(?:\d{1,3}(?!\d|[./-]\d)|0[2378]\d{8}(?!\d)))\d)")
 # sfârșitul unui prefix de telefon (07xx, 02x, +40 …) chiar înaintea unui „an” de două cifre: `0722.12.34.56` nu e o dată
 DP_PREFIX_TEL = re.compile(r"(?:(?:\+|00)40[ .\-/]?(?:\(0\)[ .\-/]?)?|\(?0)\(?[2378]\d{1,2}\)?[ .\-/]?$")
 # CNP cu separatori, cu grupările uzuale S AALLZZ JJNNNC și S AA LL ZZ JJ NNN C; același separator peste tot
