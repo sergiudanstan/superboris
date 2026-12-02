@@ -16,11 +16,15 @@ the verdict), but took ~141 minutes against ~18. Where the time went, and what c
 - A node approved before (redone after a new definition, a re-run dependency or Meta) starts from the agent that
   approved it, not from the bottom of the chain: the agents below it count as already rejected. In the A/B run,
   `documente` re-climbed Sonnet → Opus on each of five restarts (Sonnet builds, Opus rejects, escalation, Opus
-  approves).
+  approves). The skipped agents are kept apart from the rejected ones: they do not appear in the take-over note and
+  are not removed from the critics. Known limit: a node approved by a weak builder under a lenient critic restarts at
+  that level; the next rejection still escalates.
 - The plan-approval fingerprint covers the files named in `verificare` commands that are not node outputs (gate
   scripts such as `_graf/porti/*`). A gate hardened after the proposal was published now makes `resume` republish
   the plan instead of approving it (incident I1 in the A/B run: `resume` started the first node without the human's
-  approval).
+  approval). Outputs are excluded by the same glob/folder matching as `iesiri`. Known limits: files a gate script
+  reads in turn (helpers, fixtures) and inline `python -c` code are not covered; a proposal published under 0.7.7 and
+  not yet approved is republished once at the first `resume`.
 - Rules: the planner probes the mutant threshold on the reference with a margin before `run` (an unprobed threshold
   cost four Meta changes, ~1 h) and gates judge every returned value, series interiors included; the builder checks
   inverse functions on the boundary and by round-trip; the formal brief says the property file must reach its end
