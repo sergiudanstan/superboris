@@ -1475,6 +1475,7 @@ def concurenta(evenimente, ids):
             "medie": minute_nod / minute_activ if minute_activ else "-"}
 
 
+PRAG_NODURI_FARA_REVIZIE = 2  # `livrabil_unic` oprește revizia planului doar până la atâtea noduri de produs (0.7.9)
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
@@ -1875,7 +1876,7 @@ class Rulare:
         else:
             self.livrabil_unic = False
         if self.livrabil_unic:
-            if self.revizie_plan:
+            if self.revizie_plan and len(livrabile_de_produs(self.noduri)) <= PRAG_NODURI_FARA_REVIZIE:  # planul mare se revizuiește
                 self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
             if self.mod_meta == "mereu":
                 self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
