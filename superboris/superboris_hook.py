@@ -23,7 +23,7 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
 # descrierea unei mașini nu sunt opțiuni
 # „auto” și „--auto” nu mai sar aprobarea: erau prea ușor de scris pe un arbore de client.
-FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without) approval\b"
+FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without)(?: my)? approval\b"
 # 0.7.2: aprobarea o dă Claude după ce citește planul (delegată de utilizator pe 02.12.2026); utilizatorul o ia înapoi așa
 APROBARE_MANUALA = r"\bcu aprobarea mea\b|--aprobare-manuala(?![\w-])|\bwith my approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
@@ -183,7 +183,9 @@ def citeste(p):
     auto, manual = re.search(FARA_APROBARE, f, re.I), re.search(APROBARE_MANUALA, f, re.I)
     nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
     rapid, complet = re.search(RAPID, f, re.I), re.search(COMPLET, f, re.I)
-    return {"aprobare": not auto, "din_aprobare": auto[0].strip() if auto else None,
+    # cerute amândouă („fără aprobare, cu aprobarea mea”): câștigă oprirea pentru om, iar expresia le arată pe amândouă
+    return {"aprobare": not auto or bool(manual),
+            "din_aprobare": "; ".join(x[0].strip() for x in (auto, manual) if x) if auto else None,
             "aprobator": "utilizator" if manual else "claude", "din_aprobator": manual[0].strip() if manual else None,
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
             "mod": "rapid" if rapid else "complet" if complet else "auto",

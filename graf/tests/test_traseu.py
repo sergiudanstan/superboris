@@ -19,7 +19,6 @@ import graf
     (2, 1, 10, "complet"),                       # mai multe livrabile
 ])
 def test_traseul_dupa_marimea_sarcinii(livrabile, module, minute, traseu):
-    assert graf.PRAG_MINUTE_DIRECT == 45 and graf.PRAG_MODULE_DIRECT == 2
     t, motiv = graf.alege_traseu(livrabile, module, minute)
     assert t == traseu and motiv
 
@@ -110,3 +109,7 @@ def test_limita_analistului_se_masoara_pe_lantul_analizei(m):
     R.sa.setdefault("tare", {})["durate"] = {"analiza": [1, 1, 1]}        # Sonnet rapid în `rapid` [tare, jude]
     R.sa.setdefault("mediu", {})["durate"] = {"analiza": [100, 100, 100]}
     assert R.limita_timp("slab", "analiza") == graf.LENT_FACTOR * 100   # nu 2×10 din viteza lui Sonnet
+
+
+def test_pragurile_traseului_direct():
+    assert graf.PRAG_MINUTE_DIRECT == 45 and graf.PRAG_MODULE_DIRECT == 2    # 0.7.2 (erau 30 și 1)

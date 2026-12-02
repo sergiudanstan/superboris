@@ -17,7 +17,11 @@ builder (pinned to Opus).
 ### Changed
 - Approval: under superboris the plan approval is given by Claude after reading the plan (user decision, 02.12.2026);
   "cu aprobarea mea", `--aprobare-manuala` or "with my approval" give it back to the user. The hook reports the approver
-  (`aprobator`). The runner is unchanged: it still stops at exit 3, and Claude resumes.
+  (`aprobator`); superboris writes `rulare.aprobator: claude`. The runner still stops at exit 3 and Claude resumes, but
+  the journal logs `aprobare_dispecer` / `meta_aprobata_de_dispecer` (not `aprobare_umana`) and the audit lists them as
+  warnings. The delegation also covers the Meta-Agent's changes over the approved plan. "fără aprobare" together with
+  "cu aprobarea mea" stops for the user; "without my approval" means no stop.
+- Audit warnings for the removed checks: approved nodes without a critic, and a run without a system critic.
 - The decision analyst (`an_decizie`) has no critic: the plan that follows reads it critically.
 - Full route (`superboris/SKILL.md`, step 3): a ~10-minute plan budget; gates probed on a cheap wrong case, with a
   reference implementation only for the base module; builders not pinned to Opus (the chain starts on Sonnet and

@@ -1,6 +1,12 @@
 """`aprobare: true` oprește pentru aprobare și fără revizia planului (30.11.2026: rularea test_minim_superboris a
 pornit nodul fără oprire, deși graf.yaml cerea aprobare). Graful cu planner se oprește tot o singură dată, după
 fragmentul plannerului; o rulare deja aprobată nu se mai oprește la resume."""
+import importlib
+
+import pytest
+
+import graf
+
 A = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 
 
@@ -29,3 +35,29 @@ def test_livrabil_unic_cu_aprobare_se_opreste(m):
     assert m.cli("run", m.gfile) == 3
     assert not m.ev("start", nod="a")
     assert m.cli("resume", m.gfile) == 0
+
+
+# ---------- 0.7.2: aprobarea dată de Claude se vede ca atare în jurnal și în audit (revizia PR #103) ----------
+def test_aprobarea_data_de_claude_nu_e_umana_si_apare_in_avertismente(m):
+    audit = importlib.import_module("audit")
+    m.scrie([A], aprobare=True, revizie_plan=False, aprobator="claude")
+    assert m.cli("run", m.gfile) == 3
+    assert m.cli("resume", m.gfile) == 0
+    assert m.ev("aprobare_dispecer") and not m.ev("aprobare_umana")
+    a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert any("aprobarea planului a dat-o Claude" in x for x in a["avertismente"])
+
+
+def test_aprobator_invalid_se_refuza(m):
+    m.scrie([A], aprobare=True, aprobator="robotul")
+    with pytest.raises(ValueError):
+        graf.Rulare(m.gfile, reia=False)
+
+
+def test_noduri_fara_critic_si_fara_critic_de_sistem_apar_in_avertismente(m):
+    audit = importlib.import_module("audit")
+    m.scrie([A], aprobare=False, revizie_plan=False, critic_final=False)
+    assert m.cli("run", m.gfile) == 0
+    a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert any("fără critic" in x and "`a`" in x for x in a["avertismente"])
+    assert any("fără critic de sistem" in x for x in a["avertismente"])

@@ -58,6 +58,7 @@ FEL = {
     "critic_efectiv": "critic", "a_doua_opinie": "critic", "critici_insuficienti": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
+    "aprobare_dispecer": "aprobare_dispecer", "meta_aprobata_de_dispecer": "aprobare_dispecer",
     "aprobat": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
 }
 DECLARATIE = (
@@ -221,6 +222,17 @@ def construieste(R):
             perechi.setdefault(cheie, dict())[e["nod"]] = None
     avertismente += [f"critic din aceeași familie ({f}) cu builderul: {c} judecă lucrul lui {b} "
                      f"(noduri: {', '.join(f'`{n}`' for n in noduri)})" for (c, b, f), noduri in perechi.items()]
+    # 0.7.2: garanții slăbite din politica „aprobarea o dă Claude” și din criticii scoși: omul care semnează le vede
+    if any(e["ev"] == "aprobare_dispecer" for _, e in alese):
+        avertismente.append("aprobarea planului a dat-o Claude (dispecerul), nu un om: `rulare.aprobator: claude`")
+    if any(e["ev"] == "meta_aprobata_de_dispecer" for _, e in alese):
+        avertismente.append("o schimbare a Meta-Agentului peste planul aprobat a aprobat-o Claude (dispecerul), nu un om")
+    fara_critic = [i for i, n in R.noduri.items() if n.get("tip") != "planner" and _g(R).Rulare.critici_efectivi(n) == 0
+                   and R.stare["noduri"].get(i, {}).get("status") == "aprobat"]
+    if fara_critic:
+        avertismente.append("noduri aprobate fără critic (doar poarta lor): " + ", ".join(f"`{i}`" for i in fara_critic))
+    if not getattr(R, "critic_final", True):
+        avertismente.append("rulare fără critic de sistem (`critic_final: false`)")
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
