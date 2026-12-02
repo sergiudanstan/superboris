@@ -13,9 +13,13 @@ Serves T2 in `docs/DECIZIE.md` (time to the first builder). From the first live 
 took ~8 minutes, so the route took ~20 minutes instead of ~10. The five-bar test plan that scored 96 had 417 words.
 
 ### Changed
-- Direct route: `PLAN.md` has at most 700 words (`wc -w`), a ~3-minute budget, and no file contract, JSON keys,
-  notation conventions or rendering commands (the builder chooses them); only the folder and the deliverable names are
-  fixed. A longer plan is shortened before the builder starts.
+- Direct route: `PLAN.md` has at most 700 words (`wc -w`) and a ~3-minute budget (an overrun goes in `REZUMAT.md`). For
+  the builder it fixes only the folder, the deliverable name and a one-line gate contract (the file and keys the gate
+  reads); other paths, JSON keys, notation and rendering commands are the builder's choice. A longer plan is shortened by
+  the same Opus planner (SendMessage), never by the dispatcher. On a fallback to the full route, node `iesiri` are
+  written then. Source of the numbers: the local folder `Test_Plan_Superboris_FiveBar_2026-12-01` (`REZULTAT.md`,
+  `_evaluare/NOTE.md`) and the Delta run's `REZUMAT.md`; different tasks, so a correlation, not a cause.
+- `docs/DECIZIE.md` T2: the first live measurement of the direct route.
 
 ## [0.7.0] - 2026-12-02
 

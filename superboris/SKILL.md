@@ -49,9 +49,13 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
 
    Planul nu dictează textul livrabilului.
 
-   **Planul are cel mult 700 de cuvinte** (`wc -w _graf/PLAN.md`), cu un buget de ~3 minute. Nu conține un contract de fișiere, chei JSON, convenții de notație sau comenzi de randare: pe acestea le alege builderul. Folderul și numele livrabilului sunt singurele căi fixe. Promptul subagentului planner spune limita explicit. Un plan mai lung se scurtează înainte de builder, nu se trimite așa.
+   **Planul are cel mult 700 de cuvinte** (`wc -w _graf/PLAN.md`), cu un buget de ~3 minute. Promptul plannerului spune limita explicit.
+   - **Ce conține:** pentru builder fixează doar folderul, numele livrabilului și ce citește poarta: un fișier și cheile lui, când poarta recalculează cifre, într-un singur rând de „contract al porții”.
+   - **Ce nu conține:** alte căi, alte chei, convenții de notație sau comenzi de randare. Pe acestea le alege builderul.
+   - **Prea lung:** dacă planul trece de 700 de cuvinte, îl scurtează același planner Opus (SendMessage), nu dispecerul. Așa rămâne valabilă regula „planul doar Opus”.
+   - **Timpul:** un buget depășit nu oprește rularea, dar se trece în `REZUMAT.md`.
 
-   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute, cu o notă bună, dar în ~20 de minute în total. Planul din testul five-bar avea 417 cuvinte și a dat nota 96.
+   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute, iar traseul a durat ~20 de minute în total. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
 2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
 3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
    - sarcina, cu cuvintele utilizatorului;
@@ -60,7 +64,7 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
    - cererea de a se autoverifica pe R1….
 
    Planul se arată utilizatorului în același mesaj în care pornește builderul; nu se oprește pentru aprobare.
-4. **Verificarea.** Claude rulează poarta și verifică după domeniu (pagina randată și privită, testele rulate, cifrele recalculate). Dacă pică, trimite builderului lista exactă, o singură dată (SendMessage). La a doua cădere, sarcina trece pe traseul complet, cu `PLAN.md` ca punct de plecare.
+4. **Verificarea.** Claude rulează poarta și verifică după domeniu (pagina randată și privită, testele rulate, cifrele recalculate). Dacă pică, trimite builderului lista exactă, o singură dată (SendMessage). La a doua cădere, sarcina trece pe traseul complet, cu `PLAN.md` ca punct de plecare. Ieșirile (`iesiri`) fiecărui nod se scriu atunci, în `graf.yaml`.
 5. **Încheierea.** În `REZUMAT.md` intră:
    - verdictul pe starea finală;
    - ieșirea porții;
