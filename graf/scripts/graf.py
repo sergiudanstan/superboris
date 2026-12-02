@@ -3900,7 +3900,7 @@ class Rulare:
         return gasite
 
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
-                   ".ruff_cache"}
+                   ".ruff_cache", ".lake"}  # .lake: cache-ul de build al lui lake (0.7.6)
 
     def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None):
         """Fișierele modificate de la pornirea nodului în afara `iesiri` lui (cel mult 20).
