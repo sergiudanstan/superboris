@@ -32,7 +32,7 @@ pentru că se compune complet fără herdr și fără agenți; același graf și
 |---|---|---:|---:|---:|---|
 | reguli_planner | `graf/templates/reguli_planner.md` | 1558 | 1395 | 10,5% | T2 |
 | reguli_critic | `graf/templates/reguli_critic.md` | 1009 | 792 | 21,5% | T2 |
-| graf_skill | `graf/SKILL.md` | 15746 | 11061 | 29,8% | T2 |
+| graf_skill | `graf/SKILL.md` | 15746 | 11081 | 29,6% | T2 |
 | superboris_skill | `superboris/SKILL.md` | 3996 | 3499 | 12,4% | T2 |
 | briefuri.analist | analistul de decizie | 2055 | 1861 | 9,4% | T2 |
 | briefuri.builder | builderul | 2110 | 1852 | 12,2% | T2 |

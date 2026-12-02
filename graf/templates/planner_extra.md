@@ -8,7 +8,7 @@ Scrie subsarcinile în `{{GRAF_NOU}}` ca listă YAML; fiecare nod are:
 - `verificare`: comandă shell, rulată în directorul de lucru, cu exit 0 doar dacă ieșirea e corectă (teste, script, grep, ffprobe…);
 - `depinde_de`: id-urile nodurilor de care depinde;
 - opțional `intrari`: fișierele altor noduri pe care nodul le citește (din `iesiri` ale celor din `depinde_de`). Orice nod cu `depinde_de` are `intrari`, altfel muchia nu se verifică; doar fișiere pe care dependența le scrie;
-- opțional `resurse`: ce nu poate folosi decât un nod odată (gpu, licență CAD, port). Nodurile cu aceeași resursă nu rulează deodată: leagă-le prin `depinde_de`. O muchie fără fișier consumat se justifică printr-o resursă comună sau pentru că al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor); un motiv scris doar în brief nu se admite;
+- opțional `resurse`: ce nu poate folosi decât un nod odată (gpu, licență CAD, port). Nodurile cu aceeași resursă nu rulează deodată: leagă-le prin `depinde_de`. O muchie fără fișier consumat se justifică printr-o resursă comună sau pentru că al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor); un motiv scris doar în brief nu se admite. Nu lega nodurile fără unul dintre aceste motive;
 - opțional `protejat`: glob-uri (`folder/` ocrotește tot folderul) cu fișierele pe care builderul nu le modifică, de exemplu `[tests/test_calc*]`; runner-ul le restaurează și respinge lucrarea dacă sunt atinse. Nu pune `tests/**` sau `src/**` cât rulează noduri paralele; `protejat` nu justifică o muchie;
 - opțional `critic`: 0, 1 sau 2; implicit 1 la cod, conținut și judecată; 2 unde greșeala costă mult.
 
