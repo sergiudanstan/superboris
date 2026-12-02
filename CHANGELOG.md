@@ -27,6 +27,16 @@ Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, 
 - **`memorie_folosita` event.** The analysis records what memory found for the task (earlier runs, skills, negative
   memory), with the score, the method (jaccard or vectors), the threshold and what went into the brief. It is
   logged once per memory file, not again on `resume`.
+- **Contracts between parallel nodes (`contract_de_la: {<node>: "<what value>"}`).** A node that needs only a small
+  value from another (a port, a name, a schema, a function signature), not its files, no longer waits for it with
+  `depinde_de`: both start together and the value travels over the channel, which a contract turns on by itself.
+  - The briefs say who owes which value and who receives it ("send it early; don't guess it").
+  - The consumer is approved only after a message from each producer has arrived and none is unread
+    (`contract_nesatisfacut`: back to the same agent, no escalation, since it is not the builder's fault).
+  - A value changed after the consumer's approval re-runs the consumer (`contract_schimbat`). If its downstream nodes
+    have already started, it stays approved and the audit warns (`contract_schimbat_tarziu`).
+  - `valideaza` and graph loading refuse a contract with an ancestor or a descendant, or with a missing node.
+  - `proba_canal/proba.py --contract` runs the real probe with a contract instead of `canal: mqtt`.
 
 ### Verified
 
@@ -34,6 +44,8 @@ Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, 
   closes the macOS half of the 0.7.9 channel criterion. `urmareste` saw 22 events, 0 seq gaps and 0 chain breaks,
   matching the 22 journal rows. With the broker killed 14 s into a run and restarted 8 s later, the run still
   passed, the chain stayed whole and the runner resumed publishing after reconnecting.
+- The contract probe (`--contract`, no `canal: mqtt`): `VERDICT: TRECE` in 35 s, with both contract sections in the
+  briefs and no `contract_nesatisfacut`. The time saved against a serial `depinde_de` plan was not measured.
 
 ## [0.7.10] - 2026-12-03
 

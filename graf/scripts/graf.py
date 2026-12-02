@@ -1392,10 +1392,49 @@ def probleme_verificare(noduri, dir=None):
     return W
 
 
+def inrudite(noduri, nid):
+    """Strămoșii și urmașii lui `nid` după `depinde_de` (nodurile care NU pot rula deodată cu el)."""
+    dep = {str(i): [str(d) for d in lista(n.get("depinde_de"))] for i, n in noduri.items() if isinstance(n, dict)}
+
+    def inchidere(vecini):
+        vazut, stiva = set(), [nid]
+        while stiva:
+            for v in vecini(stiva.pop()):
+                if v not in vazut:
+                    vazut.add(v)
+                    stiva.append(v)
+        return vazut
+    return inchidere(lambda i: dep.get(i, [])) | inchidere(lambda i: [j for j, d in dep.items() if i in d])
+
+
+def probleme_contract(noduri):
+    """`contract_de_la: {A: "<ce valoare>"}` (0.7.12): nodul pornește deodată cu A și primește valoarea prin canal, în loc
+    să aștepte cu `depinde_de` toată lucrarea lui A. A trebuie să poată rula deodată cu el: un strămoș și-a dat deja
+    ieșirile, iar de la un urmaș contractul n-ar sosi niciodată (urmașul pornește abia după aprobarea nodului)."""
+    erori = []
+    for i, n in noduri.items():
+        c = n.get("contract_de_la") if isinstance(n, dict) else None
+        if c is None:
+            continue
+        if not isinstance(c, dict) or not c or not all(isinstance(k, str) and isinstance(v, str) and v.strip()
+                                                         for k, v in c.items()):
+            erori.append(f"nodul {i}: `contract_de_la` e un dicționar nevid nod → descrierea valorii cerute")
+            continue
+        rude = inrudite(noduri, str(i))
+        for a in c:
+            if a == str(i) or a not in noduri:
+                erori.append(f"nodul {i}: `contract_de_la` numește nodul {a!r}, care nu există sau e el însuși")
+            elif a in rude:
+                erori.append(f"nodul {i}: contractul de la {a} cere ca nodurile să ruleze deodată, dar unul depinde de "
+                             f"celălalt prin `depinde_de`; scoate dependența sau contractul")
+    return erori
+
+
 def probleme_plan(noduri, text_analiza=None, dir=None):
     """Porțile `valideaza` peste cele de paralelism: acoperirea cerințelor (erori) și linterul `verificare` (avertismente)."""
     a = probleme_acoperire(noduri, text_analiza)
-    return {"erori": a["erori"], "avertismente": a["avertismente"] + probleme_verificare(noduri, dir)}
+    return {"erori": a["erori"] + probleme_contract(noduri),
+            "avertismente": a["avertismente"] + probleme_verificare(noduri, dir)}
 
 
 def siguranta_perechi(noduri, dir, noi=None, ignora=()):
@@ -3318,7 +3357,8 @@ class Rulare:
         return s + (("\n## Reguli învățate din rulările anterioare\n" + f.read_text(encoding="utf-8")) if f.exists() else "")
 
     CAMPURI_NOD = ("tip", "brief", "agenti", "doar", "depinde_de", "iesiri", "verificare", "critic", "protejat",
-                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare", "competente")
+                   "max_iter", "escaladare", "intrari", "resurse", "cvorum", "formal", "mutanti", "cerinte", "fara_verificare", "competente",
+                   "contract_de_la")
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
@@ -3410,15 +3450,32 @@ class Rulare:
         jos = inchidere(nid, lambda i: [j for j, d in noduri.items() if i in d])
         return [i for i in noduri if i != nid and i not in sus and i not in jos]
 
+    def verifica_contracte(self, noduri):
+        if erori := probleme_contract(noduri):
+            raise ValueError("; ".join(erori))
+
+    def contracte(self, nid):
+        """(ce primește nodul: {producător: ce}, ce dă: {consumator: ce}) din `contract_de_la`."""
+        with self.lock:
+            primeste = dict(self.noduri.get(nid, {}).get("contract_de_la") or {})
+            da = {c: (n.get("contract_de_la") or {})[nid] for c, n in self.noduri.items()
+                  if nid in (n.get("contract_de_la") or {})}
+        return primeste, da
+
+    def canal_activ(self):
+        """Canalul e pornit de `rulare.canal: mqtt` sau de orice contract (fără broker merge prin `mesaje.jsonl`)."""
+        return self.canal == "mqtt" or any(n.get("contract_de_la") for n in self.noduri.values())
+
     def text_canal(self, nid):
         """Secțiunea din brief despre canalul agent ↔ agent (gol când canalul e oprit sau nodul n-are vecini paraleli)."""
-        if self.canal != "mqtt":
+        if not self.canal_activ():
             return ""
         vecini = self.paraleli(nid)
         if not vecini:
             return ""
         g = f"{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)}"
-        return (
+        primeste, da = self.contracte(nid)
+        t = (
             "\n## Canal cu nodurile paralele (MQTT)\n"
             f"Nodurile care pot lucra în același timp cu tine: {', '.join(f'`{v}`' for v in vecini)}. Le poți trimite "
             "informații fără să aștepți să termine, iar ele ți le pot trimite ție:\n"
@@ -3427,6 +3484,57 @@ class Rulare:
             "(exit 3 = niciun mesaj în timpul dat; poți repeta)\n"
             "Folosește canalul doar când sarcina cere coordonare (un contract, un nume, o valoare comună). Nu înlocuiește "
             "ieșirile tale și nici verificarea.\n")
+        if da:
+            t += ("\n### Contracte pe care le dai\nNodurile de mai jos lucrează deodată cu tine și așteaptă de la tine o "
+                  "valoare. Hotărăște-o și trimite-o cât mai devreme, înainte de restul lucrului; dacă o schimbi mai "
+                  "târziu, trimite-o din nou:\n" + "".join(f"- către `{c}`: {ce}\n" for c, ce in sorted(da.items())))
+        if primeste:
+            t += ("\n### Contracte pe care le primești\nValoarea vine doar prin canal: n-o ghici și n-o deduce din "
+                  "fișierele nodului care o dă. Trimite întâi ce datorezi tu, apoi așteaptă cu `inbox --asteapta`. "
+                  "Nodul se aprobă doar după ce ai citit toate mesajele de la:\n"
+                  + "".join(f"- `{a}`: {ce}\n" for a, ce in sorted(primeste.items())))
+        return t
+
+    def contract_nesatisfacut(self, nid):
+        """Poarta de aprobare a unui consumator: de la fiecare producător a sosit cel puțin un mesaj și niciunul nu e
+        necitit (un mesaj necitit poate fi un contract schimbat). Întoarce feedback-ul sau "" dacă e în regulă."""
+        primeste, _ = self.contracte(nid)
+        if not primeste:
+            return ""
+        import canal
+        toate, noi = canal._noi(self.gd, nid)
+        P = []
+        for a in sorted(primeste):
+            if not any(m.get("de") == a for m in toate):
+                P.append(f"- de la `{a}` n-a sosit niciun mesaj ({primeste[a]}): așteaptă-l cu `mesaj inbox … --asteapta`")
+            elif any(m.get("de") == a for m in noi):
+                P.append(f"- ai mesaje necitite de la `{a}`: citește-le cu `mesaj inbox` și potrivește lucrarea dacă "
+                         "valoarea s-a schimbat")
+        return ("## Contractele nu sunt încheiate\n" + "\n".join(P)) if P else ""
+
+    def reia_consumatori(self, nid):
+        """După aprobarea unui producător: un consumator deja aprobat care are mesaje necitite de la el a lucrat pe o
+        valoare veche, deci se reia (dacă avalul lui n-a pornit încă; altfel rămâne un avertisment în audit)."""
+        import canal
+        for c in sorted(self.contracte(nid)[1]):
+            sc = self.stare["noduri"].get(c) or {}
+            if sc.get("status") != "aprobat":
+                continue
+            _, noi = canal._noi(self.gd, c)
+            noi = [m for m in noi if m.get("de") == nid]
+            if not noi:
+                continue
+            aval = [i for i, m in self.noduri.items() if c in m.get("depinde_de", [])
+                    and self.stare["noduri"].get(i, {}).get("status") not in ("asteapta", "blocat")]
+            if aval:
+                self.log(c, "contract_schimbat_tarziu", producator=nid, aval_pornit=aval)
+                continue
+            self.log(c, "contract_schimbat", producator=nid, mesaje=len(noi))
+            with self.lock:
+                sc["feedback_reluare"] = (f"## Contractul de la `{nid}` s-a schimbat după aprobarea ta\n"
+                                          + "\n".join(f"- {m.get('text', '')[:500]}" for m in noi)
+                                          + "\nCitește mesajele cu `mesaj inbox` și potrivește lucrarea.")
+                self.trece(c, "asteapta")
 
     def text_izolare(self, nid, rol):
         """Fraza din brief pentru un nod care lucrează în copia lui (gol altfel). Tabul a pornit în folderul rulării
@@ -3866,6 +3974,7 @@ class Rulare:
             tot[n["id"]] = n
             rez.append(n)
         self.verifica_graf(tot)
+        self.verifica_contracte(tot)
         return rez
 
     def verifica_fragment(self, nid):
@@ -4461,6 +4570,8 @@ class Rulare:
             s.pop("aprobat_in_asteptare", None)
         self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
+        with self.lock:
+            feedback = s.pop("feedback_reluare", "") or ""  # contractul unui nod paralel s-a schimbat după aprobare
         # 0.7.8: un nod aprobat înainte (refăcut după o definiție nouă, o dependență reluată sau Meta) pornește de la
         # agentul care l-a aprobat, nu de la baza lanțului: în A/B-ul delta din 02.12.2026, `documente` a reurcat
         # Sonnet → Opus la fiecare din cele 5 reporniri. Agenții de sub el pe scară se socotesc deja respinși.
@@ -4642,6 +4753,10 @@ class Rulare:
                         self.stat(ses[0], tip, "respins_de_critic")
                         feedback = obs
                         istoric.append(f"### Iterația {it}\n{obs}")
+                    elif (eroare := self.contract_nesatisfacut(nid)):
+                        ok, fel = False, "contract"  # nu e vina builderului: fără escaladare, pe același agent
+                        self.log(nid, "contract_nesatisfacut", iter=it, agent=ses[0], mesaj=eroare[:500])
+                        feedback = eroare
                     elif (eroare := self.adauga_graf_nou(nid)):
                         ok, fel = False, "fragment"  # graful s-a schimbat între verificare și aprobare (Meta, alt fir)
                         self.log(nid, "fragment_respins", iter=it, agent=ses[0], la="aprobare", mesaj=eroare[:500])
@@ -4656,6 +4771,9 @@ class Rulare:
                     self.stat(ses[0], tip, "feedback_ignorat")
                     feedback = PREFIX_FEEDBACK_IGNORAT + "\n" + feedback
                 h_respins = h_iesiri if fel in ("verificare", "critic") else None
+                if fel == "contract":
+                    istoric_b.append(f"### Iterația {it} ({ses[0]}): contract\n" + intrare_istoric(feedback))
+                    continue
                 istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + intrare_istoric(feedback))
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
                 # o verificare fără ieșire (doar antetul comenzii) nu deosebește cauzele, iar un nod fără escaladare
@@ -4727,6 +4845,7 @@ class Rulare:
                 self.trece(nid, "aprobat", final=dt.datetime.now().isoformat(timespec="microseconds"),
                            agent_final=ses[0], definitie_aprobata=definitie, iesiri_aprobate=hashuri,
                            intrari_aprobate=intrari_h)
+                self.reia_consumatori(nid)
             self.salveaza()
             return
         if ses:
@@ -5026,6 +5145,7 @@ class Rulare:
                     raise ValueError(f"reia: consumatorul {c} rulează acum în alt fir; așteaptă să se termine")
             invalidati = {c for c in afectati if stat(c) == "aprobat" or (c == nid and stat(c) == "coordonare")}
             self.verifica_graf(tot)
+            self.verifica_contracte(tot)
             atinse = resetate | invalidati | {n["id"] for n in noi}
             if atinse:  # regula 2 (siguranța perechilor neordonate); regula 1 nu se aplică, ca rulările vechi să-și păstreze deciziile
                 # nodurile aprobate care nu se reiau nu mai rulează: perechile cu ele nu se judecă
@@ -5587,6 +5707,7 @@ class Rulare:
 
     def run_o_data(self):
         self.verifica_graf(self.noduri)
+        self.verifica_contracte(self.noduri)
         self.anunta_fara_verificare()
         self.anunta_sandbox()
         if not self.echipa:

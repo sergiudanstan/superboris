@@ -83,6 +83,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `agenti` / `doar` | agenții preferați; cu `doar: true`, numai ei | lanțul tipului |
 | `protejat` | fișiere pe care builderul nu are voie să le schimbe | — |
 | `resurse` | resurse comune (GPU, licență, port) care serializează nodurile | — |
+| `contract_de_la` | `{<nod>: "<ce valoare>"}`: nodurile rulează deodată, valoarea trece prin canal (`mesaj`), pornit automat; consumatorul se aprobă doar după ce a citit toate mesajele producătorului (`contract_nesatisfacut`), iar o valoare schimbată după aprobare îl reia (`contract_schimbat`; cu avalul pornit, avertisment în audit) | — |
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește | toate |
 | `formal` / `mutanti` | proprietăți formale scrise de alt agent / testul cu mutanți (`{prag, max, fisiere}`) | la `cod` cu Python sau JS / `{prag: 0.8, max: 40}` la `teste_*` și `cod` cu teste, fără nodurile care randează (`.mp4`, `.pdf`, `.png`…) |
 | `cerinte` | cerințele acoperite (`R1`, `R2`…), pentru acoperire și responsabilitate | id-urile `R…` din brief |
