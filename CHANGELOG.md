@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.11] - 2026-12-03
+
+Serves T2 in `docs/DECIZIE.md`: lessons from the live run „path planning document with five-bar examples”
+(`~/Downloads/PathPlanning_FiveBar_Interpolare`, 9 nodes, one PDF).
+
+### Changed
+- `livrabil_unic` turns off the plan review only for plans with at most 2 product nodes (`PRAG_NODURI_FARA_REVIZIE`).
+  The run had one deliverable but a 9-node plan with domain maths; an independent Opus critic started by hand found a
+  budget blocker and six defects (wrapped joint angles interpolated without unwrapping, a singularity scenario that
+  does not exist in the workspace, gate artefacts outside `iesiri`, coverage checked only in generated files).
+- A rejected agent at the top of the ladder retries in the same conversation while the node has had fewer attempts
+  than the chain has agents (`reincercare_varf`, in the audit as routing). With Sonnet penalised, Opus started first,
+  one gate failure exhausted the chain and the node failed with three iterations unused.
+- The copy for mutants tolerates files deleted by a parallel node between listing and copying. In the run, `poli`
+  deleted its own trial copies while `fivebar_plan`'s clean copy was being made: `FileNotFoundError`, „copia nemutată
+  nu a putut fi pregătită”, and the node failed although its tests killed 37/40 mutants. A mutant whose copy still
+  fails is retried once, serially, before it is left out of the score (the auditor found `profile` scored on 31 of 40
+  mutants; re-measured alone: 34/40).
+- The routing reason of a `start` event names the agents moved down by the penalty or by adaptive routing („slab
+  coborât: penalizat …”); before, the log said only „poziția 1 în lanțul cod”.
+- The audit no longer reports a file as „deleted after approval” when a later approved node declares it (or its folder)
+  in `iesiri` and no longer has it at approval: it is a warning naming that node. The corrections node rebuilt the
+  document with one more page and the old contact sheet approved at `integrare` disappeared; the run ended with an
+  incomplete audit for that alone.
+- `superboris/SKILL.md`, speed rules: interpretive text is not judged by the gate alone; the last node's critic gets
+  every chapter on its list. In the run, seven substantive errors in chapters 2–10 (a joint-space line with regular
+  end points cannot meet a singularity; the J̇ share grows with speed) passed all gates and were caught by a separate
+  content review.
+- Planner rules: probe the requested scenario numerically on real data before the brief, interpolate angles on the
+  wrapped difference, `max_minute_agent` ≥ 1.5 × the summed estimates, gate artefacts in `iesiri`, coverage judged in
+  the delivered text; an obsolete clause (plan shown to the user before `run`) now follows `rulare.aprobator`.
+
 ## [0.7.10] - 2026-12-03
 
 ### Fixed
