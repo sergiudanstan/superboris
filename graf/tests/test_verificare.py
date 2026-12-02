@@ -1,3 +1,4 @@
+from pathlib import Path
 """Verificarea automată, straturile 1 și 2 (v0.2.31): proprietăți formale scrise de un verificator din afara
 builderului și mutanți generați de runner pe ieșirile de cod. Fiecare test prinde un caz rău plauzibil:
 o proprietate încălcată, teste slabe cu mutanți supraviețuitori, proprietăți relaxate după aprobare."""
@@ -264,7 +265,26 @@ def test_o_copie_esuata_a_unui_mutant_nu_doboara_nodul(m, monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(vf().shutil, "copytree", copie)
     r = vf().mutanti(R, R.noduri["teste_calc"])
-    assert r["nerulati"] == 1 and r["total"] == 3 and r["scor"] == 1.0
+    # 0.7.9: copia eșuată se reia o dată, în serie, deci mutantul intră în scor (înainte: nerulat, scor pe 3 din 4)
+    assert r["nerulati"] == 0 and r["total"] == 4 and r["scor"] == 1.0
+
+
+def test_mutantul_a_carui_copie_pica_mereu_ramane_nerulat(m, monkeypatch):
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_TESTE)
+    R = graf.Rulare(m.gfile, reia=False)
+    real, apeluri = vf().copiaza_tolerant, []
+
+    def copiaza(*a, **k):   # proba pe codul nemutat trece; fiecare copie de mutant pică și la reluare
+        apeluri.append(1)
+        if len(apeluri) > 1:
+            raise OSError("disc plin")
+        return real(*a, **k)
+    monkeypatch.setattr(vf(), "copiaza_tolerant", copiaza)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert r["nerulati"] == 4 and r["total"] == 0 and r["nemasurat"]
+    assert len(apeluri) == 1 + 4 + 4   # fiecare mutant: o încercare în paralel și o reluare în serie
 
 
 def test_doar_flagurile_inerte_din_argumentele_cu_nume_nu_se_muta():
