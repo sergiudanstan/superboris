@@ -275,7 +275,7 @@ def test_o_lanturile_au_doar_claude():
 
 
 def test_o_criticul_e_alt_model_claude():
-    assert _cfg()["rutare"]["critic"] == ["claude-sonnet", "claude"]
+    assert _cfg()["rutare"]["critic"] == ["claude-sonnet", "claude", "claude-opus-high"]  # 0.7.7: opus-high nu construiește
 
 
 def test_p_lantul_meta_e_in_ordinea_puterii():

@@ -60,7 +60,7 @@ FEL = {
     "aprobare_umana": "aprobare_umana", "semnatura": "aprobare_umana",
     "aprobare_dispecer": "aprobare_dispecer", "meta_aprobata_de_dispecer": "aprobare_dispecer",
     "meta_aprobata_de_utilizator": "aprobare_umana",
-    "aprobat": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
+    "aprobat": "aprobare", "aprobare_pastrata": "aprobare", "esuat": "esec", "eroare": "esec", "auditor": "auditor",
 }
 DECLARATIE = (
     "Livrabilele de mai sus au fost generate sau modificate de sisteme de inteligență artificială (agenții și modelele "
@@ -228,6 +228,11 @@ def construieste(R):
         avertismente.append("aprobarea planului a dat-o Claude (dispecerul), nu un om: `rulare.aprobator: claude`")
     if any(e["ev"] == "meta_aprobata_de_dispecer" for _, e in alese):
         avertismente.append("o schimbare a Meta-Agentului peste planul aprobat a aprobat-o Claude (dispecerul), nu un om")
+    # 0.7.7: o aprobare restabilită la `resume` fără agent (dependențele reaprobate cu aceleași ieșiri)
+    pastrate = sorted({e["nod"] for _, e in alese if e["ev"] == "aprobare_pastrata"})
+    if pastrate:
+        avertismente.append("aprobare păstrată la reluare, fără poartă și critic noi (definiția, ieșirile și intrările "
+                            f"neschimbate): {', '.join(f'`{n}`' for n in pastrate)}")
     # doar criticul scăzut explicit sub implicitul tipului: un nod mecanic cu poartă n-a avut niciodată critic
     ce = _g(R).Rulare.critici_efectivi
     fara_critic = [i for i, n in R.noduri.items() if "critic" in n and ce(n) < ce({k: v for k, v in n.items() if k != "critic"})
