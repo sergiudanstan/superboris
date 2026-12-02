@@ -45,7 +45,22 @@ Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, 
   matching the 22 journal rows. With the broker killed 14 s into a run and restarted 8 s later, the run still
   passed, the chain stayed whole and the runner resumed publishing after reconnecting.
 - The contract probe (`--contract`, no `canal: mqtt`): `VERDICT: TRECE` in 35 s, with both contract sections in the
-  briefs and no `contract_nesatisfacut`. The time saved against a serial `depinde_de` plan was not measured.
+  briefs and no `contract_nesatisfacut`. After the review fixes, the same probe with observation on: `VERDICT: TRECE`
+  in 49 s, and `urmareste` saw 22/22 events. The time saved against a serial `depinde_de` plan was not measured.
+
+### Fixed in review (#115)
+
+- A consumer re-run after a changed contract starts with its full iteration budget (`iter=0`); it used to fail at once
+  with `max_iter`.
+- Gate rounds that only ask the consumer to read its messages no longer spend `max_iter` (up to 3). The consumer waits
+  for a producer that is still working instead of burning iterations. A producer that ended without sending fails the
+  consumer at once (`contract_esuat`).
+- The gate is checked again, under the lock, right before `aprobat`: a value that changed between the gate and the
+  approval re-runs the consumer. Mutual contracts stop after 2 re-runs (`contract_schimbat_tarziu`, in the audit).
+- The mirror connects with `connect_async` and keeps rows in order until the broker answers, so a broker started after
+  the run, or one that came back, still gets every row. A fresh `run` moves the old mailbox to `_graf/mesaje.vechi/`.
+- `mesaj inbox --toate` moves the cursor. `urmareste` and the Node-RED flow ignore QoS 1 redeliveries instead of
+  counting them as gaps.
 
 ## [0.7.10] - 2026-12-03
 

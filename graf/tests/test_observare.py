@@ -27,11 +27,23 @@ class ClientFals:
     def will_set(self, topic, payload, qos=0, retain=False):
         self.will = (topic, json.loads(payload), retain)
 
+    on_connect = None
+
     def connect(self, host, port, keepalive=60):
+        raise AssertionError("Oglinda folosește connect_async (reîncearcă singur), nu connect")
+
+    def connect_async(self, host, port, keepalive=60):
+        self.asincron = True
+
+    def reconnect_delay_set(self, a, b):
         pass
 
+    def is_connected(self):
+        return True
+
     def loop_start(self):
-        pass
+        if self.on_connect:  # brokerul răspunde: paho cheamă on_connect din firul lui
+            self.on_connect(self, None, None, None, None)
 
     def loop_stop(self):
         pass
@@ -116,7 +128,7 @@ def test_fara_broker_rularea_e_identica(m, monkeypatch, tmp_path):
     (m.gd / "stare.json").unlink()
     m.scrie(NODURI, observare="mqtt")
     assert m.run() == 0
-    assert m.R.oglinda is not None and m.R.oglinda.c is None  # a încercat și a renunțat, fără excepție
+    assert m.R.oglinda is not None and m.R.oglinda.c is None  # închisă la final, fără excepție
     cu = [(json.loads(l)["nod"], json.loads(l)["ev"]) for l in _jurnal(m)]
     assert cu == fara and {i: s["status"] for i, s in m.stare()["noduri"].items()} == st_fara
     assert m.cli("lant", m.gfile) == 0
@@ -146,6 +158,21 @@ def test_urmareste_pornit_inaintea_rularii_alege_topicul_rularii(tmp_path):
     assert canal._gd(gd) == gd.resolve() and canal._gd(gd / "graf.yaml") == gd.resolve()
     gd.mkdir(parents=True)
     assert canal.baza_run(canal._gd(gd)) == canal.baza_run(gd)
+
+
+def test_fluxul_ignora_duplicatele_qos1_si_prinde_golurile_si_rupturile():
+    h = graf.hash_rand
+    r1 = json.dumps({"ev": "a", "prev": graf.ZERO})
+    r2 = json.dumps({"ev": "b", "prev": h(r1)})
+    r3 = json.dumps({"ev": "c", "prev": h(r2)})
+    st = {"seq": None, "h": None}
+    assert [canal.pas_flux(st, n, r, h, graf.ZERO) for n, r in ((1, r1), (1, r1), (2, r2), (2, r2))] == \
+        ["ok", "dup", "ok", "dup"]
+    st2 = {"seq": None, "h": None}
+    assert [canal.pas_flux(st2, n, r, h, graf.ZERO) for n, r in ((1, r1), (3, r3))] == ["ok", "gol"]
+    st3 = {"seq": None, "h": None}
+    assert [canal.pas_flux(st3, n, r, h, graf.ZERO) for n, r in ((1, r1), (2, json.dumps({"prev": "x"})))] == \
+        ["ok", "rupt"]
 
 
 def test_segmentele_de_topic_nu_schimba_ierarhia():
@@ -199,3 +226,22 @@ def test_mqtt_real_fluxul_reface_jurnalul(m, monkeypatch):
     assert m.run() == 0
     t.join(15)
     assert rez == {"vazute": len(_jurnal(m)), "goluri": 0, "lant_rupt": 0}
+
+
+def test_brokerul_aparut_dupa_pornire_primeste_tot_in_ordine(paho_fals, monkeypatch, tmp_path):
+    """Revizia #115: brokerul lipsea la primul rând, iar rularea nu mai era observată deloc."""
+    monkeypatch.setattr(paho_fals, "loop_start", lambda self: None)  # conexiunea vine mai târziu
+    o = canal.Oglinda(tmp_path, {"rulare": "r"})
+    for k in (1, 2, 3):
+        o.eveniment(k, "a", "tura", json.dumps({"k": k}))
+    c, = paho_fals.toate
+    assert c.publicate == [] and getattr(c, "asincron", False)
+    o._la_conectare(c)  # brokerul pornește
+    o.eveniment(4, "a", "aprobat", json.dumps({"k": 4}))
+    ev = [p["seq"] for t, p, r in c.publicate if "/ev/" in t]
+    assert ev == [1, 2, 3, 4] and c.publicate[0][1]["stare"] == "online"
+    o._la_deconectare()
+    o.eveniment(5, "a", "x", "{}")
+    assert [p["seq"] for t, p, r in c.publicate if "/ev/" in t] == [1, 2, 3, 4]  # 5 așteaptă reconectarea
+    o._la_conectare(c)
+    assert [p["seq"] for t, p, r in c.publicate if "/ev/" in t][-1] == 5

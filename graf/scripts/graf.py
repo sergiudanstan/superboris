@@ -1901,6 +1901,13 @@ class Rulare:
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
             (self.gd / d).mkdir(parents=True, exist_ok=True)
         if not resume:  # fragmentele unui planner de dinainte nu sunt ale rulării noi: se mută deoparte, nu se șterg
+            # la fel cutia poștală a canalului: un mesaj vechi ar satisface contractul unei rulări noi (revizia #115)
+            vechi_cut = [f for f in (self.gd / "mesaje.jsonl", self.gd / "mesaje.citite") if f.exists()]
+            if vechi_cut:
+                arh = self.gd / "mesaje.vechi" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                arh.mkdir(parents=True, exist_ok=True)
+                for f in vechi_cut:
+                    f.rename(arh / f.name)
             if vechi_fr := list((self.gd / "graf_nou").glob("*.yaml")):
                 arh = self.gd / "graf_nou" / "vechi" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
                 arh.mkdir(parents=True, exist_ok=True)
@@ -3495,6 +3502,24 @@ class Rulare:
                   + "".join(f"- `{a}`: {ce}\n" for a, ce in sorted(primeste.items())))
         return t
 
+    def asteapta_contract(self, nid):
+        """Înaintea porții: cât un producător încă lucrează (`ruleaza`, `coordonare`) și n-a trimis nimic, consumatorul
+        așteaptă mesajul în loc să consume o iterație. Un producător care n-a pornit încă nu se așteaptă: slotul ținut
+        aici i-ar putea lipsi (`max_taburi`)."""
+        primeste, _ = self.contracte(nid)
+        if not primeste:
+            return
+        import canal
+        t0 = time.time()
+        while time.time() - t0 < self.timeout_nod:
+            toate = canal.citeste(self.gd, nid)
+            with self.lock:
+                lipsa = [a for a in primeste if not any(m.get("de") == a for m in toate)
+                         and (self.stare["noduri"].get(a) or {}).get("status") in ("ruleaza", "coordonare")]
+            if not lipsa:
+                return
+            time.sleep(POLL)
+
     def contract_nesatisfacut(self, nid):
         """Poarta de aprobare a unui consumator: de la fiecare producător a sosit cel puțin un mesaj și niciunul nu e
         necitit (un mesaj necitit poate fi un contract schimbat). Întoarce feedback-ul sau "" dacă e în regulă."""
@@ -3526,15 +3551,17 @@ class Rulare:
                 continue
             aval = [i for i, m in self.noduri.items() if c in m.get("depinde_de", [])
                     and self.stare["noduri"].get(i, {}).get("status") not in ("asteapta", "blocat")]
-            if aval:
-                self.log(c, "contract_schimbat_tarziu", producator=nid, aval_pornit=aval)
+            if aval or sc.get("reluari_contract", 0) >= 2:  # 2 reluări: contracte reciproce nu fac ping-pong
+                self.log(c, "contract_schimbat_tarziu", producator=nid, aval_pornit=aval,
+                         motiv="avalul a pornit" if aval else "reluările din contract s-au epuizat")
                 continue
             self.log(c, "contract_schimbat", producator=nid, mesaje=len(noi))
             with self.lock:
                 sc["feedback_reluare"] = (f"## Contractul de la `{nid}` s-a schimbat după aprobarea ta\n"
                                           + "\n".join(f"- {m.get('text', '')[:500]}" for m in noi)
                                           + "\nCitește mesajele cu `mesaj inbox` și potrivește lucrarea.")
-                self.trece(c, "asteapta")
+                sc["reluari_contract"] = sc.get("reluari_contract", 0) + 1
+                self.trece(c, "asteapta", iter=0)  # bugetul de iterații repornește, ca la orice reluare
 
     def text_izolare(self, nid, rol):
         """Fraza din brief pentru un nod care lucrează în copia lui (gol altfel). Tabul a pornit în folderul rulării
@@ -4599,6 +4626,7 @@ class Rulare:
         if self.iesiri_stricte and self.pe_gol_activ:  # nici fișierele scrise atunci (vezi `din_verificare`)
             self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
+        runde_contract = 0
         while s["iter"] < n.get("max_iter", 4):
             cauza = "max_iter"
             s["iter"] += 1                 # bugetul de iterații: repornește de la zero la `reia` și la resume
@@ -4753,7 +4781,7 @@ class Rulare:
                         self.stat(ses[0], tip, "respins_de_critic")
                         feedback = obs
                         istoric.append(f"### Iterația {it}\n{obs}")
-                    elif (eroare := self.contract_nesatisfacut(nid)):
+                    elif self.asteapta_contract(nid) or (eroare := self.contract_nesatisfacut(nid)):
                         ok, fel = False, "contract"  # nu e vina builderului: fără escaladare, pe același agent
                         self.log(nid, "contract_nesatisfacut", iter=it, agent=ses[0], mesaj=eroare[:500])
                         feedback = eroare
@@ -4773,6 +4801,19 @@ class Rulare:
                 h_respins = h_iesiri if fel in ("verificare", "critic") else None
                 if fel == "contract":
                     istoric_b.append(f"### Iterația {it} ({ses[0]}): contract\n" + intrare_istoric(feedback))
+                    primeste, _ = self.contracte(nid)
+                    import canal
+                    toate = canal.citeste(self.gd, nid)
+                    cazuti = [a for a in primeste if not any(m.get("de") == a for m in toate)
+                              and (self.stare["noduri"].get(a) or {}).get("status") in ("esuat", "blocat")]
+                    if cazuti:  # contractul nu mai poate sosi: nu se ard iterații pe el
+                        cauza = "contract_esuat"
+                        feedback += f"\nProducătorul {', '.join(cazuti)} s-a încheiat fără să trimită contractul."
+                        break
+                    runde_contract += 1
+                    if runde_contract <= 3:  # o rundă de citit mesaje nu consumă bugetul de iterații al lucrării
+                        with self.lock:
+                            s["iter"] -= 1
                     continue
                 istoric_b.append(f"### Iterația {it} ({ses[0]}): {fel}\n" + intrare_istoric(feedback))
                 # garda de eroare repetată: doar două verificări picate la rând, cu aceeași amprentă, opresc bucla
@@ -4841,6 +4882,15 @@ class Rulare:
                 s.pop("aprobat_in_asteptare", None)
                 # Dispecerul poate marca nodul rulează înainte să înceapă firul noii execuții.
                 if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
+                    return
+                # contractul s-a schimbat între poartă și aprobare (Meta, înghețare): același traseu ca după aprobare
+                if self.contracte(nid)[0] and s.get("reluari_contract", 0) < 2 \
+                        and (motiv := self.contract_nesatisfacut(nid)):
+                    self.log(nid, "contract_schimbat", producator="?", la="aprobare")
+                    s["feedback_reluare"] = motiv
+                    s["reluari_contract"] = s.get("reluari_contract", 0) + 1
+                    self.trece(nid, "asteapta", iter=0)
+                    self.salveaza()
                     return
                 self.trece(nid, "aprobat", final=dt.datetime.now().isoformat(timespec="microseconds"),
                            agent_final=ses[0], definitie_aprobata=definitie, iesiri_aprobate=hashuri,
