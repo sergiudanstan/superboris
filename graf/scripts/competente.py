@@ -76,6 +76,19 @@ def asemanare(a, b):
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
+def asemanare_memorie(a, b):
+    """Asemănarea folosită de memorie (episoade, skill-uri, memoria negativă): Jaccard-ul pe cuvinte, iar cu memoria
+    vectorială pornită (`SUPERBORIS_MEMORIE=vectori`) maximul dintre el și asemănarea semantică (`vectori.py`), ca
+    o sarcină spusă cu alte cuvinte să fie găsită fără să se piardă potrivirile pe cuvinte de până acum."""
+    j = asemanare(a, b)
+    import vectori
+    if vectori.activ():
+        v = vectori.similaritate(a, b)
+        if v is not None:
+            return max(j, v)
+    return j
+
+
 def sectiune(text, titlu):
     """Corpul secțiunii `## <titlu>…` dintr-un markdown (până la următorul `## `), fără rânduri goale la capete."""
     m = re.search(rf"^## {re.escape(titlu)}[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
@@ -149,7 +162,7 @@ def episoade(sarcina, exclude=None, k=3, radacini=None, note=None):
             if exclude and gd.resolve() == exclude:
                 continue
             text = str(s.get("sarcina") or "")
-            sim = asemanare(sarcina, text)
+            sim = asemanare_memorie(sarcina, text)
             if not text or sim < PRAG_ASEMANARE:
                 continue
             noduri = s.get("noduri") or {}
@@ -361,7 +374,7 @@ def potrivite(sarcina, k=3):
     except ValueError:
         return []
     for nume, x in reg.items():
-        sim = asemanare(sarcina, f"{nume.replace('-', ' ')} {x.get('descriere', '')}")
+        sim = asemanare_memorie(sarcina, f"{nume.replace('-', ' ')} {x.get('descriere', '')}")
         if sim >= PRAG_ASEMANARE:
             rez.append((sim, nume, x))
     return sorted(rez, key=lambda t: (-t[0], t[1]))[:k]
@@ -1044,7 +1057,7 @@ def negative(sarcina, k=3, radacini=None, *, proiect=None):
                 if d is None or (d != proiect if proiect is not None
                                  else not any(r == d or r in d.parents for r in radacini)):
                     continue
-            sim = asemanare(sarcina, x.get("sarcina") or "")
+            sim = asemanare_memorie(sarcina, x.get("sarcina") or "")
             if sim >= PRAG_ASEMANARE:
                 rez.append((sim, x))
     return sorted(rez, key=lambda t: -t[0])[:k]

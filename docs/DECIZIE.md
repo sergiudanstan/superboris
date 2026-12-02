@@ -41,6 +41,7 @@ Problema reală: până azi nicio măsurătoare nu arată că superboris bate un
 - T1: tabela de scor și încheierea A/B-ului din 01.12.2026.
 - T2: un `/test-ab` pe `delta_py` cu 0.6.x, ca să se vadă timpul până la primul builder.
 - T4: campania pe bancă, în loturi, cu ablații; după 12 rânduri, dacă superboris nu conduce la rata de trecere, se revine la pasul 1 cu datele.
+- Canalul agent ↔ agent prin MQTT și memoria vectorială, ca în „Prezentare Orchestrator” (decizia utilizatorului din 02.12.2026). Criteriu: oprite implicit, deci `bench compara` fără regresie; pornite, o rulare reală pe Windows și una pe macOS în care două noduri paralele își trimit o valoare pe care altfel n-ar avea-o.
 - Rutarea adaptivă între skill-uri (`graf/scripts/cos.py`, [COS_adaptive_learning.md](COS_adaptive_learning.md)) rămâne direcție activă, prin decizia utilizatorului din 01.12.2026. Prima treaptă: o bază `SUPERBORIS_COS_DB` și două folosiri verificate ale aceluiași skill, pe sarcini diferite.
 
 ### NU
