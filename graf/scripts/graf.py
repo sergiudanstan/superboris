@@ -40,6 +40,7 @@
   graf.py responsabilitate <graf.yaml>   documentul de responsabilitate (exit 0 doar cu audit complet și semnătură)
   graf.py lant <graf.yaml>       lanțul de hash-uri din log/evenimente.jsonl e întreg (exit 0) sau rupt (exit 1)
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
+  graf.py urmareste <graf.yaml> [--durata N]  evenimentele rulării live de pe MQTT (rulare.observare: mqtt), cu lanțul verificat
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
   graf.py invata <graf.yaml>             învață din rularea încheiată: memorie negativă la eșec, propunere de skill la reușită nouă
   graf.py lacune ["<sarcina>"]           nevoile recurente fără skill (detectorul de lacune) sau, cu sarcina, ce știe
@@ -884,9 +885,14 @@ def graf_analiza(gfile):
         try:  # memoria e un ajutor: o eroare în ea nu oprește analiza
             proiect = Path(str(r.get("dir", gfile.parent.parent))).expanduser().resolve()
             rad = competente.radacini_rulari(proiect, global_=scope == "global")
+            fapte = {}
             experienta = competente.context_competente(sarcina, exclude=gfile.parent, note=SKILL / "note_rulari.jsonl",
                                                        g=sys.modules[__name__], radacini=rad,
-                                                       proiect=proiect if scope == "proiect" else None)
+                                                       proiect=proiect if scope == "proiect" else None, fapte=fapte)
+            # ce a găsit memoria, cu scorurile: rularea analizei îl pune în jurnal (`memorie_folosita`) la pornire
+            (gfile.parent / "analiza").mkdir(parents=True, exist_ok=True)
+            (gfile.parent / "analiza" / "memorie_folosita.json").write_text(
+                json.dumps(fapte, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception as e:
             print(f"analiza: memoria episodică omisă ({e!r})", file=sys.stderr)
     if not sarcina:
@@ -1770,6 +1776,16 @@ class Rulare:
         self.canal = r.get("canal") or os.environ.get("SUPERBORIS_CANAL") or "niciunul"
         if self.canal not in ("mqtt", "niciunul"):
             raise ValueError(f"rulare.canal: {self.canal!r} (se acceptă mqtt sau niciunul)")
+        # observarea live (0.7.12): fiecare rând din jurnal pleacă și pe MQTT, după ce e scris pe disc (outbox), plus
+        # starea nodurilor (retained) și prezența runner-ului (Last Will); oprită implicit, iar fără broker nu schimbă nimic
+        self.observare = r.get("observare") or os.environ.get("SUPERBORIS_OBSERVARE") or "niciuna"
+        if self.observare not in ("mqtt", "niciuna"):
+            raise ValueError(f"rulare.observare: {self.observare!r} (se acceptă mqtt sau niciuna)")
+        self.oglinda = None
+        if self.observare == "mqtt":
+            import canal
+            self.oglinda = canal.Oglinda(self.gd, {"rulare": r.get("nume") or self.gd.parent.name,
+                                                   "graf": str(self.gfile), "pid": os.getpid()})
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
         mv = r.get("memorie_vectoriala")  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
@@ -2152,6 +2168,9 @@ class Rulare:
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
                 s.pop("pastrare", None)  # o reluare cerută după `resume` (Meta, editare) nu e ocolită de dovada veche
             s.update(status=status, **campuri)
+            if getattr(self, "oglinda", None):
+                self.oglinda.stare_nod(nid, status, **{k: v for k, v in campuri.items()
+                                                       if isinstance(v, (str, int, float, bool)) or v is None})
             return True
 
     def log(self, nid, ev, **kw):
@@ -2185,6 +2204,8 @@ class Rulare:
                 with open(f, "a", encoding="utf-8") as fh:
                     fh.write(rand + "\n")
                 self.jurnal = {"linii": self.jurnal["linii"] + 1, "h": hash_rand(rand)}
+                if getattr(self, "oglinda", None):  # după disc, sub același lacăt: ordinea de pe broker e a jurnalului
+                    self.oglinda.eveniment(self.jurnal["linii"], n, e, rand)
             self.jurnal_marime = f.stat().st_size
         print(f"[{acum()[11:]}] {nid}: {ev} {kw if kw else ''}", flush=True)
 
@@ -5207,6 +5228,15 @@ class Rulare:
         self.log("_graf", "pornire", audit=1)
         if self.livrabil_unic_schimbat:
             self.log("_graf", "livrabil_unic", schimbat=self.livrabil_unic_schimbat)
+        mf = self.gd / "memorie_folosita.json"  # scris de `graf_analiza`: ce a găsit memoria pentru analiști
+        if mf.exists():
+            try:
+                text = mf.read_text(encoding="utf-8")
+                if self.stare.get("memorie_folosita") != hash_rand(text):  # o dată pe fișier, nu la fiecare resume
+                    self.log("_memorie", "memorie_folosita", **json.loads(text))
+                    self.stare["memorie_folosita"] = hash_rand(text)
+            except (OSError, ValueError, TypeError):
+                pass  # un fișier stricat nu oprește analiza: doar nu se vede ce a adus memoria
         if self.memorie_scope == "global":
             self.log("_memorie", "memorie_globala",
                      mesaj="memoria episodic citește toate rădăcinile, nu doar folderul rulării")
@@ -5216,10 +5246,14 @@ class Rulare:
             self.log("_iesiri", "iesiri_stricte_oprit")
         self.verifica_integrari()
         self.scrie_plan_efectiv()
-        while True:
-            cod = self.run_o_data()
-            if cod != "reia":
-                return cod
+        try:
+            while True:
+                cod = self.run_o_data()
+                if cod != "reia":
+                    return cod
+        finally:
+            if self.oglinda:  # `offline` retained la orice ieșire; o oprire bruscă lasă Last Will să-l trimită
+                self.oglinda.inchide()
 
     def verifica_integrari(self):
         """Integrările herdr (hook-urile prin care agentul își raportează starea) învechite sau lipsă la agenții din
@@ -6370,6 +6404,17 @@ def main(a):
     if cmd == "mesaj":  # canalul agent ↔ agent (`rulare.canal: mqtt`): îl folosesc builderii care rulează deodată
         import canal
         sys.exit(canal.cli(a[1:]))
+    if cmd == "urmareste" and len(a) in (2, 4) and (len(a) == 2 or a[2] == "--durata"):
+        import canal  # observarea live (`rulare.observare: mqtt`): evenimentele rulării, cu lanțul verificat pe flux
+        try:
+            durata = float(a[3]) if len(a) == 4 else None
+            r = canal.urmareste(canal._gd(a[1]), hash_rand, ZERO, durata)
+        except ValueError:
+            sys.exit("urmareste: --durata cere un număr de secunde")
+        except (ImportError, OSError) as e:
+            sys.exit(f"urmareste: fără paho-mqtt sau fără broker ({canal.broker()[0]}:{canal.broker()[1]}): {e}")
+        print(f"urmareste: {r['vazute']} evenimente, {r['goluri']} goluri de seq, {r['lant_rupt']} rupturi de lanț")
+        sys.exit(1 if r["goluri"] or r["lant_rupt"] else 0)
     if cmd == "cos":
         import cos
         try:
