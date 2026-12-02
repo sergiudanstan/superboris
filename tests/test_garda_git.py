@@ -1,4 +1,4 @@
-"""Revizia PR #100 (0.7.1): ținta de scriere a `git` din garda dispecerului: doar ce schimbă fișiere, doar fișierele atinse."""
+"""Revizia PR #100 (0.7.2): ținta de scriere a `git` din garda dispecerului: doar ce schimbă fișiere, doar fișierele atinse."""
 import importlib.util
 import json
 from pathlib import Path

@@ -89,7 +89,7 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
                 "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):   # mv-ul surselor: vezi testul de mai jos
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
-                f"cd /tmp && touch src2 ; mkdir -p {r}/src/x", "sudo cp /tmp/a src/a"):  # 0.7.1: după `cd`, ținta relativă e în /tmp
+                f"cd /tmp && touch src2 ; mkdir -p {r}/src/x", "sudo cp /tmp/a src/a"):  # 0.7.2: după `cd`, ținta relativă e în /tmp
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
 
 

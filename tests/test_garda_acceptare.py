@@ -1,4 +1,4 @@
-"""Revizia PR #99/#100 (0.7.1): acceptare black-box pe decide() și tinte_comanda: interpretoare, cd/pushd, sed -I/-i SUFIX, chmod --reference."""
+"""Revizia PR #99/#100 (0.7.2): acceptare black-box pe decide() și tinte_comanda: interpretoare, cd/pushd, sed -I/-i SUFIX, chmod --reference."""
 import importlib.util
 import json
 from pathlib import Path
@@ -175,7 +175,7 @@ def test_cd_sed_chmod(tmp_path, sablon, cwdk, refuz):
         assert motiv is None, f"asteptat PERMIS: {sablon} -> {motiv}"
 
 
-# --- ținte pentru mutanți (revizia 0.7.1) ---
+# --- ținte pentru mutanți (revizia 0.7.2) ---
 def test_subshell_cd_nu_scapa_in_cwd_ul_urmatoarei_comenzi(tmp_path):
     r = rulare(tmp_path / "rul")
     assert garda.decide({"tool_name": "Bash", "tool_input": {"command": f"(cd {r}); touch x"}, "cwd": "/tmp"}) is None
@@ -198,7 +198,7 @@ def test_shell_imbricat_pana_la_trei_nivele_refuzat(tmp_path):
     assert motiv and "an_decizie" in motiv
 
 
-def test_tinte_bash_peste_adancime_e_gol():   # 0.7.1 (revizia finală): limita e ADANCIME_BASH, nu 3
+def test_tinte_bash_peste_adancime_e_gol():   # 0.7.2 (revizia finală): limita e ADANCIME_BASH, nu 3
     n = garda.ADANCIME_BASH
     assert garda.tinte_bash("touch src/a", "/tmp", n + 1) == ["/tmp"]   # nu se analizează: scriere conservatoare în cwd
     assert garda.tinte_bash("touch src/a", "/tmp", n) == ["/tmp/src/a"]
@@ -427,7 +427,7 @@ def test_v3_permis(tmp_path, cmd):
 
 
 def test_v3_plafon_250k_e_scriere_in_cwd(tmp_path):
-    """0.7.1 (revizia finală): o comandă peste plafon nu se analizează și contează ca scriere în cwd: refuz doar în rulare."""
+    """0.7.2 (revizia finală): o comandă peste plafon nu se analizează și contează ca scriere în cwd: refuz doar în rulare."""
     r = rulare(tmp_path / "rul")
     mare = "echo " + "a" * 250_000
     assert garda.decide({"tool_name": "Bash", "tool_input": {"command": mare}, "cwd": str(r)})
@@ -441,7 +441,7 @@ def test_dupa_redirectie_urmatoarele_comenzi_sunt_analizate(tmp_path):
     assert motiv and "an_decizie" in motiv
 
 
-def test_substitutie_la_ultima_adancime_inca_analizata():   # 0.7.1 (revizia finală): limita e ADANCIME_BASH
+def test_substitutie_la_ultima_adancime_inca_analizata():   # 0.7.2 (revizia finală): limita e ADANCIME_BASH
     n = garda.ADANCIME_BASH
     assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n - 1) == ["/tmp/src/a"]   # în ghilimele: doar recursia o vede
     assert garda.tinte_bash('echo "$(touch src/a)"', "/tmp", n) == ["/tmp"]   # recursia prea adâncă: cwd-ul

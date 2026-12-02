@@ -1,4 +1,4 @@
-"""Revizia PR #99/#100 (0.7.1): teste pe piesele gărzii dispecerului (preproceseaza, tokeni, interpretoare, scrie_cod, literali)."""
+"""Revizia PR #99/#100 (0.7.2): teste pe piesele gărzii dispecerului (preproceseaza, tokeni, interpretoare, scrie_cod, literali)."""
 import importlib.util
 import shlex
 import time
@@ -172,7 +172,7 @@ def test_ghilimele_cu_newline():
     assert tokeni("echo 'a\nb'\ncp x y") == ["echo", "a\nb", ";", "cp", "x", "y"]
 
 
-def test_ghilimele_neinchise():   # 0.7.1: None = comanda nu se poate citi (garda o tratează conservator)
+def test_ghilimele_neinchise():   # 0.7.2: None = comanda nu se poate citi (garda o tratează conservator)
     assert tokeni('echo "abc\ncp x y') is None
     assert tokeni("echo 'a") is None
 
@@ -472,7 +472,7 @@ def test_cazuri(cod, asteptat):
     assert L(cod) == asteptat
 
 
-# --- ținte pentru mutanți (revizia 0.7.1) ---
+# --- ținte pentru mutanți (revizia 0.7.2) ---
 def test_preproceseaza_diez_la_inceput_e_comentariu():
     cmd = "# <<EOF\nrm x"
     assert p(cmd) == (cmd, [])
