@@ -242,7 +242,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 
 ## Windows
 
-Aceiași pași, în Git Bash. Ce e altfel: `uv` sau `python3` în PATH; `install.sh` face joncțiuni în loc de legături simbolice; verificările rulează în Git Bash, niciodată în WSL, oprite la timeout printr-un Job Object; agenții lucrează în panouri PowerShell, iar brieful le dă `graf.py verifica <graf.yaml> <nod>`; briefurile au BOM; comenzile din `agenti.yaml` folosesc `$HOME`.
+Aceiași pași, în Git Bash. Ce e altfel: `uv` sau `python3` în PATH; `install.sh` face joncțiuni în loc de legături simbolice; verificările rulează în Git Bash, niciodată în WSL, oprite la timeout printr-un Job Object; agenții lucrează în panouri PowerShell, iar brieful le dă `graf.py verifica <graf.yaml> <nod>`; briefurile au BOM; comenzile din `agenti.yaml` folosesc `$HOME`; hook-urile scriu în UTF-8, iar gărzile citesc căile Git Bash `/c/...` ca `C:/...`.
 
 ## Dezvoltare
 

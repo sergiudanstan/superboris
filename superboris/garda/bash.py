@@ -5,6 +5,7 @@ import shlex
 from itertools import islice, product
 from pathlib import Path
 
+from .cai import expanda
 from .cod import literali, scrie_cod, tinte_cod
 from .comenzi import SCRIE, tinte_comanda
 from .imbricate import IMBRICATE, MARC, comenzi_imbricate
@@ -256,7 +257,7 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     def adauga(lista, baza):
         for x in lista:
             if x:
-                tinte.append(str(Path(baza, os.path.expanduser(x))))
+                tinte.append(str(Path(baza, expanda(x))))
 
     def grupa():
         """Țintele grupului curent, pentru fiecare combinație de expansiuni ale argumentelor."""
@@ -306,11 +307,11 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
             if x == "-":   # `cd -`: înapoi în cwd-ul dinainte
                 cur, anterior, cd_pend = anterior, cur, False
             elif not x.startswith("-"):
-                cur, anterior, cd_pend = Path(cur, os.path.expanduser(expandeaza(x, mediu)[0])), cur, False
+                cur, anterior, cd_pend = Path(cur, expanda(expandeaza(x, mediu)[0])), cur, False
         elif cmd_poz:
             if pref_val:   # valoarea unei opțiuni de prefix
                 if pref_val == ("env", "-C"):
-                    cur = Path(cur, os.path.expanduser(x))
+                    cur = Path(cur, expanda(x))
                 elif pref_val == ("time", "-o"):
                     adauga([x], cur)
                 pref_val = None
@@ -320,7 +321,7 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
                 if o in VAL_PREFIX.get(pref, ()) and len(x) == 2:
                     pref_val = (pref, o)
                 elif pref == "env" and o == "-C":
-                    cur = Path(cur, os.path.expanduser(x[2:]))
+                    cur = Path(cur, expanda(x[2:]))
                 elif pref == "time" and o == "-o":
                     adauga([x[2:]], cur)
                 continue
