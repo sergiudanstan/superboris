@@ -3,11 +3,12 @@ citită ca `C:/Users/...` (altfel `Path(cwd, "/c/...")` păstrează discul din c
 import os
 import re
 
-_DISC_MSYS = re.compile(r"^/([A-Za-z])(?=/|$)")
+_DISC_MSYS = re.compile(r"^/([A-Za-z])(?:/|$)")
 
 
 def expanda(x):
     x = os.path.expanduser(x)
     if os.name == "nt":
-        x = _DISC_MSYS.sub(lambda m: m.group(1).upper() + ":", x)
+        # `/c` singur e `C:/` (rădăcina), nu `C:` (cwd-ul de pe disc); copie în invatare/hook_repetare.py:cale_msys
+        x = _DISC_MSYS.sub(lambda m: m.group(1).upper() + ":/", x)
     return x
