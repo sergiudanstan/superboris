@@ -15,8 +15,8 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 | În mesaj | Înseamnă |
 |---|---|
 | nimic, `superboris auto …`, `--auto` | traseul se alege automat (secțiunea „Alegerea traseului”); pe traseul complet, analiză proporțională și oprire la plan, unde **aprobarea o dă Claude** (pasul 5) |
-| „cu aprobarea mea”, `--aprobare-manuala`, „with my approval” | aprobarea planului o dă utilizatorul |
-| „fără aprobare”, `--fara-aprobare`, „no approval”, „without approval” | fără oprire pentru aprobare (`aprobare: false`) |
+| „cu aprobarea mea”, `--aprobare-manuala`, „with my approval” | aprobarea planului o dă utilizatorul; împreună cu „fără aprobare”, câștigă oprirea pentru utilizator |
+| „fără aprobare”, `--fara-aprobare`, „no approval”, „without (my) approval” | fără oprire pentru aprobare (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
 | „superboris rapid”, `--rapid`, „în mod rapid” | **modul rapid** (secțiunea de mai jos) |
@@ -105,7 +105,7 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
    - `context` = ce știi doar tu și ține de sarcină (căi, constrângeri, preferințe). Ajunge la modele din afara mașinii: fără secrete, fără date personale, fără ce e marcat în memorie „nu se publică”.
    - Numele folderului nu conține cuvântul magic.
 2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`: analiza nu mai are critic separat (0.7.2), așa că această citire e verificarea ei. Utilizatorului îi pui doar întrebările care țin de o decizie a lui (plăți, publicare, acțiuni în afara mașinii, schimbarea stării finale); restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
-3. **Investiția, impact/efort și planul** (pașii de decizie 3 și 4). Nodurile pornesc doar din lista DA a analizei; lista NU nu intră în graf; minutele din „## Investiția” merg în `rulare.max_minute_agent`. Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml`: briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
+3. **Investiția, impact/efort și planul** (pașii de decizie 3 și 4). Nodurile pornesc doar din lista DA a analizei; lista NU nu intră în graf; minutele din „## Investiția” merg în `rulare.max_minute_agent`. Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml` (cu `rulare.aprobator` după hook, `claude` implicit, și când analiza s-a sărit): briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
    - **Viteză (0.7.2).** Bugetul planului e ~10 minute de dispecer. În rularea five-bar din 02.12.2026, planul a luat ~41 de minute, pentru că porțile au fost probate pe implementări de referință scrise pentru fiecare nod.
      - **Porțile:** fiecare se probează pe un caz greșit ieftin (fișier lipsă, ieșire goală, o constantă stricată). O implementare de referință se scrie doar pentru modulul de bază.
      - **Builderii:** nu se fixează Opus pe noduri prin `agenti`. Lanțul implicit pornește pe Sonnet, iar o lucrare respinsă urcă singură la Opus. Planul bun e scris de Opus; cu el, Sonnet a lucrat de două ori mai repede, cu nota 90.

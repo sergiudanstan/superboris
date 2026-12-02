@@ -203,7 +203,7 @@ def context(o, in_herdr=None):
         aprobare = f"da, o dă utilizatorul (din „{o.get('din_aprobator')}”)"
     else:
         aprobare = ("da, o dă Claude după ce citește planul, fără să întrebe utilizatorul (delegat pe 02.12.2026; "
-                    "„cu aprobarea mea” o lasă utilizatorului)")
+                    "„cu aprobarea mea” o lasă utilizatorului); în `graf.yaml` scrie `rulare.aprobator: claude`")
     analiza = {"auto": "proporțională (decizi tu după mărimea sarcinii)", "da": f"da (din „{o['din_analiza']}”)",
                "nu": f"nu (din „{o['din_analiza']}”)"}[o["analiza"]]
     return ("SUPERBORIS ACTIVAT: utilizatorul a scris cuvântul magic. Opțiuni citite din mesaj: "

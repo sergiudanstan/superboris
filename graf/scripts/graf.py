@@ -1777,6 +1777,7 @@ class Rulare:
         if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
             raise ValueError(f"rulare.aprobare_meta: {self.aprobare_meta!r} (se acceptă true sau false)")
         self.critic_final = r.get("critic_final", True)
+        self.critic_final_oprit_explicit = r.get("critic_final") is False   # pentru avertismentul din audit (0.7.2)
         # cine aprobă planul la exit 3 (0.7.2): sub superboris, implicit Claude; jurnalul și auditul o spun ca atare
         self.aprobator = r.get("aprobator", "utilizator")
         if self.aprobator not in ("utilizator", "claude"):
