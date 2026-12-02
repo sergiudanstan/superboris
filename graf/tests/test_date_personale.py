@@ -309,6 +309,13 @@ def test_hash_hex_lipit_de_litere_nu_e_telefon(text):
     assert "telefon" not in tipuri(text), text
 
 
+@pytest.mark.parametrize("tel", ["0722123456int5", "0722123456ext12", "0722123456și", "0722 123 456mobil",
+                                 "0264123456Cluj", "07221234567 sau 0722123456ab_"])
+def test_telefon_lipit_de_litere_nehex_ramane_prins(tel):
+    """Doar un rest de token numai hex (un hash) scoate numărul; `int5`, `ext12`, diacriticele nu."""
+    assert "telefon" in tipuri(f"sună la {tel}."), tel
+
+
 def test_textul_dat_agentilor_nu_e_modificat_de_normalizare():
     text = "tel 0722 123 456"
     graf.date_personale(text)

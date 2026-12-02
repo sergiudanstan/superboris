@@ -658,7 +658,7 @@ def test_criticul_din_aceeasi_familie_e_avertisment_cu_nume_iar_verdictul_efecti
     assert len(efectiv) == 1 and len(aprobat) == 1 and "verdict efectiv" not in aprobat[0]
 
 
-@pytest.mark.parametrize("text", ["jurnal f893a0712345678bc", "sha256 c07221234567e9", "id 0722123456ab"])
+@pytest.mark.parametrize("text", ["jurnal f893a0712345678bc", "sha256 c0722123456e9", "id 0722123456ab"])
 def test_gdpr_hash_hex_nu_e_telefon(text):
     """Un hash hex care conține `07` + 8 cifre între litere nu e telefon: jurnalele rulărilor sunt pline de hash-uri."""
     import audit
@@ -668,3 +668,9 @@ def test_gdpr_hash_hex_nu_e_telefon(text):
 def test_gdpr_telefon_real_ramane_prins():
     import audit
     assert [g["fel"] for g in audit.gdpr("sună la 0722 123 456, sau +40 722 123 456.", "j.txt")] == ["telefon"] * 2
+
+
+@pytest.mark.parametrize("text", ["_0722123456_", "__0722 123 456__", "0722123456_", "Tel0722123456", "0722123456ext12"])
+def test_gdpr_telefon_langa_marcaje_ramane_prins(text):
+    import audit
+    assert [g["fel"] for g in audit.gdpr(text, "j.txt")] == ["telefon"], text
