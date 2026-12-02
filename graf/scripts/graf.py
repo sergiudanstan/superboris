@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml", "paho-mqtt", "sqlite-vec"]
+# dependencies = ["pyyaml", "paho-mqtt>=2,<3", "sqlite-vec>=0.1.6,<0.2; not (sys_platform == 'win32' and platform_machine == 'ARM64')"]
 # ///
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
@@ -1772,11 +1772,13 @@ class Rulare:
             raise ValueError(f"rulare.canal: {self.canal!r} (se acceptă mqtt sau niciunul)")
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
-        mv = r.get("memorie_vectoriala", False)
-        if not isinstance(mv, bool):
+        mv = r.get("memorie_vectoriala")  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
+        if mv is not None and not isinstance(mv, bool):
             raise ValueError(f"rulare.memorie_vectoriala: {mv!r} (se acceptă true sau false)")
-        if mv:
+        if mv is True:
             os.environ["SUPERBORIS_MEMORIE"] = "vectori"
+        elif mv is False:  # false explicit oprește și o variabilă moștenită (revizia PR #112)
+            os.environ.pop("SUPERBORIS_MEMORIE", None)
         self.pe_gol_activ = r.get("verificare_pe_gol", False)
         if not isinstance(self.pe_gol_activ, bool):
             raise ValueError(f"rulare.verificare_pe_gol: {self.pe_gol_activ!r} (se acceptă true sau false)")

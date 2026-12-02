@@ -84,3 +84,29 @@ def _ollama():
 def test_ollama_real_separa_inrudite_de_neinrudite(vec):
     assert competente.asemanare_memorie(CALC, CALC_ALTFEL) >= competente.PRAG_ASEMANARE
     assert competente.asemanare_memorie(CALC, VREME) < competente.PRAG_ASEMANARE
+
+
+def test_orice_eroare_cade_pe_jaccard(vec, monkeypatch):
+    """Revizia PR #112: AttributeError (Python fără extensii încărcabile), HTTPException etc. nu opresc brieful."""
+    def rupt(texte):
+        raise AttributeError("enable_load_extension")
+    monkeypatch.setattr(vec, "_embed", rupt)
+    assert competente.asemanare_memorie(CALC, CALC_ALTFEL) == competente.asemanare(CALC, CALC_ALTFEL)
+
+
+def test_fara_sqlite_vec_cosinusul_merge_in_python(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUPERBORIS_MEMORIE", "vectori")
+    monkeypatch.setenv("SUPERBORIS_VECTOR_DB", str(tmp_path / "v.db"))
+    monkeypatch.setattr(vectori, "_stare", {"db": None, "indisponibil": None})
+    monkeypatch.setattr(vectori, "_sqlite_vec", lambda: None)  # ca pe Windows ARM64, fără wheel
+    _fals(monkeypatch, vectori, [])
+    assert competente.asemanare_memorie(CALC, CALC_ALTFEL) == pytest.approx(1.0)
+    assert competente.asemanare_memorie(CALC, VREME) == 0.0
+
+
+def test_memorie_vectoriala_false_opreste_mediul_mostenit(m, monkeypatch):
+    import graf
+    monkeypatch.setenv("SUPERBORIS_MEMORIE", "vectori")
+    m.scrie([{"id": "a", "tip": "mecanic", "sarcina": "x"}], memorie_vectoriala=False)
+    graf.Rulare(m.gfile)
+    assert not vectori.activ()

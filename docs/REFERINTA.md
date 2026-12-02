@@ -234,7 +234,7 @@ Toate se rulează cu `uv run --script graf/scripts/graf.py <comanda>`. `run` și
 | `audit` / `lant <graf.yaml>` | auditul deciziilor / lanțul de hash-uri al jurnalului |
 | `semneaza <graf.yaml> "<nume>"` / `responsabilitate <graf.yaml>` | semnătura ta / documentul de responsabilitate (exit 0 doar cu audit complet și semnătură) |
 | `nota <graf.yaml> <1-5> ["<fraza>"]` | nota ta pentru rulare |
-| `mesaj trimite <graf.yaml> <de> <catre> "<text>"` / `mesaj inbox <graf.yaml> <nod> [--asteapta N]` | (agenți, cu `canal: mqtt`) mesaj către un nod paralel / mesajele primite, live prin MQTT sau din `_graf/mesaje.jsonl` fără broker; exit 3 = niciun mesaj |
+| `mesaj trimite <graf.yaml> <de> <catre> "<text>"` / `mesaj inbox <graf.yaml> <nod> [--asteapta N] [--toate]` | (agenți, cu `canal: mqtt`) mesaj către un nod paralel / mesajele noi primite (cursor per nod; `--toate` = istoricul), live prin MQTT sau din `_graf/mesaje.jsonl` fără broker (`SUPERBORIS_MQTT=off` sare MQTT); exit 3 = niciun mesaj nou |
 | `rezumat <graf.yaml>` | forma lui `REZUMAT.md` (≤120 cuvinte, verdict, cauză cu % încredere, 4 opțiuni, dovezi care există); abaterile intră în avertismentele auditului; exit 0 / 1 |
 | `memorie "<sarcina>"` | rulările anterioare asemănătoare și skill-urile potrivite |
 | `competenta <graf.yaml> <nume>` / `valideaza_competenta <candidat> [--ruleaza-comenzi]` | extrage un skill candidat / îl validează |
