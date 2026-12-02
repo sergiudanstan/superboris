@@ -37,3 +37,15 @@ def test_doi_critici_cu_o_singura_alternativa_nu_raman_fara_critic(m):
     assert m.run() == 0
     assert not m.ev("critici_insuficienti")
     assert {e["critic"] for e in m.ev("critic_efectiv", nod="a") if e["iter"] == 2} == {"slab", "tare"}
+
+
+def test_alternativa_indisponibila_cade_pe_builderul_respins(m):
+    """Revizia PR #107: lanțul are destui agenți pe hârtie, dar alternativa e fără cotă la rulare. Iterația nu e
+    respinsă „fără critic”: criticul cade pe builderul respins, ca înainte de 0.7.7."""
+    m.agenti(rutare={"critic": ["slab", "mediu", "tare"]})
+    m.fals.epuizati = {"tare"}
+    m.fals.critici["a"] = ["MODIFICARI\n- lipsește ceva"]
+    m.scrie([A])
+    assert m.run() == 0
+    crit = {e["iter"]: e["critic"] for e in m.ev("critic_efectiv", nod="a")}
+    assert crit == {1: "mediu", 2: "slab"}, crit

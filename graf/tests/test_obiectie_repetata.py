@@ -91,7 +91,7 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     jurnal = (m.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8")
     assert "Previzualizare_proiect.pdf" not in jurnal            # textul criticului nu ajunge în jurnal
     assert m.cli("lant", m.gfile) == 0
-    assert set(s) <= {"agent_final", "agenti", "definitie_aprobata", "final", "iesiri_aprobate", "iter", "nr", "start", "status"}
+    assert set(s) <= {"agent_final", "agenti", "definitie_aprobata", "final", "iesiri_aprobate", "intrari_aprobate", "iter", "nr", "start", "status"}
 
 
 def test_obiectie_confirmata_ajunge_la_builder_si_nu_cere_alta_opinie(m):

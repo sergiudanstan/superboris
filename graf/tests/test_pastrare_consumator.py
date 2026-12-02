@@ -77,3 +77,17 @@ def test_meta_reia_consumatorul_nu_pastreaza_aprobarea(m):
                                           "dep": {}}
     assert R.aplica_meta([{"actiune": "reia", "nod": "b"}], None) is True
     assert "pastrare" not in R.stare["noduri"]["b"]
+
+
+def test_intrarea_externa_schimbata_reface_consumatorul(m):
+    """Revizia PR #107: o intrare care nu e ieșirea unei dependențe directe (aici o specificație) intră în dovadă."""
+    m.fals.builderi["a"] = _scrie("la fel\n")
+    (m.dir / "spec.md").write_text("v1\n", encoding="utf-8")
+    b = dict(B, intrari=["a.txt", "spec.md"])
+    m.scrie([A, b])
+    assert m.cli("run", m.gfile) == 0
+    (m.dir / "spec.md").write_text("v2\n", encoding="utf-8")
+    m.scrie([A2, b])
+    assert m.cli("resume", m.gfile) == 0
+    assert len(m.ev("aprobat", nod="b")) == 2
+    assert not m.ev("aprobare_pastrata", nod="b")
