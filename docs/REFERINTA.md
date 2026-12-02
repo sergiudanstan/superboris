@@ -84,7 +84,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `protejat` | fișiere pe care builderul nu are voie să le schimbe | — |
 | `resurse` | resurse comune (GPU, licență, port) care serializează nodurile | — |
 | `cvorum` | numărul minim de dependențe aprobate cu care nodul pornește | toate |
-| `formal` / `mutanti` | proprietăți formale scrise de alt agent / testul cu mutanți (`{prag, max, fisiere}`) | la `cod` cu Python sau JS / `{prag: 0.8, max: 40}` la `teste_*` și `cod` cu teste |
+| `formal` / `mutanti` | proprietăți formale scrise de alt agent / testul cu mutanți (`{prag, max, fisiere}`) | la `cod` cu Python sau JS / `{prag: 0.8, max: 40}` la `teste_*` și `cod` cu teste, fără nodurile care randează (`.mp4`, `.pdf`, `.png`…) |
 | `cerinte` | cerințele acoperite (`R1`, `R2`…), pentru acoperire și responsabilitate | id-urile `R…` din brief |
 | `competente` | skill-urile pe care le exercită nodul (listă de nume; `din_competente` le pune singur). Tura le notează, `graf.py metrici` dă profilul agent × competență (`agent|@nume`), iar `rutare_adaptiva` îl folosește când are cel puțin 3 încercări |
 
@@ -136,7 +136,7 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 - **Escaladare.** O lucrare respinsă trece la următorul agent din lanț, cu feedbackul și, de la a treia încercare, cu istoricul respingerilor.
 - **Predare.** Un agent fără tokeni, tăcut, blocat sau care nu pornește își predă sarcina imediat. Preia alt model Claude (`preluare`). La fel când agentul de la rând e deja fără tokeni. Singura familie verificată e Claude. Agenții de pe același abonament sunt ocoliți împreună până la ora de reset citită din mesaj.
 - **Criticul e alt model.** Cu `politica.critic_alt_model: true` (implicit), după Sonnet critică Opus, iar auditul trece criticul din aceeași familie la avertismente; cu `false`, criticul vine din altă familie. Obiecția repetată a aceluiași critic primește a doua opinie de la alt critic. Dacă lanțul criticilor, fără builder, are structural mai puțini agenți decât cere `critic`, contează verdictele celor care au judecat; lipsa intră în jurnal (`critici_insuficienti`) și în avertismentele auditului. O lipsă trecătoare (cotă, excludere) sau niciun critic respinge nodul, ca înainte.
-- **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț; un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă, euristică pe text; aprobări infirmate de alt critic; cel puțin 5 măsurate) coboară în lanțul criticilor și iese din penalizare prin verdicte cu temei; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
+- **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț (doar pentru primul agent al nodului: după o respingere, escaladarea urcă pe scara din `agenti.yaml`); un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă, euristică pe text; aprobări infirmate de alt critic; cel puțin 5 măsurate) coboară în lanțul criticilor și iese din penalizare prin verdicte cu temei; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
 - **Modele noi.** La pornire, runner-ul descoperă modelele disponibile și le pune singur în lanțuri după nume (`graf.py modele`).
 
 ## Verificare și audit

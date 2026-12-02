@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`. Three defects found by the five-bar end-to-end measurement of 02.12.2026 (0.7.4,
+complete route, 74 min, first builder at 9 min).
+
+### Fixed
+- Escalation only goes up. The builder penalty (over half of the last attempts rejected) picks the first agent of a
+  node; after a rejection only agents above the rejected one on the `agenti.yaml` ladder follow, otherwise the chain is
+  exhausted (`lant_epuizat`) and the node goes to Meta. In the five-bar run Sonnet was penalized on `cod`, so Opus
+  started and the work Opus had rejected went down to Sonnet.
+- Mutation testing is off by default on nodes that render (an `.mp4`, `.mov`, `.webm`, `.gif`, `.pdf`, `.png`, `.jpg`
+  or `.svg` output): mutants there change colours and line widths that tests cannot see, and in the five-bar run they
+  rejected the animation with a score of 0.4. `mutanti: true` on the node turns them back on.
+- The final auditor always has an agent: `claude-opus-high`, which builds nothing, closes the `judecata` chain. In the
+  five-bar run the builders were `claude` and `claude-sonnet`, the whole `judecata` chain, and the `auditor` event
+  logged `agent: None`.
+
 ## [0.7.4] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026 ("Prompts → Agents → Loops → Graphs → Agents That
