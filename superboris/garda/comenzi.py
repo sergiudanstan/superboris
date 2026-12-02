@@ -3,7 +3,8 @@ import os
 import re
 
 SCRIE = {"tee", "cp", "mv", "mkdir", "touch", "rm", "rmdir", "ln", "install", "dd", "truncate", "chmod", "rsync", "patch",
-         "unlink", "mktemp", "awk", "gawk", "curl", "wget", "tar", "unzip", "git"}
+         "unlink", "mktemp", "awk", "gawk", "curl", "wget", "tar", "unzip", "git", "gzip", "gunzip", "bzip2", "bunzip2",
+         "xz", "unxz", "zstd", "zip", "shred", "mkfifo", "mknod", "pip", "pip3", "cargo"}
 _TINTA = {"-t", "--target-directory"}
 # flagurile urmate de o valoare care nu e țintă (`truncate -s 0`, `sed -e EXPR`); `-t DIR` e ținta lui cp/mv/ln/install
 VALORI = {"cp": _TINTA | {"-S", "--suffix"}, "mv": _TINTA | {"-S", "--suffix"}, "ln": _TINTA | {"-S", "--suffix"},
@@ -455,9 +456,72 @@ def _git(a):
     return []
 
 
-EXTRA = {"unlink": _unlink, "mktemp": _mktemp, "awk": _awk, "gawk": _awk, "curl": _curl, "wget": _wget,
-         "tar": _tar, "unzip": _unzip, "git": _git}
+def _poz(a):
+    """Argumentele poziționale (fără flaguri; după `--` toate)."""
+    if "--" in a:
+        i = a.index("--")
+        return [x for x in a[:i] if not x.startswith("-")] + a[i + 1:]
+    return [x for x in a if not x.startswith("-")]
 
+
+def _comprimare(a):
+    """`gzip/bzip2/xz f` scriu `f.gz` lângă `f` și șterg `f`: fișierele; `-c`/`-t`/`-l`/stdout: nimic; `-d` la fel (în loc)."""
+    if any(x.startswith("-") and not x.startswith("--") and set(x[1:]) & set("ctl") for x in a) or \
+            any(x in ("--stdout", "--to-stdout", "--test", "--list") for x in a):
+        return []
+    return _poz(a)
+
+
+def _zip(a):
+    """`zip ARH fișiere`: arhiva; `-d`/`-u`/`-m` (mută fișierele în arhivă): și fișierele."""
+    p = _poz(a)
+    muta = any(x.startswith("-") and not x.startswith("--") and "m" in x for x in a)
+    return (p if muta else p[:1]) if p else []
+
+
+def _pip(a):
+    """`pip install -t DIR` / `--target DIR` / `--prefix DIR` / `--root DIR`: DIR; `pip install -e .`: cwd-ul (egg-info)."""
+    if not a or a[0] not in ("install", "download", "wheel"):
+        return []
+    for i, x in enumerate(a):
+        for o in ("-t", "--target", "--prefix", "--root", "-d", "--dest", "-w", "--wheel-dir"):
+            if x == o and i + 1 < len(a):
+                return [a[i + 1]]
+            if x.startswith(o + "=") and o.startswith("--"):
+                return [x.split("=", 1)[1]]
+    return ["."] if "-e" in a or "--editable" in a or a[0] != "install" else []
+
+
+def _uv_sync(a):
+    """`uv sync|lock|venv|add|remove|pip install`: `.venv`, `uv.lock`, `pyproject.toml` în cwd (sau `--directory DIR`)."""
+    baza = "."
+    for i, x in enumerate(a):
+        if x in ("--directory", "--project") and i + 1 < len(a):
+            baza = a[i + 1]
+        elif x.startswith(("--directory=", "--project=")):
+            baza = x.split("=", 1)[1]
+    if a and a[0] in ("sync", "lock", "add", "remove", "venv", "init"):
+        return [baza]
+    if a[:2] == ["pip", "install"]:
+        return [baza]
+    return []
+
+
+def _cargo(a):
+    """`cargo build|test|run|install|clean|fmt|fix|update|add|new|init`: cwd-ul (`target/`, `Cargo.lock`, sursele)."""
+    return ["."] if a and a[0] in ("build", "b", "test", "t", "run", "r", "install", "clean", "fmt", "fix", "update",
+                                   "add", "remove", "new", "init", "bench", "doc") else []
+
+
+EXTRA = {"unlink": _unlink, "mktemp": _mktemp, "awk": _awk, "gawk": _awk, "curl": _curl, "wget": _wget,
+         "tar": _tar, "unzip": _unzip, "git": _git, "gzip": _comprimare, "gunzip": _comprimare, "bzip2": _comprimare,
+         "bunzip2": _comprimare, "xz": _comprimare, "unxz": _comprimare, "zstd": _comprimare, "zip": _zip,
+         "shred": _poz, "mkfifo": _poz, "mknod": lambda a: _poz(a)[:1], "pip": _pip, "pip3": _pip, "cargo": _cargo}
+
+
+# sed: flagul `w F` al comenzii `s/…/…/` și comanda `w F` (la început, după `;`, `}` sau după o adresă)
+_SED_S_W = re.compile(r"s([^\\\n])(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[gpIiMme0-9]*w\s+([^;\n]+)")
+_SED_W = re.compile(r"(?:^|[;\n{}])\s*(?:\d+|\$|/(?:\\.|[^/])*/)?(?:,(?:\d+|\$|/(?:\\.|[^/])*/))?\s*w\s+([^;\n]+)")
 
 def tinte_comanda(grup):
     """Țintele de scriere ale unei comenzi din SCRIE (sau sed), din argumentele ei. La dd doar `of=`; la cp/ln/install/
@@ -527,7 +591,10 @@ def tinte_comanda(grup):
                     break
         i += 1
     if nume == "sed":
-        return (poz if expr else poz[1:]) if pe_loc else []
+        # comanda `w FIȘIER` (și `s/…/…/w FIȘIER`) din expresie scrie fișierul, cu sau fără -i
+        exprs = [x for j, x in enumerate(a) if j and a[j - 1] in ("-e", "--expression")] or poz[:1 if not expr else 0]
+        scrise = [m.group(m.lastindex).strip() for e in exprs for rx in (_SED_S_W, _SED_W) for m in rx.finditer(e)]
+        return scrise + ((poz if expr else poz[1:]) if pe_loc else [])
     if nume == "mv":
         return tinta + poz
     if nume == "install" and dirs:      # `install -d D…`: toate poziționalele sunt foldere create

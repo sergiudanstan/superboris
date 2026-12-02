@@ -109,7 +109,8 @@ def _uv(args, cwd, adancime) -> list[str]:
     """`uv run [--script] [flaguri] x.py args` ca python; `uv run cmd args` ca `cmd args`."""
     from .bash import tinte_grup
     if not args or args[0] != "run":
-        return []
+        from .comenzi import _uv_sync   # `uv sync|lock|add|venv|pip install`: .venv, uv.lock în proiect
+        return _uv_sync(args)
     i, script = 1, False
     while i < len(args):
         a = args[i]

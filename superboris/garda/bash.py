@@ -243,8 +243,10 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
     t = tokeni(cmd)
     if t is None:
         return [str(Path(cwd))]
-    t = [x for i, x in enumerate(t) if not (x.isdigit() and t[i + 1:i + 2] and t[i + 1][0] in "<>")]  # `2>`, `2>&1`
-    cur = Path(cwd)
+    # descriptorul din fața unei redirecționări (`2>`, `2>&1`) nu e cuvânt; cel de după `>&` (`>&1`) rămâne, e ținta lui
+    t = [x for i, x in enumerate(t) if not (x.isdigit() and t[i + 1:i + 2] and t[i + 1][0] in "<>"
+                                            and not (i and t[i - 1].endswith("&")))]
+    cur = anterior = Path(cwd)   # `anterior`: ținta lui `cd -`
     stiva, tinte, k = [], [], 0
     cmd_poz, grup, sari, cd_pend = True, None, False, False
     decl, pentru = False, None   # `export X=v`; `for NUME in CUVINTE` ([nume, în-lista?, valori])
@@ -269,6 +271,8 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
             if grup:
                 grupa()
             produc = shlex.join(comanda) if x in ("|", "|&") and comanda else None
+            if cd_pend:   # `cd` fără argument: în $HOME
+                cur, anterior = Path(os.path.expanduser("~")), cur
             grup, cmd_poz, cd_pend, comanda, decl = None, True, False, [], False
             pref, pref_val = None, None
             if pentru:
@@ -299,8 +303,10 @@ def tinte_bash(cmd, cwd, adancime=0, mediu=None):
                 pentru[2] += expandeaza(x, mediu)
         elif cd_pend:
             comanda.append(x)
-            if not x.startswith("-"):
-                cur, cd_pend = Path(cur, os.path.expanduser(expandeaza(x, mediu)[0])), False
+            if x == "-":   # `cd -`: înapoi în cwd-ul dinainte
+                cur, anterior, cd_pend = anterior, cur, False
+            elif not x.startswith("-"):
+                cur, anterior, cd_pend = Path(cur, os.path.expanduser(expandeaza(x, mediu)[0])), cur, False
         elif cmd_poz:
             if pref_val:   # valoarea unei opțiuni de prefix
                 if pref_val == ("env", "-C"):
