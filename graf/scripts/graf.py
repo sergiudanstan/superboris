@@ -1908,13 +1908,18 @@ class Rulare:
                               for d in lista(self.noduri[i].get("depinde_de")))}
             refa = definite | cvorum
             for i in sorted(refa | (consumatori(self.noduri, refa) & aprobate)):
+                pastrare = None
                 if i in definite:
                     self.log(i, "definitie_reverificata", motiv="amprenta aprobării diferă sau lipsește")
                 elif i in cvorum:
                     self.log(i, "cvorum_refacut")
                 else:
-                    self.log(i, "consumator_invalidat", motiv="un nod de care depinde se reia la resume")
+                    self.log(i, "consumator_invalidat", motiv="un nod de care depinde se reia la resume; aprobarea "
+                             "se păstrează dacă dependențele se reaprobă cu aceleași ieșiri")
+                    pastrare = self.dovada_aprobarii(i)
                 self.trece(i, "asteapta", iter=0)
+                if pastrare:
+                    st[i]["pastrare"] = pastrare
             for i, s in self.stare["noduri"].items():
                 if s["status"] == "coordonare" and s.get("aprobat_in_asteptare"):
                     a = s.pop("aprobat_in_asteptare")  # aprobat, oprit în pasul Meta: rămâne aprobat
@@ -2069,6 +2074,34 @@ class Rulare:
         """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
         return self.gd / "gata" / f"{nume}.p{self.stare.get('porniri', 0)}"
 
+    def dovada_aprobarii(self, nid):
+        """Ce trebuie să rămână la fel ca aprobarea nodului să fie păstrată după `resume` (0.7.7): definiția, ieșirile
+        lui și ieșirile aprobate ale dependențelor directe. None când o aprobare veche nu are hash-urile (fără păstrare)."""
+        st, n = self.stare["noduri"], self.noduri[nid]
+        dep = {d: st.get(d, {}).get("iesiri_aprobate") for d in lista(n.get("depinde_de"))}
+        s = st[nid]
+        if not s.get("iesiri_aprobate") or not s.get("definitie_aprobata") or any(v is None for v in dep.values()):
+            return None
+        return {"final": s.get("final"), "agent": s.get("agent_final"), "definitie": s["definitie_aprobata"],
+                "iesiri": s["iesiri_aprobate"], "dep": dep}
+
+    def pastreaza_aprobarea(self, nid, n):
+        """Sub lacăt, înainte de pornirea unui nod: dacă dovada de la `resume` mai e adevărată (aceeași definiție,
+        aceleași ieșiri pe disc, dependențele reaprobate cu aceleași ieșiri), nodul redevine aprobat fără agent, prin
+        tranzițiile obișnuite (`ruleaza`, apoi `aprobat`). Altfel dovada se șterge și nodul rulează."""
+        st = self.stare["noduri"]
+        p = st[nid].pop("pastrare", None)
+        if not p or amprenta(n) != p["definitie"] or audit.hash_iesiri(self, n) != p["iesiri"] \
+                or any(st.get(d, {}).get("status") != "aprobat" or st[d].get("iesiri_aprobate") != h
+                       for d, h in p["dep"].items()):
+            return False
+        if not (self.trece(nid, "ruleaza") and self.trece(nid, "aprobat", final=p["final"], agent_final=p["agent"],
+                                                          definitie_aprobata=p["definitie"], iesiri_aprobate=p["iesiri"])):
+            return False
+        self.log(nid, "aprobare_pastrata", dependente=sorted(p["dep"]), motiv="dependențele s-au reaprobat cu aceleași "
+                 "ieșiri; definiția și ieșirile nodului sunt neschimbate")
+        return True
+
     def trece(self, nid, status, **campuri):
         """Singurul loc în care se schimbă starea unui nod. O tranziție din afara `TRANZITII` nu se aplică: întoarce
         False și lasă `tranzitie_nepermisa` în jurnal. `campuri` se scriu odată cu starea (final, iter, agent_final)."""
@@ -2087,6 +2120,7 @@ class Rulare:
                 s.pop("definitie_aprobata", None)
                 s.pop("start", None)
                 s.pop("cauza", None)  # reluare, reprogramare, deblocare: eșecul de dinainte nu mai e adevărat
+                s.pop("pastrare", None)  # o reluare cerută după `resume` (Meta, editare) nu e ocolită de dovada veche
             s.update(status=status, **campuri)
             return True
 
@@ -3404,6 +3438,10 @@ class Rulare:
             self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
                      motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
         familii, folositi = self.familii_critic({self.familie(builder)}), {builder}
+        # 0.7.7: nici un builder respins al nodului nu judecă lucrarea care l-a înlocuit, cât lanțul criticilor are pe
+        # altcineva (02.12.2026: Sonnet, respins la iterația 1, a aprobat în 41 s lucrarea lui Opus de la iterația 2)
+        if len([a for a in self.lant(n, "critic") if a not in folositi | set(respinsi)]) >= k_crit:
+            folositi |= set(respinsi)
         grup = {} if k_crit > 1 else None  # agentul fiecărui critic, ca doi critici să nu ajungă pe același agent
         rez = {}  # k -> (agent, perspectivă, aprobat, răspuns) sau None (fără agent)
         cai = []
@@ -4561,9 +4599,9 @@ class Rulare:
             self.stat(ses[0], tip, "aprobate")
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
-            definitie = amprenta(n)
+            definitie, hashuri = amprenta(n), audit.hash_iesiri(self, n)
             self.log(nid, "aprobat", iter=it, nr=nr, pornire=self.stare.get("porniri"),
-                     agent=ses[0], iesiri=audit.hash_iesiri(self, n), definitie=definitie)
+                     agent=ses[0], iesiri=hashuri, definitie=definitie)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             coordoneaza = self.mod_meta == "mereu" and bool(jos)
@@ -4583,7 +4621,7 @@ class Rulare:
                 if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
                     return
                 self.trece(nid, "aprobat", final=dt.datetime.now().isoformat(timespec="microseconds"),
-                           agent_final=ses[0], definitie_aprobata=definitie)
+                           agent_final=ses[0], definitie_aprobata=definitie, iesiri_aprobate=hashuri)
             self.salveaza()
             return
         if ses:
@@ -5479,6 +5517,8 @@ class Rulare:
                     lipsa = [d for d in n.get("depinde_de", []) if st[d]["status"] != "aprobat"]
                     if k is not None and lipsa:
                         self.log(nid, "cvorum", cerut=k, lipsa=lipsa)
+                    if self.pastreaza_aprobarea(nid, n):
+                        continue
                     if self.trece(nid, "ruleaza"):
                         fir = threading.Thread(target=executa_nod, args=(nid,), daemon=True)
                         fire.add(fir)

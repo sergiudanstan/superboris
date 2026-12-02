@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`. Two lessons from the auditor of the 0.7.6 optimization run
+(`~/Downloads/optimizare_repo_2026-12-02/_graf/raspunsuri/_audit.md`).
+
+### Changed
+- Approval kept at `resume` (T2): a downstream node of a re-run node still goes back to waiting (a dependency that
+  fails still blocks it), but keeps proof of its approval; when its turn comes, the approval is restored without an
+  agent if its definition, its own outputs on disk and the approved outputs of its direct dependencies are unchanged
+  (`aprobare_pastrata` in the journal, a warning in the audit). Approvals now record `iesiri_aprobate`. In the 0.7.6
+  run, `integrare` was redone in full (~8 agent minutes) after its dependency re-approved with identical hashes. An
+  explicit re-run (Meta `reia`, a YAML edit) drops the proof.
+- A node's critic is no longer one of its rejected builders while the critic chain has enough other agents for the
+  node's critics; otherwise the old choice stands. The `critic` chain gains `claude-opus-high`, which never builds:
+  after Sonnet → Opus escalation, Opus high judges instead of the rejected Sonnet (in the 0.7.6 run, Sonnet approved
+  Opus's iteration-2 rewrite in 41–100 s on three nodes).
+
+### Added
+- `graf/tests/test_pastrare_consumator.py`, `graf/tests/test_critic_nu_e_builder_respins.py` (both fail on 0.7.6).
+
 ## [0.7.6] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md` (first builder sooner, less quota per turn); the hermetic suite and the `.lake` fix serve

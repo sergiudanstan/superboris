@@ -91,7 +91,7 @@ def test_obiectie_repetata_a_doua_opinie_aproba_fara_alt_builder(m):
     jurnal = (m.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8")
     assert "Previzualizare_proiect.pdf" not in jurnal            # textul criticului nu ajunge în jurnal
     assert m.cli("lant", m.gfile) == 0
-    assert set(s) <= {"agent_final", "agenti", "definitie_aprobata", "final", "iter", "nr", "start", "status"}
+    assert set(s) <= {"agent_final", "agenti", "definitie_aprobata", "final", "iesiri_aprobate", "iter", "nr", "start", "status"}
 
 
 def test_obiectie_confirmata_ajunge_la_builder_si_nu_cere_alta_opinie(m):
@@ -284,7 +284,8 @@ def test_obiectie_neintemeiata_dar_alta_problema_ajunge_singura_la_builder(m):
 
 def test_obiectie_anulata_si_repetata_pe_doi_critici_cere_iar_opinie(m):
     # locul 0 repetă aceeași obiecție de trei ori; locul 1 cere altceva la iterația 2, deci nodul trece la a treia
-    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab", "slab2"]})
+    # metaa: din 0.7.7 builderii respinși nu mai critică, deci judecătorul celei de-a doua opinii are nevoie de un loc
+    m.agenti(rutare={"critic": ["jude", "tare", "mediu", "slab", "slab2", "metaa"]})
     m.fals.critici["a.critic0"] = [OBIECTIE_1, OBIECTIE_2, OBIECTIE_2]
     m.fals.critici["a.critic1"] = ["APROBAT\n", OBIECTIE_ALTA, "APROBAT\n"]
     m.scrie([nd("a", max_iter=3, critic=2)])

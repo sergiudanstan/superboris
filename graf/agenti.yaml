@@ -50,8 +50,9 @@ rutare:
   mecanic:  [claude-haiku, claude-sonnet, claude]
   cod:      [claude-sonnet, claude]
   continut: [claude-sonnet, claude]
-  # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`).
-  critic:   [claude-sonnet, claude]
+  # Niciodată același agent ca builderul: după Sonnet critică Opus (`politica.critic_alt_model`). Nici un builder
+  # respins al nodului (0.7.7): după escaladarea Sonnet → Opus critică claude-opus-high, care nu construiește.
+  critic:   [claude-sonnet, claude, claude-opus-high]
   # Planul îl scrie doar Opus, pe effort mare (cerut de utilizator pe 02.12.2026): niciodată Sonnet, nici ca rezervă.
   planner:  [claude-opus-xhigh, claude]
   # Auditorul de la final ia acest lanț fără builderii rulării: claude-opus-high nu construiește, deci rămâne mereu
