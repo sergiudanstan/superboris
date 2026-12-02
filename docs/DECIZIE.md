@@ -17,7 +17,7 @@ Problema reală: până azi nicio măsurătoare nu arată că superboris bate un
 | | Condiția | Unde e azi |
 |---|---|---|
 | T1 | O tabelă de scor care se completează singură: fiecare A/B adaugă un rând (sarcina, partea, versiunea, poarta ascunsă, timpul total, timpul până la primul builder, rundele de revizie, nota). | `/test-ab` scrie `EVALUARE_auto.md` pe fiecare rulare; nimic nu le adună. |
-| T2 | Primul builder pornește în cel mult ~8 minute pe o sarcină de mărimea lui `delta_py`. | 0.6.0: un analist de decizie și un critic de plan, implicit. Nemăsurat încă pe viu. |
+| T2 | Primul builder pornește în cel mult ~8 minute pe o sarcină de mărimea lui `delta_py`. | 0.6.0: un analist de decizie și un critic de plan, implicit. Pe `delta_py` nemăsurat încă pe viu. Traseul direct (0.7.0), măsurat pe fișa Delta (02.12.2026): planul ~8 minute, deci primul builder după ≥ ~8 minute (plus poarta și proba ei), builderul ~12,5 minute, ~20 de minute în total; 0.7.1 scurtează planul. |
 | T3 | Rularea decide în cei patru pași: stare finală, condiții cu poartă, investiție, DA/NU. | 0.6.0, livrat. |
 | T4 | Fiecare strat își merită locul: ablațiile arată ce aduc criticul, verificarea formală cu mutanții și revizia planului. | Fără rânduri de ablație. |
 | T5 | Repo-ul e ieftin de schimbat: README scurt, referința separată, fără indicii moarte, fără proceduri care se contrazic. | 0.6.1. |
