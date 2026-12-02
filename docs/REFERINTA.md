@@ -282,3 +282,152 @@ lean/                       demonstrațiile Lean ale tranzițiilor, cvorum-ului 
 ```
 
 `graf/stare_agenti.json`, `graf/modele_descoperite.json` și `graf/echipe.json` sunt stare de rulare și nu intră în git. Vezi și [CONTRIBUTING.md](../CONTRIBUTING.md) și [SECURITY.md](../SECURITY.md).
+
+## Detalii mutate din graf/SKILL.md
+
+Paragrafele de mai jos au stat în `graf/SKILL.md`; dispecerul nu are nevoie de ele pentru a executa pașii. Textul e cel original. Numerele de linie din titluri se referă la `graf/SKILL.md` din commitul de bază `9fc0067`.
+
+### De unde vine metoda (graf/SKILL.md, liniile 13–14)
+
+#### De unde vine metoda
+Boris Cherny, care conduce Claude Code: „I don't prompt Claude anymore. I have loops that are running. […] My job is to write loops.” Scara „Prompts → Agents → Loops → Graphs → Agents That Build Agents” și citatele cu „graph” care circulă sub numele lui sunt formulări ale comunității, nu ale lui. Ce a spus, ce nu a spus și ce practici ale echipei Claude Code stau la baza metodei: `docs/REFERINTE.md` din repo.
+
+### Principiile metodei (0.6.0) (graf/SKILL.md, liniile 16–23)
+
+Principiile pe care se sprijină restul (0.6.0: cei patru pași de decizie rapidă, îmbinați în metodă):
+1. **Începe cu finalul.** Starea finală (`rulare.succes`) e o propoziție măsurabilă, scrisă de Claude și acceptată de utilizator înainte de orice lucru. Criticul de sistem și `REZUMAT.md` o judecă.
+2. **Ce trebuie să fie adevărat.** Fiecare condiție a stării finale e o cerință R cu o poartă executabilă (mai jos, „Verificarea întâi”).
+3. **Investiția se declară.** Noduri, minute de agent, cotă, estimate chiar aproximativ; minutele intră în `max_minute_agent`, iar retro-ul le compară.
+4. **Impact / efort și lista NU.** Doar lista DA intră în graf; lista NU, de obicei mai lungă, e costul de oportunitate și poarta criticilor.
+5. **Acțiunea creează informație.** Un analist de decizie, cel mult 5 întrebări cu ipoteze implicite, un critic de plan, apoi lanțul critic pornește. Nu se așteaptă informația perfectă.
+6. **Ce trebuie să fie adevărat ca să nu se repete.** Un nod eșuat lasă în memoria negativă condițiile (obiecțiile criticului sau poarta picată), iar rularea următoare le primește la pasul 2.
+
+### Echipa: taburi inactive, taburi suplimentare, /clear (graf/SKILL.md, liniile 111–113)
+
+- **Taburile care stau degeaba se închid.** Dispecerul evaluează taburile de echipă la fiecare tură: unul liber de peste `rulare.tab_inactiv` secunde (implicit 600; `0` oprește regula) se închide (`tab_inactiv_inchis` în jurnal), iar agentul primește un tab nou dacă mai ajunge la rând.
+- Nodurile se dau taburilor echipei. Dacă tabul e ocupat (noduri paralele) sau nodul cere o variantă de model (Opus, Haiku, Luna, Flash…), se deschide un tab suplimentar `<agent> · <nod>`, închis la final. Taburile agenților cu `reset` rămân deschise, dar goale între sarcini.
+- **`/clear` între sarcini.** La fiecare sarcină nouă pe un tab care a mai lucrat, runner-ul trimite `reset` din `agenti.yaml`, după ce agentul e idle: `/clear` la toți agenții Claude din `agenti.yaml`. Inclusiv o iterație nouă a aceluiași nod. În sarcină nu se golește: răspunsul la `INTREABA` rămâne în aceeași conversație, iar modelul și efortul nu se schimbă pe tab (cache-ul de prefix rămâne cald). Un agent fără `reset` (azi doar agenții shell de test) e închis între sarcini și se naște altul (`intre_sarcini`). Memoria persistentă nu se golește.
+
+### Ce face sistemul singur (tabelul pe trepte) (graf/SKILL.md, liniile 130–140)
+
+#### Ce face sistemul singur
+| Treaptă | Automatizare |
+|---|---|
+| **Analiză** | trei analiști în paralel pe familii diferite, sinteză cu critic, forma rapoartelor verificată determinist. |
+| **Prompts** | briefuri generate din `templates/`. Fiecare agent își vede locul în graf și, dacă există, analiza. |
+| **Agents** | La fiecare pornire, modelele se descoperă din aliasurile claude (`agy models` și cache-ul codex nu mai adaugă nimic: nu există agent de bază de acele tipuri). Cele noi intră singure în lanțuri după nume: low/flash/luna/haiku → mecanic; high/astra/opus/pro → cod/critic/planner. Cele care nu mai există se sar, iar cele potrivite de `descoperire.exclude` din `agenti.yaml` nu intră deloc (azi gpt-oss). Vezi `graf.py modele`. |
+| **Loops** | builder → `verificare` (exit 0) → critici încrucișați → aprobat. Dacă verificarea sau criticii resping lucrarea, aceasta trece automat la **următorul model, mai puternic**, din lanț, cu feedbackul primit și pornind de la fișierele existente. Criticul următor vede ce au cerut criticii dinainte. |
+| **Graphs** | Nodurile independente rulează în paralel, în taburi separate, cel mult `max_taburi`, în folderul rulării; cu `rulare.izolare: auto` (opt-in), fiecare în copia lui. Agenții își pun întrebări între ei prin runner (`CATRE: <rol/agent>`). |
+| **Agents That Build Agents** | Meta-Agentul adaptează graful și scrie reguli. Statisticile din `stare_agenti.json` coboară automat în lanț modelele respinse în peste 50% din cazuri pe un tip. La final, un critic de sistem judecă întregul rezultat. |
+
+### Competențe: principiu (graf/SKILL.md, liniile 142–142)
+
+Competențele sunt persistente, agenții sunt efemeri. Ce se păstrează, se măsoară și se compune e skill-ul validat, nu agentul; agenții rămân mecanismul de execuție (critici independenți, context izolat, paralelism, permisiuni separate). Codul e în `scripts/competente.py`; specificația formală a skill-ului, în `docs/SPEC_skill.md`.
+
+### Competențe: problema reală, critici din calitate, escaladarea urcă (graf/SKILL.md, liniile 144–146)
+
+- **Problema reală.** Raportul cerințelor și sinteza au secțiunea obligatorie `## Problema reală`: dacă cererea rezolvă problema din spatele ei și ce ar face-o contraproductivă. O reformulare se leagă de o întrebare Q; planul rămâne pe cererea utilizatorului până răspunde el.
+- **Criticii învață din calitatea lor.** Un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă după euristica `are_dovada`, aprobări infirmate de alt critic; cel puțin 5 măsurate, `calitate_critic.recente` din `stare_agenti.json`) coboară în lanțul criticilor, ca builderii respinși prea des (`PRAG_CRITIC_FARA_DOVADA`), și iese din penalizare prin verdicte cu temei, aprobările neinfirmate incluse.
+- **Escaladarea urcă, nu coboară** (0.7.5). Penalizarea unui builder alege doar primul agent al nodului. După o respingere urmează numai agenți de deasupra celui respins pe scara din `agenti.yaml` (cu `agenti` din nod în față); fără ei, lanțul e epuizat (`lant_epuizat`) și nodul trece la Meta. În rularea five-bar din 02.12.2026, Sonnet penalizat pe `cod` l-a pus pe Opus primul, iar lucrul respins de Opus a ajuns la Sonnet.
+
+### Competențe: validarea rulează comenzile candidatului (graf/SKILL.md, liniile 148–148)
+
+- **Validarea rulează comenzile candidatului.** `valideaza_competenta` (deci și `competenta` și `promoveaza`) face întâi verificările statice și se oprește la prima problemă; abia apoi execută verificările din `graf.yaml`, cu drepturile utilizatorului, și doar pentru un candidat semnat de `graf.py competenta` pe această mașină (`.semnatura`, HMAC cu cheia semnăturii, în afara rulării) și neschimbat de atunci, sau cu `--ruleaza-comenzi`, după ce Claude i-a arătat utilizatorului comenzile; niciodată dintr-un agent pornit de runner. Calea candidatului nu dă încredere: o structură `_graf/competente/` se poate imita. Memoria episodică trece prin aceeași gardă de secrete și date personale ca sarcina; un episod care nu trece e omis, iar omiterea se spune.
+
+### Competențe: compunere, învățare, metamemorie (graf/SKILL.md, liniile 150–152)
+
+- **Compunerea și măsurarea.** `graf.py din_competente <dir> <nume>...` scrie o rulare nouă din skill-uri validate (id-uri `<skill>__<nod>`, `rulare.competente`), cu dependențele între skill-uri derivate din contracte și interfețele incompatibile (`scheme`) refuzate; la finalul ei, fiecare skill folosit își primește folosirea, reușita sau eșecul și minutele, iar folosirile pe sarcini noi (noutate lexicală față de sarcina de origine) dau SRL 5, calculat din registru. `graf.py biblioteca` arată statisticile. `biblioteca/capabilitati.json` e indexul compact (nume, descriere, contract, SRL), generat din registru la fiecare scriere: plannerul îl citește întâi și deschide `SKILL.md` doar pentru skill-ul ales; `graf.py capabilitati` îl regenerează și măsoară tokenii pe niveluri. Avantajul unui skill față de un agent singur se măsoară pe bancă (ablație, linie de bază). `graf/bench/istoric.jsonl` poate fi comis; depozitul nu are încă rânduri, deci comparația nu se poate verifica din git. Nu se inventează rânduri.
+- **Învățare.** Runner-ul învață singur la finalul fiecărei rulări (evenimentul `invatare`, secțiunea `## Învățare` din retro); `graf.py invata <graf.yaml>` învață determinist dintr-o rulare încheiată: un eșec scrie memorie negativă structurată (metoda, condițiile, cauza — `negative.jsonl`, primită de analiști în brief), o reușită nouă și eligibilă propune un skill candidat, iar o reușită acoperită deja de un skill întărește reutilizarea. Promovarea rămâne a omului; candidatul trece prin aceleași porți de validare. Automat, consolidarea doar se propune (candidatul îl scrie `graf.py invata`, la cererea utilizatorului); `memorie: false` oprește și scrierea memoriei. Specificația: `docs/SPEC_invatare.md`.
+- **Metamemorie și lacune.** Analiștii primesc în brief ce știe sistemul despre sarcină: `acoperit`, `fragil`, `neconsolidat` sau `lacuna`, cu încrederea. `graf.py lacune` arată nevoile recurente fără skill; Claude propune utilizatorului `graf.py invata` pe cele de tip `consolidare`. Asemănarea e lexicală, nu semantică.
+
+### Meta-Agentul (diagrama, când intervine, buget, ce poate face, siguranță) (graf/SKILL.md, liniile 154–174)
+
+#### Meta-Agentul: graful e dinamic, nu prestabilit
+```mermaid
+flowchart LR
+    P[Sarcină] --> N[Analiști] --> A[Planul lui Claude] --> G[Graf de sarcini]
+    G --> B[Builder] --> V[Verificare deterministă]
+    V -->|pică| B
+    V -->|trece| C[Critici încrucișați]
+    C -->|modificări| B2[model mai puternic]
+    C -->|aprobat| O[Ieșire] --> S[Critic de sistem]
+    M[Meta-Agent] -. adaptează graful / reasignează .-> G
+    M -. reguli învățate .-> N & A & B & C
+```
+- **Cine e:** Opus 5.5 din Claude-ul utilizatorului (`claude-opus-xhigh`), la cererea lui. Rezerva e `claude` (Opus). Fiecare intervenție consumă din abonamentul lui: la rulări lungi, `meta: la_probleme` le rărește.
+- **Când intervine** (`rulare.meta`):
+  - `mereu` (opțional): după fiecare nod aprobat care are noduri în aval, la orice nod eșuat și când criticul de sistem cere modificări;
+  - `la_probleme` (implicit): la observațiile reviziei inițiale, eșecuri și corecții cerute de criticul de sistem;
+  - `niciodata`: nu intervine.
+- **În paralel:** intervențiile lucrează deodată (lacătul ține doar bugetul și aplicarea deciziei, nu tura agentului). Nodurile din aval ale unui nod aprobat așteaptă doar verificarea nodului lor.
+- **Buget:** cel mult `max_meta` intervenții pe rulare (implicit 12). Verificările de rutină de după un nod aprobat pot folosi cel mult `max_meta − rezerva_meta` (implicit 3), ca eșecurile și criticul de sistem să aibă mereu buget. O intervenție la care n-a răspuns niciun agent nu se scade.
+- **Ce poate face:** scrie în `_graf/meta/<k>.yaml` acțiunile `reia`, `modifica`, `adauga`, `imparte`, `sterge` (pe noduri), `sablon` (regulă învățată pentru builder, critic, planner sau analist, scrisă în `templates/reguli_<rol>.md` și inclusă în toate briefurile viitoare) și `rutare` (reordonează modelele pe un tip; persistent, în `stare_agenti.json`, la `_rutare_meta`).
+- **Siguranță:** decizia se validează în întregime (fără cicluri, agenți cunoscuți) înainte de aplicare. Un nod care rulează în alt fir nu poate fi reluat. Abia după ce Meta-Agentul renunță (`opreste`) sau atinge limita, decizia ajunge la Claude sau la utilizator.
+
+### Critic sau analist prea lent; limita adaptivă; agentul ieșit din tab (graf/SKILL.md, liniile 183–185)
+
+- **Un critic sau un analist prea lent e înlocuit.** Dacă un critic (de nod, de plan sau al sintezei) ori un analist lucrează de peste `timp_critic` secunde (implicit 300; `0` în `rulare` oprește regula; se numără doar timpul în care agentul e văzut lucrând, nu și cât stă după un prompt pierdut), runner-ul îi oprește tura și dă critica unui agent din lanțul `rapid` (claude-sonnet, claude), alt agent decât builderul. Agentul oprit nu mai primește critici în rularea aceea, cât există altul. Rămâne pe sarcină dacă niciun agent rapid nu e liber sau dacă tura lui nu se oprește la tastă (`oprire_esuata` în jurnal); un verdict scris chiar în timpul opririi rămâne al lui. Builderii nu au această limită.
+- **Limita se adaptează la viteza agenților.** Runner-ul ține minte în `stare_agenti.json` cât a durat fiecare critică și analiză, pe agent. De la trei măsurători în sus, limita devine cel puțin de trei ori mediana celui mai rapid agent din lanțul `rapid` și nu coboară sub `timp_critic` (de două ori `timp_critic` la analiști). Un agent care a scris deja fișierul cerut nu mai e oprit, chiar dacă a trecut de limită. În lanțurile `critic`, `analiza` și `rapid`, agenții măsurați ca lenți (mediana lor trece de `timp_critic` și e de peste trei ori a celui mai rapid) trec la coada lanțului.
+- **Agentul ieșit din tab e recunoscut pe loc.** Dacă în tab a rămas doar shell-ul (agentul a ieșit ori a căzut), runner-ul nu mai trimite nimic acolo: sarcina trece la următorul agent, iar tabul de echipă iese din echipă (`tab_fara_agent`).
+
+### Cotă comună, tab fără comandă de golire, dialoguri necunoscute (graf/SKILL.md, liniile 186–188)
+
+- **Cotă comună.** Agenții care consumă același abonament poartă aceeași cheie `cota` în `agenti.yaml` (cei patru agenți Claude: `cota: claude`). Când unul rămâne fără cotă, toți sunt marcați epuizați, deci rularea nu mai redescoperă limita la fiecare variantă.
+- **Tabul de echipă al unui agent fără comandă de golire** (azi doar agenții shell de test) nu se refolosește: e închis și înlocuit (`tab_inlocuit` de la altă pornire, `intre_sarcini` în aceeași rulare). Agenții Claude au `reset: /clear`.
+- **Dialoguri necunoscute la pornire.** Runner-ul nu actualizează nimic singur (codul știe să sară dialogul de actualizare al lui codex, dar niciun agent din `agenti.yaml` nu e codex). Un agent rămas blocat la pornire într-un dialog necunoscut nu e repornit: sarcina trece la următorul agent, iar jurnalul arată ce era pe ecran.
+
+### Noduri paralele izolate (rulare.izolare) (graf/SKILL.md, liniile 189–189)
+
+- **Noduri paralele izolate (`rulare.izolare`), opt-in și experimental.** Implicit `niciuna`: nodurile paralele lucrează în folderul rulării, ca înainte. Limite cunoscute ale lui `auto` (revizia PR #38, de refăcut): tabul agentului pornește în folderul rulării, iar gărzile (secrete, `protejat`, scrieri în afara `iesiri`) se uită doar în copie; la `resume`, copiile se refac de la zero. Cu `auto`, un nod care poate rula deodată cu un alt nod neterminat (niciunul nu e strămoșul celuilalt) lucrează într-o copie a folderului rulării, `_graf/wt/<nod>/`, fără `_graf`, `.git`, `node_modules`, `.venv` și cache-uri: builderul, criticii, întrebările, instantaneul `protejat`, scanarea de secrete și poarta (și `graf.py verifica`) văd copia, iar brieful spune `Director de lucru: <copia>`. Fișierele temporare, build-urile și fișierele pe jumătate scrise ale vecinilor nu se mai calcă. După aprobare, runner-ul aduce în folderul rulării doar fișierele din `iesiri` (noi, schimbate sau șterse; un folder scris cu `/` intră întreg), apoi șterge copia; nodurile din aval pornesc după asta. Ce a scris nodul în afara `iesiri` rămâne în copie și ajunge la critici ca „scriere în afara iesirilor”. Copia unui nod eșuat rămâne pentru inspecție, numită în `retro.md`; `run` și `resume` șterg copiile vechi. Un graf-lanț nu face nicio copie. Rămân în folderul rulării `integrare`, nodurile care citesc sau scriu tot (`.`), cele fără `iesiri`, analiștii și plannerii. Taburile pornesc tot în folderul rulării (taburile de echipă servesc multe noduri; încrederea agentului și zona de scriere a sandbox-ului sunt ale lui și cuprind copia și `_graf`). Cu `izolare: niciuna`, toate nodurile lucrează în folderul rulării, ca înainte de 0.2.27. Izolarea e prudentă (revizia PR #38): nodul paralel rămâne în folderul rulării, cu `izolare_sarita` și motivul în jurnal, când folderul are `.git`, `node_modules`, `.venv` sau `venv`, când verificarea sau brieful folosesc calea absolută a folderului rulării, când `_graf` e chiar folderul rulării sau când acesta trece de 200 MB. De aceea verificările și briefurile folosesc căi relative.
+
+### Verificarea pe gol și obiecția repetată (graf/SKILL.md, liniile 190–191)
+
+- **Verificarea pe gol (`rulare.verificare_pe_gol: true`), opt-in.** La prima încercare a unui nod cu `verificare` și `iesiri` fără niciun fișier, verificarea rulează o dată înaintea builderului; dacă trece, jurnalul are `verificare_trece_pe_gol`, iar criticii primesc o notă că trebuie să judece ei ieșirile. Costă o verificare în plus pe nod, de aceea e oprită implicit. Garda de eroare repetată (`eroare_repetata`) e mereu activă: două verificări picate la rând cu aceeași ieșire (normalizate doar căile, adresele de memorie, marcajele de timp cu dată și duratele; liniile, contoarele și valorile comparate rămân) trimit nodul la Meta.
+- **Obiecția repetată a unui critic** (`obiectie_repetata`) e mereu activă pe nodurile cu `verificare`: când același agent critic respinge a doua oară la rând cu aceeași obiecție (aceleași fișiere și spanuri între backtick-uri), deși verificarea a trecut, un alt critic (nu un builder respins al nodului) dă a doua opinie (`a_doua_opinie`, în `raspunsuri/<nod>.opinie<k>.<nr>.md`) în loc să fie escaladat încă un builder. Dacă aprobă, nodul merge mai departe; dacă o confirmă, obiecția ajunge la builder cu ambele texte; dacă o găsește neîntemeiată, dar vede altă problemă, builderul primește doar problema aceea. O obiecție de securitate nu primește a doua opinie.
+
+### Sandbox (rulare.sandbox) (graf/SKILL.md, liniile 192–192)
+
+- **Sandbox (`rulare.sandbox`).** Implicit `true`. Din 0.5.5 secțiunea `sandbox` din `agenti.yaml` are o singură intrare. Alte tipuri de agent nu mai pornesc deloc (`KINDS_PERMISE` în `graf.py`), deci intrările `nivel: os` și `nivel: partial` nu mai au cui se aplica. Claude are `nivel: permisiuni`: pierde `--dangerously-skip-permissions` și primește `--permission-mode auto` (clasificatorul aprobă sau refuză fără dialog), tot fără jail. Jurnalul scrie `sandbox_partial` pentru `partial` și `permisiuni`, iar retro-ul îi enumeră. Un refuz al clasificatorului nu oprește tura: agentul caută altă cale sau raportează. Agenții shell de test nu au intrare: pornesc, cu `sandbox_neacoperit`. `sandbox: false` lasă flagurile de auto-aprobare și scrie `sandbox_oprit`. Cu `sandbox: strict`, un agent fără intrare nu pornește; Claude poate porni, pentru că are intrare, iar retro-ul tot spune că nu e jail. Taburile de echipă poartă eticheta `<agent> · sandbox` și nu se amestecă cu cele pornite fără sandbox. `graf.py analiza` moștenește opțiunea din `rulare`. `graf.py auto` scrie mereu `sandbox: true` (sau `strict` cu `--sandbox=strict`), chiar și cu `--fara-aprobare`. Cu sandbox, `_graf` trebuie să fie în folderul rulării (altfel runner-ul refuză pornirea), iar un tab de echipă izolat nu se refolosește pentru alt folder. Limită: Claude în `--permission-mode auto` nu e jail de kernel.
+
+### Modele Lean ale gărzilor; scanerul de secrete (graf/SKILL.md, liniile 196–197)
+
+- **Modele Lean ale gărzilor (`graf/lean`).** `verificare_obligatorie`, `iesiri_stricte`, `aprobare_meta` și detectorul de CNP/IBAN au modele în Lean, cu teoreme demonstrate (fără `sorry`), iar `graf/tests/test_lean_*.py` cer ca `graf.py` să dea verdictele modelului pe vectorii din `graf/lean/vectori/`. Cine schimbă una dintre funcțiile modelate schimbă și modelul, apoi regenerează vectorii (`cd graf/lean && lake build && lake exe vectori_meta > vectori/meta.json`, la fel `vectori_graf`, `vectori_date`); altfel testele diferențiale pică. Teoremele sunt despre model; legătura cu codul e doar testul diferențial.
+- **Scanerul de secrete** sare peste `__pycache__`, fișierele `.pyc` și binare. Nota de predare către agentul următor arată și ce a produs deja nodul.
+
+### Verificare formală și mutanți (graf/SKILL.md, liniile 208–209)
+
+- **Verificare formală (`formal`).** Implicit la nodurile `cod` cu ieșiri Python sau JS. Se oprește pe nod cu `formal: false`, iar implicitul se oprește cu `rulare.formal: false`. După poartă, verificatorul formal (lanțul `critic`) scrie din cerințe și din `protejat` invarianții, precondițiile și postcondițiile în `_graf/formal/<nod>/proprietati.md`, apoi le codifică în `test_prop_*.py`: cu hypothesis sau z3 dacă există, altfel cu un generator stdlib cu sămânță fixă. Runner-ul le rulează împreună cu analiza statică: `py_compile` și, pentru JS, `node --check` resping o eroare de sintaxă; mypy sau pyright, dacă există, doar raportează (fără configurația proiectului ar respinge cod corect). O proprietate picată respinge lucrarea, iar contraexemplul ajunge în feedback. Proprietățile se îngheață cum le scrie verificatorul (`.inghetat/`, cu hash-urile în jurnal): o proprietate relaxată sau ștearsă de builder e restaurată, iar lucrarea e respinsă; verificatorul scrie o singură dată pe nod; o copie înghețată schimbată și ea e prinsă după hash. Meta le dezgheață doar când schimbă brieful, ieșirile, cerințele sau `protejat`, ori când șterge nodul și îl adaugă din nou. Fără niciun `test_prop_*.py` rezultatul e `formal_fara_proprietati`: trece doar analiza statică, iar auditul îl arată ca avertisment, nu ca dovadă. Proprietățile rulează cu `python -I`, cu folderul de lucru primul pe `sys.path`. Ce unealtă lipsea apare în evenimentul `formal_trecut` (`lipsa`). `graf.py formal <graf.yaml> <nod>` face aceeași verificare.
+- **Mutanți (`mutanti`).** Implicit la nodurile `teste_*` și la nodurile `cod` cu teste în `iesiri`, dacă au `verificare`. Din 0.7.5 nu și la nodurile care randează (o ieșire `.mp4`, `.mov`, `.webm`, `.mkv`, `.avi`, `.gif`, `.pdf`, `.png`, `.jpg`, `.webp`, `.svg`): acolo mutanții schimbă culori și grosimi pe care testele nu le văd, iar în rularea five-bar din 02.12.2026 au respins animația cu scorul 0,4. Saltul se scrie `mutanti_sariti` (motivul: nodul randează) și apare la avertismentele auditului; `mutanti: true` pe nod îi pornește. Runner-ul schimbă câte un operator în ieșirile de cod ale nodului (la `teste_*`, și ale dependențelor lui directe): `+`/`-`, `<`/`<=`, `==`/`!=`, `and`/`or`, `True`/`False`, un `return` scos, o constantă +1. Apoi rulează verificarea nodului pe fiecare mutant, în paralel, în copii temporare. Sub `mutanti: {prag: 0.8, max: 40}`, nodul e respins cu lista supraviețuitorilor (fișier:linie, mutația). Mutanții se sar, cu motivul în jurnal (`mutanti_sariti`), când verificarea folosește calea absolută a rulării, când folderul are `node_modules`, `.venv` sau `venv` sau trece de 200 MB, ori când verificarea pică pe copia nemutată (de exemplu cere `.git`). Un salt apare și ca avertisment în audit. Fișierele atinse printr-o legătură simbolică nu se mută. Un nod de teste fără cod de mutat lasă `mutanti_fara_cod`. Constantele flagurilor fără efect (`exist_ok=`, `flush=`, `encoding=`…) nu se mută; `check=`, `text=` și `capture_output=` se mută. Comanda de verificare rulează de până la `max` ori: efectele ei în afara folderului se repetă. `fisiere: [...]` alege explicit codul mutat. `graf.py mutanti <graf.yaml> <nod>`.
+
+## Detalii mutate din superboris/SKILL.md
+
+Numerele de linie din titluri se referă la `superboris/SKILL.md` din commitul de bază `9fc0067`.
+
+### De ce traseul direct (testul din 02.12.2026) (superboris/SKILL.md, liniile 38–39)
+
+De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă de 100 de puncte), planul a adus +26 de puncte la Sonnet și +12 la Opus, modelul mai puternic +6 peste un plan bun, iar criticul +1. La un livrabil scurt, câștigul e planul; graful costă mai mult decât lucrul.
+
+### De ce planul scurt (superboris/SKILL.md, liniile 59–59)
+
+De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute. Builderul a mai luat ~12,5 minute, deci ~20 de minute în total. Cu planul scurt, traseul ajunge la ~15–18 minute; restul e timpul builderului. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
+
+### Modul rapid în bancă (superboris/SKILL.md, liniile 96–96)
+
+În bancă, o aproximare a lui e strategia `rapid` (`graf.py bench experiment --a lant --b rapid`): ea oprește verificarea formală și mutanții pe toate nodurile. Modul real se măsoară cu `/test-ab --mod rapid`. Devine implicit doar dacă banca arată că trece la fel de des ca modul complet, într-un timp mai scurt.
+
+### Modul rapid: istoric (superboris/SKILL.md, liniile 79–79)
+
+E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3 module. Valoarea măsurată a metodei vine din analiză și din porți, nu din graful lat. În A/B-urile din 01.12.2026, superboris a prins capcana R6 de 2 ori din 2, dar a fost de 2–5 ori mai lent decât plan mode. Ținta e cel mult 1,5 ori timpul lui plan mode, cu primul builder în cel mult 8 minute.
+
+### Viteza planului (0.7.4–0.7.5) (superboris/SKILL.md, liniile 109–113)
+
+- **Viteză (0.7.4).** Bugetul planului e ~10 minute de dispecer. În rularea five-bar din 02.12.2026, planul a luat ~41 de minute, pentru că porțile au fost probate pe implementări de referință scrise pentru fiecare nod.
+     - **Porțile:** fiecare se probează pe un caz greșit ieftin (fișier lipsă, ieșire goală, o constantă stricată). O implementare de referință se scrie doar pentru modulul de bază.
+     - **Builderii:** nu se fixează Opus pe noduri prin `agenti`. Lanțul implicit pornește pe Sonnet, iar o lucrare respinsă urcă singură la Opus; din 0.7.5 nu mai coboară înapoi la Sonnet nici când penalizarea l-a pus pe Opus primul.
+     - **Mutanții:** pe nodurile care randează (film, PDF, imagini) sunt opriți implicit din 0.7.5; planul nu mai scrie `mutanti: false` acolo. Planul bun e scris de Opus; cu el, Sonnet a lucrat de două ori mai repede, cu nota 90.
+     - **Criticii:** `critic: 0` pe nodurile cu poartă probată, un singur critic pe ultimul nod (sau pe integrare), care judecă tot rezultatul față de starea finală. `critic_final: false`: criticul ultimului nod ține locul criticului de sistem.
+
+### Culoarea curcubeu (superboris/SKILL.md, liniile 128–128)
+
+Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.
+

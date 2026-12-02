@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md` (first builder sooner, less quota per turn); the hermetic suite and the `.lake` fix serve
+T2/T4. An optimization batch on the tokens that agents and the dispatcher read on every turn, measured before/after on
+9fc0067 and on the batch with `python3 -B docs/masuratori/masoara.py <root> --json` (tokens = characters // 4, as
+`graf.py reguli`). Figures, the reference graph and the environment are in `docs/masuratori/optimizare_0.7.6.md`. No
+wait constant in `graf.py` changed and no layer was removed; the effect on a live run still needs a `/test-ab`.
+
+### Changed
+- Planner rules consolidated (T2): `graf/templates/reguli_planner.md` 1558 → 1395 tokens (−10.5%), the eight
+  rules merged into three without dropping a prohibition (checked rule by rule by the node's critic); `graf.py reguli`
+  no longer flags it for consolidation.
+- Critic rules consolidated (T2): `graf/templates/reguli_critic.md` 1009 → 792 tokens (−21.5%), nine rules into
+  seven: the related ones (reference vs contract and geometric pairs; differential tests and the gate's own
+  `--autotest`) merged.
+- Shorter role briefs (T2): the briefs the runner writes on the reference graph (decision analyst, builder, critic,
+  plan critic) 11389 → 10054 tokens in total (−11.7%); per role: analyst 2055 → 1861 (−9.4%), builder 2110 → 1852
+  (−12.2%), critic 2632 → 2272 (−13.7%), plan critic 4592 → 4069 (−11.4%). `reguli_securitate.md` is unchanged and in
+  every brief.
+- Shorter dispatcher context (T2): `graf/SKILL.md` 15746 → 11061 tokens (−29.8%) and `superboris/SKILL.md` 3996 → 3499
+  (−12.4%); the reference text moved to `docs/REFERINTA.md`, the planning steps, commands and prohibitions stay.
+
+### Fixed
+- `.lake` is a tool cache, not a write outside a node's outputs (T2/T4, commit `b96428a`): on 02.12.2026 the analyst of
+  this run was rejected for `repo/lean/.lake/build/**`, written by `lake build` from `tests/test_lean.py`.
+  `graf/tests/test_cache_lake.py` fails on 0.7.5.
+- The full suite passes inside an agent's environment (T2/T4): a root `conftest.py` drops the inherited
+  `INVATARE_OPRIT`, the dispatcher-guard tests start from a neutral folder, and the hook test loads `register.js` from
+  a copy with its own CommonJS `package.json` (a `"type": "module"` ancestor made Node read it as ES). The isolation is
+  in the tests, not in the guarded code. One full run on 02.12.2026: 3527 tests, 102.0 s.
+
 ## [0.7.5] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`. Three defects found by the five-bar end-to-end measurement of 02.12.2026 (0.7.4,

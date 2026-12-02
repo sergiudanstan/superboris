@@ -136,8 +136,14 @@ def test_modul_coloreaza_exact_ce_activeaza_hook_ul(tmp_path):
     """register.ts și register.js colorează exact ce activează hook-ul, pe mesajele scrise și pe cele de sistem."""
     mesaje = [m for m, _ in SCRISE + SISTEM]
     script = tmp_path / "proba.mjs"
+    # register.js e CommonJS; Node îl ia drept modul ES dacă un package.json strămoș al repo-ului are
+    # "type": "module" (worktree sub ~/Downloads), deci proba îl încarcă dintr-o copie cu package.json propriu
+    cjs = tmp_path / "cjs"
+    cjs.mkdir()
+    (cjs / "package.json").write_text('{"type": "commonjs"}\n', encoding="utf-8")
+    shutil.copy(SUPERBORIS / "hooks" / "register.js", cjs / "register.js")
     ts = json.dumps((SUPERBORIS / "hooks" / "register.ts").as_uri())
-    js = json.dumps((SUPERBORIS / "hooks" / "register.js").as_uri())
+    js = json.dumps((cjs / "register.js").as_uri())
     script.write_text(
         f"const ts = await import({ts});\n"
         f"const js = await import({js});\n"
