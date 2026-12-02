@@ -71,3 +71,11 @@ def test_fara_scaderi_explicite_nu_apar_avertismente_de_critic(m):
     assert m.cli("run", m.gfile) == 0
     a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
     assert not [x for x in a["avertismente"] if "critic" in x]
+
+
+def test_criticul_de_sistem_oprit_de_livrabil_unic_apare_in_avertismente(m):
+    audit = importlib.import_module("audit")
+    m.scrie([A], aprobare=False, revizie_plan=False, critic_final=True, livrabil_unic=True)
+    assert m.cli("run", m.gfile) == 0
+    a = audit.construieste(graf.Rulare(m.gfile, resume=True, descopera=False, reia=False))
+    assert any("fără critic de sistem: oprit de `livrabil_unic`" in x for x in a["avertismente"])
