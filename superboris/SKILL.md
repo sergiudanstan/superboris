@@ -35,8 +35,6 @@ cu modul și analiza citite de hook. Traseul din JSON se spune utilizatorului î
 - **rapid**: doar la cerere (secțiunea „Modul rapid”);
 - **complet**: restul, cu pașii de mai jos (`livrabil_unic` îl ușurează când livrabilul e unul singur).
 
-De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă de 100 de puncte), planul a adus +26 de puncte la Sonnet și +12 la Opus, modelul mai puternic +6 peste un plan bun, iar criticul +1. La un livrabil scurt, câștigul e planul; graful costă mai mult decât lucrul.
-
 **Planul îl scrie doar Opus 5.5 pe effort mare, pe orice traseu** (cerut de utilizator pe 02.12.2026). Nu îl scrie Sonnet, nici ca rezervă. Lanțul `planner` din `agenti.yaml` e `claude-opus-xhigh → claude`. Pe traseul direct, planul îl scrie dispecerul doar dacă sesiunea rulează pe Opus 5.5 cu effort high sau mai mare; altfel îl deleagă unui subagent Opus cu effort `xhigh`.
 
 ## Traseul direct (0.7.0; planul scurt din 0.7.1)
@@ -56,7 +54,6 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
    - **Prea lung:** un plan de peste 700 de cuvinte îl scurtează cel care l-a scris (dispecerul sau subagentul planner, prin SendMessage).
    - **Timpul:** un buget depășit nu oprește rularea, dar se trece în `REZUMAT.md`.
 
-   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute. Builderul a mai luat ~12,5 minute, deci ~20 de minute în total. Cu planul scurt, traseul ajunge la ~15–18 minute; restul e timpul builderului. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
 2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
 3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
    - sarcina, cu cuvintele utilizatorului;
@@ -76,7 +73,7 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
 
 ## Modul rapid (0.6.4)
 
-E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3 module. Valoarea măsurată a metodei vine din analiză și din porți, nu din graful lat. În A/B-urile din 01.12.2026, superboris a prins capcana R6 de 2 ori din 2, dar a fost de 2–5 ori mai lent decât plan mode. Ținta e cel mult 1,5 ori timpul lui plan mode, cu primul builder în cel mult 8 minute.
+E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3 module. Ținta e cel mult 1,5 ori timpul lui plan mode, cu primul builder în cel mult 8 minute.
 
 1. **Analiza o scrie Claude, fără analiști**, în cel mult 5 minute, în `_graf/analiza/ANALIZA.md`. Conține:
    - starea finală;
@@ -93,7 +90,8 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
 3. **Poarta fiecărui nod** se probează pe o lucrare corectă și pe una greșită dar plauzibilă, înainte de `run`, ca în modul complet.
 4. **Încheierea**: `REZUMAT.md` și `graf.py rezumat`, ca în modul complet.
 
-În bancă, o aproximare a lui e strategia `rapid` (`graf.py bench experiment --a lant --b rapid`): ea oprește verificarea formală și mutanții pe toate nodurile. Modul real se măsoară cu `/test-ab --mod rapid`. Devine implicit doar dacă banca arată că trece la fel de des ca modul complet, într-un timp mai scurt.
+
+Detalii mutate (de ce, istoric): [docs/REFERINTA.md](../docs/REFERINTA.md).
 
 ## Prima verificare
 
@@ -106,11 +104,7 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
    - Numele folderului nu conține cuvântul magic.
 2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`: analiza nu mai are critic separat (0.7.4), așa că această citire e verificarea ei. Utilizatorului îi pui doar întrebările care țin de o decizie a lui (plăți, publicare, acțiuni în afara mașinii, schimbarea stării finale); restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
 3. **Investiția, impact/efort și planul** (pașii de decizie 3 și 4). Nodurile pornesc doar din lista DA a analizei; lista NU nu intră în graf; minutele din „## Investiția” merg în `rulare.max_minute_agent`. Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml` (cu `rulare.aprobator` după hook, `claude` implicit, și când analiza s-a sărit): briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
-   - **Viteză (0.7.4).** Bugetul planului e ~10 minute de dispecer. În rularea five-bar din 02.12.2026, planul a luat ~41 de minute, pentru că porțile au fost probate pe implementări de referință scrise pentru fiecare nod.
-     - **Porțile:** fiecare se probează pe un caz greșit ieftin (fișier lipsă, ieșire goală, o constantă stricată). O implementare de referință se scrie doar pentru modulul de bază.
-     - **Builderii:** nu se fixează Opus pe noduri prin `agenti`. Lanțul implicit pornește pe Sonnet, iar o lucrare respinsă urcă singură la Opus; din 0.7.5 nu mai coboară înapoi la Sonnet nici când penalizarea l-a pus pe Opus primul.
-     - **Mutanții:** pe nodurile care randează (film, PDF, imagini) sunt opriți implicit din 0.7.5; planul nu mai scrie `mutanti: false` acolo. Planul bun e scris de Opus; cu el, Sonnet a lucrat de două ori mai repede, cu nota 90.
-     - **Criticii:** `critic: 0` pe nodurile cu poartă probată, un singur critic pe ultimul nod (sau pe integrare), care judecă tot rezultatul față de starea finală. `critic_final: false`: criticul ultimului nod ține locul criticului de sistem.
+   - **Viteză (0.7.4).** Bugetul planului e ~10 minute de dispecer. Porțile se probează pe un caz greșit ieftin (fișier lipsă, ieșire goală, o constantă stricată); implementare de referință doar pentru modulul de bază. Builderii nu se fixează pe Opus prin `agenti`: lanțul pornește pe Sonnet, iar lucrarea respinsă urcă singură. Pe nodurile care randează mutanții sunt opriți implicit. `critic: 0` pe nodurile cu poartă probată, un singur critic pe ultimul nod, `critic_final: false`.
    - Înainte de execuție, rulează `graf.py valideaza <graf.yaml>` pe planul complet. Repară erorile semnalate și repetă verificarea. În decizii.md consemnează de ce ai ales abordarea, ce ipoteză ar schimba-o și unde se verifică rezultatul integrat.
 4. **Rularea.** `uv run --script ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi în workspace-ul herdr al sesiunii: implicit claude-sonnet și claude; ceilalți agenți Claude din lanț primesc tab doar când ajung la rând. Între sarcini trimite `/clear`; un agent fără comandă (azi doar agenții shell de test) e închis și se naște altul. În sarcină conversația rămâne. Memoria persistentă (episoade, bibliotecă, statistici) se acumulează. Un critic de plan (doi cu `revizie_plan: complet` sau peste 6 noduri, pe agenți diferiți) și Meta-Agentul revizuiesc planul.
 5. **Codurile de ieșire.**
@@ -125,4 +119,3 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
 
 Politică obligatorie: doar abonamente, fără credite API și fără plăți (din 0.5.5 nu mai există nicio excepție: opencode a fost scos din `agenti.yaml`); regulile de securitate NIS2 și GDPR din `templates/reguli_securitate.md`.
 
-Culoarea curcubeu din câmpul de scriere vine din modul din acest folder (`hooks/register.ts`). Se colorează exact ce activează metoda.

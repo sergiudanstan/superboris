@@ -1,0 +1,16 @@
+{
+ "radacina": "git archive 9fc0067",
+ "tokeni": {
+  "reguli_planner": 1558,
+  "reguli_critic": 1009,
+  "graf_skill": 15746,
+  "superboris_skill": 3996,
+  "briefuri": {
+   "analist": 2055,
+   "builder": 2110,
+   "critic": 2632,
+   "critic_plan": 4592,
+   "total": 11389
+  }
+ }
+}
