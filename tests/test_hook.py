@@ -207,3 +207,14 @@ def test_aprobarea_o_da_claude_implicit(mesaj, aprobator):
     text = hook.context(o, in_herdr=False)
     assert ("o dă Claude" in text) == (aprobator == "claude")
     assert ("o dă utilizatorul" in text) == (aprobator == "utilizator")
+
+
+def test_fara_aprobare_si_cu_aprobarea_mea_opreste_pentru_om():
+    o = hook.citeste("superboris fără aprobare, cu aprobarea mea: fă X")
+    assert o["aprobare"] is True and o["aprobator"] == "utilizator"
+    assert "fara aprobare" in o["din_aprobare"] and "cu aprobarea mea" in o["din_aprobare"]
+
+
+def test_without_my_approval_nu_opreste():
+    o = hook.citeste("superboris do X without my approval")
+    assert o["aprobare"] is False

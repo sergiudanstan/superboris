@@ -1777,6 +1777,10 @@ class Rulare:
         if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
             raise ValueError(f"rulare.aprobare_meta: {self.aprobare_meta!r} (se acceptă true sau false)")
         self.critic_final = r.get("critic_final", True)
+        # cine aprobă planul la exit 3 (0.7.2): sub superboris, implicit Claude; jurnalul și auditul o spun ca atare
+        self.aprobator = r.get("aprobator", "utilizator")
+        if self.aprobator not in ("utilizator", "claude"):
+            raise ValueError(f"rulare.aprobator: {self.aprobator!r} (se acceptă utilizator sau claude)")
         # verificarea automată (v0.2.31): implicitele pe nod ale lui `formal` și `mutanti`, și agentul auditor
         self.automat = {k: r.get(k, True) for k in ("formal", "mutanti", "auditor")}
         self.mod_meta = r.get("meta", "la_probleme")          # mereu | la_probleme | niciodata
@@ -5365,7 +5369,8 @@ class Rulare:
                 for a in p["actiuni"]:   # un nod șters cu aprobarea omului iese și din planul autorizat
                     if a.get("actiune") == "sterge" and a.get("nod") not in self.noduri:
                         self.stare["plan_autorizat"].pop(a.get("nod"), None)
-                self.log("_meta", "meta_aprobata_de_utilizator", k=p["k"])
+                self.log("_meta", "meta_aprobata_de_dispecer" if self.aprobator == "claude" else "meta_aprobata_de_utilizator",
+                         k=p["k"])
             except Exception as e:
                 # aprobarea n-a mai putut fi aplicată (graful s-a schimbat între timp): nu rămâne tăcută, Meta-Agentul
                 # primește eșecul ca la o respingere, iar retro-ul îl arată (`meta_decizie_invalida` cu `k`)
@@ -6521,7 +6526,8 @@ def main(a):
         if cmd == "resume" and R.cere_aprobare() and R.stare.get("oprire") == "aprobare" \
                 and R.propunere_publicata(meta=False):
             R.stare["aprobat"] = True
-            R.log("_graf", "aprobare_umana", dupa="exit 3", comanda="resume")
+            R.log("_graf", "aprobare_dispecer" if R.aprobator == "claude" else "aprobare_umana", dupa="exit 3",
+                  comanda="resume")
         p = R.stare.get("meta_in_asteptare")
         if cmd == "resume" and R.stare.get("oprire") == "aprobare_meta" and p and p.get("decizie") is None \
                 and R.propunere_publicata(meta=True):
