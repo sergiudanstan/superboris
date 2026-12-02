@@ -38,16 +38,20 @@ De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă 
 
 **Planul îl scrie doar Opus 5.5 pe effort mare, pe orice traseu** (cerut de utilizator pe 02.12.2026). Nu îl scrie Sonnet, nici ca rezervă. Lanțul `planner` din `agenti.yaml` e `claude-opus-xhigh → claude`. Pe traseul direct, planul îl scrie dispecerul doar dacă sesiunea rulează pe Opus 5.5 cu effort high sau mai mare; altfel îl deleagă unui subagent Opus cu effort `xhigh`.
 
-## Traseul direct (0.7.0)
+## Traseul direct (0.7.0; planul scurt din 0.7.1)
 
 Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. Ținta e cel mult 10 minute până la livrare.
 
 1. **Folderul și planul.** Livrabilul stă în `~/Downloads/<nume_scurt>/`. În `_graf/PLAN.md` se scriu:
    - starea finală, ca propoziție măsurabilă;
-   - cerințele R1… (cel mult 9), fiecare cu verificarea ei;
+   - cerințele R1… (cel mult 9), fiecare cu verificarea ei, într-un rând sau două;
    - pașii, cu orice calcul făcut de un script, nu din cap.
 
    Planul nu dictează textul livrabilului.
+
+   **Planul are cel mult 700 de cuvinte** (`wc -w _graf/PLAN.md`), cu un buget de ~3 minute. Nu conține un contract de fișiere, chei JSON, convenții de notație sau comenzi de randare: pe acestea le alege builderul. Folderul și numele livrabilului sunt singurele căi fixe. Promptul subagentului planner spune limita explicit. Un plan mai lung se scurtează înainte de builder, nu se trimite așa.
+
+   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute, cu o notă bună, dar în ~20 de minute în total. Planul din testul five-bar avea 417 cuvinte și a dat nota 96.
 2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
 3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
    - sarcina, cu cuvintele utilizatorului;
