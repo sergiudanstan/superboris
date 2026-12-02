@@ -4386,6 +4386,17 @@ class Rulare:
             s.pop("aprobat_in_asteptare", None)
         self.git_start[nid] = self.git_head()  # „readus” = identic cu starea de la start, nu cu HEAD-ul de la sfârșit
         feedback, ses, respinsi, istoric = "", None, set(), []
+        # 0.7.8: un nod aprobat înainte (refăcut după o definiție nouă, o dependență reluată sau Meta) pornește de la
+        # agentul care l-a aprobat, nu de la baza lanțului: în A/B-ul delta din 02.12.2026, `documente` a reurcat
+        # Sonnet → Opus la fiecare din cele 5 reporniri. Agenții de sub el pe scară se socotesc deja respinși.
+        # Setul e separat de `respinsi` (revizia #108): agenții săriți n-au respins nimic în execuția aceasta, deci nu
+        # apar în nota de preluare și nu sunt scoși din critici; contează doar la alegerea builderului.
+        sub_aprobat = set()
+        if s.get("agent_final") and tip in metrici.BUILDERI:
+            glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
+            scara = list(dict.fromkeys(lista(n.get("agenti")) + list(glob)))
+            if s["agent_final"] in scara:
+                sub_aprobat = set(scara[:scara.index(s["agent_final"])])
         istoric_b, amp_ant, ag_ant = [], None, None  # încercările respinse și ultima eroare de verificare, doar în memorie
         obiectii = {}  # ultima respingere pe fiecare loc de critic, pentru garda de obiecție repetată, doar în memorie
         h_poarta = None  # hash-urile ieșirilor la ultima poartă trecută (garda pe ieșiri)
@@ -4423,13 +4434,13 @@ class Rulare:
                     self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
                     self.nu_pornesc.add(agent)
                     ses = None
-            ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi))
+            ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi) | sub_aprobat)
             k = 0
             while ses and citeste_text(gata).strip().upper().startswith("INTREABA") and k < 3:
                 k += 1
                 rasp = self.intreaba(nid, n, ses[0], k)
                 gata.unlink()
-                ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi), mesaj=(
+                ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi) | sub_aprobat, mesaj=(
                     f"Răspunsul la întrebarea ta e în {cale(rasp)}. Continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."
                     if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."))
             if not ses:
@@ -5189,9 +5200,31 @@ class Rulare:
         """Un graf revizuit sau completat de un planner așteaptă aprobarea utilizatorului."""
         return bool(self.aprobare and self.stare.get("de_aprobat") and not self.stare.get("aprobat"))
 
+    def fisiere_porti(self):
+        """{cale relativă: sha256} pentru fișierele numite în comenzile `verificare` care există în folderul rulării și
+        nu sunt ieșiri ale nodurilor: scripturile porților (de obicei `_graf/porti/*`). Intră în amprenta propunerii
+        (0.7.8): o poartă întărită după publicare republică planul, nu îl aprobă (A/B delta, 02.12.2026, incidentul I1)."""
+        iesiri = [x for n in self.noduri.values() for x in lista(n.get("iesiri"))]
+        radacina, rez = self.dir.resolve(), {}
+        for n in self.noduri.values():
+            for cuv in re.split(r"[\s;|&<>()'\"`=]+", str(n.get("verificare") or "")):
+                if not cuv or cuv.startswith("-") or len(cuv) > 300:
+                    continue
+                p = Path(os.path.expanduser(cuv))
+                p = p if p.is_absolute() else self.dir / p
+                try:
+                    rel = p.resolve().relative_to(radacina).as_posix()
+                    if rel in rez or not p.is_file() or self.in_iesiri(rel, iesiri):  # glob-uri și foldere (revizia #108)
+                        continue
+                    rez[rel] = audit.sha256(p)
+                except (ValueError, OSError):
+                    continue
+        return dict(sorted(rez.items()))
+
     def amprenta_propunere(self, meta):
         return amprenta({"configuratie": self.configuratie_aprobare, "sarcina": self.stare.get("sarcina"),
-                         "noduri": self.noduri, "meta": self.stare.get("meta_in_asteptare") if meta else None})
+                         "noduri": self.noduri, "meta": self.stare.get("meta_in_asteptare") if meta else None,
+                         "porti": self.fisiere_porti()})
 
     def propunere_publicata(self, meta):
         publicata = self.stare.get("aprobare_publicata")

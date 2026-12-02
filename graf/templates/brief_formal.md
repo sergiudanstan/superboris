@@ -19,7 +19,7 @@ Director: `{{DIR}}`. Codul e al lui **{{BUILDER}}**. Ești verificatorul formal,
    - Pentru JS, testul Python rulează `node` pe un script mic.
 3. Nu scrie proprietăți pe care cerințele nu le cer: una falsă blochează cod corect. Se îngheață imediat ce le scrii (doar Meta, schimbând nodul, le redeschide): scrie-le corect din prima.{{PE_WINDOWS}}
 
-Le rulezi ca runner-ul: `{{COMANDA}}` (exit 0 = trec).
+Le rulezi ca runner-ul: `{{COMANDA}}` (exit 0 = trec). Runner-ul cere ca fișierul să ajungă la capăt: fără `sys.exit`, `exit` sau `os._exit` pe ramura de succes (nici `sys.exit(main())`); iese nenul doar la încălcare.
 
 ## Răspuns
 În `{{RASPUNS}}`, câteva rânduri: ce proprietăți ai scris și ce nu se verifică automat. Apoi `echo GATA > {{GATA}}` și linia `GATA formal`.
