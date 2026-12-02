@@ -196,7 +196,7 @@ def test_rapid_si_complet_in_acelasi_mesaj_se_arata_amandoua():
 
 
 @pytest.mark.parametrize("mesaj,aprobator", [
-    ("superboris fă X", "claude"),                                   # 0.7.2: aprobarea o dă Claude (02.12.2026)
+    ("superboris fă X", "claude"),                                   # 0.7.3: aprobarea o dă Claude (02.12.2026)
     ("superboris cu aprobarea mea: fă X", "utilizator"),
     ("superboris --aprobare-manuala fă X", "utilizator"),
     ("superboris build X with my approval", "utilizator"),

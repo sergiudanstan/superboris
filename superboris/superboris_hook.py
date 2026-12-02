@@ -24,7 +24,7 @@ BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminde
 # descrierea unei mașini nu sunt opțiuni
 # „auto” și „--auto” nu mai sar aprobarea: erau prea ușor de scris pe un arbore de client.
 FARA_APROBARE = r"--fara-aprobare(?![\w-])|\bfara aprobare\b|\b(no|without)(?: my)? approval\b"
-# 0.7.2: aprobarea o dă Claude după ce citește planul (delegată de utilizator pe 02.12.2026); utilizatorul o ia înapoi așa
+# 0.7.3: aprobarea o dă Claude după ce citește planul (delegată de utilizator pe 02.12.2026); utilizatorul o ia înapoi așa
 APROBARE_MANUALA = r"\bcu aprobarea mea\b|--aprobare-manuala(?![\w-])|\bwith my approval\b"
 FARA_ANALIZA = r"--fara-analiza(?![\w-])|\bfara analiza\b|\b(no|without|skip) analysis\b"
 CU_ANALIZA = r"--analiza(?![\w-])|\bcu analiza\b|\bwith analysis\b"

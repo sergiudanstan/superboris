@@ -931,7 +931,7 @@ def graf_analiza(gfile):
     puternici = ([a for a in reversed(lant) if cfg["agenti"][a]["kind"] != "claude"] or list(reversed(lant)))[:2]
     if mod == "decizie":
         # acțiunea creează informație: un singur analist scrie foaia de decizie, apoi planul
-        # 0.7.2: fără critic: planul care urmează o citește critic (criticul a costat ~5 min în rularea din 02.12.2026)
+        # 0.7.3: fără critic: planul care urmează o citește critic (criticul a costat ~5 min în rularea din 02.12.2026)
         noduri = [nod("an_decizie", "ANALIZA.md", "sinteza", puternici, sab="analist_decizie.md", critic=0, max_iter=2)]
         return scrie_graf_analiza(r, d, ad, noduri)
     # lentilele își repară singure greșelile de formă (fără escaladare); sinteza are un critic din altă familie
@@ -1479,7 +1479,7 @@ PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: tru
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
 PRAG_MINUTE_DIRECT = 45  # traseul direct (plan → un builder → poartă, fără graf) până la atâtea minute de agent
-PRAG_MODULE_DIRECT = 2  # … și până la atâtea module (0.7.2: mai multe sarcini sar peste graf)
+PRAG_MODULE_DIRECT = 2  # … și până la atâtea module (0.7.3: mai multe sarcini sar peste graf)
 
 
 def alege_traseu(livrabile, module, minute, mod="auto", analiza="auto"):
@@ -1777,8 +1777,8 @@ class Rulare:
         if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
             raise ValueError(f"rulare.aprobare_meta: {self.aprobare_meta!r} (se acceptă true sau false)")
         self.critic_final = r.get("critic_final", True)
-        self.critic_final_oprit_explicit = r.get("critic_final") is False   # pentru avertismentul din audit (0.7.2)
-        # cine aprobă planul la exit 3 (0.7.2): sub superboris, implicit Claude; jurnalul și auditul o spun ca atare
+        self.critic_final_oprit_explicit = r.get("critic_final") is False   # pentru avertismentul din audit (0.7.3)
+        # cine aprobă planul la exit 3 (0.7.3): sub superboris, implicit Claude; jurnalul și auditul o spun ca atare
         self.aprobator = r.get("aprobator", "utilizator")
         if self.aprobator not in ("utilizator", "claude"):
             raise ValueError(f"rulare.aprobator: {self.aprobator!r} (se acceptă utilizator sau claude)")

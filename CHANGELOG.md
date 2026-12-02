@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.2] - 2026-12-02
+## [0.7.3] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026 ("Prompts → Agents → Loops → Graphs → Agents That
 Build Agents, all much faster; focus on the plan"). Measured on the five-bar full-route run of 02.12.2026: decision
@@ -28,6 +28,70 @@ builder (pinned to Opus).
   escalates); `critic: 0` on nodes with a probed gate and one critic on the last node; `critic_final: false`.
 - Direct route: one deliverable, up to 2 modules and 45 agent minutes (`PRAG_MODULE_DIRECT`, `PRAG_MINUTE_DIRECT`;
   was 1 module and 30 minutes).
+
+## [0.7.2] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round 2 of the review of PR #99, and everything found on the way (PR #100).
+
+### Fixed
+- Dispatcher guard: abbreviated GNU long options count as the full option when the prefix is unique among the
+  command's known long options (`cp --target=src`, `--targ src`, `sed --in-pl`, `sed --expr=…`, `chmod --ref=F`,
+  `truncate --si 0`, `touch --da DATE`). Only for the getopt_long commands (cp, mv, ln, install, truncate, sed, touch,
+  patch, chmod), not rsync. Before, `cp --target=src /tmp/a` passed and `cp --target=/tmp/d src/a.py` was refused.
+- Dispatcher guard: the value of `sed -l N` (`-lN`, `--line-length=N`) is neither a path nor the expression; only
+  `-e`/`-f` make every positional a file. `sed -l 80 -i 's/x/y/' /tmp/a` is no longer refused.
+- Dispatcher guard: for `chmod`, a dash argument made only of mode characters (`-x`, `-rwx`, `-x,g+w`) is the mode,
+  not a flag, so `chmod -x src/a.sh` is now seen as a write.
+- Dispatcher guard: newlines separate commands (a `cp` on the second line of a multi-line command was not seen);
+  `cd`/`pushd` move the base of relative targets (shell semantics) and `( … )` keeps its own cwd; `bash -c`/`sh -c` and
+  heredocs given to a shell are parsed recursively; compound commands (`if … then`, `for … do`, `{ …; }`, `!`) keep the
+  next word in command position; the command path is reduced to its name (`/usr/bin/cp` = `cp`); command
+  substitutions (`"$(touch f)"`, backticks) are parsed recursively, also inside double quotes.
+- Dispatcher guard, inline interpreter code (`python3 -c`, `python3 - <<EOF`, `node -e`, `ruby -e`, `perl -e`,
+  `perl -i`): the targets are the literal target arguments of the write calls (`open(p, 'w')`, `write_text`,
+  `shutil.copy` destination, `os.rename` both ends, `fs.writeFileSync`, `File.write`, perl `open(F, '>', p)`, …, also
+  given as keyword arguments: `rename(target=…)`, `shutil.copy(dst=…)`), and the
+  commands it launches (`os.system`, `subprocess`, `execSync`, `system`, backticks) are parsed as Bash. Only a target
+  held in a variable falls back to the path-like literals and to the literals assigned to a variable. Reading a file of the run and writing elsewhere is no longer
+  refused.
+- Dispatcher guard, more commands that write: `unlink`, `install -d`, `mktemp`, `awk -i inplace`, `curl -o/-O`,
+  `wget`, `tar x/c`, `unzip`, `patch` (the tree, `-o`), `git` subcommands that change the work tree (checkout, switch,
+  restore, reset, clean, stash, apply, pull, merge, rebase, worktree, submodule, …; `-C DIR`), and the commands that run
+  other commands (`eval`, `xargs`, `find -delete/-exec`, `timeout`, `nice`, `stdbuf`, `watch`, `flock`).
+- Dispatcher guard: the hook stays linear on pathological input (10 000 unclosed `open(` in 14 ms, a 200 KB cap on
+  the code and on the whole command); as a
+  process it takes about 25 ms per call (29 ms before; 94 ms when it reads a 145 KB script).
+- Dispatcher guard split into the package `superboris/garda/` (`garda_dispecer.py` stays the entry point named in
+  `settings.json`); the compiled package is cached, so the hook starts faster than the single-file script.
+- Dispatcher guard, script files: `python3 x.py`, `node`, `ruby`, `perl`, `bash x.sh`, `source`, `./x.sh` (shebang or
+  extension) and `uv run [--script] x.py` are read (up to 200 KB) and their writes are targets; `make` (Makefile
+  recipes, `-C`, `-f`, dependencies, up to 50 targets) and `npm`/`pnpm`/`yarn run` (package.json scripts, pre/post)
+  are followed; `npm install` writes `node_modules` and the lockfile. The runner (`graf.py`, over the size cap) is
+  not refused.
+- Dispatcher guard, variables: `X=v`, `export`/`declare`/`local`, `for f in a b; do …`, `$X`, `${X}`, `${X:-d}`,
+  `${X%suf}`, `${X#pre}`, `~`; a variable assigned once or in branches in inline code (`d='src'; open(d+'/a','w')`,
+  `Path(d)/'a'`, f-strings, `os.path.join`) is resolved instead of falling back to every path-like literal. Alternatives
+  are expanded to at most 16 combinations per command.
+- Dispatcher guard, `xargs`: the candidates come from the producer of the pipe (`find ROOT`, `ls DIR`, `echo`, `printf`,
+  `grep`); `find /tmp … | xargs rm` and `echo /tmp/a | xargs rm` pass, `find src | xargs rm` and `ls | xargs rm` are
+  refused; an unknown producer still means the cwd. `-I`, `-J`, long options and `xargs env/command/sudo rm` are parsed.
+- Dispatcher guard, git: `checkout -b`/`switch -c` without a start point, `reset` without `--hard`, `restore --staged`,
+  `stash list|show`, `rm --cached`, `clean -n` and `branch` write nothing; `checkout -- f`, `rm f`, `mv a b` and
+  `worktree add P` name their paths. `git checkout -b x origin/main` and `git switch main` are still refused.
+- Dispatcher guard: `sed -I` (BSD) is in place like `-i`, and the macOS separate suffix (`sed -i .bak …`, `-i ''`) is
+  neither the expression nor a file; `chmod --reference F` (with a space) reads `F`, it does not write it.
+- Dispatcher guard, after the independent review of PR #100: `<<` inside `$(( … ))`/`(( … ))` is a shift, not a
+  heredoc (a multi-line command with a shift used to hide every following line); prefix options are skipped
+  (`sudo -n`, `sudo -u me`, `env -i`, `command -p`, `time -p`), `env -C DIR` moves the cwd and `time -o F` writes F;
+  script chains run directly (`./a.sh` → `./b.sh`) get the same depth as `bash a.sh`; a script's arguments reach it
+  (`$1` in a shell script, `sys.argv`/`process.argv`/`ARGV` in code that writes); `$PWD` is the cwd; a command over
+  200 KB counts as a write in the cwd instead of passing unanalyzed; so does a command that cannot be read (unclosed
+  quote) and a recursion deeper than the limit; `awk` programs that write (`print … > "f"`) name their files.
+- Dispatcher guard, final review rounds: values that grow by doubling (`x = x + x`, `X=$X$X`) stop at 4 KB and become
+  unknown (40 doublings used to exhaust memory); `2>&1 >F` targets `F` (the `1` after `>&` was dropped and `>` became
+  the target); `cd` with no argument goes to `$HOME`, `cd -` goes back; more commands that write: `gzip`/`bzip2`/`xz`/
+  `zstd` (in place), `zip` (the archive, the files with `-m`), `shred`, `mkfifo`, `mknod`, `pip install -t/-e`,
+  `uv sync|lock|add|venv`, `cargo build|test|…`, and sed's `w FILE` command and `s///w FILE` flag.
 
 ## [0.7.1] - 2026-12-02
 

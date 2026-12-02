@@ -223,7 +223,7 @@ def construieste(R):
             perechi.setdefault(cheie, dict())[e["nod"]] = None
     avertismente += [f"critic din aceeași familie ({f}) cu builderul: {c} judecă lucrul lui {b} "
                      f"(noduri: {', '.join(f'`{n}`' for n in noduri)})" for (c, b, f), noduri in perechi.items()]
-    # 0.7.2: garanții slăbite din politica „aprobarea o dă Claude” și din criticii scoși: omul care semnează le vede
+    # 0.7.3: garanții slăbite din politica „aprobarea o dă Claude” și din criticii scoși: omul care semnează le vede
     if any(e["ev"] == "aprobare_dispecer" for _, e in alese):
         avertismente.append("aprobarea planului a dat-o Claude (dispecerul), nu un om: `rulare.aprobator: claude`")
     if any(e["ev"] == "meta_aprobata_de_dispecer" for _, e in alese):
