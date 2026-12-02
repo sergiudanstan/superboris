@@ -22,7 +22,8 @@ Serves T2 in `docs/DECIZIE.md`: lessons from the live run „path planning docum
 - The copy for mutants tolerates files deleted by a parallel node between listing and copying, and retries other
   copy errors three times. In the run, `poli` deleted its own trial copies while `fivebar_plan`'s clean copy was being
   made: `FileNotFoundError`, „copia nemutată nu a putut fi pregătită”, and the node failed although its tests killed
-  37/40 mutants.
+  37/40 mutants. A mutant whose copy still fails is retried once, serially, before it is left out of the score (the
+  auditor found `profile` scored on 31 of 40 mutants; re-measured alone: 34/40).
 - The routing reason of a `start` event names the agents moved down by the penalty or by adaptive routing („slab
   coborât: penalizat …”); before, the log said only „poziția 1 în lanțul cod”.
 - Planner rules: probe the requested scenario numerically on real data before the brief, interpolate angles on the
