@@ -350,10 +350,17 @@ def construieste(R):
             probleme.append(f"`{nid}`: lanț incomplet, lipsește {', '.join(lipsa)}")
         d["lipsa"] = lipsa
         noduri[nid] = d
-    for rel, (_, h, nid, _v) in sorted(ultim.items()):
+    for rel, (k0, h, nid, _v) in sorted(ultim.items()):
         f = R.dir / rel
         if not f.is_file():
-            probleme.append(f"{rel}: șters după aprobare (aprobat la nodul `{nid}`)")
+            # un nod aprobat mai târziu care îl declară în `iesiri` nu-l mai avea la aprobare (altfel ar fi el în `ultim`):
+            # l-a scos la vedere (path planning, 02.12.2026: foaia de contact veche, înlocuită de nodul de corecturi)
+            dupa = next((n2 for n2, (k2, _) in aprobari.items()
+                         if k2 > k0 and n2 in noduri and R.in_iesiri(rel, R.noduri[n2].get("iesiri"))), None)
+            if dupa:
+                avertismente.append(f"{rel}: scos de nodul `{dupa}`, care îl declară în `iesiri` (aprobat la `{nid}`)")
+            else:
+                probleme.append(f"{rel}: șters după aprobare (aprobat la nodul `{nid}`)")
         elif sha256(f) != h:
             probleme.append(f"{rel}: schimbat după aprobare (aprobat la nodul `{nid}`)")
     g = _g(R)
