@@ -10,16 +10,17 @@ All notable changes to this project are documented here. The format follows
 
 Serves T2 in `docs/DECIZIE.md` (time to the first builder). From the first live run of the direct route (the Delta sheet,
 02.12.2026): the result passed its gate 7/7 and an independent recomputation, but the Opus xhigh plan had 3745 words and
-took ~8 minutes; with the builder's ~12.5 minutes the route took ~20 minutes. A short plan brings it to ~15, not ~10:
-the rest is builder time. The five-bar test plan that scored 96 had 417 words.
+took ~8 minutes; with the builder's ~12.5 minutes the route took ~20 minutes. A short plan brings it to ~15–18
+minutes: the rest is builder time. The five-bar test plan that scored 96 had 417 words.
 
 ### Changed
 - Direct route: `PLAN.md` has at most 700 words (`wc -w`) and a ~3-minute budget (an overrun goes in `REZUMAT.md`). For
   the builder it fixes only the folder, the deliverable name and a one-line gate contract (the file and keys the gate
-  reads); other paths, JSON keys, notation and rendering commands are the builder's choice. A longer plan is shortened by
-  whoever wrote it (the Opus dispatcher, or the planner subagent via SendMessage). On a fallback to the full route, node `iesiri` are
-  written then. Source of the numbers: the local folder `Test_Plan_Superboris_FiveBar_2026-12-01` (`REZULTAT.md`,
+  reads); other paths, JSON keys, notation and rendering commands are the builder's choice. A longer plan is shortened
+  by whoever wrote it (the Opus dispatcher, or the planner subagent via SendMessage). On a fallback to the full route,
+  node `iesiri` are written then. Source of the numbers: the local folder `Test_Plan_Superboris_FiveBar_2026-12-01` (`REZULTAT.md`,
   `_evaluare/NOTE.md`) and the Delta run's `REZUMAT.md`; different tasks, so a correlation, not a cause.
+- Direct-route target: ~15–18 minutes (plan ~3, gate ~1, builder ~10–12, check ~2); it was "at most 10 minutes".
 - `docs/DECIZIE.md` T2: the first live measurement of the direct route.
 
 ## [0.7.0] - 2026-12-02

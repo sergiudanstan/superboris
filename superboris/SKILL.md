@@ -40,7 +40,7 @@ De ce: în testul din 02.12.2026 (o fișă de o pagină, evaluator orb, poartă 
 
 ## Traseul direct (0.7.0; planul scurt din 0.7.1)
 
-Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. Ținta e ~15 minute până la livrare: planul ~3, builderul ~10, verificarea ~2.
+Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. Ținta e ~15–18 minute până la livrare: planul ~3, poarta și proba ei ~1, builderul ~10–12, verificarea ~2.
 
 1. **Folderul și planul.** Livrabilul stă în `~/Downloads/<nume_scurt>/`. În `_graf/PLAN.md` se scriu:
    - starea finală, ca propoziție măsurabilă;
@@ -55,7 +55,7 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
    - **Prea lung:** un plan de peste 700 de cuvinte îl scurtează cel care l-a scris (dispecerul sau subagentul planner, prin SendMessage).
    - **Timpul:** un buget depășit nu oprește rularea, dar se trece în `REZUMAT.md`.
 
-   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute. Builderul a mai luat ~12,5 minute, deci ~20 de minute în total. Cu planul scurt, traseul ajunge la ~15 minute; restul e timpul builderului. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
+   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute. Builderul a mai luat ~12,5 minute, deci ~20 de minute în total. Cu planul scurt, traseul ajunge la ~15–18 minute; restul e timpul builderului. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
 2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
 3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
    - sarcina, cu cuvintele utilizatorului;
