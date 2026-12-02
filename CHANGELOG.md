@@ -17,7 +17,7 @@ the rest is builder time. The five-bar test plan that scored 96 had 417 words.
 - Direct route: `PLAN.md` has at most 700 words (`wc -w`) and a ~3-minute budget (an overrun goes in `REZUMAT.md`). For
   the builder it fixes only the folder, the deliverable name and a one-line gate contract (the file and keys the gate
   reads); other paths, JSON keys, notation and rendering commands are the builder's choice. A longer plan is shortened by
-  the same Opus planner (SendMessage), never by the dispatcher. On a fallback to the full route, node `iesiri` are
+  whoever wrote it (the Opus dispatcher, or the planner subagent via SendMessage). On a fallback to the full route, node `iesiri` are
   written then. Source of the numbers: the local folder `Test_Plan_Superboris_FiveBar_2026-12-01` (`REZULTAT.md`,
   `_evaluare/NOTE.md`) and the Delta run's `REZUMAT.md`; different tasks, so a correlation, not a cause.
 - `docs/DECIZIE.md` T2: the first live measurement of the direct route.
