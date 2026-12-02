@@ -89,7 +89,7 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
                 "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):   # mv-ul surselor: vezi testul de mai jos
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
-                "cd /tmp && touch src2 ; mkdir -p src/x", "sudo cp /tmp/a src/a"):
+                f"cd /tmp && touch src2 ; mkdir -p {r}/src/x", "sudo cp /tmp/a src/a"):  # 0.7.2: după `cd`, ținta relativă e în /tmp
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
 
 
@@ -124,4 +124,39 @@ def test_formele_lipite_ale_flagurilor_si_pipe_ul_cu_stderr(tmp_path):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
     for cmd in ("cp -rt /tmp/d src/a.py", "cp --target-directory=/tmp/d src/a.py", "sed -ne 's/x/y/p' src/a.py",
                 "ls |& tee /tmp/f"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+
+
+def test_abrevierile_gnu_ale_optiunilor_lungi(tmp_path):
+    """Revizia PR #99: getopt_long acceptă orice prefix unic al unei opțiuni lungi (`cp --target=src` =
+    `--target-directory=src`, `sed --in-pl`, `truncate --si 0`, `touch --da DATA`, `chmod --ref=F`); rsync (popt) nu."""
+    r = rulare(tmp_path)
+    for cmd in ("cp --target=src /tmp/a", "cp --targ src /tmp/a", "mv --target=src /tmp/a", "ln --target src /tmp/a",
+                "install --target=src /tmp/a", "sed --in-pl 's/x/y/' src/a.py", "sed --expr=s/x/y/ -i src/a.py",
+                "chmod --ref=/tmp/r src/a.sh", "chmod --ref /tmp/r src/a.sh", "truncate --si 0 src/a.py",
+                "touch --da 2026-12-01 src/a"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    for cmd in ("cp --target=/tmp/d src/a.py", "cp --targ /tmp/d src/a.py", "mv --target=/tmp/d /tmp/a",
+                "touch --da 2026-12-01 /tmp/x", "truncate --si 0 /tmp/x", "sed --expr=s/x/y/ src/a.py",
+                "cp --suf=.bak /tmp/a /tmp/b", "chmod --ref=src/r /tmp/a"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+
+
+def test_sed_l_ia_o_valoare_care_nu_e_expresie(tmp_path):
+    """Revizia PR #99: valoarea lui `sed -l N` (`-lN`, `--line-length=N`, `--line N`) nu e nici cale, nici expresie;
+    doar `-e`/`-f` fac din toate poziționalele fișiere."""
+    r = rulare(tmp_path)
+    for cmd in ("sed -l 80 -i 's/x/y/' src/a.py", "sed -l80 -i 's/x/y/' src/a.py", "sed --line 80 -i 's/x/y/' src/a.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    for cmd in ("sed -l 80 -i 's/x/y/' /tmp/a", "sed -l80 -i 's/x/y/' /tmp/a", "sed --line-length=80 -i 's/x/y/' /tmp/a",
+                "sed --line 80 -i 's/x/y/' /tmp/a"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
+
+
+def test_chmod_cu_mod_care_incepe_cu_liniuta(tmp_path):
+    """Revizia PR #99: la chmod, `-x`, `-rwx`, `-x,g+w` sunt modul, nu flaguri; `-R`, `-f`, `-v` rămân flaguri."""
+    r = rulare(tmp_path)
+    for cmd in ("chmod -x src/a.sh", "chmod -R -w src", "chmod -rwx src/a", "chmod -x,g+w src/a", "chmod -v -x src/a"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    for cmd in ("chmod -x /tmp/a.sh", "chmod -R -w /tmp/d", "chmod -x -w /tmp/a", "chmod 755 /tmp/x"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
