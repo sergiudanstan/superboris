@@ -656,3 +656,38 @@ def test_criticul_din_aceeasi_familie_e_avertisment_cu_nume_iar_verdictul_efecti
     efectiv = [l for l in md.splitlines() if "| critic |" in l and "verdict efectiv" in l]
     aprobat = [l for l in md.splitlines() if "| critic |" in l and "a.critic0.1.md" in l]
     assert len(efectiv) == 1 and len(aprobat) == 1 and "verdict efectiv" not in aprobat[0]
+
+
+def _foi(m):
+    def a(ctx):
+        (ctx.dir / "foi").mkdir(exist_ok=True)
+        for x in ("f1.png", "f2.png"):
+            (ctx.dir / "foi" / x).write_text("vechi\n", encoding="utf-8")
+
+    def b(ctx):   # documentul s-a scurtat: rescrie prima foaie și o scoate pe a doua, ca un build care șterge foile vechi
+        (ctx.dir / "foi" / "f1.png").write_text("nou\n", encoding="utf-8")
+        (ctx.dir / "foi" / "f2.png").unlink()
+    m.fals.builderi["a"], m.fals.builderi["b"] = a, b
+    fa = {"id": "a", "tip": "mecanic", "brief": "foi", "iesiri": ["foi/"], "verificare": "test -f foi/f1.png", "critic": 0}
+    fb = {"id": "b", "tip": "mecanic", "brief": "foi", "iesiri": ["foi/"], "verificare": "test -f foi/f1.png",
+          "critic": 0, "depinde_de": ["a"], "intrari": ["foi/f1.png"]}
+    m.scrie([fa, fb])
+
+
+def test_fisierul_scos_de_un_nod_ulterior_care_il_declara_nu_e_problema(m):
+    # Rularea path planning din 02.12.2026: nodul de corecturi a reconstruit documentul (o pagină în plus), iar foaia
+    # de contact aprobată la integrare a dispărut; auditul o socotea „șters după aprobare” și rularea ieșea incompletă.
+    _foi(m)
+    assert m.run() == 0
+    a = audit_json(m)
+    assert a["complet"] is True and not a["probleme"]
+    assert any("foi/f2.png" in x and "`b`" in x for x in a["avertismente"])
+
+
+def test_fisierul_sters_de_mana_dupa_rulare_ramane_problema(m, capsys):
+    m.scrie([A])
+    assert m.run() == 0
+    (m.dir / "a.txt").unlink()
+    capsys.readouterr()
+    assert m.cli("audit", m.gfile) == 1
+    assert "a.txt: șters după aprobare" in capsys.readouterr().out

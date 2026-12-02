@@ -272,7 +272,7 @@ def construieste(R):
         istoric.append(e)
     for r in R.stare.get("jurnal_rupt") or []:  # ancora nepotrivită găsită la o reluare (vezi Rulare.log)
         probleme.append(f"jurnalul evenimentelor, la reluarea din {r.get('t')}: {r.get('mesaj')}")
-    noduri, ultim = {}, {}   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
+    noduri, ultim, dupa_aprobare = {}, {}, []   # ultim: fișier -> (index, sha, nod) la ultima aprobare care îl declară
     for nid, s in R.stare["noduri"].items():
         if nid not in R.noduri or s.get("status") != "aprobat":
             continue
@@ -333,6 +333,7 @@ def construieste(R):
             for rel, h in (iesiri or {}).items():
                 if rel not in ultim or ultim[rel][0] < k:
                     ultim[rel] = (k, h, nid, vechi)
+            dupa_aprobare.append((k, nid, set(iesiri or {}), [str(x) for x in _g(R).lista(R.noduri.get(nid, {}).get("iesiri"))]))
         # un strat de verificare care nu a judecat nimic la iterația aprobată nu e o problemă, dar omul care semnează
         # trebuie să-l vadă
         for strat in ("formal_", "mutanti_"):  # ultimul rezultat al stratului înaintea aprobării
@@ -352,10 +353,18 @@ def construieste(R):
             probleme.append(f"`{nid}`: lanț incomplet, lipsește {', '.join(lipsa)}")
         d["lipsa"] = lipsa
         noduri[nid] = d
-    for rel, (_, h, nid, _v) in sorted(ultim.items()):
+    for rel, (k0, h, nid, _v) in sorted(ultim.items()):
         f = R.dir / rel
         if not f.is_file():
-            probleme.append(f"{rel}: șters după aprobare (aprobat la nodul `{nid}`)")
+            # un nod aprobat mai târziu care declară fișierul (sau folderul lui) în `iesiri` și nu-l mai are la aprobare
+            # l-a scos el, la vedere (rularea path planning, 02.12.2026: documentul a crescut cu o pagină, iar foaia de
+            # contact veche a fost înlocuită de build-ul nodului de corecturi)
+            dupa = next((n2 for k2, n2, hs, decl in dupa_aprobare if k2 > k0 and rel not in hs and any(
+                rel == x or (x.endswith("/") and rel.startswith(x)) for x in decl)), None)
+            if dupa:
+                avertismente.append(f"{rel}: scos de nodul `{dupa}`, care îl declară în `iesiri` (aprobat la `{nid}`)")
+            else:
+                probleme.append(f"{rel}: șters după aprobare (aprobat la nodul `{nid}`)")
         elif sha256(f) != h:
             probleme.append(f"{rel}: schimbat după aprobare (aprobat la nodul `{nid}`)")
     g = _g(R)
