@@ -68,10 +68,10 @@ def revizuit(comentarii, sha, din_ramura=None):
     return False
 
 
-def din_ramura(sha):
+def din_ramura(sha, cwd=REPO):
     """`sha` e un commit al ramurii: strămoș al lui HEAD, dar nu și al lui origin/main (nu codul altcuiva)."""
     def stramos(a, b):
-        return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=REPO, capture_output=True).returncode == 0
+        return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True).returncode == 0
     return stramos(sha, "HEAD") and not stramos(sha, "origin/main")
 
 
