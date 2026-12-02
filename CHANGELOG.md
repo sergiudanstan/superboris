@@ -41,7 +41,7 @@ Serves T2 in `docs/DECIZIE.md`. The limits of the dispatcher guard left by round
 - Dispatcher guard split into the package `superboris/garda/` (`garda_dispecer.py` stays the entry point named in
   `settings.json`); the compiled package is cached, so the hook starts faster than the single-file script.
 - Dispatcher guard, script files: `python3 x.py`, `node`, `ruby`, `perl`, `bash x.sh`, `source`, `./x.sh` (shebang or
-  extension) and `uv run [--script] x.py` are read (up to 300 KB) and their writes are targets; `make` (Makefile
+  extension) and `uv run [--script] x.py` are read (up to 200 KB) and their writes are targets; `make` (Makefile
   recipes, `-C`, `-f`, dependencies, up to 50 targets) and `npm`/`pnpm`/`yarn run` (package.json scripts, pre/post)
   are followed; `npm install` writes `node_modules` and the lockfile. The runner (`graf.py`, over the size cap) is
   not refused.
