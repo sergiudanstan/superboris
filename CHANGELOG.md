@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 Serves T2 in `docs/DECIZIE.md` (time to the first builder). From the first live run of the direct route (the Delta sheet,
 02.12.2026): the result passed its gate 7/7 and an independent recomputation, but the Opus xhigh plan had 3745 words and
-took ~8 minutes, so the route took ~20 minutes instead of ~10. The five-bar test plan that scored 96 had 417 words.
+took ~8 minutes; with the builder's ~12.5 minutes the route took ~20 minutes. A short plan brings it to ~15, not ~10:
+the rest is builder time. The five-bar test plan that scored 96 had 417 words.
 
 ### Changed
 - Direct route: `PLAN.md` has at most 700 words (`wc -w`) and a ~3-minute budget (an overrun goes in `REZUMAT.md`). For

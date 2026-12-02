@@ -49,13 +49,13 @@ Fără analiști, fără `graf.py run`, fără taburi herdr și fără critic. �
 
    Planul nu dictează textul livrabilului.
 
-   **Planul are cel mult 700 de cuvinte** (`wc -w _graf/PLAN.md`), cu un buget de ~3 minute. Promptul plannerului spune limita explicit.
+   **Planul are cel mult 700 de cuvinte** (`wc -w _graf/PLAN.md`), cu un buget de ~3 minute. Când planul îl scrie un subagent, promptul lui spune limita explicit.
    - **Ce conține:** pentru builder fixează doar folderul, numele livrabilului și ce citește poarta: un fișier și cheile lui, când poarta recalculează cifre, într-un singur rând de „contract al porții”.
    - **Ce nu conține:** alte căi, alte chei, convenții de notație sau comenzi de randare. Pe acestea le alege builderul.
-   - **Prea lung:** dacă planul trece de 700 de cuvinte, îl scurtează același planner Opus (SendMessage), nu dispecerul. Așa rămâne valabilă regula „planul doar Opus”.
+   - **Prea lung:** un plan de peste 700 de cuvinte îl scurtează cel care l-a scris: dispecerul, dacă e Opus 5.5 cu effort high sau mai mare, altfel subagentul planner, prin SendMessage. Niciodată un model care nu e Opus.
    - **Timpul:** un buget depășit nu oprește rularea, dar se trece în `REZUMAT.md`.
 
-   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute, iar traseul a durat ~20 de minute în total. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
+   De ce: pe 02.12.2026 fișa Delta a primit un plan de 3745 de cuvinte, scris în ~8 minute. Builderul a mai luat ~12,5 minute, deci ~20 de minute în total. Planul scurt aduce traseul la ~15 minute, nu la 10; restul e timpul builderului. Planul din testul five-bar avea 417 cuvinte și a obținut nota 96 la evaluatorul orb. Testul e în dosarul local `Test_Plan_Superboris_FiveBar_2026-12-01`, cu `REZULTAT.md` și `_evaluare/NOTE.md`. Sarcinile sunt diferite, deci comparația arată o corelație, nu o cauză.
 2. **Poarta.** `_graf/poarta.sh` are cel mult 7 verificări executabile: pagini randate, comenzi, teste, cifre recalculate. Trebuie să iasă nenul înainte de builder (dovada că nu e moartă).
 3. **Un builder.** Un singur subagent (Agent tool), implicit Opus; Sonnet doar la lucru mecanic. Primește:
    - sarcina, cu cuvintele utilizatorului;
