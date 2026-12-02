@@ -6,7 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.7] - 2026-12-02
+## [0.7.8] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`: lessons from the A/B test on `delta_py` with 0.7.7 (`~/Downloads/AB_delta_20261202-1339`).
+Superboris passed the hidden gate and scored 95 against plan mode's 74 (plan mode failed R5, folding the R6 trap into
+the verdict), but took ~141 minutes against ~18. Where the time went, and what changes:
+
+### Changed
+- A node approved before (redone after a new definition, a re-run dependency or Meta) starts from the agent that
+  approved it, not from the bottom of the chain: the agents below it count as already rejected. In the A/B run,
+  `documente` re-climbed Sonnet → Opus on each of five restarts (Sonnet builds, Opus rejects, escalation, Opus
+  approves).
+- The plan-approval fingerprint covers the files named in `verificare` commands that are not node outputs (gate
+  scripts such as `_graf/porti/*`). A gate hardened after the proposal was published now makes `resume` republish
+  the plan instead of approving it (incident I1 in the A/B run: `resume` started the first node without the human's
+  approval).
+- Rules: the planner probes the mutant threshold on the reference with a margin before `run` (an unprobed threshold
+  cost four Meta changes, ~1 h) and gates judge every returned value, series interiors included; the builder checks
+  inverse functions on the boundary and by round-trip; the formal brief says the property file must reach its end
+  (no `sys.exit` on success). From the four rules Meta proposed in the A/B run.
 
 Serves T2 in `docs/DECIZIE.md`. Two lessons from the auditor of the 0.7.6 optimization run
 (`~/Downloads/optimizare_repo_2026-12-02/_graf/raspunsuri/_audit.md`).
