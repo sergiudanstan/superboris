@@ -2074,16 +2074,26 @@ class Rulare:
         """Fișierul „gata” al unei sarcini din pornirea curentă a runner-ului."""
         return self.gd / "gata" / f"{nume}.p{self.stare.get('porniri', 0)}"
 
+    def hash_intrari(self, n):
+        """Hash-urile fișierelor din `intrari` ale nodului, ca la ieșiri; None când intrările cuprind tot folderul
+        (`.`, `**`): acolo dovada ar fi tot arborele, deci aprobarea nu se păstrează."""
+        intrari = lista(n.get("intrari"))
+        if any(str(x).strip().rstrip("/") in (".", "", "**") or str(x).startswith("**") for x in intrari):
+            return None
+        return audit.hash_iesiri(self, {"iesiri": intrari})
+
     def dovada_aprobarii(self, nid):
         """Ce trebuie să rămână la fel ca aprobarea nodului să fie păstrată după `resume` (0.7.7): definiția, ieșirile
-        lui și ieșirile aprobate ale dependențelor directe. None când o aprobare veche nu are hash-urile (fără păstrare)."""
+        și intrările lui (orice fișier citit, și din afara dependențelor), ieșirile aprobate ale dependențelor directe.
+        None când o aprobare veche nu are hash-urile (fără păstrare)."""
         st, n = self.stare["noduri"], self.noduri[nid]
         dep = {d: st.get(d, {}).get("iesiri_aprobate") for d in lista(n.get("depinde_de"))}
         s = st[nid]
-        if not s.get("iesiri_aprobate") or not s.get("definitie_aprobata") or any(v is None for v in dep.values()):
+        if not s.get("iesiri_aprobate") or not s.get("definitie_aprobata") or any(v is None for v in dep.values()) \
+                or s.get("intrari_aprobate") is None:
             return None
         return {"final": s.get("final"), "agent": s.get("agent_final"), "definitie": s["definitie_aprobata"],
-                "iesiri": s["iesiri_aprobate"], "dep": dep}
+                "iesiri": s["iesiri_aprobate"], "intrari": s["intrari_aprobate"], "dep": dep}
 
     def pastreaza_aprobarea(self, nid, n):
         """Sub lacăt, înainte de pornirea unui nod: dacă dovada de la `resume` mai e adevărată (aceeași definiție,
@@ -2092,11 +2102,13 @@ class Rulare:
         st = self.stare["noduri"]
         p = st[nid].pop("pastrare", None)
         if not p or amprenta(n) != p["definitie"] or audit.hash_iesiri(self, n) != p["iesiri"] \
+                or self.hash_intrari(n) != p["intrari"] \
                 or any(st.get(d, {}).get("status") != "aprobat" or st[d].get("iesiri_aprobate") != h
                        for d, h in p["dep"].items()):
             return False
         if not (self.trece(nid, "ruleaza") and self.trece(nid, "aprobat", final=p["final"], agent_final=p["agent"],
-                                                          definitie_aprobata=p["definitie"], iesiri_aprobate=p["iesiri"])):
+                                                          definitie_aprobata=p["definitie"], iesiri_aprobate=p["iesiri"],
+                                                          intrari_aprobate=p["intrari"])):
             return False
         self.log(nid, "aprobare_pastrata", dependente=sorted(p["dep"]), motiv="dependențele s-au reaprobat cu aceleași "
                  "ieșiri; definiția și ieșirile nodului sunt neschimbate")
@@ -3451,6 +3463,11 @@ class Rulare:
             for _ in range(2):  # un critic care scrie doar GATA, fără verdict, e înlocuit o dată (agy gpt-oss, 28.11.2026)
                 cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude=folositi | fara_verdict,
                                   fara_familii=familii, grup=grup, produs=[rc])
+                if not cs and grup is None and folositi - {builder}:
+                    # alternativa la builderii respinși e fără cotă sau ocupată acum: alegerea de dinainte de 0.7.7
+                    # (revizia PR #107), nu o iterație respinsă „fără critic”
+                    cs = self.executa(f"{nid}~critic{k}", n, "critic", bc, gc, exclude={builder} | fara_verdict,
+                                      fara_familii=familii, grup=grup, produs=[rc])
                 if not cs:
                     rez[k] = None
                     return
@@ -4600,6 +4617,7 @@ class Rulare:
             self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
             definitie, hashuri = amprenta(n), audit.hash_iesiri(self, n)
+            intrari_h = self.hash_intrari(n)
             self.log(nid, "aprobat", iter=it, nr=nr, pornire=self.stare.get("porniri"),
                      agent=ses[0], iesiri=hashuri, definitie=definitie)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
@@ -4621,7 +4639,8 @@ class Rulare:
                 if s["status"] != ("coordonare" if coordoneaza else "ruleaza"):
                     return
                 self.trece(nid, "aprobat", final=dt.datetime.now().isoformat(timespec="microseconds"),
-                           agent_final=ses[0], definitie_aprobata=definitie, iesiri_aprobate=hashuri)
+                           agent_final=ses[0], definitie_aprobata=definitie, iesiri_aprobate=hashuri,
+                           intrari_aprobate=intrari_h)
             self.salveaza()
             return
         if ses:

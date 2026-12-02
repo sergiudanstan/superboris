@@ -17,11 +17,19 @@ Serves T2 in `docs/DECIZIE.md`. Two lessons from the auditor of the 0.7.6 optimi
   agent if its definition, its own outputs on disk and the approved outputs of its direct dependencies are unchanged
   (`aprobare_pastrata` in the journal, a warning in the audit). Approvals now record `iesiri_aprobate`. In the 0.7.6
   run, `integrare` was redone in full (~8 agent minutes) after its dependency re-approved with identical hashes. An
-  explicit re-run (Meta `reia`, a YAML edit) drops the proof.
+  explicit re-run (Meta `reia`, a YAML edit) drops the proof. The proof also covers the node's `intrari` (any file it
+  reads, not only its dependencies' outputs; recorded as `intrari_aprobate`); a node reading the whole folder (`.`,
+  `**`) is never kept. Known limits: a kept node does not re-freeze its formal properties, pass through a Meta
+  `mereu` step or count in the agent statistics (its outputs are hash-identical to the approved ones); the hashes
+  are computed under the runner lock, only for nodes holding a proof; a node approved during a Meta `coordonare`
+  step has no output hashes, so its consumers are redone as before.
 - A node's critic is no longer one of its rejected builders while the critic chain has enough other agents for the
   node's critics; otherwise the old choice stands. The `critic` chain gains `claude-opus-high`, which never builds:
   after Sonnet → Opus escalation, Opus high judges instead of the rejected Sonnet (in the 0.7.6 run, Sonnet approved
-  Opus's iteration-2 rewrite in 41–100 s on three nodes).
+  Opus's iteration-2 rewrite in 41–100 s on three nodes). If that alternative has no quota at run time, the critic
+  falls back to the old choice instead of rejecting the iteration for want of a critic. `claude-opus-high` can now
+  be both a node critic and the final auditor (the auditor still excludes only the run's builders): a weaker
+  independence of the auditor from the critics, accepted so that the auditor always has an agent.
 
 ### Added
 - `graf/tests/test_pastrare_consumator.py`, `graf/tests/test_critic_nu_e_builder_respins.py` (both fail on 0.7.6).

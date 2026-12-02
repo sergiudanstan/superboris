@@ -90,7 +90,7 @@ def test_istoric_brief_iteratia_3_are_ambele_esecuri(m):
     assert [a for _, a, _ in agenti] == [pic[1], pic[2]]
     assert "eroare-alfa" in ist and "eroare-beta" in ist
     # R12: istoricul trăiește doar în memorie, amprenta aprobării este persistentă.
-    assert chei_nod(m, "a") <= set(CHEI_VECHI_ISTORIC) | {"definitie_aprobata", "iesiri_aprobate"}
+    assert chei_nod(m, "a") <= set(CHEI_VECHI_ISTORIC) | {"definitie_aprobata", "iesiri_aprobate", "intrari_aprobate"}
 
 
 def test_istoric_plafon_trei_intrari(m):
