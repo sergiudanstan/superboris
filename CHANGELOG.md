@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026 ("Prompts → Agents → Loops → Graphs → Agents That
+Build Agents, all much faster; focus on the plan"). Measured on the five-bar full-route run of 02.12.2026: decision
+analysis ~2.5 min plus a critic round (~5 min), the dispatcher's plan ~41 min (gates probed on reference implementations
+for every node), the plan critic 1.5 min, then ~4 h 46 min waiting for the user's approval, then 13 min for the first
+builder (pinned to Opus).
+
+### Changed
+- Approval: under superboris the plan approval is given by Claude after reading the plan (user decision, 02.12.2026);
+  "cu aprobarea mea", `--aprobare-manuala` or "with my approval" give it back to the user. The hook reports the approver
+  (`aprobator`); superboris writes `rulare.aprobator: claude`. The runner still stops at exit 3 and Claude resumes, but
+  the journal logs `aprobare_dispecer` / `meta_aprobata_de_dispecer` (not `aprobare_umana`) and the audit lists them as
+  warnings. The delegation also covers the Meta-Agent's changes over the approved plan. "fără aprobare" together with
+  "cu aprobarea mea" stops for the user; "without my approval" means no stop.
+- Audit warnings for the removed checks: approved nodes without a critic, and a run without a system critic.
+- The decision analyst (`an_decizie`) has no critic: the plan that follows reads it critically.
+- Full route (`superboris/SKILL.md`, step 3): a ~10-minute plan budget; gates probed on a cheap wrong case, with a
+  reference implementation only for the base module; builders not pinned to Opus (the chain starts on Sonnet and
+  escalates); `critic: 0` on nodes with a probed gate and one critic on the last node; `critic_final: false`.
+- Direct route: one deliverable, up to 2 modules and 45 agent minutes (`PRAG_MODULE_DIRECT`, `PRAG_MINUTE_DIRECT`;
+  was 1 module and 30 minutes).
+
 ## [0.7.3] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md` (time to delivery). The user's correction after PR #100, which went through six rounds

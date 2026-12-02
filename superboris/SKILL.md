@@ -14,8 +14,9 @@ Hook-ul le citește și le trimite împreună cu expresia din care le-a citit. V
 
 | În mesaj | Înseamnă |
 |---|---|
-| nimic, `superboris auto …`, `--auto` | traseul se alege automat (secțiunea „Alegerea traseului”); pe traseul complet, oprire pentru aprobarea grafului și analiză proporțională |
-| „fără aprobare”, `--fara-aprobare`, „no approval”, „without approval” | fără oprire pentru aprobare (`aprobare: false`) |
+| nimic, `superboris auto …`, `--auto` | traseul se alege automat (secțiunea „Alegerea traseului”); pe traseul complet, analiză proporțională și oprire la plan, unde **aprobarea o dă Claude** (pasul 5) |
+| „cu aprobarea mea”, `--aprobare-manuala`, „with my approval” | aprobarea planului o dă utilizatorul; împreună cu „fără aprobare”, câștigă oprirea pentru utilizator |
+| „fără aprobare”, `--fara-aprobare`, „no approval”, „without (my) approval” | fără oprire pentru aprobare (`aprobare: false`) |
 | „cu analiză”, `--analiza`, „with analysis” | analiza rulează sigur |
 | „fără analiză”, `--fara-analiza`, „no analysis” | analiza se sare |
 | „superboris rapid”, `--rapid`, „în mod rapid” | **modul rapid** (secțiunea de mai jos) |
@@ -30,7 +31,7 @@ Primul lucru după prima verificare: Claude estimează câte **livrabile de prod
 `uv run --script ~/.claude/skills/graf/scripts/graf.py traseu --livrabile N --module M --minute K --mod <auto|rapid|complet> --analiza <auto|da|nu>`
 
 cu modul și analiza citite de hook. Traseul din JSON se spune utilizatorului într-un rând, cu motivul:
-- **direct**: un livrabil, un modul, cel mult 30 de minute de agent, fără mod sau analiză cerute (secțiunea „Traseul direct”);
+- **direct**: un livrabil, cel mult 2 module, cel mult 45 de minute de agent (`PRAG_MODULE_DIRECT`, `PRAG_MINUTE_DIRECT`), fără mod sau analiză cerute (secțiunea „Traseul direct”);
 - **rapid**: doar la cerere (secțiunea „Modul rapid”);
 - **complet**: restul, cu pașii de mai jos (`livrabil_unic` îl ușurează când livrabilul e unul singur).
 
@@ -100,15 +101,24 @@ E pentru sarcinile de mărimea unei bănci, cu un singur livrabil și cel mult 3
 
 ## Pașii
 0. **herdr.** Încarcă skill-ul `herdr` și verifică `HERDR_ENV`, `herdr status` și integrările agenților, ca în skill-ul graf („Herdr: întâi skill-ul oficial”). În afara herdr nu pornești nimic.
-1. **Starea finală și analiza** (pașii de decizie 1 și 2). Scrie în `rulare.succes` o propoziție măsurabilă și, în modul cu aprobare, arat-o utilizatorului („Starea finală: … De acord?”) fără să aștepți răspunsul ca să pornești. Analiza, dacă nu se sare (vezi tabelul și regula de mai sus; dacă se sare, treci la pasul 3 și scrie acolo `graf.yaml` întreg): scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` cu `rulare: {sarcina, succes, context, revizie_plan: true, aprobare: <true|false>, meta: la_probleme, critic_final: true}` și `noduri: []`. Implicit scrie analiza un singur analist de decizie; `analiza: lentile` pornește echipa de trei lentile. Rulează în fundal `uv run --script ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>` (fără uv: `python3 -u …`) și urmărește jurnalul.
+1. **Starea finală și analiza** (pașii de decizie 1 și 2). Scrie în `rulare.succes` o propoziție măsurabilă și spune-o utilizatorului într-un rând, fără să aștepți răspunsul. Întrebarea „De acord?” se pune doar când aprobarea o dă utilizatorul. Analiza, dacă nu se sare (vezi tabelul și regula de mai sus; dacă se sare, treci la pasul 3 și scrie acolo `graf.yaml` întreg): scrie `~/Downloads/<nume_scurt>/_graf/graf.yaml` cu `rulare: {sarcina, succes, context, revizie_plan: true, aprobare: <true|false>, aprobator: <claude|utilizator>, meta: la_probleme, critic_final: false}` (`aprobator` după hook: `claude` implicit) și `noduri: []`. Implicit scrie analiza un singur analist de decizie; `analiza: lentile` pornește echipa de trei lentile. Rulează în fundal `uv run --script ~/.claude/skills/graf/scripts/graf.py analiza <graf.yaml>` (fără uv: `python3 -u …`) și urmărește jurnalul.
    - `context` = ce știi doar tu și ține de sarcină (căi, constrângeri, preferințe). Ajunge la modele din afara mașinii: fără secrete, fără date personale, fără ce e marcat în memorie „nu se publică”.
    - Numele folderului nu conține cuvântul magic.
-2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`. În modul cu aprobare, pune utilizatorului doar întrebările al căror răspuns schimbă planul; restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
-3. **Investiția, impact/efort și planul** (pașii de decizie 3 și 4). Nodurile pornesc doar din lista DA a analizei; lista NU nu intră în graf; minutele din „## Investiția” merg în `rulare.max_minute_agent`. Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml`: briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
+2. **După analiză.** Citește critic `_graf/analiza/ANALIZA.md`: analiza nu mai are critic separat (0.7.4), așa că această citire e verificarea ei. Utilizatorului îi pui doar întrebările care țin de o decizie a lui (plăți, publicare, acțiuni în afara mașinii, schimbarea stării finale); restul devin ipoteze. Scrie răspunsurile, ipotezele și corecturile tale în `_graf/analiza/decizii.md`. Dacă analiza a ieșit cu 2, vezi ce există și decide: o reiei sau continui fără ea.
+3. **Investiția, impact/efort și planul** (pașii de decizie 3 și 4). Nodurile pornesc doar din lista DA a analizei; lista NU nu intră în graf; minutele din „## Investiția” merg în `rulare.max_minute_agent`. Citește `templates/planner_extra.md` și `templates/reguli_planner.md` din skill-ul graf. Scrie nodurile în `graf.yaml` (cu `rulare.aprobator` după hook, `claude` implicit, și când analiza s-a sărit): briefuri care citează cerințele (R1…), teste de acceptare din criterii, verificare potrivită domeniului pe fiecare nod, contractele copiate în briefuri, un proprietar pe fișier. Un nod își merită locul doar prin specializare, paralelism care se simte sau verificare independentă.
+   - **Viteză (0.7.4).** Bugetul planului e ~10 minute de dispecer. În rularea five-bar din 02.12.2026, planul a luat ~41 de minute, pentru că porțile au fost probate pe implementări de referință scrise pentru fiecare nod.
+     - **Porțile:** fiecare se probează pe un caz greșit ieftin (fișier lipsă, ieșire goală, o constantă stricată). O implementare de referință se scrie doar pentru modulul de bază.
+     - **Builderii:** nu se fixează Opus pe noduri prin `agenti`. Lanțul implicit pornește pe Sonnet, iar o lucrare respinsă urcă singură la Opus. Planul bun e scris de Opus; cu el, Sonnet a lucrat de două ori mai repede, cu nota 90.
+     - **Criticii:** `critic: 0` pe nodurile cu poartă probată, un singur critic pe ultimul nod (sau pe integrare), care judecă tot rezultatul față de starea finală. `critic_final: false`: criticul ultimului nod ține locul criticului de sistem.
    - Înainte de execuție, rulează `graf.py valideaza <graf.yaml>` pe planul complet. Repară erorile semnalate și repetă verificarea. În decizii.md consemnează de ce ai ales abordarea, ce ipoteză ar schimba-o și unde se verifică rezultatul integrat.
 4. **Rularea.** `uv run --script ~/.claude/skills/graf/scripts/graf.py run <graf.yaml>`, în fundal. Runner-ul deschide singur echipa de taburi în workspace-ul herdr al sesiunii: implicit claude-sonnet și claude; ceilalți agenți Claude din lanț primesc tab doar când ajung la rând. Între sarcini trimite `/clear`; un agent fără comandă (azi doar agenții shell de test) e închis și se naște altul. În sarcină conversația rămâne. Memoria persistentă (episoade, bibliotecă, statistici) se acumulează. Un critic de plan (doi cu `revizie_plan: complet` sau peste 6 noduri, pe agenți diferiți) și Meta-Agentul revizuiesc planul.
 5. **Codurile de ieșire.**
-   - 3: arată `_graf/plan_efectiv.yaml` și `_graf/graf_propus.md`; după „da”, `graf.py resume <graf.yaml>`.
+   - 3: **aprobarea o dă Claude** (decizia utilizatorului din 02.12.2026), în afară de cazul în care hook-ul spune „o dă utilizatorul”.
+     1. Citește `_graf/plan_efectiv.yaml` și `_graf/graf_propus.md`, aplică observațiile corecte ale criticului de plan și verifică planul față de cerere și lista DA/NU.
+     2. Dacă e în regulă, dă singur `graf.py resume <graf.yaml>`, iar utilizatorului îi spune într-un rând ce a aprobat. Dacă a editat planul după observații, primul `resume` doar republică propunerea (iese iar cu 3), iar al doilea aprobă. Jurnalul scrie `aprobare_dispecer`, nu `aprobare_umana`, pentru că `rulare.aprobator: claude`; auditul o trece la avertismente.
+     3. La o schimbare a Meta-Agentului decide la fel: `resume` sau `graf.py respinge_meta`.
+     4. Se oprește și întreabă doar când planul cere o decizie a utilizatorului (plăți, publicare, acțiuni în afara mașinii, starea finală schimbată).
+     5. Cu aprobarea dată de utilizator: după „da”, `graf.py resume <graf.yaml>`.
    - 0: verifică tu rezultatul, după domeniu (teste rulate, pagina deschisă și folosită în Chrome, cadre privite, pagini randate), apoi scrie `REZUMAT.md` (verdictul spune întâi dacă starea finală e atinsă) și raportează doar conținutul lui (forma și `graf.py rezumat` în `graf/SKILL.md`, pasul 6).
    - 2: citește `graf.py status`, jurnalul și răspunsurile criticilor; repară nodul în `graf.yaml` și dă `resume`.
 

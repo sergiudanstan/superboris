@@ -273,7 +273,9 @@ def test_analiza_implicita_e_un_singur_analist_de_decizie(m):
     st = _stare_analiza(m)["noduri"]
     assert set(st) == {"an_decizie"} and st["an_decizie"]["status"] == "aprobat"
     assert graf.probleme_analiza((ad / "ANALIZA.md").read_text(encoding="utf-8"), "sinteza") == []
-    assert m.fals.brieful("critic", "an_decizie")              # foaia de decizie are un critic
+    # 0.7.4: fără critic pe foaia de decizie (planul care urmează o citește critic; în rularea five-bar din 02.12.2026
+    # criticul a adăugat ~5 minute: o tură de critic și o a doua trecere a analistului)
+    assert not m.fals.brieful("critic", "an_decizie")
     brief = (ad / "briefs" / "an_decizie.1.md").read_text(encoding="utf-8")
     assert "Starea finală" in brief and "### NU" in brief and "{{" not in brief
 
