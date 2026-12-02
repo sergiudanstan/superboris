@@ -62,9 +62,16 @@ class ClientFals:
 
 @pytest.fixture
 def paho_fals(monkeypatch):
-    import paho.mqtt.client as mqtt
+    """Un modul `paho.mqtt.client` fals în sys.modules: testele merg și fără paho instalat (`livrare.py`)."""
+    import sys
+    import types
     ClientFals.toate = []
-    monkeypatch.setattr(mqtt, "Client", ClientFals)
+    pachete = {n: types.ModuleType(n) for n in ("paho", "paho.mqtt", "paho.mqtt.client")}
+    pachete["paho.mqtt.client"].Client = ClientFals
+    pachete["paho.mqtt.client"].CallbackAPIVersion = types.SimpleNamespace(VERSION2=2)
+    pachete["paho"].mqtt, pachete["paho.mqtt"].client = pachete["paho.mqtt"], pachete["paho.mqtt.client"]
+    for n, mod in pachete.items():
+        monkeypatch.setitem(sys.modules, n, mod)
     monkeypatch.delenv("SUPERBORIS_MQTT", raising=False)
     return ClientFals
 
