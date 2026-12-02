@@ -15,7 +15,7 @@ agents that run at the same time can talk to each other over MQTT.
 - `rulare.canal: mqtt` (or `SUPERBORIS_CANAL=mqtt`): builders that can run at the same time as other nodes (neither
   ancestor nor descendant in the graph) get a "Canal cu nodurile paralele (MQTT)" section in their brief, naming
   those nodes and two commands: `graf.py mesaj trimite <graf.yaml> <de> <catre> "<text>"` and
-  `graf.py mesaj inbox <graf.yaml> <nod> [--asteapta N]` (exit 3 = no message). Before, a node learned something
+  `graf.py mesaj inbox <graf.yaml> <nod> [--asteapta N] [--toate]` (exit 3 = no new message). Before, a node learned something
   from another only from its outputs, after approval.
 - `graf/scripts/canal.py`: `_graf/mesaje.jsonl` is the mailbox and the log (a message sent before the receiver
   listens is not lost); MQTT (`superboris/v1/msg/<run>/<node>`, QoS 1, broker `SUPERBORIS_MQTT`, default
@@ -29,7 +29,14 @@ agents that run at the same time can talk to each other over MQTT.
   related task pairs worded differently, Jaccard gave 0.00–0.09 (never found); cosine 0.70–0.77, unrelated pairs
   0.60–0.65. Small sample: `SUPERBORIS_VECTOR_C0` adjusts the cut. Without Ollama or sqlite-vec, memory stays on
   Jaccard, with one stderr notice.
-- `paho-mqtt` and `sqlite-vec` in the PEP 723 header of `graf.py`.
+- `paho-mqtt>=2,<3` and `sqlite-vec>=0.1.6,<0.2` in the PEP 723 header of `graf.py` (sqlite-vec skipped on Windows
+  ARM64, which has no wheel; there the cosine is computed in Python on the same cached vectors).
+- After the independent review: the mailbox is written under a file lock (on Windows, append is not atomic between
+  processes: 1150 of 1200 lines survived without it); `inbox` returns only new messages (per-node cursor in
+  `_graf/mesaje.citite/`, `--toate` for the history), so `--asteapta` no longer returns the same old message at once;
+  node names with `/`, `+`, `#` are refused (exit 2); any error in the vector memory falls back to Jaccard;
+  `memorie_vectoriala: false` also clears an inherited `SUPERBORIS_MEMORIE`; `SUPERBORIS_MQTT=off` skips MQTT (a
+  refused connection costs ~2 s on Windows).
 - `graf/proba_canal/proba.py`: a real run (Claude agents in herdr) where two parallel nodes exchange a token and an
   ACK over the channel; `VERDICT: TRECE` on Windows on 02.12.2026 (47 s). Instructions for macOS in its README.
 

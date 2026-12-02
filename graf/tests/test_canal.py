@@ -7,6 +7,8 @@ import socket
 import threading
 import time
 
+from pathlib import Path
+
 import pytest
 
 import canal
@@ -119,3 +121,52 @@ def test_mqtt_real_livreaza_live(tmp_path, monkeypatch):
     assert [x["text"] for x in got] == ["TOKEN=live"]
     c.loop_stop()
     c.disconnect()
+
+
+def test_scrieri_concurente_nu_pierd_mesaje(tmp_path, fara_broker):
+    """Revizia PR #112: pe Windows, append-ul nu e atomic între procese (1150/1200 fără lacăt)."""
+    import subprocess
+    import sys
+    gd = tmp_path / "_graf"
+    gd.mkdir()
+    cod = ("import sys; sys.path.insert(0, sys.argv[1]); import canal\n"
+           "for i in range(150): canal.trimite(sys.argv[2], sys.argv[3], 'final', f'{sys.argv[3]}-{i}')")
+    scripts = str(Path(canal.__file__).parent)
+    env = {**os.environ, "SUPERBORIS_MQTT": "off"}  # se măsoară lacătul, nu conexiunile refuzate (~2 s pe Windows)
+    ps = [subprocess.Popen([sys.executable, "-c", cod, scripts, str(gd), f"p{k}"], env=env) for k in range(4)]
+    for p in ps:
+        assert p.wait(120) == 0
+    assert len(canal.citeste(gd, "final")) == 600
+
+
+def test_inbox_intoarce_doar_mesajele_noi_si_asteapta_dupa_ele(tmp_path, fara_broker):
+    """Revizia PR #112: fără cursor, `--asteapta` întorcea pe loc același mesaj vechi (buclă de tokeni)."""
+    gd = tmp_path / "_graf"
+    gd.mkdir()
+    canal.trimite(gd, "a", "b", "primul")
+    assert [m["text"] for m in canal.inbox(gd, "b")] == ["primul"]
+    t0 = time.time()
+    assert canal.inbox(gd, "b", asteapta=2) == []  # nimic nou: așteaptă, nu dă iar „primul”
+    assert time.time() - t0 >= 1.5
+    threading.Timer(1.0, lambda: canal.trimite(gd, "a", "b", "al doilea")).start()
+    assert [m["text"] for m in canal.inbox(gd, "b", asteapta=10)] == ["al doilea"]
+    assert [m["text"] for m in canal.inbox(gd, "b", toate=True)] == ["primul", "al doilea"]
+
+
+def test_nume_de_nod_invalid_refuzat(m, fara_broker):
+    m.scrie([{"id": "a", "tip": "mecanic", "sarcina": "x"}])
+    assert m.cli("mesaj", "trimite", m.gfile, "a", "b/#", "x") == 2
+    assert m.cli("mesaj", "inbox", m.gfile, "+") == 2
+    assert not (m.gd / "mesaje.jsonl").exists()
+
+
+def test_brief_fara_canal_pastreaza_randul_gol(m, monkeypatch):
+    monkeypatch.delenv("SUPERBORIS_CANAL", raising=False)
+    t = _rulare(m).scrie_brief("server", 1, 1, "").read_text(encoding="utf-8")
+    assert "\n\n## Ieșiri așteptate" in t
+
+
+def test_stare_json_fara_crlf(m):
+    """Windows: `stare.json` scris în mod text avea \r\n, iar hash-ul era pe \n (rularea se oprea)."""
+    _rulare(m).salveaza()
+    assert b"\r\n" not in (m.gd / "stare.json").read_bytes()
