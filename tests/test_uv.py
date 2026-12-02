@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SCRIPTURI = {"graf/scripts/graf.py": {"pyyaml"}, "superboris/superboris_hook.py": set(), "livrare.py": {"pytest", "pyyaml"}}
+SCRIPTURI = {"graf/scripts/graf.py": {"pyyaml", "paho-mqtt", "sqlite-vec"}, "superboris/superboris_hook.py": set(), "livrare.py": {"pytest", "pyyaml"}}
 UV = shutil.which("uv")
 
 

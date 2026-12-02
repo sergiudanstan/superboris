@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-02
+
+Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 02.12.2026, after "Prezentare Orchestrator"):
+agents that run at the same time can talk to each other over MQTT.
+
+### Added
+- `rulare.canal: mqtt` (or `SUPERBORIS_CANAL=mqtt`): builders that can run at the same time as other nodes (neither
+  ancestor nor descendant in the graph) get a "Canal cu nodurile paralele (MQTT)" section in their brief, naming
+  those nodes and two commands: `graf.py mesaj trimite <graf.yaml> <de> <catre> "<text>"` and
+  `graf.py mesaj inbox <graf.yaml> <nod> [--asteapta N] [--toate]` (exit 3 = no new message). Before, a node learned something
+  from another only from its outputs, after approval.
+- `graf/scripts/canal.py`: `_graf/mesaje.jsonl` is the mailbox and the log (a message sent before the receiver
+  listens is not lost); MQTT (`superboris/v1/msg/<run>/<node>`, QoS 1, broker `SUPERBORIS_MQTT`, default
+  `localhost:1883`) wakes a waiting `inbox` live. Without a broker or without `paho-mqtt`, `inbox --asteapta`
+  reads the file every second, so a run never depends on the broker. Agents do not write
+  `_graf/log/evenimente.jsonl`.
+- `rulare.memorie_vectoriala: true` (or `SUPERBORIS_MEMORIE=vectori`): episodic memory, matching skills and the
+  negative memory also search by meaning. `graf/scripts/vectori.py` embeds with local Ollama (`nomic-embed-text`),
+  caches vectors in SQLite + sqlite-vec (`~/.claude/superboris/vectori.db`, outside the repo) and scores
+  `max(Jaccard, (cos - 0.64) / 0.36)`, so existing thresholds keep their meaning. Measured on 02.12.2026: on 4
+  related task pairs worded differently, Jaccard gave 0.00–0.09 (never found); cosine 0.70–0.77, unrelated pairs
+  0.60–0.65. Small sample: `SUPERBORIS_VECTOR_C0` adjusts the cut. Without Ollama or sqlite-vec, memory stays on
+  Jaccard, with one stderr notice.
+- `paho-mqtt>=2,<3` and `sqlite-vec>=0.1.6,<0.2` in the PEP 723 header of `graf.py` (sqlite-vec skipped on Windows
+  ARM64, which has no wheel; there the cosine is computed in Python on the same cached vectors).
+- After the independent review: the mailbox is written under a file lock (on Windows, append is not atomic between
+  processes: 1150 of 1200 lines survived without it); `inbox` returns only new messages (per-node cursor in
+  `_graf/mesaje.citite/`, `--toate` for the history), so `--asteapta` no longer returns the same old message at once;
+  node names with `/`, `+`, `#` are refused (exit 2); any error in the vector memory falls back to Jaccard;
+  `memorie_vectoriala: false` also clears an inherited `SUPERBORIS_MEMORIE`; `SUPERBORIS_MQTT=off` skips MQTT (a
+  refused connection costs ~2 s on Windows).
+- `graf/proba_canal/proba.py`: a real run (Claude agents in herdr) where two parallel nodes exchange a token and an
+  ACK over the channel; `VERDICT: TRECE` on Windows on 02.12.2026 (47 s). Instructions for macOS in its README.
+
+### Fixed
+- Windows: `stare.json` was written in text mode, so `\n` became `\r\n` on disk while its hash was taken on the `\n`
+  text. Every save then saw the state "changed from outside" and the run stopped before the first node
+  (`stare_runner_modificata`). Written with `newline=""` now. On Windows the suite went from 769 to 129 failures; the
+  remaining ones also fail on `main` and are Windows-only (locks, paths), not touched here.
+
+Both features are off by default: briefs, memory, the bench and existing runs are unchanged.
+
 ## [0.7.8] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`: lessons from the A/B test on `delta_py` with 0.7.7 (`~/Downloads/AB_delta_20261202-1339`).

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml"]
+# dependencies = ["pyyaml", "paho-mqtt>=2,<3", "sqlite-vec>=0.1.6,<0.2; not (sys_platform == 'win32' and platform_machine == 'ARM64')"]
 # ///
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
@@ -29,6 +29,8 @@
   graf.py bench compara --experiment A B    exit 0 = se promovează B (prin PR), 1 = rămâne A, 2 = date puține
   graf.py reguli_propuse <graf.yaml> [--accepta N]... [--respinge N]...   regulile propuse de Meta-Agent: listă / decizie
   graf.py nota <graf.yaml> <1-5> ["<fraza>"]   nota ta pentru rulare (în _graf/nota.json și în note_rulari.jsonl)
+  graf.py mesaj trimite <graf.yaml> <de> <catre> "<text>"   (agent) mesaj către un nod paralel, prin MQTT (rulare.canal)
+  graf.py mesaj inbox <graf.yaml> <nod> [--asteapta N]      (agent) mesajele primite; exit 3 = niciunul
   graf.py rezumat <graf.yaml>    forma lui REZUMAT.md (≤120 cuvinte, verdict, cauză cu % încredere, 4 opțiuni, dovezi);
                                  abaterile intră în avertismentele auditului (exit 0 / 1)
   graf.py formal <graf.yaml> <nod>    proprietățile formale ale nodului și analiza statică (exit 0 / 1)
@@ -1763,6 +1765,20 @@ class Rulare:
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
         # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
         self.izolare = r.get("izolare", "niciuna")
+        # canalul agent ↔ agent prin MQTT (decizia utilizatorului, 02.12.2026): oprit implicit, deci banca și rulările
+        # vechi rămân neschimbate; pornit, builderii care rulează deodată primesc în brief vecinii și comenzile
+        self.canal = r.get("canal") or os.environ.get("SUPERBORIS_CANAL") or "niciunul"
+        if self.canal not in ("mqtt", "niciunul"):
+            raise ValueError(f"rulare.canal: {self.canal!r} (se acceptă mqtt sau niciunul)")
+        # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
+        # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
+        mv = r.get("memorie_vectoriala")  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
+        if mv is not None and not isinstance(mv, bool):
+            raise ValueError(f"rulare.memorie_vectoriala: {mv!r} (se acceptă true sau false)")
+        if mv is True:
+            os.environ["SUPERBORIS_MEMORIE"] = "vectori"
+        elif mv is False:  # false explicit oprește și o variabilă moștenită (revizia PR #112)
+            os.environ.pop("SUPERBORIS_MEMORIE", None)
         self.pe_gol_activ = r.get("verificare_pe_gol", False)
         if not isinstance(self.pe_gol_activ, bool):
             raise ValueError(f"rulare.verificare_pe_gol: {self.pe_gol_activ!r} (se acceptă true sau false)")
@@ -1956,7 +1972,9 @@ class Rulare:
                 self.stare["jurnal"] = dict(self.jurnal)  # ancora lui `graf.py lant`: o coadă tăiată se vede
             tmp = {f: f.with_name(f"{f.name}.{os.getpid()}.{threading.get_ident()}.tmp") for f in (self.sf, self.saf)}
             text = json.dumps(self.stare, indent=1, ensure_ascii=False)
-            tmp[self.sf].write_text(text, encoding="utf-8")
+            # newline="": pe Windows modul text ar scrie \r\n, iar hash-ul de mai jos e al textului cu \n; fiecare
+            # salvare ar vedea atunci `stare.json` „schimbat din afară” și rularea s-ar opri (stare_runner_modificata)
+            tmp[self.sf].write_text(text, encoding="utf-8", newline="")
             self.schimba_starea(tmp[self.sf])
             self.h_stare = hashlib.sha256(text.encode("utf-8")).hexdigest()
             with open(SKILL / "stare_agenti.json.lock", "a+", encoding="utf-8") as lf, zavor(lf):
@@ -3354,6 +3372,41 @@ class Rulare:
         rel = f"Nodul tău primește de la: {', '.join(dep) or '-'}; nodurile care depind de el: {', '.join(jos) or '-'}.\n\n"
         return (rel if nid else "") + "\n".join(L)
 
+    def paraleli(self, nid):
+        """Nodurile care pot rula deodată cu `nid`: nici strămoși, nici urmași ai lui în graf."""
+        with self.lock:
+            noduri = {i: list(n.get("depinde_de", [])) for i, n in self.noduri.items()}
+
+        def inchidere(start, vecini):
+            vazut, stiva = set(), [start]
+            while stiva:
+                for v in vecini(stiva.pop()):
+                    if v not in vazut:
+                        vazut.add(v)
+                        stiva.append(v)
+            return vazut
+        sus = inchidere(nid, lambda i: noduri.get(i, []))
+        jos = inchidere(nid, lambda i: [j for j, d in noduri.items() if i in d])
+        return [i for i in noduri if i != nid and i not in sus and i not in jos]
+
+    def text_canal(self, nid):
+        """Secțiunea din brief despre canalul agent ↔ agent (gol când canalul e oprit sau nodul n-are vecini paraleli)."""
+        if self.canal != "mqtt":
+            return ""
+        vecini = self.paraleli(nid)
+        if not vecini:
+            return ""
+        g = f"{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)}"
+        return (
+            "\n## Canal cu nodurile paralele (MQTT)\n"
+            f"Nodurile care pot lucra în același timp cu tine: {', '.join(f'`{v}`' for v in vecini)}. Le poți trimite "
+            "informații fără să aștepți să termine, iar ele ți le pot trimite ție:\n"
+            f"- trimite: `{g} mesaj trimite {cale_cmd(self.gfile)} {nid} <nod> \"<text>\"`\n"
+            f"- primește: `{g} mesaj inbox {cale_cmd(self.gfile)} {nid} --asteapta 120` "
+            "(exit 3 = niciun mesaj în timpul dat; poți repeta)\n"
+            "Folosește canalul doar când sarcina cere coordonare (un contract, un nume, o valoare comună). Nu înlocuiește "
+            "ieșirile tale și nici verificarea.\n")
+
     def text_izolare(self, nid, rol):
         """Fraza din brief pentru un nod care lucrează în copia lui (gol altfel). Tabul a pornit în folderul rulării
         (taburile de echipă servesc multe noduri, iar încrederea agy/codex și zona de scriere a sandbox-ului sunt ale
@@ -3377,6 +3430,7 @@ class Rulare:
             "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir_lucru(nid), SARCINA=self.text_brief(n),
             IZOLARE=self.text_izolare(nid, "builder"),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
+            CANAL=self.text_canal(nid),
             VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
             ANALIZA=self.ref_analiza("builder"), PE_WINDOWS=self.pe_windows(nid),
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
@@ -6313,6 +6367,9 @@ def main(a):
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
+    if cmd == "mesaj":  # canalul agent ↔ agent (`rulare.canal: mqtt`): îl folosesc builderii care rulează deodată
+        import canal
+        sys.exit(canal.cli(a[1:]))
     if cmd == "cos":
         import cos
         try:
