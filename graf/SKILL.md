@@ -8,7 +8,7 @@ description: "Rulează automat o sarcină ca graf de agenți LLM în herdr. Înt
 Apelare:
 - `/graf <sarcina>`: cei patru pași de decizie (starea finală → ce trebuie să fie adevărat → investiția → impact/efort cu listele DA și NU) → planul lui Claude din lista DA → revizia planului → aprobarea ta → execuție.
 - `/graf --fara-aprobare <sarcina>` (sau „fără aprobare”): la fel, fără oprire pentru aprobare. `auto` și `--auto` nu mai sar peste aprobare.
-- `/graf resume <folder>`: reia o rulare oprită (după aprobare, întrerupere sau reset de cotă).
+- `/graf resume <folder>`: reia o rulare oprită (după aprobare, întrerupere sau reset de cotă). Un nod reluat își trimite avalul în așteptare, dar din 0.7.7 avalul își păstrează aprobarea (`aprobare_pastrata`, avertisment în audit) dacă dependențele se reaprobă cu aceleași ieșiri.
 
 ## Referință
 Detaliile de mecanism, istoria „de ce” și straturile (verificare formală, mutanți, competențe, Meta-Agent, izolare, sandbox) sunt în [docs/REFERINTA.md](../docs/REFERINTA.md), secțiunea „Detalii mutate din graf/SKILL.md”. Metoda: Boris Cherny, „I don't prompt Claude anymore. I have loops that are running.” (sursele: `docs/REFERINTE.md`).
@@ -130,7 +130,7 @@ Opus 5.5 (`claude-opus-xhigh`, rezerva `claude`). `rulare.meta`: `mereu`, `la_pr
 
 ## Verificarea încrucișată (gândire critică și sistemică)
 - Un critic care scrie doar marcajul GATA, fără verdict, e înlocuit o dată de alt agent (`critic_fara_verdict`); abia două la rând fără verdict contează ca MODIFICARI.
-- Criticul e întotdeauna **alt agent** decât builderul. Cu `politica.critic_alt_model: true` din `agenti.yaml` (implicit din 27.11.2026, odată cu „Claude întâi”) poate fi din aceeași familie: Opus critică ce a scris Sonnet, iar jurnalul notează `critic_aceeasi_familie`, deci independența mai slabă se vede. Cu `false` revine regula veche: criticul e din altă familie de model, al doilea din a treia. Lanțul `critic` e [claude-sonnet, claude]: din 0.5.5 criticul e mereu din aceeași familie, deci jurnalul notează `critic_aceeasi_familie` la fiecare critică (`critic_alt_model: false` nu mai are alternativă). Celelalte tipuri de agent nu mai sunt în configurație.
+- Criticul e întotdeauna **alt agent** decât builderul. Cu `politica.critic_alt_model: true` din `agenti.yaml` (implicit din 27.11.2026, odată cu „Claude întâi”) poate fi din aceeași familie: Opus critică ce a scris Sonnet, iar jurnalul notează `critic_aceeasi_familie`, deci independența mai slabă se vede. Cu `false` revine regula veche: criticul e din altă familie de model, al doilea din a treia. Lanțul `critic` e [claude-sonnet, claude, claude-opus-high]; din 0.7.7 criticul nu e un builder respins al nodului cât lanțul are destui alți agenți. Din 0.5.5 criticul e mereu din aceeași familie, deci jurnalul notează `critic_aceeasi_familie` la fiecare critică (`critic_alt_model: false` nu mai are alternativă). Celelalte tipuri de agent nu mai sunt în configurație.
 - Implicit: 1 critic la `cod`, `continut` și `judecata`, sau la orice nod fără verificare; 2 critici la `planner`. Se poate fixa cu `critic: 0|1|2`. Doi critici ai aceluiași nod lucrează în același timp, ca cei doi critici ai planului.
 - Primul critic verifică **corectitudinea locală**. Al doilea gândește **sistemic**: interfețe, ce primesc nodurile din aval, moduri de defectare, efecte de ordinul doi.
 - Dacă rularea are analiză, criticii judecă față de cerințele ei. Ce nu cere nici sarcina, nici analiza trece la observații.

@@ -28,7 +28,8 @@ def test_aprobarea_si_respingerea_se_numara_pe_agentul_critic(m):
     ruleaza(m, A1)
     c = calitate(m)
     assert (c["mediu"]["respingeri"], c["mediu"]["respingeri_fara_dovada"]) == (1, 0)   # a respins prima iterație, cu dovadă
-    assert c["slab"]["aprobari"] == 1 and c["slab"].get("aprobari_infirmate", 0) == 0  # a aprobat a doua, cu escaladarea
+    # a doua iterație (escaladată la mediu) o aprobă tare: din 0.7.7, slab, builderul respins, nu mai critică
+    assert c["tare"]["aprobari"] == 1 and c["tare"].get("aprobari_infirmate", 0) == 0 and "slab" not in c
 
 
 def test_respingere_fara_dovada_e_numarata_separat(m):
