@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`: lessons from the live run „path planning document with five-bar examples”
+(`~/Downloads/PathPlanning_FiveBar_Interpolare`, 9 nodes, one PDF).
+
+### Changed
+- `livrabil_unic` turns off the plan review only for plans with at most 2 product nodes (`PRAG_NODURI_FARA_REVIZIE`).
+  The run had one deliverable but a 9-node plan with domain maths; an independent Opus critic started by hand found a
+  budget blocker and six defects (wrapped joint angles interpolated without unwrapping, a singularity scenario that
+  does not exist in the workspace, gate artefacts outside `iesiri`, coverage checked only in generated files).
+- A rejected agent at the top of the ladder retries in the same conversation while the node has had fewer attempts
+  than the chain has agents (`reincercare_varf`, in the audit as routing). With Sonnet penalised, Opus started first,
+  one gate failure exhausted the chain and the node failed with three iterations unused.
+- The copy for mutants tolerates files deleted by a parallel node between listing and copying, and retries other
+  copy errors three times. In the run, `poli` deleted its own trial copies while `fivebar_plan`'s clean copy was being
+  made: `FileNotFoundError`, „copia nemutată nu a putut fi pregătită”, and the node failed although its tests killed
+  37/40 mutants.
+- The routing reason of a `start` event names the agents moved down by the penalty or by adaptive routing („slab
+  coborât: penalizat …”); before, the log said only „poziția 1 în lanțul cod”.
+- Planner rules: probe the requested scenario numerically on real data before the brief, interpolate angles on the
+  wrapped difference, `max_minute_agent` ≥ 1.5 × the summed estimates, gate artefacts in `iesiri`, coverage judged in
+  the delivered text; an obsolete clause (plan shown to the user before `run`) now follows `rulare.aprobator`.
+
 ## [0.7.8] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`: lessons from the A/B test on `delta_py` with 0.7.7 (`~/Downloads/AB_delta_20261202-1339`).
