@@ -152,7 +152,7 @@ Opus 5.5 (`claude-opus-xhigh`, rezerva `claude`). `rulare.meta`: `mereu`, `la_pr
 ## Verificare automată
 Patru straturi, după poartă și la finalul rulării. Fiecare are o parte deterministă, în runner (nu poate fi convinsă), și una de agent, din afara builderului (cu regula criticilor: alt agent, iar altă familie doar cu `politica.critic_alt_model: false`). Codul e în `scripts/verificare.py` și `scripts/audit.py`.
 - **Verificare formală** (`formal`): implicită la nodurile `cod` cu ieșiri Python/JS (și când randează); se oprește cu `formal: false` pe nod sau `rulare.formal: false`. `graf.py formal <graf.yaml> <nod>`.
-- **Mutanți** (`mutanti`): impliciți la `teste_*` și la `cod` cu teste în `iesiri`, dacă au `verificare`; nodurile care randează îi sar, `mutanti: true` îi repornește, `mutanti: false` îi oprește. Pe nodurile cu mutanți, poarta rulează de până la `max` ori: nu are efecte în afara folderului. `graf.py mutanti <graf.yaml> <nod>`.
+- **Mutanți** (`mutanti`): impliciți la `teste_*` și la `cod` cu teste în `iesiri`, dacă au `verificare`; nodurile care randează îi sar, `mutanti: true` îi repornește, `mutanti: false` îi oprește. Pe nodurile cu mutanți, poarta rulează de până la `max` ori, iar efectele ei în afara folderului se repetă: cine scrie poarta nu-i pune efecte în afară (push, upload, mesaje). `graf.py mutanti <graf.yaml> <nod>`.
 - **Auditul deciziilor.** La final, `_graf/audit.json` și `audit.md` cuprind, în ordine cronologică:
   - fiecare decizie de rutare, cu motivul ei: poziția în lanț, agenții săriți și de ce, preluarea de către Claude, escaladarea, predarea;
   - fiecare poartă: comanda, codul de ieșire, durata și sha256 al ieșirilor;

@@ -68,5 +68,6 @@ Reguli:
 - Politica: doar abonamente, fără credite API sau plăți (plus NIS2); doar agenții din lista de mai sus, niciunul plătit pe token.
 - `intrari` (fișiere ale altor noduri citite de nod) și `resurse` (ce folosește un singur nod odată: gpu, licență, port) fac parte din definiție. Orice muchie `depinde_de` adăugată cere un fișier în `intrari`, o resursă comună sau un fișier din `iesiri` ale ambelor noduri (scris în serie); noduri neordonate nu scriu același fișier și nu împart o resursă.
 - Nu slăbi verificările ca să treacă.
+- `sablon` doar pentru lecții generale, care ar ajuta și alte sarcini.
 
 La final: `echo GATA > {{GATA}}`.

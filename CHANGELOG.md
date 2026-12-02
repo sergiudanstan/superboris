@@ -25,7 +25,7 @@ wait constant in `graf.py` changed and no layer was removed; the effect on a liv
   plan critic) 11389 → 10054 tokens in total (−11.7%); per role: analyst 2055 → 1861 (−9.4%), builder 2110 → 1852
   (−12.2%), critic 2632 → 2272 (−13.7%), plan critic 4592 → 4069 (−11.4%). `reguli_securitate.md` is unchanged and in
   every brief.
-- Shorter dispatcher context (T2): `graf/SKILL.md` 15746 → 11061 tokens (−29.8%) and `superboris/SKILL.md` 3996 → 3499
+- Shorter dispatcher context (T2): `graf/SKILL.md` 15746 → 11081 tokens (−29.6%) and `superboris/SKILL.md` 3996 → 3499
   (−12.4%); the reference text moved to `docs/REFERINTA.md`, the planning steps, commands and prohibitions stay.
 
 ### Fixed
