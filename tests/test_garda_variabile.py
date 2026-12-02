@@ -1,4 +1,4 @@
-"""Variabilele shell în garda dispecerului (0.7.1): `Mediu`, `expandeaza` și legarea lor în `tinte_bash`
+"""Variabilele shell în garda dispecerului (0.7.2): `Mediu`, `expandeaza` și legarea lor în `tinte_bash`
 (atribuiri, `export`, bucla `for`), black-box prin `decide`."""
 import importlib.util
 import json
