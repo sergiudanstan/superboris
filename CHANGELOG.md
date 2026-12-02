@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-02
+
+Serves T2 in `docs/DECIZIE.md`. Requested by the user on 02.12.2026 ("Prompts → Agents → Loops → Graphs → Agents That
+Build Agents, all much faster; focus on the plan"). Measured on the five-bar full-route run of 02.12.2026: decision
+analysis ~2.5 min plus a critic round (~5 min), the dispatcher's plan ~41 min (gates probed on reference implementations
+for every node), the plan critic 1.5 min, then ~4 h 46 min waiting for the user's approval, then 13 min for the first
+builder (pinned to Opus).
+
+### Changed
+- Approval: under superboris the plan approval is given by Claude after reading the plan (user decision, 02.12.2026);
+  "cu aprobarea mea", `--aprobare-manuala` or "with my approval" give it back to the user. The hook reports the approver
+  (`aprobator`). The runner is unchanged: it still stops at exit 3, and Claude resumes.
+- The decision analyst (`an_decizie`) has no critic: the plan that follows reads it critically.
+- Full route (`superboris/SKILL.md`, step 3): a ~10-minute plan budget; gates probed on a cheap wrong case, with a
+  reference implementation only for the base module; builders not pinned to Opus (the chain starts on Sonnet and
+  escalates); `critic: 0` on nodes with a probed gate and one critic on the last node; `critic_final: false`.
+- Direct route: one deliverable, up to 2 modules and 45 agent minutes (`PRAG_MODULE_DIRECT`, `PRAG_MINUTE_DIRECT`;
+  was 1 module and 30 minutes).
+
 ## [0.7.1] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md` (time to the first builder). From the first live run of the direct route (the Delta sheet,

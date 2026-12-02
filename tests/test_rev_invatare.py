@@ -44,7 +44,8 @@ S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 
 SID = "rev1"
-ACTIV = {"aprobare": True, "din_aprobare": None, "analiza": "auto", "din_analiza": None, "mod": "auto", "din_mod": None}
+ACTIV = {"aprobare": True, "din_aprobare": None, "analiza": "auto", "din_analiza": None, "mod": "auto", "din_mod": None,
+         "aprobator": "claude", "din_aprobator": None}
 
 
 @pytest.fixture(autouse=True)
