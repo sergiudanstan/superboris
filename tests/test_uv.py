@@ -30,6 +30,16 @@ def test_m3_scriptul_isi_declara_python_si_dependentele(f):
     assert {re.split(r"[<>=!~ ]", x)[0].lower() for x in d["dependencies"]} == SCRIPTURI[f]
 
 
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib apare în 3.11")
+@pytest.mark.parametrize("f", sorted(SCRIPTURI))
+def test_m3_dependentele_sunt_pep508_valide(f):
+    """0.7.10: `; not (...)` nu e marker PEP 508 și `uv run --script` refuza tot scriptul; testul cu uv e sărit pe
+    Windows, deci forma se verifică aici, fără uv."""
+    req = pytest.importorskip("packaging.requirements")
+    for x in metadate(REPO / f)["dependencies"]:
+        req.Requirement(x)  # InvalidRequirement la un marker greșit
+
+
 def _fara_python_in_path(tmp_path):
     """PATH cu `uv` și uneltele de bază, fără niciun `python3`; HOME rămâne cel real, ca uv să-și găsească cache-ul."""
     b = tmp_path / "bin"
