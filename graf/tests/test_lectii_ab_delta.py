@@ -48,3 +48,29 @@ def test_nodul_refacut_porneste_de_la_agentul_care_l_a_aprobat(m):
     assert m.cli("resume", m.gfile) == 0
     starturi = [e["agent"] for e in m.ev("start", nod="a")]
     assert starturi == ["slab", "mediu", "mediu"], starturi             # fără a doua urcare de la slab
+
+
+def test_iesirea_prin_glob_citita_de_poarta_nu_e_script_de_poarta(m):
+    """Revizia PR #108: o ieșire potrivită de un glob (`out/*.txt`) și citită de poartă nu intră în amprentă."""
+    m.scrie([{"id": "o", "tip": "mecanic", "brief": "Scrie out/a.txt.", "iesiri": ["out/*.txt"],
+              "verificare": "test -s out/a.txt"}], aprobare=True, revizie_plan=False)
+    (m.dir / "out").mkdir()
+    (m.dir / "out" / "a.txt").write_text("x\n", encoding="utf-8")
+    R = graf.Rulare(m.gfile, resume=False, descopera=False, reia=False)
+    assert R.fisiere_porti() == {}
+
+
+def test_agentii_de_sub_aprobator_nu_apar_ca_respinsi_in_nota(m):
+    """Revizia PR #108: la refacere, agenții săriți de sub aprobator n-au respins nimic: nota de preluare a unei
+    escaladări ulterioare numește doar builderii respinși în execuția aceasta."""
+    _poarta(m)
+    m.fals.critici["a"] = ["MODIFICARI\n- a.txt: lipsește ceva"]      # prima rulare: slab respins, mediu aprobă
+    m.scrie([A])
+    assert m.cli("run", m.gfile) == 0
+    m.fals.critici["a"] = ["MODIFICARI\n- a.txt: încă lipsește"]      # refacerea: mediu respins, urcă la tare
+    m.scrie([dict(A, brief="Scrie a.txt, cu antet.")])
+    assert m.cli("resume", m.gfile) == 0
+    starturi = [e["agent"] for e in m.ev("start", nod="a")]
+    assert starturi[2:] == ["mediu", "tare"], starturi
+    nota = m.brief(sorted(b for b in m.fals.brieful("builder", "a"))[-1])
+    assert "## Preiei o lucrare respinsă" in nota and "slab" not in nota.split("## Preiei o lucrare respinsă")[1][:200]
