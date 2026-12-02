@@ -154,6 +154,14 @@ def motiv_rutare(R, n, lant, agent, exclude, fara_familii, lista=None, preluare=
             sarite.append(f"{a} oprit pentru lentoare")
         else:
             sarite.append(f"{a} ocupat de o sarcină paralelă")
+    # agenții de deasupra lui pe scara din agenti.yaml pe care penalizarea sau rutarea adaptivă i-a pus după el
+    scara = list(dict.fromkeys(list(n.get("agenti") or [])
+                               + list(R.sa.get("_rutare_meta", {}).get(lant) or R.cfg["rutare"].get(lant) or [])))
+    if lista is None and agent in scara:
+        for a in scara[:scara.index(agent)]:
+            if a in ordine and ordine.index(a) > i:
+                sarite.append(f"{a} coborât: penalizat (respins în peste jumătate din încercările recente pe {lant})"
+                              if R.penalizare(a, lant) else f"{a} coborât de rutarea adaptivă (profilul din jurnale)")
     t = f"poziția {i + 1} în lanțul {lant}"
     if lant == "rapid":
         t += " (înlocuiește un critic prea lent)"
