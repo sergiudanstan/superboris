@@ -2327,6 +2327,17 @@ class Rulare:
         return [a for a in agenti if not any(x in str(model_din(self.cfg["agenti"].get(a, {}).get("args", [])) or "")
                                              for x in ("sonnet", "haiku"))]
 
+    def sub_respinsi(self, n, tip, respinsi):
+        """Escaladarea urcă, nu coboară (0.7.5): după o respingere, agenții de sub cel mai înalt agent respins pe scara
+        din `agenti.yaml` (cu `agenti` din nod în față) se exclud și ei. Penalizarea alege doar primul agent; în
+        rularea five-bar din 02.12.2026 Sonnet penalizat a dus lucrul respins de Opus înapoi la Sonnet."""
+        if tip not in metrici.BUILDERI or not respinsi:
+            return set(respinsi)
+        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
+        scara = list(dict.fromkeys(lista(n.get("agenti")) + list(glob)))
+        sus = max((scara.index(a) for a in respinsi if a in scara), default=0)
+        return set(respinsi) | set(scara[:sus])
+
     def lant(self, n, tip):
         glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
@@ -4357,13 +4368,13 @@ class Rulare:
                     self.log(nid, "pornire_esuata", agent=agent, err=str(e)[:200])
                     self.nu_pornesc.add(agent)
                     ses = None
-            ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi)
+            ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi))
             k = 0
             while ses and citeste_text(gata).strip().upper().startswith("INTREABA") and k < 3:
                 k += 1
                 rasp = self.intreaba(nid, n, ses[0], k)
                 gata.unlink()
-                ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=respinsi, mesaj=(
+                ses = self.executa(nid, n, tip, brief, gata, sesiune=ses, exclude=self.sub_respinsi(n, tip, respinsi), mesaj=(
                     f"Răspunsul la întrebarea ta e în {cale(rasp)}. Continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."
                     if rasp else f"Nu există răspuns; decide singur și continuă sarcina din {cale_cmd(brief)}; la final creează {cale(gata)}."))
             if not ses:
