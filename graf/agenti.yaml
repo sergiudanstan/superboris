@@ -54,7 +54,9 @@ rutare:
   critic:   [claude-sonnet, claude]
   # Planul îl scrie doar Opus, pe effort mare (cerut de utilizator pe 02.12.2026): niciodată Sonnet, nici ca rezervă.
   planner:  [claude-opus-xhigh, claude]
-  judecata: [claude, claude-sonnet]
+  # Auditorul de la final ia acest lanț fără builderii rulării: claude-opus-high nu construiește, deci rămâne mereu
+  # unul (în rularea five-bar din 02.12.2026 builderii au fost claude și claude-sonnet, iar auditul a rămas fără agent).
+  judecata: [claude, claude-sonnet, claude-opus-high]
   # Echipa de analiști (`graf.py analiza`): cele trei lentile pornesc pe trei agenți diferiți, toți Opus (cerut de
   # utilizator pe 02.12.2026): cerințele pe claude-opus-high, partea tehnică pe claude, riscul pe claude-opus-xhigh.
   # Dacă unul n-are tokeni, lentila lui trece la următorul din lanț, nu la agentul altei lentile.
