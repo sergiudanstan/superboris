@@ -16,9 +16,10 @@ complete route, 74 min, first builder at 9 min).
   node; after a rejection only agents above the rejected one on the `agenti.yaml` ladder follow, otherwise the chain is
   exhausted (`lant_epuizat`) and the node goes to Meta. In the five-bar run Sonnet was penalized on `cod`, so Opus
   started and the work Opus had rejected went down to Sonnet.
-- Mutation testing is off by default on nodes that render (an `.mp4`, `.mov`, `.webm`, `.gif`, `.pdf`, `.png`, `.jpg`
-  or `.svg` output): mutants there change colours and line widths that tests cannot see, and in the five-bar run they
-  rejected the animation with a score of 0.4. `mutanti: true` on the node turns them back on.
+- Mutation testing is off by default on nodes that render (an `.mp4`, `.mov`, `.webm`, `.mkv`, `.avi`, `.gif`, `.pdf`,
+  `.png`, `.jpg`, `.webp` or `.svg` output): mutants there change colours and line widths that tests cannot see, and in
+  the five-bar run they rejected the animation with a score of 0.4. The skip is logged as `mutanti_sariti` and shows in
+  the audit warnings; `mutanti: true` on the node turns them back on.
 - The final auditor always has an agent: `claude-opus-high`, which builds nothing, closes the `judecata` chain. In the
   five-bar run the builders were `claude` and `claude-sonnet`, the whole `judecata` chain, and the `auditor` event
   logged `agent: None`.
