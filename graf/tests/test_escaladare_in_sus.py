@@ -25,3 +25,24 @@ def test_fara_penalizare_scara_ramane_aceeasi(m):
     m.run()
     assert [e["agent"] for e in m.ev("start", nod="a")] == ["slab", "mediu", "tare"]
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_motivul_de_rutare_numeste_agentul_coborat_de_penalizare(m):
+    # Rularea path planning din 02.12.2026: Sonnet penalizat pe `cod` (4 din 10 acceptate), Opus a pornit primul, iar
+    # jurnalul scria doar „poziția 1 în lanțul cod”, fără să spună că Sonnet fusese coborât și de ce.
+    (m.skill / "stare_agenti.json").write_text(json.dumps({"slab": {"recente": {"mecanic": [0, 0, 0, 1]}}}),
+                                               encoding="utf-8")
+    m.fals.builderi["a"] = scrie(["TRECE"])
+    m.scrie([nd("a", max_iter=2)])
+    m.run()
+    (start,) = m.ev("start", nod="a")
+    assert start["agent"] == "mediu"
+    assert "slab coborât" in start["rutare"] and "penalizat" in start["rutare"]
+
+
+def test_fara_penalizare_motivul_nu_numeste_coborari(m):
+    m.fals.builderi["a"] = scrie(["TRECE"])
+    m.scrie([nd("a", max_iter=2)])
+    m.run()
+    (start,) = m.ev("start", nod="a")
+    assert start["agent"] == "slab" and "coborât" not in start["rutare"]
