@@ -3699,11 +3699,12 @@ class Rulare:
         if self.stare["noduri"][nid]["iter"] >= n.get("max_iter", 4):
             return ses  # ultima iterație: tabul rămâne deschis pentru inspecție
         tip = n.get("tip", "mecanic")
-        exclus = self.sub_respinsi(n, tip, respinsi)
-        if not any(a not in exclus and self.disponibil(a) for a in self.lant(n, tip)):
-            # vârful scării a fost respins și nu mai are pe cine să escaladeze (de pildă Sonnet penalizat, Opus primul):
-            # își repară lucrarea în aceeași conversație cât mai are iterații, în loc ca nodul să eșueze cu
-            # iterații nefolosite (rularea path planning din 02.12.2026)
+        exclus, scara = self.sub_respinsi(n, tip, respinsi), self.lant(n, tip)
+        if (self.stare["noduri"][nid]["iter"] < len(scara) and self.disponibil(ses[0])
+                and not any(a not in exclus and self.disponibil(a) for a in scara)):
+            # vârful scării a fost respins, nu mai are pe cine să escaladeze, iar penalizarea a sărit agenți de dedesubt
+            # (de pildă Sonnet penalizat, Opus primul): își repară lucrarea în aceeași conversație până când nodul are
+            # cel puțin atâtea încercări câte agenți are lanțul, nu eșuează după una (rularea path planning, 02.12.2026)
             self.log(nid, "reincercare_varf", agent=ses[0])
             return ses
         self.elibereaza(ses[2])
