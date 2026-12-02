@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-02
+
+Serves T4 in `docs/DECIZIE.md`: the bench campaign runs on a Windows machine, where the two `PreToolUse` hooks added
+in 0.6.7 and 0.7.x did nothing (found while installing 0.7.8 on Windows).
+
+### Fixed
+- `invatare/hook_repetare.py` (L60, the repeat guard) imported `fcntl`, which Windows does not have: the hook crashed on
+  every Bash/Agent call and a second full test suite or review on the same code was never stopped. The session lock now
+  uses `msvcrt` on Windows, released explicitly, as `competente._zavor()` already does.
+- Both `invatare/hook_repetare.py` and the dispatcher guard (`superboris/garda`) printed their `deny` reason with
+  diacritics to a pipe in the system code page (cp1252 on Windows): `print` raised, so no refusal ever reached Claude
+  Code. stdin/stdout are reconfigured to UTF-8, as the other hooks already do. Tests force `PYTHONIOENCODING=cp1252`,
+  so the failure shows on every OS.
+- On Windows, the dispatcher guard and the repeat guard read Git Bash paths (`/c/Users/...`, what Claude Code writes
+  there) as `C:/c/Users/...`: a write into a run folder addressed that way was not refused. `garda/cai.py:expanda()`
+  converts the drive form before joining paths; `hook_repetare.py` does the same after `cd`.
+- Tests that put `str(path)` into a Bash command used Windows backslashes, which Bash itself strips; they now use
+  `as_posix()`.
+
 ## [0.7.8] - 2026-12-02
 
 Serves T2 in `docs/DECIZIE.md`: lessons from the A/B test on `delta_py` with 0.7.7 (`~/Downloads/AB_delta_20261202-1339`).

@@ -5,7 +5,7 @@ O asemenea repetare nu mai poate schimba decizia. Repetarea cerută intenționat
 
 Doar biblioteca standard. Orice excepție, un folder fără git sau o intrare stricată dau ieșire 0, fără nimic.
 """
-import fcntl
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +25,39 @@ CU_VALOARE = {"-p", "-c", "-o", "-W", "-n", "-r", "--rootdir", "--junitxml", "--
 REVIZIE = re.compile(r"revi[zs]|review", re.I)
 TIMEOUT_GIT = 3
 VECHI_ZILE = 7
+
+
+@contextlib.contextmanager
+def zavor(cale):
+    """Zăvor exclusiv pe fișier, între procese. `fcntl` nu există pe Windows: acolo `msvcrt` blochează primul octet
+    (LK_LOCK renunță după ~10 s, deci se reîncearcă)."""
+    with open(cale, "a+") as f:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    continue
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def cale_msys(x):
+    """Pe Windows, forma Git Bash `/c/Users/...` e `C:/Users/...` (altfel `os.path.join` păstrează discul din cwd)."""
+    return re.sub(r"^/([A-Za-z])(?=/|$)", lambda m: m.group(1).upper() + ":", x) if os.name == "nt" else x
 
 
 def director():
@@ -144,7 +177,7 @@ def decide(inp):
             return None
         fel, t = "suita completă", tokeni(cmd) or []
         if len(t) >= 3 and t[0] == "cd" and t[2] in ("&&", ";"):
-            cwd = os.path.join(cwd, os.path.expandvars(os.path.expanduser(t[1])))
+            cwd = os.path.join(cwd, cale_msys(os.path.expandvars(os.path.expanduser(t[1]))))
     elif unealta in ("Agent", "Task"):
         desc = str(ti.get("description") or "")
         if OCOLIRE in desc or OCOLIRE in str(ti.get("prompt") or "") or not REVIZIE.search(desc):
@@ -158,8 +191,7 @@ def decide(inp):
     d = director() / "repetare"
     d.mkdir(parents=True, exist_ok=True)
     f = d / f"{sid}.json"
-    with open(d / f"{sid}.lock", "a+") as zavor:
-        fcntl.flock(zavor, fcntl.LOCK_EX)   # citire-modificare-scriere: apelurile paralele nu se calcă
+    with zavor(d / f"{sid}.lock"):   # citire-modificare-scriere: apelurile paralele nu se calcă
         try:
             stare = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -184,6 +216,11 @@ def decide(inp):
 
 
 def main():
+    for flux in (sys.stdin, sys.stdout):   # pe Windows un pipe e în pagina de cod a sistemului: motivul are diacritice
+        try:
+            flux.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
     try:
         r = decide(json.load(sys.stdin))
         if r:
