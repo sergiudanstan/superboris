@@ -194,6 +194,134 @@ def inbox(gd, nod, asteapta=0, toate=False):
             c.disconnect()
 
 
+# ---------- observarea live (`rulare.observare: mqtt`): jurnalul rulării, oglindit pe broker ----------
+# Pattern outbox: rândul intră întâi în `evenimente.jsonl` (adevărul, cu lanț de hash-uri), apoi pleacă pe MQTT.
+# Brokerul doar transportă: oprit sau căzut la mijloc, rularea, jurnalul și stare.json rămân identice.
+
+def baza_run(gd):
+    return f"superboris/v1/run/{id_rulare(gd)}"
+
+
+def _segment(x):
+    """Un nume de nod sau de eveniment ca segment de topic: `/`, `+`, `#` și spațiile ar schimba topicul."""
+    return re.sub(r"[/+#\s]", "_", str(x)) or "_"
+
+
+class Oglinda:
+    """Un client MQTT per rulare: `ev/<nod>/<ev>` (fiecare rând din jurnal, cu `seq`), `nod/<nid>/stare` (retained)
+    și `runner` (retained, `offline` prin Last Will). Se conectează o singură dată, la primul rând; dacă brokerul
+    lipsește, nu mai încearcă și nu aruncă niciodată: observarea nu poate opri o rulare."""
+
+    COADA = 1000  # mesaje ținute cât brokerul e căzut; peste ele se pierd (jurnalul de pe disc le are pe toate)
+
+    def __init__(self, gd, info=None):
+        self.gd, self.info = gd, dict(info or {})
+        self.c, self.incercat = None, False
+
+    def _conectat(self):
+        if self.incercat:
+            return self.c
+        self.incercat = True
+        if os.environ.get("SUPERBORIS_MQTT", "").lower() == "off":
+            return None
+        try:
+            import paho.mqtt.client as mqtt
+            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
+                            client_id=f"superboris-runner-{id_rulare(self.gd)}-{uuid.uuid4().hex[:6]}")
+            c.max_queued_messages_set(self.COADA)
+            c.will_set(f"{baza_run(self.gd)}/runner", json.dumps({**self.info, "stare": "offline", "cauza": "will"}),
+                       qos=1, retain=True)
+            host, port = broker()
+            c.connect(host, port, keepalive=30)
+            c.loop_start()  # paho se reconectează singur dacă brokerul cade și revine
+            c.publish(f"{baza_run(self.gd)}/runner",
+                      json.dumps({**self.info, "stare": "online", "t": time.strftime("%Y-%m-%dT%H:%M:%S")}),
+                      qos=1, retain=True)
+            self.c = c
+        except Exception:  # fără paho, paho 1.x, broker oprit: rularea merge fără observare
+            self.c = None
+        return self.c
+
+    def _publica(self, sub, payload, retain=False):
+        c = self._conectat()
+        if c is None:
+            return
+        try:
+            c.publish(f"{baza_run(self.gd)}/{sub}", json.dumps(payload, ensure_ascii=False), qos=1, retain=retain)
+        except Exception:
+            pass
+
+    def eveniment(self, seq, nod, ev, rand):
+        """`rand` e rândul exact de pe disc: un observator reverifică lanțul `prev` cu sha256 pe el."""
+        self._publica(f"ev/{_segment(nod)}/{_segment(ev)}", {"seq": seq, "rand": rand})
+
+    def stare_nod(self, nid, status, **campuri):
+        self._publica(f"nod/{_segment(nid)}/stare", {"nod": nid, "status": status, **campuri}, retain=True)
+
+    def inchide(self):
+        """Oprirea curată: `offline` retained, apoi deconectare (Last Will nu se mai trimite)."""
+        c, self.c = self.c, None
+        if c is None:
+            return
+        try:
+            info = c.publish(f"{baza_run(self.gd)}/runner", json.dumps({**self.info, "stare": "offline",
+                                                                         "cauza": "oprire"}), qos=1, retain=True)
+            info.wait_for_publish(5)
+        except Exception:
+            pass
+        finally:
+            try:
+                c.loop_stop()
+                c.disconnect()
+            except Exception:
+                pass
+
+
+def urmareste(gd, hash_rand, zero, durata=None, iesire=print):
+    """Abonat la `ev/#` al rulării: afișează evenimentele și verifică pe flux golurile de `seq` și lanțul `prev`.
+    Întoarce {"vazute", "goluri", "lant_rupt"}. Primul rând văzut fixează începutul (un abonat pornit la mijloc)."""
+    import paho.mqtt.client as mqtt
+    st = {"vazute": 0, "goluri": 0, "lant_rupt": 0, "seq": None, "h": None}
+    lock = threading.Lock()
+
+    def la_mesaj(cl, u, msg):
+        try:
+            x = json.loads(msg.payload)
+            seq, rand = int(x["seq"]), x["rand"]
+            r = json.loads(rand)
+        except (ValueError, KeyError, TypeError):
+            return
+        with lock:
+            if st["seq"] is not None and seq != st["seq"] + 1:
+                st["goluri"] += 1
+                iesire(f"!! gol: după seq {st['seq']} a venit {seq}")
+            elif st["h"] is not None or seq == 1:
+                if r.get("prev") != (st["h"] if st["h"] is not None else zero):
+                    st["lant_rupt"] += 1
+                    iesire(f"!! lanț rupt la seq {seq}")
+            st["seq"], st["h"] = seq, hash_rand(rand)
+            st["vazute"] += 1
+        extra = {k: v for k, v in r.items() if k not in ("t", "nod", "ev", "prev")}
+        iesire(f"[{str(r.get('t', ''))[11:]}] #{seq} {r.get('nod')}: {r.get('ev')} {json.dumps(extra, ensure_ascii=False) if extra else ''}".rstrip())
+
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"superboris-urmareste-{uuid.uuid4().hex[:6]}")
+    c.on_message = la_mesaj
+    c.on_connect = lambda cl, *a: cl.subscribe(f"{baza_run(gd)}/ev/#", qos=1)
+    host, port = broker()
+    c.connect(host, port, keepalive=30)
+    c.loop_start()
+    try:
+        final = time.time() + durata if durata else None
+        while final is None or time.time() < final:
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        c.loop_stop()
+        c.disconnect()
+    return {k: st[k] for k in ("vazute", "goluri", "lant_rupt")}
+
+
 def _gd(arg):
     """`_graf` dintr-un graf.yaml sau direct dintr-un folder `_graf`."""
     p = Path(arg).expanduser().resolve()
