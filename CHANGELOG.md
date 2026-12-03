@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `rulare.transport: orch`: the first task of a team tab was lost on every bench run. After the trust-folder dialog
+  (and, in rarer cases, right after `agent.wait` returned `idle`), Claude was still drawing its UI, so the task text
+  went to PowerShell and the agent sat idle until it was handed over as `tacut` after ~95 s. An agent now counts as
+  started only once its `❯` input box is on screen, as the CLI's `agent start` waits for `interactive_ready`; without
+  it in 60 s the start fails and the node is handed over. Live, `calc_py` on orch: 4.6 min with 0 handovers, against
+  6.3 and 12.3 min with 1 handover each before.
+
+### Added
+- Bench strategy `orch` (`{"transport": "orch"}`): `graf.py bench experiment --a lant --b orch` compares the two
+  transports on the same tasks (step 6).
+
 ### Added
 - `rulare.transport: orch` with `observare: mqtt`, step 4: each agent's live state (from the herdr events of step 3)
   is published retained on `superboris/v1/run/<rulare>/agent/<nod>` (`{nod, agent, stare, t}`), and on the way out of
