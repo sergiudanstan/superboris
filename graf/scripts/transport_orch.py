@@ -20,6 +20,7 @@ class Urmaritor:
     def __init__(self, h, pane):
         self.sub = h.subscribe([{"type": "pane.agent_status_changed", "pane_id": pane}])
         self.q, self.ultima = queue.Queue(), None
+        self.la_stare = None  # chemat cu fiecare stare nouă (pasul 4: oglinda MQTT); o eroare a lui nu oprește nimic
         threading.Thread(target=self._citeste, daemon=True, name=f"urmaritor-{pane}").start()
 
     def _citeste(self):
@@ -41,6 +42,11 @@ class Urmaritor:
                 break
         if st:
             self.ultima = st[-1]
+            if self.la_stare:
+                try:
+                    self.la_stare(self.ultima)
+                except Exception:
+                    pass
         return st
 
     def inchide(self):
