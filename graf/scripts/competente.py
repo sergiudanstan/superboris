@@ -394,13 +394,29 @@ def text_potrivite(pot):
     return "\n".join(L) + "\n"
 
 
-def context_competente(sarcina, exclude=None, note=None, *, g, radacini=None, proiect=None):
+def context_competente(sarcina, exclude=None, note=None, *, g, radacini=None, proiect=None, fapte=None):
     """Ce primesc analiștii și plannerul: memoria episodică (scanată cu garda lui `g`) și skill-urile potrivite.
-    Gol dacă nu e nimic. `radacini` limitează episoadele; fără ele nu se citește ~/Downloads."""
+    Gol dacă nu e nimic. `radacini` limitează episoadele; fără ele nu se citește ~/Downloads. Cu `fapte` (un dict),
+    îl completează cu ce s-a găsit și cu ce scor (`memorie_folosita`, ca să se vadă dacă memoria ajută)."""
     eps, pot = episoade(sarcina, exclude=exclude, note=note, k=10, radacini=radacini), potrivite(sarcina)
     neg = negative(sarcina, k=10, radacini=radacini, proiect=proiect)
+    if fapte is not None:
+        fapte.update(memorie_folosita(eps, neg, pot))
     return (text_metamemorie(metamemorie(sarcina, eps, neg, pot)) + text_episoade(eps[:3], g)
             + text_negative(neg[:3], g) + text_potrivite(pot))
+
+
+def memorie_folosita(eps, neg, pot):
+    """Ce a găsit memoria pentru o sarcină: sursa, scorul și dacă a intrat în text (primele 3 episoade și 3 negative,
+    toate skill-urile), cu metoda de asemănare și pragul. Doar trimiteri, fără conținut: ajunge în jurnal și pe MQTT."""
+    import vectori
+    r = lambda x: round(float(x), 3)
+    return {"metoda": "vectori" if vectori.activ() else "jaccard", "prag": PRAG_ASEMANARE,
+            "episoade": [{"sursa": fara_acasa(gd.parent), "scor": r(sim), "in_brief": i < 3}
+                         for i, (sim, gd, _) in enumerate(eps)],
+            "negative": [{"sursa": (x.get("provenienta") or {}).get("dir"), "scor": r(sim), "in_brief": i < 3}
+                         for i, (sim, x) in enumerate(neg)],
+            "skilluri": [{"sursa": nume, "scor": r(sim), "in_brief": True} for sim, nume, _ in pot]}
 
 
 def conditii_extragere(R):
