@@ -11,8 +11,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - Planning rule "contract first" in `graf/SKILL.md`: when parallel nodes must fit on an interface (API schema,
   types, function signatures, a shared file format), Claude commits it to the base before the run, or gives it to a
-  small `mecanic` node the others depend on; the interface file is in `intrari` and `protejat` of the parallel nodes.
-  No runner change.
+  small `mecanic` node (with the file in its `iesiri`) the others depend on; the interface file is in `intrari` and
+  `protejat` of the parallel nodes. This rule does not change the runner.
 
 ### Fixed
 - `rulare.transport: orch`: the first task of a team tab was lost on every bench run. After the trust-folder dialog
