@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.13] - 2026-12-03
+
 ### Added
 - Planning rule "contract first" in `graf/SKILL.md`: when parallel nodes must fit on an interface (API schema,
   types, function signatures, a shared file format), Claude commits it to the base before the run, or gives it to a
