@@ -139,3 +139,42 @@ def test_panoul_inchis_cat_evenimentul_spune_working_e_prins_de_verificarea_dire
     pred = m.ev("predare", nod="a", de_la="cl")
     assert pred and pred[0]["motiv"] == "inchis"
     assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
+
+
+# ---------- reparația din bancă: promptul trimis înainte să apară caseta ❯ ----------
+
+def test_orch_asteapta_caseta_inainte_sa_considere_agentul_gata(m, monkeypatch):
+    """Banca (03.12.2026): pe orch, `agent.wait` a întors `idle` înainte ca Claude să-și deseneze caseta, iar
+    sarcina a ajuns în PowerShell; agentul era predat ca „tăcut” după ~95 s. Acum pornirea așteaptă caseta."""
+    monkeypatch.delenv("SUPERBORIS_TRANSPORT", raising=False)
+    cl(m, transport="orch")
+    m.fals.caseta_tarzie = {"cl": 3}
+    assert m.run() == 0
+    assert m.fals.api.metode.count("pane.read") >= 3
+    assert not m.ev("predare", nod="a")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "cl"
+
+
+def test_orch_fara_caseta_pornirea_cade_si_nodul_se_preda(m):
+    m.agenti(agenti={"cl": CL, "slab": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa"}},
+             rutare={"cod": ["cl", "slab"]})
+    m.scrie([A], transport="orch")
+    m.fals.caseta_tarzie = {"cl": -1}                                    # Claude nu ajunge niciodată gata
+    assert m.run() == 0
+    tab_cl = [t for t, x in m.fals.taburi.items() if x["label"].startswith("cl")]
+    assert tab_cl and not any(m.fals.taburi[t]["deschis"] for t in tab_cl)
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
+
+
+def test_orch_dupa_dialogul_de_incredere_asteapta_caseta(m, monkeypatch):
+    """Banca, a doua rundă (03.12.2026): tabul de echipă trecea prin dialogul de încredere; după Enter, Claude își
+    termina pornirea, iar sarcina trimisă imediat ajungea înaintea casetei și se pierdea."""
+    monkeypatch.delenv("SUPERBORIS_TRANSPORT", raising=False)
+    cl(m, transport="orch")
+    m.fals.erori_start["cl"] = ["agent_not_ready"]
+    m.fals.banner["cl"] = "Is this a project you trust?\n❯ No, exit\n  Yes, I trust this folder\n"
+    m.fals.caseta_tarzie = {"cl": 3}
+    assert m.run() == 0
+    assert m.ev("folder_de_incredere_acceptat")
+    assert not m.ev("predare", nod="a")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "cl"
