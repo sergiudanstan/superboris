@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `graf/scripts/orch_nucleu/`: a copy of orch's herdr client (named pipe on Windows, Unix socket elsewhere;
+  `events.subscribe` with a `close()` that unblocks a reader in another thread). It is step 1 of orch as the transport
+  layer under superboris (DA item, decision of 03.12.2026). Nothing calls it yet, so runs do not change.
+  `graf/scripts/sincronizeaza_orch.py <repo_orch>` copies it from a clean orch commit and records the commit and a
+  line-ending-independent sha256 in `ORIGINE.json`; `graf/tests/test_orch_nucleu.py` fails on any hand edit.
+  Live probe: 20 subscriptions opened and closed in 1.2 s, every blocked reader released, no extra threads.
+
 ### Fixed
 - A task prompt that `herdr agent prompt --wait` left unsent in the agent's `❯` input box (`agent_prompt_stalled`,
   seen live on 03.12.2026 with Haiku, Sonnet and Opus) is no longer handed over as a "silent" agent after ~100 s.
