@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `rulare.transport: orch` with `observare: mqtt`, step 4: each agent's live state (from the herdr events of step 3)
+  is published retained on `superboris/v1/run/<rulare>/agent/<nod>` (`{nod, agent, stare, t}`), and on the way out of
+  the wait as `terminat` with the result, so a late subscriber never sees a finished agent as `working`. It is not under
+  `ev/` (those messages are journal rows with `seq`, and `urmareste` would count an extra one as a gap) and not in the
+  journal, which keeps decisions, not status polls. Live: `working` then `terminat`/`gata` for both nodes of the
+  two-node probe, journal chain whole (24 rows).
+
 ### Fixed
 - The vector memory cache keyed vectors by the text alone, so after a change of `SUPERBORIS_EMBED` it kept returning
   the old model's vectors. The key is now `sha1(model␟document␟text)` in an `embed_cache(key, vec)` table, the same

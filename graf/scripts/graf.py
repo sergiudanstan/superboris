@@ -3105,7 +3105,7 @@ class Rulare:
             return "inchis"
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
-    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False, prompt=None, la_enter=None):
+    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False, prompt=None, la_enter=None, nid=None):
         # transportul orch (pasul 3): starea vine pe evenimente; abonarea se închide la orice ieșire din așteptare
         urm = None
         if self.transport == "orch" and self.detectat(agent):
@@ -3113,11 +3113,20 @@ class Rulare:
                 urm = self.orch.urmareste(pane)
             except Exception:
                 urm = None  # fără abonare, așteptarea rămâne cea de pe CLI
+        if urm and self.oglinda and nid:  # pasul 4: starea live a agentului pe MQTT (`agent/<nid>`, retained)
+            urm.la_stare = lambda st: self.oglinda.stare_agent(nid, agent, st)
+        rez = None
         try:
-            return self._asteapta(pane, agent, gata, baza, lent, a_lucrat, prompt, la_enter, urm)
+            rez = self._asteapta(pane, agent, gata, baza, lent, a_lucrat, prompt, la_enter, urm)
+            return rez
         finally:
             if urm:
                 urm.inchide()
+                if urm.la_stare:  # starea retained nu rămâne „working” după ce agentul a terminat
+                    try:
+                        self.oglinda.stare_agent(nid, agent, "terminat", rezultat=(rez or ("eroare", ""))[0])
+                    except Exception:
+                        pass
 
     def _asteapta(self, pane, agent, gata, baza, lent, a_lucrat, prompt, la_enter, urm):
         t0 = ultima = time.time()
@@ -3361,7 +3370,7 @@ class Rulare:
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
                     lambda sec: sec > limita and not scris() and alege(inlocuitor, exclude | {agent}, noteaza=False)),
-                    a_lucrat=vazut, prompt=text,
+                    a_lucrat=vazut, prompt=text, nid=nid,
                     la_enter=lambda: self.log(nid, "prompt_enter_retrimis", agent=agent, cand="asteptare"))
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura

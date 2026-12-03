@@ -252,3 +252,48 @@ def test_brokerul_aparut_dupa_pornire_primeste_tot_in_ordine(paho_fals, monkeypa
     assert [p["seq"] for t, p, r in c.publicate if "/ev/" in t] == [1, 2, 3, 4]  # 5 așteaptă reconectarea
     o._la_conectare(c)
     assert [p["seq"] for t, p, r in c.publicate if "/ev/" in t][-1] == 5
+
+
+# ---------- pasul 4 al transportului orch: starea live a agentului pe `agent/<nid>` ----------
+
+CL = {"kind": "claude", "plata": "test", "familie": "zeta", "args": []}
+A1 = [{"id": "a", "tip": "cod", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt", "critic": 0}]
+
+
+def _lucreaza_cl(m, secunde):
+    sosit = {}
+    m.fals.retine = lambda ctx: ctx.agent == "cl" and m.ceas.time() - sosit.setdefault(ctx.brief_path, m.ceas.time()) < secunde
+
+
+def test_starea_agentului_pe_orch_e_retained_pe_agent_nid_si_se_incheie_cu_terminat(m, paho_fals):
+    m.agenti(agenti={"cl": CL}, rutare={"cod": ["cl"]})
+    m.scrie(A1, observare="mqtt", transport="orch")
+    _lucreaza_cl(m, 60)
+    assert m.run() == 0
+    c, = paho_fals.toate
+    baza = canal.baza_run(m.gd)
+    ag = [(p, r) for t, p, r in c.publicate if t == f"{baza}/agent/a"]
+    assert ag and all(r for _, r in ag)                                   # retained: un abonat nou vede starea
+    assert "working" in [p["stare"] for p, _ in ag]
+    assert ag[-1][0]["stare"] == "terminat" and ag[-1][0]["rezultat"] == "gata" and ag[-1][0]["agent"] == "cl"
+
+
+def test_starea_agentului_nu_strica_seq_ul_evenimentelor(m, paho_fals):
+    m.agenti(agenti={"cl": CL}, rutare={"cod": ["cl"]})
+    m.scrie(A1, observare="mqtt", transport="orch")
+    _lucreaza_cl(m, 60)
+    assert m.run() == 0
+    c, = paho_fals.toate
+    baza = canal.baza_run(m.gd)
+    ev = [p for t, p, r in c.publicate if t.startswith(f"{baza}/ev/")]
+    assert [p["seq"] for p in ev] == list(range(1, len(_jurnal(m)) + 1))  # niciun gol pentru `urmareste`
+
+
+def test_pe_cli_sau_fara_observare_nu_se_publica_starea_agentului(m, paho_fals, monkeypatch):
+    monkeypatch.delenv("SUPERBORIS_TRANSPORT", raising=False)
+    m.agenti(agenti={"cl": CL}, rutare={"cod": ["cl"]})
+    m.scrie(A1, observare="mqtt")                                         # transport herdr: fără evenimente herdr
+    _lucreaza_cl(m, 30)
+    assert m.run() == 0
+    c, = paho_fals.toate
+    assert not [t for t, p, r in c.publicate if "/agent/" in t]
