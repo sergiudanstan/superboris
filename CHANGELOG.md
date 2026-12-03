@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A task prompt that `herdr agent prompt --wait` left unsent in the agent's `❯` input box (`agent_prompt_stalled`,
+  seen live on 03.12.2026 with Haiku, Sonnet and Opus) is no longer handed over as a "silent" agent after ~100 s.
+  As the official herdr skill asks, the runner reads the screen first: text still in the input box gets one Enter,
+  right after the stall or, when the text shows up later, during the wait (`prompt_enter_retrimis`, with
+  `cand: asteptare`). The prompt is never re-sent. On the two-node MQTT probe both nodes now start on the first
+  try (75 s instead of 3 min) and exchange their messages in the same second.
+
 ## [0.7.10] - 2026-12-03
 
 ### Fixed

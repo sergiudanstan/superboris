@@ -58,6 +58,46 @@ def test_promptul_fara_activitate_se_noteaza_si_nu_se_retrimite(m):
     assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
 
 
+def test_promptul_ramas_in_caseta_primeste_enter_si_nu_se_preda(m):
+    """Văzut pe viu (03.12.2026, Haiku, Sonnet și Opus): după `agent prompt --wait` → agent_prompt_stalled, textul
+    stătea netrimis în caseta `❯`; runner-ul aștepta ~100 s, marca agentul „tăcut” și preda nodul. Ca în skill-ul
+    oficial herdr: se citește ecranul înainte de a decide ce se trimite; textul din casetă primește doar Enter."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.fara_enter = {"lent"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert ("lent", "enter") in m.fals.taste
+    assert len(apeluri(m, "agent", "prompt")) == 1           # promptul nu se retrimite: primește doar Enter
+    assert m.ev("prompt_enter_retrimis", nod="a", agent="lent")
+    assert not m.ev("prompt_fara_activitate", nod="a")
+    assert not m.ev("predare", nod="a")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
+
+
+def test_promptul_aparut_tarziu_in_caseta_primeste_enter_in_asteptare(m):
+    """Văzut pe viu (03.12.2026, proba cu 2 noduri): la verificarea de imediat după agent_prompt_stalled caseta era
+    goală, iar textul a apărut abia mai târziu; agentul era predat ca „tăcut” cu textul încă în casetă."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.enter_tarziu = {"lent"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert m.fals.taste.count(("lent", "enter")) == 1
+    assert len(apeluri(m, "agent", "prompt")) == 1
+    assert m.ev("prompt_enter_retrimis", nod="a", agent="lent", cand="asteptare")
+    assert not m.ev("predare", nod="a")
+    assert m.stare()["noduri"]["a"]["agent_final"] == "lent"
+
+
+def test_promptul_ajuns_fara_activitate_nu_primeste_enter(m):
+    """Textul nu e în casetă (a ajuns, tura doar n-a fost văzută pornind): nicio tastă în plus."""
+    m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
+    m.fals.fara_activitate = {"lent"}
+    m.scrie([A])
+    assert m.run() == 0
+    assert ("lent", "enter") not in m.fals.taste
+    assert not m.ev("prompt_enter_retrimis", nod="a")
+
+
 def test_agentul_recunoscut_se_citeste_si_se_intreaba_prin_comenzile_agent(m):
     m.agenti(agenti={"lent": GROK}, rutare={"cod": ["lent", "slab"]})
     m.scrie([A])
