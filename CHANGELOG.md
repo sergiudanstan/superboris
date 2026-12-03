@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The vector memory cache keyed vectors by the text alone, so after a change of `SUPERBORIS_EMBED` it kept returning
+  the old model's vectors. The key is now `sha1(model␟document␟text)` in an `embed_cache(key, vec)` table, the same
+  as orch's `store.py` (step 5 of orch as the transport layer), so `SUPERBORIS_VECTOR_DB=~/.orch/state.db` shares the
+  embeddings with orch. The old `vectori` table is reused only for `nomic-embed-text`, the model it was written with,
+  and copied into the new table as it is read. Live: with Ollama unreachable, superboris scored a pair from vectors
+  written by orch's `Store`, with the same score (0.149) as when it embedded them itself.
+
 ### Added
 - `rulare.transport: orch`, step 3: while an agent works, its state comes from herdr events
   (`pane.agent_status_changed`, one subscription per wait, `transport_orch.Urmaritor`), not from an `agent get` every
