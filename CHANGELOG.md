@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `rulare.transport: orch` (or `SUPERBORIS_TRANSPORT=orch`), step 2 of orch as the transport layer: Claude agents
+  start through herdr's socket API (`graf/scripts/transport_orch.py` on the copied orch client). The tab gets
+  `INVATARE_OPRIT` through `tab.create`'s `env` instead of a line typed into the shell plus a 1 s wait; `agent.start`
+  returns at once (`launch_pending`), so the state is awaited explicitly; the trust-folder dialog is accepted as on the
+  CLI path, any other start dialog closes the tab and hands over. Prompt, wait and close stay on the CLI for now.
+  The `start` event of a freshly started tab records `pornire_sec` and `transport` (both transports). Default: `herdr`.
+  Live, two Haiku nodes: start 9.9 s on orch vs 11.4 s on the CLI.
+
+### Added
 - `graf/scripts/orch_nucleu/`: a copy of orch's herdr client (named pipe on Windows, Unix socket elsewhere;
   `events.subscribe` with a `close()` that unblocks a reader in another thread). It is step 1 of orch as the transport
   layer under superboris (DA item, decision of 03.12.2026). Nothing calls it yet, so runs do not change.
