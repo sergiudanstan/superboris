@@ -43,7 +43,10 @@ COMPONENTE = ("critic", "formal", "mutanti", "escaladare", "meta")
 STRATEGII = {"lant": {}, "adaptiv": {"rutare_adaptiva": True},
              # modul rapid (0.6.4): fără revizia planului, critic de sistem, formal, mutanți; Meta doar la probleme
              "rapid": {"revizie_plan": False, "critic_final": False, "formal": False, "mutanti": False,
-                       "meta": "la_probleme"}}
+                       "meta": "la_probleme"},
+             # transportul orch (pasul 6, 03.12.2026): agenții Claude prin API-ul pe socket al herdr, starea pe evenimente;
+             # devine implicit doar dacă `compara --experiment lant orch` arată câștig sau egalitate
+             "orch": {"transport": "orch"}}
 
 
 def versiune():

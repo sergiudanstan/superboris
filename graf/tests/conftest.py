@@ -154,6 +154,8 @@ class HerdrFals:
         self.fara_activitate = set()  # agenți la care `agent prompt --wait` dă agent_prompt_stalled (promptul ajunge)
         self.fara_enter = set()  # agenți la care primul prompt rămâne netrimis în caseta `❯` (Enter pierdut, 03.12.2026)
         self.enter_tarziu = set()  # la fel, dar textul apare pe ecran abia la a doua citire (văzut pe viu, 03.12.2026)
+        self.caseta_tarzie = {}  # agent -> câte citiri API ale ecranului până apare caseta ❯; un prompt trimis înainte
+                                 # se pierde în shell (văzut în bancă pe transportul orch, 03.12.2026); -1 = niciodată
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
@@ -288,6 +290,10 @@ class HerdrFals:
                 p["blocat"], p["text"] = False, ""
             if p.get("blocat") and "enter" in a[3:] and "trust this folder" in p["text"]:  # încrederea: Enter
                 p["blocat"], p["text"] = False, ""
+                # după dialog, Claude își termină pornirea: caseta apare abia după câteva citiri (`caseta_tarzie`)
+                p["caseta_peste"] = self.caseta_tarzie.get(p["agent"], 0)
+                if not p["caseta_peste"]:
+                    p["text"] += "\n❯ \n"
             opriri = [k for k in a[3:] if k in ("esc", "ctrl+c")]
             if len(opriri) >= (2 if p["agent"] in self.dublu else 1) and p["agent"] not in self.surzi:  # tura se oprește
                 ale_lui = [x for x in self._retinute if x[0].pane is p]
@@ -329,6 +335,8 @@ class HerdrFals:
             return
         if p["agent"] in self.pierd_primul:
             self.pierd_primul.discard(p["agent"])
+            return
+        if p.get("caseta_peste", 0) != 0:  # Claude încă nu și-a desenat caseta: textul a ajuns în shell
             return
         p["primit"] = True
         p.pop("stare", None)     # o sarcină nouă: agentul lucrează din nou
@@ -545,7 +553,19 @@ class HerdrApiFals:
             if method == "tab.close":
                 return f("tab", "close", p["tab_id"])
             if method == "agent.start":
-                return f("agent", "start", p["name"], "--kind", p["kind"], "--pane", p["pane_id"], "--", *p.get("args", []))
+                r = f("agent", "start", p["name"], "--kind", p["kind"], "--pane", p["pane_id"], "--", *p.get("args", []))
+                pane = f.panouri[p["pane_id"]]
+                pane["caseta_peste"] = f.caseta_tarzie.get(pane["agent"], 0)
+                if not pane["caseta_peste"]:
+                    pane["text"] += "\n❯ \n"
+                return r
+            if method == "pane.read":
+                pane = f.panouri[p["pane_id"]]
+                if pane.get("caseta_peste", 0) > 0:
+                    pane["caseta_peste"] -= 1
+                    if not pane["caseta_peste"]:
+                        pane["text"] += "\n❯ \n"
+                return {"read": {"text": pane["text"]}}
             pane = f.panouri.get(p.get("target"))
             if method in ("agent.get", "agent.wait"):
                 if not pane or not pane["pornit"] or p["target"] in f.morti:  # ca herdr: niciun agent în panou

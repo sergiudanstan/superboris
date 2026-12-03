@@ -145,3 +145,10 @@ def test_strategia_rapida_opreste_straturile_scumpe(bench):
     r = bench.aplica_strategie(g, "rapid")["rulare"]
     assert (r["revizie_plan"], r["critic_final"], r["formal"], r["mutanti"], r["meta"]) == (
         False, False, False, False, "la_probleme")
+
+
+def test_strategia_orch_schimba_doar_transportul(bench):
+    """Pasul 6 al transportului orch (03.12.2026): `bench experiment --a lant --b orch` compară cele două transporturi
+    pe aceleași sarcini; strategia nu atinge nimic altceva din rulare."""
+    g = {"rulare": {"nume": "x"}, "noduri": [{"id": "a"}]}
+    assert bench.aplica_strategie(g, "orch")["rulare"] == {"nume": "x", "transport": "orch"}

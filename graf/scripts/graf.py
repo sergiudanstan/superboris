@@ -2645,6 +2645,9 @@ class Rulare:
         pane, tab = self.orch.deschide_tab(self.ws, eticheta, str(self.dir), {"INVATARE_OPRIT": "1"})
         try:
             st = self.orch.porneste_agent(nume_agent(tab), "claude", pane, self.args_agent(agent))
+            if st == "fara_caseta":  # Claude n-a ajuns să-și deseneze caseta: o sarcină trimisă acum s-ar pierde
+                coada = " | ".join(l.strip() for l in self.citeste(pane).splitlines() if l.strip())[-200:]
+                raise RuntimeError(f"{agent} nu e gata de sarcini după pornire (caseta ❯ lipsește); pe ecran: {coada}")
             if st == "blocked":
                 if "trust this folder" not in self.citeste(pane):
                     coada = " | ".join(l.strip() for l in self.citeste(pane).splitlines() if l.strip())[-200:]
@@ -2655,6 +2658,10 @@ class Rulare:
                 if self.orch.asteapta_sa_nu_fie_blocat(pane) == "blocked":
                     raise RuntimeError(f"{agent} a rămas în dialogul de încredere după acceptare")
                 self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
+                # după dialog, Claude își termină pornirea: o sarcină trimisă înainte de caseta ❯ se pierde (banca,
+                # 03.12.2026, tabul de echipă predat ca „tăcut” la fiecare rulare orch)
+                if not self.orch.asteapta_caseta(pane):
+                    raise RuntimeError(f"{agent} nu e gata de sarcini după dialogul de încredere (caseta ❯ lipsește)")
         except Exception:
             self.orch.inchide_tab(tab)
             raise

@@ -84,7 +84,22 @@ class TransportOrch:
                     raise
                 self.dormi(0.5)
         r = self.h.call("agent.wait", target=pane, until=["idle", "blocked"], timeout_ms=timeout_ms)
-        return r.get("agent", {}).get("agent_status", "unknown")
+        st = r.get("agent", {}).get("agent_status", "unknown")
+        # Banca (03.12.2026): `idle` a venit înainte ca Claude să-și deseneze caseta, iar sarcina a ajuns în PowerShell;
+        # agentul era predat ca „tăcut” după ~95 s. Agentul e gata abia când caseta ❯ e pe ecran (ca `agent start`
+        # din CLI, care așteaptă `interactive_ready`). Fără ea în 60 s, pornirea cade și nodul se predă.
+        if st == "idle" and not self.asteapta_caseta(pane):
+            return "fara_caseta"
+        return st
+
+    def asteapta_caseta(self, pane, secunde=60):
+        for _ in range(secunde * 2):
+            r = self.h.call("pane.read", pane_id=pane, source="visible", lines=40, format="text")
+            text = (r.get("read") or {}).get("text", "") if isinstance(r, dict) else str(r)
+            if any(l.lstrip().startswith("❯") for l in text.splitlines()):
+                return True
+            self.dormi(0.5)
+        return False
 
     def asteapta_sa_nu_fie_blocat(self, pane, secunde=60):
         """După un dialog închis: `agent.wait(until idle)` pornit pe un agent blocat nu se mai întoarce (văzut în orch,
