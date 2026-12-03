@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml", "paho-mqtt>=2,<3", "sqlite-vec>=0.1.6,<0.2; not (sys_platform == 'win32' and platform_machine == 'ARM64')"]
+# dependencies = ["pyyaml", "paho-mqtt>=2,<3", "sqlite-vec>=0.1.6,<0.2; sys_platform != 'win32' or platform_machine != 'ARM64'"]
 # ///
 """graf.py — rulează automat un graf de agenți LLM în taburi herdr
 (Prompts → Agents → Loops → Graphs → Agents That Build Agents).
