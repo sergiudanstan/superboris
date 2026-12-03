@@ -42,6 +42,7 @@ Problema reală: până azi nicio măsurătoare nu arată că superboris bate un
 - T2: un `/test-ab` pe `delta_py` cu 0.6.x, ca să se vadă timpul până la primul builder.
 - T4: campania pe bancă, în loturi, cu ablații; după 12 rânduri, dacă superboris nu conduce la rata de trecere, se revine la pasul 1 cu datele.
 - Canalul agent ↔ agent prin MQTT și memoria vectorială, ca în „Prezentare Orchestrator” (decizia utilizatorului din 02.12.2026). Criteriu: oprite implicit, deci `bench compara` fără regresie; pornite, o rulare reală pe Windows și una pe macOS în care două noduri paralele își trimit o valoare pe care altfel n-ar avea-o.
+- orch (`C:\WORK\orchestrator-mqtt`) ca strat de transport și coordonare sub superboris: agenți efemeri în taburi herdr, starea lor pe evenimente, MQTT și sqlite-vec; superboris păstrează planul și verificarea (decizia utilizatorului din 03.12.2026). Criteriu: în spatele lui `rulare.transport: orch`, implicit `herdr` până când `bench compara` nu arată regresie; măsurat pe latența de pornire a agentului și pe predările false (`tacut`, `prompt_fara_activitate`). Nu schimbă raportul față de plan mode: acela ține de T2.
 - Rutarea adaptivă între skill-uri (`graf/scripts/cos.py`, [COS_adaptive_learning.md](COS_adaptive_learning.md)) rămâne direcție activă, prin decizia utilizatorului din 01.12.2026. Prima treaptă: o bază `SUPERBORIS_COS_DB` și două folosiri verificate ale aceluiași skill, pe sarcini diferite.
 
 ### NU
