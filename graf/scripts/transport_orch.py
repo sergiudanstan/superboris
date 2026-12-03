@@ -6,7 +6,45 @@ deci nu mai trebuie tastată o linie în shell și așteptată o secundă; `agen
 (`launch_pending`), așa că starea se așteaptă explicit, ca în `orch/spawner.py:_start_agent`. Politica (dialogul
 de încredere, ce se face cu un agent blocat) rămâne în graf.py. Ținta comenzilor `agent.*` e panoul.
 """
+import queue
+import threading
+
 from orch_nucleu.herdr import Herdr, HerdrError
+
+
+class Urmaritor:
+    """Starea agentului dintr-un panou, pe evenimente (`pane.agent_status_changed`, pasul 3, 03.12.2026). Un fir citește
+    abonarea și pune stările într-o coadă; runner-ul o golește fără să aștepte (`noi`), deci ceasul lui rămâne singurul
+    care doarme. herdr nu trimite EOF când panoul se închide: `inchide()` deblochează cititorul (CancelIoEx)."""
+
+    def __init__(self, h, pane):
+        self.sub = h.subscribe([{"type": "pane.agent_status_changed", "pane_id": pane}])
+        self.q, self.ultima = queue.Queue(), None
+        threading.Thread(target=self._citeste, daemon=True, name=f"urmaritor-{pane}").start()
+
+    def _citeste(self):
+        try:
+            for e in self.sub:
+                st = (e.get("data") or {}).get("agent_status")
+                if st:
+                    self.q.put(st)
+        except Exception:
+            pass  # abonarea s-a rupt: runner-ul are verificarea directă la 30 s
+
+    def noi(self):
+        """Stările sosite de la ultima citire (în ordine); `ultima` rămâne cea mai nouă."""
+        st = []
+        while True:
+            try:
+                st.append(self.q.get_nowait())
+            except queue.Empty:
+                break
+        if st:
+            self.ultima = st[-1]
+        return st
+
+    def inchide(self):
+        self.sub.close()
 
 
 class TransportOrch:
@@ -51,6 +89,9 @@ class TransportOrch:
                 return st
             self.dormi(1)
         return "blocked"
+
+    def urmareste(self, pane):
+        return Urmaritor(self.h, pane)
 
     def inchide_tab(self, tab):
         try:

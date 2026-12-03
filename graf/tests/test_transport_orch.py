@@ -73,3 +73,69 @@ def test_transport_necunoscut_e_refuzat(m):
     cl(m, transport="socket")
     with pytest.raises(ValueError, match="rulare.transport"):
         graf.Rulare(m.gfile)
+
+
+# ---------- pasul 3: așteptarea pe evenimente ----------
+
+def lucreaza(m, secunde, apoi=None):
+    """Builderul `cl` lucrează `secunde` virtuale (herdr-ul fals îl arată „working”), apoi termină; `apoi(ctx)` se cheamă
+    o dată, la expirare, înainte de răspuns."""
+    sosit = {}
+
+    def retine(ctx):
+        if ctx.agent != "cl" or ctx.fel != "builder":
+            return False
+        t0 = sosit.setdefault(ctx.brief_path, m.ceas.time())
+        if m.ceas.time() - t0 < secunde:
+            return True
+        if apoi and not sosit.get("apoi"):
+            sosit["apoi"] = True
+            apoi(ctx)
+        return False
+
+    m.fals.retine = retine
+
+
+@pytest.mark.parametrize("transport,maxim", [("herdr", None), ("orch", 10)])
+def test_cat_evenimentele_spun_working_starea_nu_se_mai_cere_pe_cli(m, monkeypatch, transport, maxim):
+    monkeypatch.delenv("SUPERBORIS_TRANSPORT", raising=False)
+    cl(m, transport=transport)
+    lucreaza(m, 180)
+    assert m.run() == 0
+    cereri = len([a for a in m.fals.apeluri if a[:2] == ("agent", "get")])
+    if maxim is None:
+        assert cereri >= 30                       # pe CLI: o cerere la 5 s, ~36 în 3 minute
+    else:
+        assert cereri <= maxim, cereri            # pe evenimente: doar verificarea directă la 30 s
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+
+
+def test_abonarile_se_inchid_la_orice_iesire_din_asteptare(m):
+    cl(m, transport="orch")
+    lucreaza(m, 30)
+    assert m.run() == 0
+    assert m.fals.api.abonari and all(s.closed for s in m.fals.api.abonari)
+
+
+def test_panoul_inchis_cat_evenimentul_spune_working_e_prins_de_verificarea_directa(m):
+    """herdr nu trimite nimic când un panou se închide: ultima stare rămâne „working”, iar verificarea directă de la
+    30 s trebuie să-l prindă și să predea nodul."""
+    m.agenti(agenti={"cl": CL, "slab": {"kind": "shell", "plata": "test", "cmd": "fals", "familie": "alfa"}},
+             rutare={"cod": ["cl", "slab"]})
+    m.scrie([A], transport="orch")
+    inchis = {}
+
+    def retine(ctx):
+        if ctx.agent != "cl":
+            return False
+        t0 = inchis.setdefault("t0", m.ceas.time())
+        if m.ceas.time() - t0 > 40 and "la" not in inchis:
+            inchis["la"] = m.ceas.time()
+            m.fals.iesiti.add(ctx.pane and next(k for k, v in m.fals.panouri.items() if v is ctx.pane))
+        return True                                  # nu termină niciodată
+
+    m.fals.retine = retine
+    assert m.run() == 0
+    pred = m.ev("predare", nod="a", de_la="cl")
+    assert pred and pred[0]["motiv"] == "inchis"
+    assert m.stare()["noduri"]["a"]["agent_final"] == "slab"
