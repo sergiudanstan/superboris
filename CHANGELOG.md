@@ -14,6 +14,15 @@ All notable changes to this project are documented here. The format follows
   `cand: asteptare`). The prompt is never re-sent. On the two-node MQTT probe both nodes now start on the first
   try (75 s instead of 3 min) and exchange their messages in the same second.
 
+## [0.7.10] - 2026-12-03
+
+### Fixed
+
+- `graf.py` would not start through `uv run --script` (macOS and Linux). Its PEP 723 header used
+  `; not (...)`, which is not a PEP 508 marker, so uv rejected the whole script with a TOML parse error. The marker
+  is now `sys_platform != 'win32' or platform_machine != 'ARM64'`, with the same meaning.
+  `tests/test_uv.py` checks that every declared dependency parses as a PEP 508 requirement.
+
 ## [0.7.9] - 2026-12-02
 
 Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 02.12.2026, after "Prezentare Orchestrator"):
