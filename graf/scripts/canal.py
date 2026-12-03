@@ -286,6 +286,13 @@ class Oglinda:
     def stare_nod(self, nid, status, **campuri):
         self._publica(f"nod/{_segment(nid)}/stare", {"nod": nid, "status": status, **campuri}, retain=True)
 
+    def stare_agent(self, nid, agent, stare, **campuri):
+        """Starea live a agentului care lucrează la nod (transport orch, pasul 4, 03.12.2026), retained pe
+        `agent/<nid>`. Nu stă sub `ev/`: acolo fiecare mesaj e un rând din jurnal cu `seq`, iar `urmareste` ar număra
+        un mesaj în plus drept gol. Starea agentului nu intră în jurnal (jurnalul ține deciziile, nu sondajele)."""
+        self._publica(f"agent/{_segment(nid)}", {"nod": nid, "agent": agent, "stare": stare,
+                                                 "t": time.strftime("%Y-%m-%dT%H:%M:%S"), **campuri}, retain=True)
+
     def inchide(self):
         """Oprirea curată: `offline` retained, apoi deconectare (Last Will nu se mai trimite)."""
         c, self.c = self.c, None
