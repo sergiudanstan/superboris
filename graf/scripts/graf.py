@@ -3039,17 +3039,37 @@ class Rulare:
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
     def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False, prompt=None, la_enter=None):
+        # transportul orch (pasul 3): starea vine pe evenimente; abonarea se închide la orice ieșire din așteptare
+        urm = None
+        if self.transport == "orch" and self.detectat(agent):
+            try:
+                urm = self.orch.urmareste(pane)
+            except Exception:
+                urm = None  # fără abonare, așteptarea rămâne cea de pe CLI
+        try:
+            return self._asteapta(pane, agent, gata, baza, lent, a_lucrat, prompt, la_enter, urm)
+        finally:
+            if urm:
+                urm.inchide()
+
+    def _asteapta(self, pane, agent, gata, baza, lent, a_lucrat, prompt, la_enter, urm):
         t0 = ultima = time.time()
         impins, activ, prev = False, False, None
         enter_dat = False  # promptul rămas în casetă primește cel mult un Enter (03.12.2026: textul apărea și după 5 s)
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
+        ultima_directa = time.time()  # ultima stare cerută direct (CLI), nu luată din evenimente
         while True:
-            # Semnul local e ieftin de citit; consultarea terminalului păstrează cadența de 5 s.
+            # Semnul local e ieftin de citit; consultarea terminalului păstrează cadența de 5 s. Cu evenimente,
+            # o schimbare de stare trezește bucla imediat.
+            pas = 0  # secundele dormite în runda asta: o trezire pe eveniment o scurtează
             for _ in range(POLL):
                 if gata.exists():
                     return "gata", lucrat
+                if urm and urm.noi():
+                    break
                 time.sleep(1)
+                pas += 1
             if gata.exists():
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
@@ -3057,7 +3077,14 @@ class Rulare:
             prev = txt
             if len(QUOTA.findall(txt)) > baza:
                 return "epuizat", txt
-            st = self.status_pane(pane, agent)
+            if urm:
+                urm.noi()
+            # cât evenimentele spun `working`, nu se mai întreabă herdr; orice altă stare (sau nicio stare încă) se
+            # confirmă direct, iar la 30 s se întreabă oricum: herdr nu anunță un panou închis
+            if urm and urm.ultima == "working" and time.time() - ultima_directa < 30:
+                st = "working"
+            else:
+                st, ultima_directa = self.status_pane(pane, agent), time.time()
             if st == "inchis":
                 return "inchis", txt
             if (prompt and not enter_dat and not a_lucrat and st != "working"
@@ -3100,7 +3127,7 @@ class Rulare:
             # limita criticului lent numără doar timpul în care agentul a fost văzut lucrând: cât stă degeaba
             # după un prompt pierdut nu se scade din timpul lui (un agent tăcut ține de regula de mai sus)
             lucreaza = st == "working" or (st not in ("idle", "done", "blocked") and misca)
-            lucrat += POLL if lucreaza else 0
+            lucrat += pas if lucreaza else 0
             if lent and lucreaza and lent(lucrat):
                 return "lent", txt
 

@@ -187,6 +187,8 @@ class HerdrFals:
             for x in [x for x in self._retinute if not self.retine(x[0])]:
                 self._retinute.remove(x)
                 x[1]()
+            if getattr(self, "api", None):
+                self.api.notifica()
         return ("" if r is None else r) if raw else (r or {})
 
     def _opt(self, a, nume):
@@ -487,12 +489,49 @@ def _biblioteca_temporara(tmp_path, monkeypatch):
     monkeypatch.setenv("SUPERBORIS_BIBLIOTECA", str(tmp_path / "biblioteca"))
 
 
+class SubFals:
+    """Abonarea falsă: evenimentele vin printr-o coadă; `close()` deblochează cititorul, ca CancelIoEx."""
+
+    def __init__(self, api, pane):
+        import queue
+        self.api, self.pane, self.q, self.closed, self.ultima = api, pane, queue.Queue(), False, None
+
+    def __iter__(self):
+        while True:
+            e = self.q.get()
+            if e is None:
+                return
+            yield e
+
+    def close(self):
+        self.closed = True
+        self.q.put(None)
+
+
 class HerdrApiFals:
     """API-ul pe socket al herdr (`orch_nucleu.herdr.Herdr.call`, transportul orch) peste HerdrFals: aceleași panouri,
     aceleași erori, ca testele să ruleze pe ambele transporturi. Apelurile ajung în `fals.apeluri` în forma CLI."""
 
     def __init__(self, fals):
         self.fals, self.env, self.metode = fals, {}, []
+        self.abonari = []  # abonările deschise la `pane.agent_status_changed`, ca SubFals
+
+    def subscribe(self, subscriptions):
+        s = SubFals(self, subscriptions[0]["pane_id"])
+        self.abonari.append(s)
+        self.notifica()
+        return s
+
+    def notifica(self):
+        """Ca herdr: o abonare primește un eveniment la fiecare schimbare a stării agentului din panoul ei."""
+        for s in [s for s in self.abonari if not s.closed]:
+            try:
+                st = self.fals._apel(("pane", "get", s.pane))["pane"]["agent_status"]
+            except Exception:
+                continue  # panou închis: herdr nu trimite nimic (nici EOF)
+            if st != s.ultima:
+                s.ultima = st
+                s.q.put({"event": "pane.agent_status_changed", "data": {"pane_id": s.pane, "agent_status": st}})
 
     def call(self, method, **p):
         from orch_nucleu.herdr import HerdrError

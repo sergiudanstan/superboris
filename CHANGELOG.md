@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `rulare.transport: orch`, step 3: while an agent works, its state comes from herdr events
+  (`pane.agent_status_changed`, one subscription per wait, `transport_orch.Urmaritor`), not from an `agent get` every
+  5 s. A state change wakes the wait at once; while the events say `working`, herdr is not asked, except for a direct
+  check every 30 s, because herdr sends nothing when a pane closes. The subscription is closed on every way out of
+  the wait. Worked time now counts the seconds actually slept, since an event can shorten a round. Live: a tab closed
+  by hand mid-turn was seen in 4 s and handed over as `inchis`.
+
+### Added
 - `rulare.transport: orch` (or `SUPERBORIS_TRANSPORT=orch`), step 2 of orch as the transport layer: Claude agents
   start through herdr's socket API (`graf/scripts/transport_orch.py` on the copied orch client). The tab gets
   `INVATARE_OPRIT` through `tab.create`'s `env` instead of a line typed into the shell plus a 1 s wait; `agent.start`
