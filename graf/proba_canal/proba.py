@@ -10,7 +10,8 @@ Pornește o rulare superboris adevărată (agenți Claude în herdr) cu două no
 confirmă cu `ACK`. Nimic altceva nu le leagă: fără canal, `client` n-ar avea de unde ști tokenul.
 
 Folosire (dintr-un panou herdr, cu Mosquitto pornit pe localhost:1883):
-    uv run --script graf/proba_canal/proba.py [folder]
+    uv run --script graf/proba_canal/proba.py [folder] [--contract]
+Cu `--contract`, graful nu cere `canal: mqtt`: clientul are `contract_de_la: {server: …}` (0.7.12).
 Exit 0 = VERDICT: TRECE; 1 = PICĂ; 2 = mediul nu e gata (herdr, broker).
 """
 import json
@@ -58,7 +59,7 @@ def broker_viu(host="localhost", port=1883):
         return False
 
 
-def pregateste(folder):
+def pregateste(folder, contract=False):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "verifica.py").write_text(VERIFICA, encoding="utf-8")
     gd = folder / "_graf"
@@ -74,6 +75,9 @@ def pregateste(folder):
               "protejat": ["verifica.py"], "verificare": f"{verif} server", "critic": 0, "max_iter": 2},
              {"id": "client", "tip": "cod", "brief": CLIENT, "iesiri": ["client_token.txt"],
               "protejat": ["verifica.py"], "verificare": f"{verif} client", "critic": 0, "max_iter": 2}]}
+    if contract:  # 0.7.12: fără `canal: mqtt`; contractul pornește canalul și ține aprobarea clientului
+        del g["rulare"]["canal"]
+        g["noduri"][1]["contract_de_la"] = {"server": "tokenul serverului, ca mesaj `TOKEN=<token>`"}
     f = gd / "graf.yaml"
     f.write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return f
@@ -116,11 +120,13 @@ def main():
         print("proba: niciun broker MQTT pe localhost:1883 (pornește Mosquitto: `brew services start mosquitto` pe "
               "macOS, serviciul `mosquitto` pe Windows)")
         return 2
-    folder = Path(sys.argv[1] if len(sys.argv) > 1 else Path.home() / "Downloads" / f"proba_canal_{int(time.time())}")
+    contract = "--contract" in sys.argv
+    arg = [a for a in sys.argv[1:] if a != "--contract"]
+    folder = Path(arg[0] if arg else Path.home() / "Downloads" / f"proba_canal_{int(time.time())}")
     if folder.exists() and any(folder.iterdir()):
         print(f"proba: {folder} nu e gol")
         return 2
-    gfile = pregateste(folder)
+    gfile = pregateste(folder, contract)
     print(f"proba: {sys.platform}, rularea în {folder}")
     t0 = time.time()
     cod = subprocess.call(["uv", "run", "--script", str(GRAF), "run", str(gfile)])

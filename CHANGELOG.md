@@ -47,6 +47,62 @@ All notable changes to this project are documented here. The format follows
   `cand: asteptare`). The prompt is never re-sent. On the two-node MQTT probe both nodes now start on the first
   try (75 s instead of 3 min) and exchange their messages in the same second.
 
+## [0.7.12] - 2026-12-03
+
+Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, after
+`mqtt-ai-agent-orchestration.md`): "MQTT transports events, the journal keeps the truth".
+
+### Added
+
+- **Live observation over MQTT (`rulare.observare: mqtt`, or `SUPERBORIS_OBSERVARE=mqtt`; off by default).**
+  Every row of `_graf/log/evenimente.jsonl` is published after it is written to disk (outbox pattern), under the
+  same lock, so the broker sees the journal's order:
+  - `superboris/v1/run/<rulare>/ev/<nod>/<ev>`: `{seq, rand}`, the exact line, QoS 1, not retained;
+  - `nod/<nid>/stare`: each node's state, retained, published from `trece`;
+  - `runner`: retained `online` at start and `offline` on exit, with a Last Will `offline` for a crash.
+  Without a broker, or when it goes down mid-run, the run is unchanged; paho reconnects on its own.
+- `graf.py urmareste <graf.yaml> [--durata N]`: the run's events live in a terminal, with seq gaps and the `prev`
+  hash chain checked on the stream (exit 1 on a gap or a broken chain).
+- `docs/observare/node-red-flow.json`: an importable Node-RED flow (core nodes only) with a live page at
+  `http://localhost:1880/superboris`: node states, runner presence, the last events and seq gaps.
+- **`memorie_folosita` event.** The analysis records what memory found for the task (earlier runs, skills, negative
+  memory), with the score, the method (jaccard or vectors), the threshold and what went into the brief. It is
+  logged once per memory file, not again on `resume`.
+- **Contracts between parallel nodes (`contract_de_la: {<node>: "<what value>"}`).** A node that needs only a small
+  value from another (a port, a name, a schema, a function signature), not its files, no longer waits for it with
+  `depinde_de`: both start together and the value travels over the channel, which a contract turns on by itself.
+  - The briefs say who owes which value and who receives it ("send it early; don't guess it").
+  - The consumer is approved only after a message from each producer has arrived and none is unread
+    (`contract_nesatisfacut`: back to the same agent, no escalation, since it is not the builder's fault).
+  - A value changed after the consumer's approval re-runs the consumer (`contract_schimbat`). If its downstream nodes
+    have already started, it stays approved and the audit warns (`contract_schimbat_tarziu`).
+  - `valideaza` and graph loading refuse a contract with an ancestor or a descendant, or with a missing node.
+  - `proba_canal/proba.py --contract` runs the real probe with a contract instead of `canal: mqtt`.
+
+### Verified
+
+- Real runs on macOS (two Claude agents, `proba_canal/proba.py` with `observare: mqtt`): `VERDICT: TRECE`. This also
+  closes the macOS half of the 0.7.9 channel criterion. `urmareste` saw 22 events, 0 seq gaps and 0 chain breaks,
+  matching the 22 journal rows. With the broker killed 14 s into a run and restarted 8 s later, the run still
+  passed, the chain stayed whole and the runner resumed publishing after reconnecting.
+- The contract probe (`--contract`, no `canal: mqtt`): `VERDICT: TRECE` in 35 s, with both contract sections in the
+  briefs and no `contract_nesatisfacut`. After the review fixes, the same probe with observation on: `VERDICT: TRECE`
+  in 49 s, and `urmareste` saw 22/22 events. The time saved against a serial `depinde_de` plan was not measured.
+
+### Fixed in review (#115)
+
+- A consumer re-run after a changed contract starts with its full iteration budget (`iter=0`); it used to fail at once
+  with `max_iter`.
+- Gate rounds that only ask the consumer to read its messages no longer spend `max_iter` (up to 3). The consumer waits
+  for a producer that is still working instead of burning iterations. A producer that ended without sending fails the
+  consumer at once (`contract_esuat`).
+- The gate is checked again, under the lock, right before `aprobat`: a value that changed between the gate and the
+  approval re-runs the consumer. Mutual contracts stop after 2 re-runs (`contract_schimbat_tarziu`, in the audit).
+- The mirror connects with `connect_async` and keeps rows in order until the broker answers, so a broker started after
+  the run, or one that came back, still gets every row. A fresh `run` moves the old mailbox to `_graf/mesaje.vechi/`.
+- `mesaj inbox --toate` moves the cursor. `urmareste` and the Node-RED flow ignore QoS 1 redeliveries instead of
+  counting them as gaps.
+
 ## [0.7.10] - 2026-12-03
 
 ### Fixed
