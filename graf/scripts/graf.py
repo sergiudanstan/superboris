@@ -295,6 +295,20 @@ def oprire_invatare():
     return "export INVATARE_OPRIT=1"
 
 
+def nume_agent_herdr(eticheta, tab):
+    """Numele agentului în herdr: începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere (tab-urile au
+    majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic."""
+    _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
+    suf = _san(tab)
+    return f"{('a-' + _san(eticheta))[:31 - len(suf)].rstrip('-')}-{suf}"
+
+
+def client_orch():
+    """Clientul API-ului pe socket al herdr (copia din orch); testele îl înlocuiesc cu unul peste herdr-ul fals."""
+    from orch_nucleu.herdr import Herdr
+    return Herdr()
+
+
 def pregatire_panou():
     """Linia tastată în panou înainte de `agent start`: curățenia pentru agy (unalias) și variabila de mediu."""
     if WINDOWS:
@@ -1770,6 +1784,13 @@ class Rulare:
         self.canal = r.get("canal") or os.environ.get("SUPERBORIS_CANAL") or "niciunul"
         if self.canal not in ("mqtt", "niciunul"):
             raise ValueError(f"rulare.canal: {self.canal!r} (se acceptă mqtt sau niciunul)")
+        # orch ca strat de transport (decizia utilizatorului din 03.12.2026, pasul 2): agenții Claude pornesc prin
+        # API-ul pe socket al herdr (`transport_orch.py`); implicit rămâne CLI-ul herdr până măsoară banca
+        self.transport = r.get("transport") or os.environ.get("SUPERBORIS_TRANSPORT") or "herdr"
+        if self.transport not in ("herdr", "orch"):
+            raise ValueError(f"rulare.transport: {self.transport!r} (se acceptă herdr sau orch)")
+        self._orch = None
+        self.pornire_sec = {}  # tab -> secunde de la crearea tabului până la agentul gata (în evenimentul `start`)
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
         mv = r.get("memorie_vectoriala")  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
@@ -2537,7 +2558,43 @@ class Rulare:
         self.sandbox_anuntat.update(a for a in nume if self.fara_sandbox(a))
         self.log("_sandbox", "sandbox_strict", exclusi=sorted(self.sandbox_anuntat))
 
+    @property
+    def orch(self):
+        if self._orch is None:
+            import transport_orch
+            self._orch = transport_orch.TransportOrch(lambda s: time.sleep(s), client_orch())
+        return self._orch
+
     def porneste(self, agent, eticheta):
+        t_pornire = ceas_real()
+        pane, tab = self._porneste(agent, eticheta)
+        self.pornire_sec[tab] = round(ceas_real() - t_pornire, 2)
+        return pane, tab
+
+    def _porneste_orch(self, agent, eticheta, nume_agent):
+        """`rulare.transport: orch`, doar pentru Claude: tabul primește INVATARE_OPRIT prin `env` (fără linia tastată
+        în shell și secunda de așteptare), iar agentul pornește prin API. Dialogul de încredere în folderul rulării
+        se acceptă ca pe calea CLI (autorizat de utilizator pe 22.11.2026); alt dialog oprește pornirea."""
+        pane, tab = self.orch.deschide_tab(self.ws, eticheta, str(self.dir), {"INVATARE_OPRIT": "1"})
+        try:
+            st = self.orch.porneste_agent(nume_agent(tab), "claude", pane, self.args_agent(agent))
+            if st == "blocked":
+                if "trust this folder" not in self.citeste(pane):
+                    coada = " | ".join(l.strip() for l in self.citeste(pane).splitlines() if l.strip())[-200:]
+                    raise RuntimeError(f"{agent} a rămas blocat la pornire; pe ecran: {coada}")
+                herdr("pane", "send-keys", pane, "down", raw=True)
+                time.sleep(0.5)
+                herdr("pane", "send-keys", pane, "enter", raw=True)
+                if self.orch.asteapta_sa_nu_fie_blocat(pane) == "blocked":
+                    raise RuntimeError(f"{agent} a rămas în dialogul de încredere după acceptare")
+                self.log(eticheta, "folder_de_incredere_acceptat", dir=str(self.dir))
+        except Exception:
+            self.orch.inchide_tab(tab)
+            raise
+        self.deschise[eticheta] = tab
+        return pane, tab
+
+    def _porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
         if a["kind"] not in KINDS_PERMISE:  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
             raise RuntimeError(f"doar Claude: {agent} ({a['kind']}) nu pornește")
@@ -2555,6 +2612,8 @@ class Rulare:
                 self.sandbox_partial_anuntat.add(agent)
             if nou:  # `os` e jail; `permisiuni` și `partial` pornesc, dar retro-ul nu le numește jail
                 self.log("_sandbox", "sandbox_partial", agent=agent, nivel=nivel)
+        if self.transport == "orch" and a["kind"] == "claude":
+            return self._porneste_orch(agent, eticheta, lambda tab: nume_agent_herdr(eticheta, tab))
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
         pane, tab = t["root_pane"]["pane_id"], t["tab"]["tab_id"]
         try:
@@ -2575,11 +2634,7 @@ class Rulare:
                     self.incredere_codex()
                 if a["kind"] == "agy":
                     self.incredere_agy()
-                # herdr: numele începe cu literă mică, are doar [a-z0-9-_] și 1–32 caractere
-                # (tab-urile au majuscule: w19:tA); sufixul tabului rămâne întreg, ca numele să fie unic
-                _san = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")
-                _suf = _san(tab)
-                _nume = f"{('a-' + _san(eticheta))[:31 - len(_suf)].rstrip('-')}-{_suf}"
+                _nume = nume_agent_herdr(eticheta, tab)
                 for incercare in range(3):
                     try:
                         herdr("agent", "start", _nume, "--kind", a["kind"], "--pane", pane,
@@ -3163,8 +3218,10 @@ class Rulare:
                 text = f"Citește și execută integral sarcina din {cale_cmd(brief)}."
                 if preluare:
                     text += f" Înainte de asta citește {cale(preluare)}: preiei munca altui agent; continuă, nu reîncepe."
+                pornire = self.pornire_sec.pop(tab, None)  # doar pentru tabul abia pornit, nu pentru unul refolosit
                 self.log(nid, "start", agent=agent, tab=tab, rutare=audit.motiv_rutare(
-                    self, n, lant, agent, exclude, fara_familii, *(preluat or ())))
+                    self, n, lant, agent, exclude, fara_familii, *(preluat or ())),
+                    **({"pornire_sec": pornire, "transport": self.transport} if pornire is not None else {}))
                 with self.lock:
                     self.stare["noduri"].get(nid.split("~")[0], {"agenti": []})["agenti"].append(agent)
             else:
