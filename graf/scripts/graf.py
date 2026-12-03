@@ -2909,12 +2909,32 @@ class Rulare:
                 herdr("agent", "prompt", pane, text, "--wait", "--timeout", "15000", raw=True)
             except RuntimeError as e:
                 if "agent_prompt_stalled" in str(e):
+                    # skill-ul oficial: înainte de orice altă intrare se citește ecranul. Văzut pe viu (03.12.2026):
+                    # textul stătea netrimis în caseta `❯` (Enter pierdut), iar agentul era predat după ~100 s.
+                    # Textul din casetă primește doar Enter; promptul nu se retrimite niciodată.
+                    if self.in_caseta(pane, agent, text):
+                        herdr("agent", "send-keys", pane, "enter", raw=True)
+                        time.sleep(2)
+                        if not self.in_caseta(pane, agent, text):
+                            return "enter"
                     return "fara_activitate"
                 if "agent_not_running" in str(e):  # herdr: agentul nu mai rulează în panou (grok pe Windows, 27.11)
                     raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})") from e
                 if '"code":"timeout"' not in str(e):
                     raise
         return "trimis"
+
+    def in_caseta(self, pane, agent, text, ecran=None):
+        """Ultima casetă de input de pe ecran (`❯ …` sau `> …`) începe cu promptul: textul a ajuns, Enter-ul nu.
+        După o tură pornită, ultima casetă e cea nouă, goală, deci ecoul din istoric nu contează."""
+        if ecran is None:
+            try:
+                ecran = self.citeste(pane, agent) or ""
+            except Exception:
+                return False
+        casete = [m[1] for m in (re.match(r"\s*[❯>]\s?(.*)$", l) for l in ecran.replace("\r", "").splitlines()) if m]
+        cap = " ".join(text.split())[:40]
+        return bool(casete and cap) and " ".join(casete[-1].split()).startswith(cap)
 
     def detectat(self, agent):
         """True pentru agenții pe care herdr îi recunoaște (kind din `herdr agent`): li se vorbește prin
@@ -2963,9 +2983,10 @@ class Rulare:
             return "inchis"
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
-    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False):
+    def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False, prompt=None, la_enter=None):
         t0 = ultima = time.time()
         impins, activ, prev = False, False, None
+        enter_dat = False  # promptul rămas în casetă primește cel mult un Enter (03.12.2026: textul apărea și după 5 s)
         lucrat = 0  # secunde în care a fost văzut lucrând; `a_lucrat`: văzut vreodată în lucru (după starea din herdr)
         ghiont = f"Dacă ai terminat sarcina, creează fișierul {cale(gata)} cum cere brieful. Altfel continuă."
         while True:
@@ -2984,6 +3005,14 @@ class Rulare:
             st = self.status_pane(pane, agent)
             if st == "inchis":
                 return "inchis", txt
+            if (prompt and not enter_dat and not a_lucrat and st != "working"
+                    and self.in_caseta(pane, agent, prompt, ecran=txt)):
+                # textul sarcinii stă netrimis în caseta de input: un singur Enter, iar tăcerea se numără de acum
+                herdr("agent" if self.detectat(agent) else "pane", "send-keys", pane, "enter", raw=True)
+                enter_dat, ultima = True, time.time()
+                if la_enter:
+                    la_enter()
+                continue
             # ecranul care se schimbă înseamnă lucru, cu o excepție: herdr îl vede idle sau done și n-a fost văzut
             # niciodată lucrând (ecranul de pornire se mișcă și fără sarcină). Un agent care a lucrat poate fi
             # idle cât lucrează în fundal (agy, grok: skill-ul oficial herdr), deci mișcarea lui contează.
@@ -3155,8 +3184,11 @@ class Rulare:
                     trimis = self.trimite(pane, agent, text)
                     if trimis == "fara_activitate":
                         self.log(nid, "prompt_fara_activitate", agent=agent)
-                    # `agent prompt --wait` reușit (sau expirat) = herdr a văzut tura pornind
-                    vazut = trimis == "trimis" and self.detectat(agent)
+                    elif trimis == "enter":
+                        self.log(nid, "prompt_enter_retrimis", agent=agent)
+                    # `agent prompt --wait` reușit (sau expirat) = herdr a văzut tura pornind; după Enter, textul a
+                    # plecat din casetă
+                    vazut = trimis in ("trimis", "enter") and self.detectat(agent)
                 except RuntimeError as e:
                     if self.echipa.get(agent, {}).get("tab") == tab:
                         self.scoate_din_echipa(agent, nid, e)
@@ -3178,7 +3210,8 @@ class Rulare:
             if rez is None:
                 rez, txt = self.asteapta(pane, agent, gata, baza, limita and (
                     lambda sec: sec > limita and not scris() and alege(inlocuitor, exclude | {agent}, noteaza=False)),
-                    a_lucrat=vazut)
+                    a_lucrat=vazut, prompt=text,
+                    la_enter=lambda: self.log(nid, "prompt_enter_retrimis", agent=agent, cand="asteptare"))
             # tura agentului, pentru ocuparea din retro (`ocupare`); după o oprire eșuată, intervalele se suprapun
             sec_tura = ceas_real() - t_tura
             model = model_din(self.cfg["agenti"].get(agent, {}).get("args", []))
