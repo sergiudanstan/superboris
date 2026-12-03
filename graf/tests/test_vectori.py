@@ -110,3 +110,70 @@ def test_memorie_vectoriala_false_opreste_mediul_mostenit(m, monkeypatch):
     m.scrie([{"id": "a", "tip": "mecanic", "sarcina": "x"}], memorie_vectoriala=False)
     graf.Rulare(m.gfile)
     assert not vectori.activ()
+
+
+# ---------- cheia cache-ului: modelul și tipul, ca în orch (transport orch, pasul 5, 03.12.2026) ----------
+
+def _cheie_orch(model, text):
+    """Cheia din orch/store.py: sha1("model␟document␟text")."""
+    import hashlib
+    return hashlib.sha1("\x1f".join([model, "document", text]).encode()).hexdigest()
+
+
+def test_alt_model_de_embeddings_nu_refoloseste_vectorii_celui_vechi(vec, monkeypatch):
+    apeluri = []
+    _fals(monkeypatch, vec, apeluri)
+    competente.asemanare_memorie(CALC, VREME)
+    n = len(apeluri)
+    monkeypatch.setenv("SUPERBORIS_EMBED", "alt-model")
+    competente.asemanare_memorie(CALC, VREME)
+    assert len(apeluri) == n + 1 and sorted(apeluri[-1]) == sorted([CALC, VREME])  # recalculați pe noul model
+
+
+def test_vectorul_scris_de_orch_in_aceeasi_baza_e_folosit_fara_ollama(vec, monkeypatch):
+    import sqlite3
+    import struct
+    db = sqlite3.connect(vectori.cale_db())
+    db.execute("CREATE TABLE embed_cache(key TEXT PRIMARY KEY, vec BLOB NOT NULL)")   # schema din orch/store.py
+    for t, v in ((CALC, [1.0] + [0.0] * 767), (CALC_ALTFEL, [1.0] + [0.0] * 767)):
+        db.execute("INSERT INTO embed_cache VALUES(?, ?)", (_cheie_orch("nomic-embed-text", t), struct.pack("768f", *v)))
+    db.commit()
+    db.close()
+    apeluri = []
+    _fals(monkeypatch, vec, apeluri)
+    assert competente.asemanare_memorie(CALC, CALC_ALTFEL) == pytest.approx(1.0)
+    assert apeluri == []
+
+
+def test_cache_ul_vechi_e_refolosit_pentru_modelul_implicit_si_mutat_in_formatul_nou(vec, monkeypatch):
+    import hashlib
+    import sqlite3
+    import struct
+    db = sqlite3.connect(vectori.cale_db())
+    db.execute("CREATE TABLE vectori(h TEXT PRIMARY KEY, v BLOB NOT NULL)")            # formatul de până la 0.7.12
+    for t in (CALC, CALC_ALTFEL):
+        db.execute("INSERT INTO vectori VALUES(?, ?)", (hashlib.sha1(t.encode()).hexdigest(), struct.pack("768f", 1.0, *[0.0] * 767)))
+    db.commit()
+    db.close()
+    apeluri = []
+    _fals(monkeypatch, vec, apeluri)
+    assert competente.asemanare_memorie(CALC, CALC_ALTFEL) == pytest.approx(1.0)
+    assert apeluri == []
+    noi = sqlite3.connect(vectori.cale_db()).execute("SELECT count(*) FROM embed_cache").fetchone()[0]
+    assert noi == 2
+
+
+def test_cache_ul_vechi_nu_e_refolosit_pentru_alt_model(vec, monkeypatch):
+    import hashlib
+    import sqlite3
+    import struct
+    db = sqlite3.connect(vectori.cale_db())
+    db.execute("CREATE TABLE vectori(h TEXT PRIMARY KEY, v BLOB NOT NULL)")
+    db.execute("INSERT INTO vectori VALUES(?, ?)", (hashlib.sha1(CALC.encode()).hexdigest(), struct.pack("768f", *[0.0] * 768)))
+    db.commit()
+    db.close()
+    monkeypatch.setenv("SUPERBORIS_EMBED", "alt-model")
+    apeluri = []
+    _fals(monkeypatch, vec, apeluri)
+    competente.asemanare_memorie(CALC, VREME)
+    assert CALC in apeluri[0]

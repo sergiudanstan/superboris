@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The vector memory cache keyed vectors by the text alone, so after a change of `SUPERBORIS_EMBED` it kept returning
+  the old model's vectors. The key is now `sha1(model␟document␟text)` in an `embed_cache(key, vec)` table, the same
+  as orch's `store.py` (step 5 of orch as the transport layer), so `SUPERBORIS_VECTOR_DB=~/.orch/state.db` shares the
+  embeddings with orch. The old `vectori` table is reused only for `nomic-embed-text`, the model it was written with,
+  and copied into the new table as it is read. Live: with Ollama unreachable, superboris scored a pair from vectors
+  written by orch's `Store`, with the same score (0.149) as when it embedded them itself.
+
+### Added
+- `rulare.transport: orch`, step 3: while an agent works, its state comes from herdr events
+  (`pane.agent_status_changed`, one subscription per wait, `transport_orch.Urmaritor`), not from an `agent get` every
+  5 s. A state change wakes the wait at once; while the events say `working`, herdr is not asked, except for a direct
+  check every 30 s, because herdr sends nothing when a pane closes. The subscription is closed on every way out of
+  the wait. Worked time now counts the seconds actually slept, since an event can shorten a round. Live: a tab closed
+  by hand mid-turn was seen in 4 s and handed over as `inchis`.
+
+### Added
+- `rulare.transport: orch` (or `SUPERBORIS_TRANSPORT=orch`), step 2 of orch as the transport layer: Claude agents
+  start through herdr's socket API (`graf/scripts/transport_orch.py` on the copied orch client). The tab gets
+  `INVATARE_OPRIT` through `tab.create`'s `env` instead of a line typed into the shell plus a 1 s wait; `agent.start`
+  returns at once (`launch_pending`), so the state is awaited explicitly; the trust-folder dialog is accepted as on the
+  CLI path, any other start dialog closes the tab and hands over. Prompt, wait and close stay on the CLI for now.
+  The `start` event of a freshly started tab records `pornire_sec` and `transport` (both transports). Default: `herdr`.
+  Live, two Haiku nodes: start 9.9 s on orch vs 11.4 s on the CLI.
+
+### Added
+- `graf/scripts/orch_nucleu/`: a copy of orch's herdr client (named pipe on Windows, Unix socket elsewhere;
+  `events.subscribe` with a `close()` that unblocks a reader in another thread). It is step 1 of orch as the transport
+  layer under superboris (DA item, decision of 03.12.2026). Nothing calls it yet, so runs do not change.
+  `graf/scripts/sincronizeaza_orch.py <repo_orch>` copies it from a clean orch commit and records the commit and a
+  line-ending-independent sha256 in `ORIGINE.json`; `graf/tests/test_orch_nucleu.py` fails on any hand edit.
+  Live probe: 20 subscriptions opened and closed in 1.2 s, every blocked reader released, no extra threads.
+
+### Fixed
+- A task prompt that `herdr agent prompt --wait` left unsent in the agent's `❯` input box (`agent_prompt_stalled`,
+  seen live on 03.12.2026 with Haiku, Sonnet and Opus) is no longer handed over as a "silent" agent after ~100 s.
+  As the official herdr skill asks, the runner reads the screen first: text still in the input box gets one Enter,
+  right after the stall or, when the text shows up later, during the wait (`prompt_enter_retrimis`, with
+  `cand: asteptare`). The prompt is never re-sent. On the two-node MQTT probe both nodes now start on the first
+  try (75 s instead of 3 min) and exchange their messages in the same second.
+
 ## [0.7.12] - 2026-12-03
 
 Serves the new DA item in `docs/DECIZIE.md` (the user's decision of 03.12.2026, after
