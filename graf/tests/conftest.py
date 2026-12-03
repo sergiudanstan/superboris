@@ -152,6 +152,8 @@ class HerdrFals:
         self.erori_start = {}    # agent -> listă de coduri de eroare date, pe rând, la `agent start`
         self.pierd_primul = set()  # agenți care pierd primul mesaj primit (ecran de întâmpinare)
         self.fara_activitate = set()  # agenți la care `agent prompt --wait` dă agent_prompt_stalled (promptul ajunge)
+        self.fara_enter = set()  # agenți la care primul prompt rămâne netrimis în caseta `❯` (Enter pierdut, 03.12.2026)
+        self.enter_tarziu = set()  # la fel, dar textul apare pe ecran abia la a doua citire (văzut pe viu, 03.12.2026)
         self.stare_agent = {}    # agent -> starea raportată de herdr (implicit „unknown”)
         self.comenzi = []        # (agent, text) pentru mesajele care nu sunt sarcini (ex. comanda de reset)
         self.taste = []          # (agent, tastă) pentru tastele trimise (ex. oprirea turei unui agent lent)
@@ -203,6 +205,16 @@ class HerdrFals:
         if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.nu_ruleaza:
             raise RuntimeError('herdr: {"error":{"code":"agent_not_running","message":"agent is no longer running '
                                'in the target pane"},"id":"cli:agent:prompt"}')
+        if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.fara_enter | self.enter_tarziu:
+            p = self.panouri[a[2]]
+            p["caseta"] = a[3]  # textul stă în caseta de input; tura pornește abia la Enter
+            if p["agent"] in self.enter_tarziu:  # textul apare pe ecran abia la a doua citire
+                self.enter_tarziu.discard(p["agent"])
+                p["caseta_ascunsa"] = 2
+            else:
+                self.fara_enter.discard(p["agent"])
+                p["text"] += f"\n❯ {a[3]}\n"
+            raise RuntimeError('herdr: {"error":{"code":"agent_prompt_stalled","message":"no agent activity"}}')
         if c == ("agent", "prompt") and self.panouri.get(a[2], {}).get("agent") in self.fara_activitate:
             self._prompt(self.panouri[a[2]], a[3])
             raise RuntimeError('herdr: {"error":{"code":"agent_prompt_stalled","message":"no agent activity"}}')
@@ -230,6 +242,10 @@ class HerdrFals:
                                                                self.stare_agent.get(p["agent"], "unknown"))}}
         if c == ("pane", "read"):
             p = self.panouri[a[2]]
+            if p.get("caseta_ascunsa"):
+                p["caseta_ascunsa"] -= 1
+                if not p["caseta_ascunsa"] and p.get("caseta"):
+                    p["text"] += f"\n❯ {p['caseta']}\n"
             if p["agent"] in self.ecran_miscator and not p.get("primit"):
                 p["text"] += "."
             return p["text"]
@@ -262,6 +278,10 @@ class HerdrFals:
         if c == ("pane", "send-keys"):
             p = self.panouri[a[2]]
             self.taste += [(p["agent"], k) for k in a[3:]]
+            if "enter" in a[3:] and p.get("caseta"):  # Enter trimite textul rămas în caseta de input
+                t = p.pop("caseta")
+                p["text"] = p["text"].replace(f"\n❯ {t}\n", "\n❯ \n")
+                self._prompt(p, t)
             if p.get("blocat") and "esc" in a[3:] and "esc skip" in p["text"]:  # dialogul se închide cu Esc
                 p["blocat"], p["text"] = False, ""
             opriri = [k for k in a[3:] if k in ("esc", "ctrl+c")]
