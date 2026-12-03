@@ -284,6 +284,8 @@ class HerdrFals:
                 self._prompt(p, t)
             if p.get("blocat") and "esc" in a[3:] and "esc skip" in p["text"]:  # dialogul se închide cu Esc
                 p["blocat"], p["text"] = False, ""
+            if p.get("blocat") and "enter" in a[3:] and "trust this folder" in p["text"]:  # încrederea: Enter
+                p["blocat"], p["text"] = False, ""
             opriri = [k for k in a[3:] if k in ("esc", "ctrl+c")]
             if len(opriri) >= (2 if p["agent"] in self.dublu else 1) and p["agent"] not in self.surzi:  # tura se oprește
                 ale_lui = [x for x in self._retinute if x[0].pane is p]
@@ -485,6 +487,43 @@ def _biblioteca_temporara(tmp_path, monkeypatch):
     monkeypatch.setenv("SUPERBORIS_BIBLIOTECA", str(tmp_path / "biblioteca"))
 
 
+class HerdrApiFals:
+    """API-ul pe socket al herdr (`orch_nucleu.herdr.Herdr.call`, transportul orch) peste HerdrFals: aceleași panouri,
+    aceleași erori, ca testele să ruleze pe ambele transporturi. Apelurile ajung în `fals.apeluri` în forma CLI."""
+
+    def __init__(self, fals):
+        self.fals, self.env, self.metode = fals, {}, []
+
+    def call(self, method, **p):
+        from orch_nucleu.herdr import HerdrError
+        self.metode.append(method)
+        f = self.fals
+        try:
+            if method == "tab.create":
+                r = f("tab", "create", "--workspace", p["workspace_id"], "--label", p["label"], "--cwd", p["cwd"])
+                self.env[r["root_pane"]["pane_id"]] = dict(p.get("env") or {})
+                return r
+            if method == "tab.close":
+                return f("tab", "close", p["tab_id"])
+            if method == "agent.start":
+                return f("agent", "start", p["name"], "--kind", p["kind"], "--pane", p["pane_id"], "--", *p.get("args", []))
+            pane = f.panouri.get(p.get("target"))
+            if method in ("agent.get", "agent.wait"):
+                if not pane or not pane["pornit"] or p["target"] in f.morti:  # ca herdr: niciun agent în panou
+                    raise RuntimeError('herdr: {"error":{"code":"agent_not_found","message":"agent target not found"}}')
+                if pane.get("blocat"):
+                    st = "blocked"
+                elif method == "agent.get":
+                    st = f("pane", "get", p["target"])["pane"]["agent_status"]
+                else:
+                    st = "idle"  # agent.wait(until idle|blocked) se întoarce când agentul e gata
+                return {"agent": {"agent_status": st}}
+        except RuntimeError as e:
+            m = re.search(r'"code":"([^"]+)"', str(e))
+            raise HerdrError(method, {"code": m[1] if m else "fals", "message": str(e)}) from e
+        raise AssertionError(f"metodă API neacoperită de fals: {method}")
+
+
 @pytest.fixture
 def m(tmp_path, monkeypatch):
     skill = tmp_path / "skill"
@@ -493,6 +532,8 @@ def m(tmp_path, monkeypatch):
     fals = HerdrFals()
     monkeypatch.setattr(graf, "SKILL", skill)
     monkeypatch.setattr(graf, "herdr", fals)
+    fals.api = HerdrApiFals(fals)
+    monkeypatch.setattr(graf, "client_orch", lambda: fals.api)
     ceas = Ceas()
     monkeypatch.setattr(graf, "time", ceas)
     monkeypatch.setattr(graf.Rulare, "descopera", lambda self: setattr(
