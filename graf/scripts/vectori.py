@@ -44,8 +44,20 @@ def c0():
     return float(os.environ.get("SUPERBORIS_VECTOR_C0", "0.64"))
 
 
+def model():
+    return os.environ.get("SUPERBORIS_EMBED", "nomic-embed-text")
+
+
 def _h(text):
+    """Cheia din formatul vechi (tabelul `vectori`, până la 0.7.12): doar textul, fără model."""
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def _cheie(text):
+    """Cheia din `embed_cache`, aceeași ca în orch (`store._h(model, kind, text)`): un model schimbat nu mai
+    refolosește vectorii altuia, iar superboris și orch își împart cache-ul când `SUPERBORIS_VECTOR_DB` arată baza
+    lui orch (transport orch, pasul 5, 03.12.2026)."""
+    return hashlib.sha1(chr(0x1F).join([model(), "document", text]).encode("utf-8")).hexdigest()
 
 
 def _sqlite_vec():
@@ -59,7 +71,7 @@ def _sqlite_vec():
 
 def _embed(texte):
     url = os.environ.get("SUPERBORIS_OLLAMA", "http://127.0.0.1:11434").rstrip("/") + "/api/embed"
-    corp = json.dumps({"model": os.environ.get("SUPERBORIS_EMBED", "nomic-embed-text"),
+    corp = json.dumps({"model": model(),
                        "input": ["search_document: " + t for t in texte]}).encode()
     req = urllib.request.Request(url, data=corp, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -81,7 +93,7 @@ def _db():
             except (AttributeError, sqlite3.Error):  # Python compilat fără extensii încărcabile
                 vec = False
         db.execute("PRAGMA journal_mode=WAL")
-        db.execute("CREATE TABLE IF NOT EXISTS vectori(h TEXT PRIMARY KEY, v BLOB NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS embed_cache(key TEXT PRIMARY KEY, vec BLOB NOT NULL)")
         _stare["db"], _stare["vec"] = db, vec
     return _stare["db"]
 
@@ -93,14 +105,23 @@ def _blob(v):
 def _vectori(texte):
     """Vectorii (BLOB float32) pentru texte, din cache sau calculați o singură dată."""
     db = _db()
-    chei = [_h(t) for t in texte]
+    chei = [_cheie(t) for t in texte]
     have = {h: v for h, v in db.execute(
-        f"SELECT h, v FROM vectori WHERE h IN ({','.join('?' * len(chei))})", chei)}
+        f"SELECT key, vec FROM embed_cache WHERE key IN ({','.join('?' * len(chei))})", chei)}
     lipsa = [i for i, h in enumerate(chei) if h not in have]
+    if lipsa and model() == "nomic-embed-text" and db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vectori'").fetchone():
+        # cache-ul vechi a fost scris doar cu modelul implicit: se refolosește și se mută în formatul nou
+        vechi = {h: v for h, v in db.execute(
+            f"SELECT h, v FROM vectori WHERE h IN ({','.join('?' * len(lipsa))})", [_h(texte[i]) for i in lipsa])}
+        for i in [i for i in lipsa if _h(texte[i]) in vechi]:
+            have[chei[i]] = vechi[_h(texte[i])]
+            db.execute("INSERT OR IGNORE INTO embed_cache(key, vec) VALUES(?, ?)", (chei[i], have[chei[i]]))
+        lipsa = [i for i in lipsa if chei[i] not in have]
     if lipsa:
         for i, v in zip(lipsa, _embed([texte[i] for i in lipsa])):
             have[chei[i]] = _blob(v)
-            db.execute("INSERT OR IGNORE INTO vectori(h, v) VALUES(?, ?)", (chei[i], have[chei[i]]))
+            db.execute("INSERT OR IGNORE INTO embed_cache(key, vec) VALUES(?, ?)", (chei[i], have[chei[i]]))
     return [have[h] for h in chei]
 
 
