@@ -62,7 +62,7 @@ if os.path.exists(f):
 PY
 
 verifica_tinta() {
-        local s="$1" tinta="$CLAUDE/skills/$1"
+        local s="$1" tinta="$2/$1"
         if [ -L "$tinta" ]; then
                 if [ "$(readlink "$tinta")" != "$REPO/$s" ]; then
                         echo "refuz:  $tinta e o legătură spre altceva ($(readlink "$tinta")). Mut-o și rulează din nou." >&2
@@ -73,20 +73,32 @@ verifica_tinta() {
                 exit 1
         fi
 }
-for s in graf superboris invatare; do
-        verifica_tinta "$s"
-done
-
-mkdir -p "$CLAUDE/skills"
-for s in graf superboris invatare; do
-        tinta="$CLAUDE/skills/$s"
-        verifica_tinta "$s"
+instaleaza_skill() {
+        local s="$1" tinta="$2/$1"
+        verifica_tinta "$s" "$2"
         if [ -L "$tinta" ]; then
                 echo "ok:     $tinta"
         else
                 leaga "$REPO/$s" "$tinta"
                 echo "legat:  $tinta -> $REPO/$s"
         fi
+}
+
+aliasuri=(superboris-{claude,codex,agy}{,-rex})
+locatii=("$CLAUDE/skills")
+[ ! -d "$HOME/.agents" ] && [ "${SUPERBORIS_INSTALL_EXTRA_SKILLS:-0}" != 1 ] || locatii+=("$HOME/.agents/skills")
+[ ! -d "$HOME/.gemini" ] && [ "${SUPERBORIS_INSTALL_EXTRA_SKILLS:-0}" != 1 ] || locatii+=("$HOME/.gemini/config/skills")
+
+# Verifică toate destinațiile înainte să creeze vreo legătură.
+for s in graf superboris invatare; do verifica_tinta "$s" "$CLAUDE/skills"; done
+for loc in "${locatii[@]}"; do
+        for s in "${aliasuri[@]}"; do verifica_tinta "$s" "$loc"; done
+done
+mkdir -p "$CLAUDE/skills"
+for s in graf superboris invatare; do instaleaza_skill "$s" "$CLAUDE/skills"; done
+for loc in "${locatii[@]}"; do
+        mkdir -p "$loc"
+        for s in "${aliasuri[@]}"; do instaleaza_skill "$s" "$loc"; done
 done
 
 # Cu uv, hook-ul superboris pornește prin `uv run --script`: Python-ul și dependențele vin din antetul PEP 723, nu din
