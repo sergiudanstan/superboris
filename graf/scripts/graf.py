@@ -845,12 +845,13 @@ def date_personale(text):
     """[(tip, valoare mascată)] pentru CNP valid (control, dată, județ; și cu separatori), IBAN cu mod-97, email și
     telefon românesc. Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
     text = _dp_normal(text)
+    fara = audit.fara_hashuri(text)  # un hash hex complet nu e nici CNP, nici telefon
     gasite = []
-    for m in DP_CNP.finditer(text):
+    for m in DP_CNP.finditer(fara):
         if cnp_valid(m[0]):
             gasite.append(("CNP", m[0]))
     for rx in DP_CNP_GRUPAT:
-        for m in rx.finditer(text):
+        for m in rx.finditer(fara):
             cifre = m[1] + "".join(m.groups()[2:])
             if cnp_valid(cifre):
                 gasite.append(("CNP", cifre))
@@ -861,7 +862,7 @@ def date_personale(text):
         if grupe:
             gasite.append(("IBAN", m[0]))
     gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text) if email_valid(m[0])]
-    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(audit.fara_hash_metadate(text)))]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(fara))]
     return [(t, v[:2] + "…") for t, v in gasite]
 
 

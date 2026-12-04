@@ -588,12 +588,15 @@ def _cnp_valid(s):
     return (1 if c == 10 else c) == int(s[12])
 
 
-_SHA256_METADATA = re.compile(r"(?m)^([ \t]*(?:jurnal|audit_sha|sha256):[ \t]*)([0-9a-fA-F]{64})(?=[ \t]*\r?$)")
+# un hash hex complet (MD5, SHA-1, SHA-256: cel puțin 32 de caractere hex, ca token întreg) nu e telefon și nici CNP,
+# oriunde stă: în proveniență, în jurnal (`"h": …`), într-un livrabil, și cu `0x` sau `id_` lipit în față; un șir numai
+# de cifre nu ascundea nimic oricum. Limită: un telefon lipit direct de peste 20 de litere hex dispare odată cu „hash-ul”
+_HASH_HEX = re.compile(r"(?<![^\W_])(?:0[xX])?[0-9a-fA-F]{32,}(?![^\W_])")
 
 
-def fara_hash_metadate(text):
-    """În câmpurile de proveniență, un SHA-256 complet nu este un număr de telefon."""
-    return _SHA256_METADATA.sub(lambda m: m[1] + " " * len(m[2]), text)
+def fara_hashuri(text):
+    """Hash-urile hex complete, înlocuite cu spații de aceeași lungime: pozițiile, deci și liniile, rămân aceleași."""
+    return _HASH_HEX.sub(lambda m: " " * len(m[0]), text)
 
 
 def gdpr(text, rel):
@@ -602,8 +605,9 @@ def gdpr(text, rel):
     def g(fel, m):  # valoarea brută nu iese din funcție: doar forma mascată, fișierul și linia
         return {"fisier": rel, "linie": text.count("\n", 0, m.start()) + 1, "fel": fel, "valoare": _masca(m[0])}
     rez = [g("e-mail", m) for m in EMAIL.finditer(text) if not EMAIL_REZERVAT.search(m[0])]
-    rez += [g("telefon", m) for m in TELEFON.finditer(fara_hash_metadate(text))]
-    rez += [g("CNP", m) for m in CNP.finditer(text) if _cnp_valid(m[0])]
+    fara = fara_hashuri(text)
+    rez += [g("telefon", m) for m in TELEFON.finditer(fara)]
+    rez += [g("CNP", m) for m in CNP.finditer(fara) if _cnp_valid(m[0])]
     return rez
 
 

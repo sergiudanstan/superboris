@@ -663,3 +663,31 @@ def test_hash_de_provenienta_nu_se_confunda_cu_telefonul_in_audit():
     text = "provenienta:\n  jurnal: " + "c0722123456" + "a" * 53
     assert not audit.gdpr(text, "skill.md")
     assert [g["fel"] for g in audit.gdpr("jurnal: 0722123456", "skill.md")] == ["telefon"]
+
+
+# sha256(str(k)) reale care, în afara unui câmp de proveniență, treceau drept telefon (k=…) și CNP valid
+HASH_TELEFON = "50825d7e9707bb6cb23e0737fd7945c0723096951e89328bf1b8c557282c71dc"
+HASH_CNP = "5bc1250104894191a821ea06dc0ca5a4903fea1daa0de83e53d878dbab4428e0"
+
+
+@pytest.mark.parametrize("text", [json.dumps({"ev": "aprobat", "h": HASH_TELEFON}), f"commit {HASH_CNP}",
+                                  f"jurnal: {HASH_CNP}", f"md5 {HASH_TELEFON[:32]} sha1 {HASH_CNP[:40]}"])
+def test_hash_hex_complet_nu_e_telefon_sau_cnp_nicaieri(text):
+    """Un hash hex de cel puțin 32 de caractere nu e date personale, oriunde stă: nu doar în `jurnal:`."""
+    import audit
+    assert not audit.gdpr(text, "livrabil.md"), text
+
+
+def test_hash_hex_nu_ascunde_datele_reale_de_langa_el():
+    import audit
+    text = f"{HASH_TELEFON} tel 0722 123 456, CNP 1960101123456\n{HASH_CNP}"
+    assert sorted(g["fel"] for g in audit.gdpr(text, "x.md")) == ["CNP", "telefon"]
+    assert [g["linie"] for g in audit.gdpr(text, "x.md")] == [1, 1]
+
+
+@pytest.mark.parametrize("prefix", ["0x", "id_", "sha_"])
+def test_hash_hex_cu_prefix_lipit_nu_e_date_personale(prefix):
+    """`0x<hash>` (jurnale, Ethereum) și `id_<hash>`: prefixul lipit nu împiedică recunoașterea hash-ului."""
+    import audit
+    assert not audit.gdpr(prefix + HASH_TELEFON, "x.md")
+    assert not audit.gdpr(prefix + HASH_CNP, "x.md")
