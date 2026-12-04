@@ -4775,7 +4775,10 @@ class Rulare:
         ieșirilor văzute de poartă: o poartă verde care nu le privește nu aprobă nodul și nu eliberează avalul
         (auditul o prindea abia la final, după ce nodurile dependente lucraseră)."""
         vazute = {k.casefold() for k in h or {}}
-        return [x for x in audit.iesiri_numite(self, n) if x.casefold() not in vazute]
+        # `iesiri_numite` judecă „folder” în folderul rulării; cu `izolare: auto`, un folder numit fără `/` există încă
+        # doar în copia nodului, unde a rulat poarta: acolo e folder, deci nu e un fișier lipsă
+        w = self.dir_lucru(n.get("id", "_"))
+        return [x for x in audit.iesiri_numite(self, n) if x.casefold() not in vazute and not (w / x).is_dir()]
 
     @staticmethod
     def mesaj_iesiri_lipsa(out, lipsa):
