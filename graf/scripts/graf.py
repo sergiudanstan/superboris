@@ -4317,7 +4317,8 @@ class Rulare:
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
                    ".ruff_cache", ".lake"}  # .lake: cache-ul de build al lui lake (0.7.6)
 
-    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None):
+    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None,
+                         referinta=None):
         """Fișierele modificate de la pornirea nodului în afara `iesiri` lui (cel mult 20).
         În folderul comun, o ieșire a altui nod se poate atribui acestuia doar în fereastra lui de execuție.
         Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
@@ -4326,7 +4327,8 @@ class Rulare:
         `start_ts`: ora exactă a pornirii; `start_iso` poate veni dintr-o stare veche, cu precizie de o secundă.
         `limita`: câte fișiere se întorc (`None` = toate).
         `ale_builderului`: fișierele găsite ca scrise de builder înaintea verificării; rămân ale lui chiar dacă
-        verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării."""
+        verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării.
+        `referinta` surprinde fișierele înainte de poartă; după poartă compară schimbările, nu rezoluția ceasului."""
         iesiri = lista(n.get("iesiri"))
         if not iesiri:
             return []
@@ -4338,22 +4340,32 @@ class Rulare:
             foldere[:] = sorted(d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd)
             for nume in sorted(fisiere):
                 p = Path(radacina) / nume
+                if nume == ".DS_Store" or self.cache_sau_log(p, baza=w):
+                    continue
                 try:
-                    mt = p.stat().st_mtime
-                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p, baza=w) and mt >= start
+                    st = p.stat()
                 except OSError:
                     continue
-                if modificat:
-                    rel = cale(p.relative_to(w))
+                rel, mt = cale(p.relative_to(w)), st.st_mtime
+                dupa_poarta = pana is not None and mt >= pana
+                semnatura = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+                if referinta is not None:
+                    if pana is None:
+                        referinta[rel] = semnatura
+                    else:
+                        dupa_poarta = referinta.get(rel) != semnatura
+                if mt >= start or (referinta is not None and dupa_poarta):
                     if ale_builderului is not None and rel in ale_builderului:
                         if not self.in_iesiri(rel, iesiri):
                             gasite.append(rel)
                         continue
-                    if ignora is not None and pana is not None and mt >= pana:
-                        ignora[rel] = mt
+                    if ignora is not None and dupa_poarta:
+                        ignora[rel] = semnatura if referinta is not None else mt
                         continue
-                    if ignora is not None and ignora.get(rel) == mt:
-                        continue
+                    if ignora is not None:
+                        memorat = ignora.get(rel)
+                        if memorat == (semnatura if isinstance(memorat, tuple) else mt):
+                            continue
                     if not self.in_iesiri(rel, iesiri):
                         candidate.append((rel, mt))
         ferestre = []
@@ -4844,13 +4856,15 @@ class Rulare:
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
                 # ce a scris builderul rămâne al lui, chiar dacă verificarea rescrie fișierul (formatare, `--fix`)
-                ale_builderului = set(self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts, limita=None))
+                referinta = {}
+                ale_builderului = set(self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts,
+                                                          limita=None, referinta=referinta))
                 t0 = verificare.time.perf_counter()  # ceasul real: în teste `time` din acest modul e virtual
                 ok, out = self.verifica(n)
                 durata = round(verificare.time.perf_counter() - t0, 2)
                 if not ok:  # artefactele unei verificări picate se notează și ele: la iterația următoare nu sunt ale builderului
                     self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare, start_ts=start_ts,
-                                          ale_builderului=ale_builderului)
+                                          ale_builderului=ale_builderului, referinta=referinta)
                 cap = f"Comanda: `{n.get('verificare')}` (exit "  # după comandă: ea poate conține „(exit 1)”
                 cod_iesire = re.match(r"(-?\d+)\)", out[len(cap):]) if out.startswith(cap) else None
                 h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))  # ce a văzut poarta: aprobarea cere aceleași fișiere
@@ -4896,7 +4910,8 @@ class Rulare:
             else:
                 # lista întreagă, plafonul de 20 doar la afișare: altfel 20 de fișiere readuse la HEAD ascund o scriere străină
                 afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare,
-                                              start_ts=start_ts, limita=None, ale_builderului=ale_builderului)
+                                              start_ts=start_ts, limita=None, ale_builderului=ale_builderului,
+                                              referinta=referinta)
                 afara, respins, motiv = self.judeca_afara(nid, afara, copie)
                 afara = afara[:20]
                 respins_afara = None

@@ -1,4 +1,6 @@
 """Grup A2: dialogul INTREABA, intervențiile Meta paralele, retro (#6, #8, #22, #24, #25)."""
+import threading
+
 import graf
 
 N = {"id": "a", "tip": "mecanic", "brief": "Scrie a.txt.", "iesiri": ["a.txt"], "verificare": "test -f a.txt",
@@ -42,12 +44,22 @@ def test_semnal_invalid_nu_deschide_poarta_si_restaureaza_protejatele(m):
     assert (m.dir / "contract.txt").read_text(encoding="utf-8") == "original"
 
 
-def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m):
-    """#6: două intervenții Meta pornite înainte de orice propunere: prima publicată rămâne, a doua se lasă."""
-    m.fals.stare_agent = {a: "working" for a in ("slab", "mediu", "tare", "jude", "metaa")}
-    m.fals.retine = lambda ctx: ctx.fel == "meta" and "a fost aprobat" in ctx.brief and len(m.fals.brieful("meta", "_meta")) < 3
-    m.fals.meta = [{"decizie": "continua", "motiv": "ok", "actiuni": []}] + [lambda ctx: {"decizie": "adapteaza", "motiv": "x", "actiuni": [
-        {"actiune": "adauga", "noduri": [_nou("n_" + ctx.brief_path.name.split(".")[1])]}]}] * 2
+def test_a_doua_interventie_nu_suprascrie_propunerea_in_asteptare(m, monkeypatch):
+    """Ambele intervenții Meta încep înainte ca una să poată publica."""
+    bariera = threading.Barrier(2, timeout=5)
+    executa = graf.Rulare.executa
+
+    def executa_in_paralel(self, nid, n, tip, brief, *args, **kwargs):
+        if tip == "meta" and "a fost aprobat" in brief.read_text(encoding="utf-8-sig"):
+            bariera.wait()
+        return executa(self, nid, n, tip, brief, *args, **kwargs)
+
+    def decizie(ctx):
+        return {"decizie": "adapteaza", "motiv": "x", "actiuni": [
+            {"actiune": "adauga", "noduri": [_nou("n_" + ctx.brief_path.name.split(".")[1])]}]}
+
+    monkeypatch.setattr(graf.Rulare, "executa", executa_in_paralel)
+    m.fals.meta = [decizie, decizie]
     m.scrie([A, C, {**_nou("b"), "depinde_de": ["a"]}, {**_nou("d"), "depinde_de": ["c"]}], aprobare=True, revizie_plan=True, meta="mereu")
     assert m.run() == 3
     assert m.cli("resume", m.gfile) == 3
