@@ -177,3 +177,16 @@ def test_directorul_de_teste_ca_iesire_nu_e_livrabil_de_produs():
     for c in ("calc", "calc/", "calc/core.py", "testare.md"):
         assert graf.livrabil_de_produs(c), c
     assert graf.livrabile_de_produs({"calc": {"iesiri": ["calc/"]}, "teste": {"iesiri": ["calc/tests/"]}}) == ["calc"]
+
+
+def test_livrabil_unic_pastreaza_revizia_planului_peste_doua_noduri(m):
+    # Rularea path planning din 02.12.2026: un document, dar un plan de 9 noduri cu matematică de domeniu; revizia
+    # planului era oprită de `livrabil_unic`, iar criticul independent pornit de mână a găsit un blocaj de buget și
+    # șase defecte (unghiuri neîmpachetate, scenariu de singularitate inexistent în zonă). Revizia se oprește doar
+    # la planurile mici (cel mult `PRAG_NODURI_FARA_REVIZIE` noduri), cum cerea regula „Sarcină mică”.
+    m.scrie([nd("a"), nd("b", depinde_de=["a"], intrari=["a.txt"]), nd("c", depinde_de=["b"], intrari=["b.txt"])],
+            livrabil_unic=True, revizie_plan=True)
+    R = graf.Rulare(m.gfile)
+    assert R.livrabil_unic and R.revizie_plan is True
+    m.scrie([nd("a"), nd("b", depinde_de=["a"], intrari=["a.txt"])], livrabil_unic=True, revizie_plan=True)
+    assert graf.Rulare(m.gfile).revizie_plan is False
