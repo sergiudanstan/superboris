@@ -203,6 +203,29 @@ def _intrare(e):
     return {**x, **{k: v for k, v in e.items() if k not in ("t", "nod", "ev")}}
 
 
+def contracte_tarzii(R, ev=None):
+    """Contracte schimbate care nu au încă o aprobare nouă a consumatorului și a avalului."""
+    ev = evenimente(R) if ev is None else ev
+    start = R.stare.get("start") or ""
+    aprobari, tarzii = {}, {}
+    for k, e in enumerate(ev):
+        nid = e["nod"]
+        if e["ev"] == "aprobat":
+            aprobari[nid] = k
+        elif (e["ev"] == "contract_schimbat_tarziu" and nid in R.noduri
+              and (e.get("rulare_start") == start if "rulare_start" in e else (e.get("t") or "") >= start)):
+            producator = e.get("producator") or "?"
+            if producator in (R.noduri[nid].get("contract_de_la") or {}):
+                tarzii[nid, producator] = k
+    rezultat = []
+    for (nid, producator), schimbat in tarzii.items():
+        aprobare = aprobari.get(nid, -1)
+        if aprobare <= schimbat or any(aprobari.get(i, -1) <= aprobare
+                                      for i in _g(R).consumatori(R.noduri, {nid})):
+            rezultat.append((nid, producator))
+    return sorted(rezultat)
+
+
 def construieste(R):
     ev = evenimente(R)
     # granița versiunii cu audit: prima pornire marcată `audit`; ce e înainte (o rulare reluată după actualizare)
@@ -244,17 +267,14 @@ def construieste(R):
         de_ce = ("`critic_final: false` scris în graf.yaml" if getattr(R, "critic_final_oprit_explicit", False)
                  else "oprit de `livrabil_unic`")
         avertismente.append(f"rulare fără critic de sistem: {de_ce}")
-    # 0.7.12: un consumator aprobat pe un contract pe care producătorul l-a schimbat după, cu avalul deja pornit
-    tarzii = sorted({(e["nod"], e.get("producator") or "?") for e in ev if e["ev"] == "contract_schimbat_tarziu"})
-    if tarzii:
-        avertismente.append("contract schimbat după aprobarea consumatorului, cu avalul deja pornit (nodul nu s-a "
-                            "reluat): " + ", ".join(f"`{c}` de la `{a}`" for c, a in tarzii))
     semnate = [{"t": s.get("cand", ""), "nod": "_graf", "fel": "aprobare_umana", "ev": "semnatura",
                 "cine": s.get("cine"), "fisiere": len(s.get("hashuri") or {})} for s in _semnaturi_verificate(R)]
     # rândurile fără `prev` sunt dinainte de v0.2.32 (lanțul le primește doar la început): atunci rutarea nu avea motiv
     probleme = [f"{x['t']} `{x['nod']}`: decizie de rutare fără motiv ({x['ev']}, {x.get('agent')})"
                 for (k, e), x in zip(alese, cron) if x["fel"] == "rutare" and not x.get("motiv") and "prev" in e
                 and k > granita]
+    probleme += [f"`{c}`: contract de la `{a}` schimbat după aprobare; consumatorul și avalul trebuie revalidate"
+                 for c, a in contracte_tarzii(R, ev)]
     jurnal = R.gd / "log" / "evenimente.jsonl"
     if jurnal.exists():  # lanțul de hash-uri al jurnalului (v0.2.32): un rând modificat, șters sau tăiat se vede
         lant_ok, lant_mesaj = _g(R).verifica_lant(jurnal, R.stare.get("jurnal"))
@@ -304,6 +324,8 @@ def construieste(R):
             elif crit and all(e.get("ok") is True and e.get("total") == len(crit) for e in crit) \
                     and {e.get("loc") for e in crit} == set(range(len(crit))):
                 d["critic"] = ", ".join(e["critic"] for e in crit)
+                if ev[k].get("critic_legat") and any(e.get("iesiri") != ev[k].get("iesiri") for e in crit):
+                    lipsa.append("aceleași ieșiri la critic și la aprobare")
             else:
                 lipsa.append("verdict efectiv favorabil pentru fiecare perspectivă la iterația aprobată")
         else:  # aprobare dintr-un jurnal scris înaintea verdictelor efective

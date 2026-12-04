@@ -2005,13 +2005,30 @@ class Rulare:
             cvorum = {i for i in aprobate if self.noduri[i].get("cvorum") is not None
                       and any(st.get(d, {}).get("status") != "aprobat"
                               for d in lista(self.noduri[i].get("depinde_de")))}
-            refa = definite | cvorum
-            for i in sorted(refa | (consumatori(self.noduri, refa) & aprobate)):
+            intrari_schimbate = set()
+            for i in aprobate - definite:
+                n = self.noduri[i]
+                if not lista(n.get("intrari")):
+                    continue
+                vechi_h = st[i].get("intrari_aprobate")
+                if vechi_h is None or self.hash_intrari(n) != vechi_h:
+                    intrari_schimbate.add(i)
+            # Un contract restant cere o verificare nouă și în aval, chiar dacă ieșirile au același hash.
+            contracte = {c for c, _ in audit.contracte_tarzii(self)}
+            afectate = contracte | consumatori(self.noduri, contracte)
+            refa = definite | cvorum | intrari_schimbate | afectate
+            for i in contracte:
+                st.get(i, {}).pop("reluari_contract", None)
+            for i in sorted((refa | consumatori(self.noduri, refa)) & aprobate):
                 pastrare = None
                 if i in definite:
                     self.log(i, "definitie_reverificata", motiv="amprenta aprobării diferă sau lipsește")
                 elif i in cvorum:
                     self.log(i, "cvorum_refacut")
+                elif i in afectate:
+                    self.log(i, "contract_revalidat_la_resume", motiv="contract rămas neverificat")
+                elif i in intrari_schimbate:
+                    self.log(i, "intrari_reverificate", motiv="intrările diferă sau nu au o amprentă comparabilă")
                 else:
                     self.log(i, "consumator_invalidat", motiv="un nod de care depinde se reia la resume; aprobarea "
                              "se păstrează dacă dependențele se reaprobă cu aceleași ieșiri")
@@ -3686,6 +3703,7 @@ class Rulare:
                     and self.stare["noduri"].get(i, {}).get("status") not in ("asteapta", "blocat")]
             if aval or sc.get("reluari_contract", 0) >= 2:  # 2 reluări: contracte reciproce nu fac ping-pong
                 self.log(c, "contract_schimbat_tarziu", producator=nid, aval_pornit=aval,
+                         rulare_start=self.stare.get("start"),
                          motiv="avalul a pornit" if aval else "reluările din contract s-au epuizat")
                 continue
             self.log(c, "contract_schimbat", producator=nid, mesaje=len(noi))
@@ -3789,6 +3807,7 @@ class Rulare:
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
+        h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if k_crit else None
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
             self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
                      motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
@@ -3884,7 +3903,8 @@ class Rulare:
                 ok, r = self.obiectie_repetata(nid, n, builder, it, nr, k, rez[k], out, obiectii,
                                                {*respinsi, *(x[0] for x in rez.values() if x)})
             self.log(nid, "critic_efectiv", critic=agent, perspectiva=persp, iter=it, nr=nr,
-                     pornire=self.stare.get("porniri"), loc=j, total=len(date), ok=ok, a_doua_opinie=ok and not initial)
+                     pornire=self.stare.get("porniri"), loc=j, total=len(date), ok=ok, a_doua_opinie=ok and not initial,
+                     iesiri=h_critic)
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
@@ -4907,6 +4927,8 @@ class Rulare:
                 else:
                     # garda pornește de la „verificarea a trecut”: fără verificare sau cu una care trece și pe gol, criticul
                     # e singura poartă, iar obiecția lui repetată nu primește altă opinie (revizia PR #51)
+                    cu_critic = bool(self.critici_efectivi(n))
+                    h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if cu_critic else None
                     ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr,
                                            obiectii if n.get("verificare") and not pe_gol else None, respinsi)
                     if not ok:
@@ -4971,8 +4993,9 @@ class Rulare:
             # garda „un singur coordonator” pe ieșiri (0.5.4): un fișier schimbat după poartă (alt proces, un critic
             # care recompilează) nu se aprobă nevăzut; poarta se reia pe fișierele de acum: trece, aprobarea
             # continuă; pică, alt scriitor a stricat lucrarea și rularea se oprește curat
-            h_acum = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if n.get("verificare") else None
-            if h_acum is not None and h_poarta is not None and h_acum != h_poarta:
+            h_acum = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+            poarta_schimbata = n.get("verificare") and h_poarta is not None and h_acum != h_poarta
+            if poarta_schimbata:
                 schimbate = sorted(k for k in set(h_acum) | set(h_poarta) if h_acum.get(k) != h_poarta.get(k))
                 ok2, out2 = self.verifica(n)
                 h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))
@@ -4983,26 +5006,38 @@ class Rulare:
                     self.log(nid, "scriitor_strain", tip="iesiri", fisiere=schimbate)
                     feedback, cauza = f"Ieșirile s-au schimbat după poartă ({', '.join(schimbate)}) și nu mai trec:\n{out2}", "scriitor_strain"
                     break
-                if h_poarta != h_acum:  # verificarea a rescris din nou fișierele: aprobarea ia ce a văzut poarta acum
-                    h_acum = h_poarta
+                h_acum = h_poarta
                 self.log(nid, "iesiri_schimbate_dupa_poarta", iter=it, fisiere=schimbate)
+            if cu_critic and (poarta_schimbata or h_critic != h_acum or h_critic != h_poarta):
+                # Bucla este deja mărginită de max_iter. Nu transfera verdictul vechi pe fișierele noi.
+                self.log(nid, "verdict_critic_invalidat", iter=it, nr=nr)
+                obiectii.clear()
+                cauza = "iesiri_schimbate_la_critic"
+                feedback = "Ieșirile s-au schimbat între poartă, critic și aprobare. Refă validarea pe aceeași versiune."
+                continue
             if copie:  # nodurile din aval și Meta-Agentul văd ieșirile în folderul rulării
                 with self.lock:
                     s["publica_iesiri"] = True
                 self.aduce_inapoi(nid, *copie)
                 self.sterge_copia(nid)
-            self.stat(ses[0], tip, "aprobate")
-            self.elibereaza(ses[2])
             verificare.ingheata(self, nid)
             definitie, hashuri = amprenta(n), audit.hash_iesiri(self, n)
+            if hashuri != h_acum:
+                self.oprit_strain = True
+                self.log(nid, "scriitor_strain", tip="publicare_iesiri", iter=it)
+                feedback, cauza = "Ieșirile publicate nu sunt cele validate.", "scriitor_strain"
+                break
+            self.stat(ses[0], tip, "aprobate")
+            self.elibereaza(ses[2])
             intrari_h = self.hash_intrari(n)
             self.log(nid, "aprobat", iter=it, nr=nr, pornire=self.stare.get("porniri"),
-                     agent=ses[0], iesiri=hashuri, definitie=definitie)
+                     agent=ses[0], iesiri=hashuri, definitie=definitie, critic_legat=cu_critic)
             jos = [i for i, m in self.noduri.items() if nid in m.get("depinde_de", [])
                    and self.stare["noduri"][i]["status"] in ("asteapta", "blocat")]
             coordoneaza = self.mod_meta == "mereu" and bool(jos)
             if coordoneaza:
-                self.trece(nid, "coordonare", definitie_aprobata=definitie)  # avalul așteaptă verdictul Meta
+                self.trece(nid, "coordonare", definitie_aprobata=definitie, iesiri_aprobate=hashuri,
+                           intrari_aprobate=intrari_h)  # dovada completă rămâne și dacă Meta e întrerupt
                 # aprobarea e pe disc înainte de pasul Meta: un runner oprit acum nu reia nodul la `resume`
                 # (văzut pe viu, 27.11.2026, patrulater_html: nodul aprobat a fost refăcut de la zero)
                 s["aprobat_in_asteptare"] = {"agent": ses[0], "final": dt.datetime.now().isoformat(timespec="microseconds")}

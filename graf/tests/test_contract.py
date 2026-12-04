@@ -1,6 +1,7 @@
 """Contractele între noduri paralele (`contract_de_la`, 0.7.12): B pornește deodată cu A și primește prin canal doar
 valoarea de care are nevoie, în loc să aștepte cu `depinde_de` toată lucrarea lui A. B se aprobă doar după ce a citit
 toate mesajele lui A; dacă A schimbă valoarea după aprobarea lui B, B se reia."""
+import threading
 import time
 
 import pytest
@@ -109,14 +110,24 @@ def test_consumatorul_care_nu_citeste_nu_se_aproba(m, monkeypatch):
 def _trimite_la(monkeypatch, nod, status, valoare):
     """Producătorul schimbă valoarea exact când `nod` ajunge în `status` (ordinea, fără fire ținute în builder)."""
     vechi, trimis = graf.Rulare.trece, []
+    critici_initiali = graf.Rulare.critici
+    schimbat = threading.Event()
+
+    def critici(self, nid, *args, **kwargs):
+        # Producătorul publică după schimbare, indiferent de ordinea firelor din test.
+        if nid == "a":
+            assert schimbat.wait(timeout=5), f"{nod} nu a ajuns la {status}"
+        return critici_initiali(self, nid, *args, **kwargs)
 
     def trece(self, nid, st, **k):
         rez = vechi(self, nid, st, **k)
         if (nid, st) == (nod, status) and not trimis:
             trimis.append(1)
             canal.trimite(self.gd, "a", "b", valoare)
+            schimbat.set()
         return rez
     monkeypatch.setattr(graf.Rulare, "trece", trece)
+    monkeypatch.setattr(graf.Rulare, "critici", critici)
     return trimis
 
 
@@ -124,7 +135,6 @@ def test_contract_schimbat_dupa_aprobare_reia_consumatorul(m, monkeypatch):
     monkeypatch.setenv("SUPERBORIS_MQTT", "off")
     apeluri = []
     _trimite_inainte_de_b(m, "PORT=8080")  # prima valoare e deja în cutie: b se aprobă din prima iterație
-    m.fals.critici["a"] = ["MODIFICARI\n- mai lucrează", "MODIFICARI\n- încă puțin"]  # a, abia la a treia
     m.fals.builderi["b"] = _consumator(apeluri)
     trimis = _trimite_la(monkeypatch, "b", "aprobat", "PORT=9090")
     m.scrie([A, B()])
@@ -139,12 +149,17 @@ def test_contract_schimbat_cu_avalul_pornit_ajunge_in_audit(m, monkeypatch):
     C = {"id": "c", "tip": "mecanic", "brief": "scrie c.txt", "iesiri": ["c.txt"], "depinde_de": ["b"]}
     _trimite_inainte_de_b(m, "PORT=8080")
     m.fals.builderi["b"] = _consumator([])
-    m.fals.critici["a"] = ["MODIFICARI\n- mai lucrează", "MODIFICARI\n- încă puțin"]
     trimis = _trimite_la(monkeypatch, "c", "ruleaza", "PORT=9090")
     m.scrie([A, B(), C])
-    assert m.run() == 0 and trimis
+    assert m.run() == 2 and trimis
     assert m.ev("contract_schimbat_tarziu", producator="a") and not m.ev("contract_schimbat")
-    assert any("contract schimbat după aprobarea consumatorului" in x for x in audit.construieste(m.R)["avertismente"])
+    raport = audit.construieste(m.R)
+    assert not raport["complet"]
+    assert any("consumatorul și avalul trebuie revalidate" in x for x in raport["probleme"])
+    assert m.cli("resume", m.gfile) == 0
+    assert (m.dir / "b.txt").read_text(encoding="utf-8").strip() == "PORT=9090"
+    assert all(len(m.ev("aprobat", nod=nid)) == 2 for nid in ("b", "c"))
+    assert m.cli("audit", m.gfile) == 0
 
 
 def test_reluarea_consumatorului_are_bugetul_intreg(m, monkeypatch):
@@ -152,7 +167,6 @@ def test_reluarea_consumatorului_are_bugetul_intreg(m, monkeypatch):
     monkeypatch.setenv("SUPERBORIS_MQTT", "off")
     apeluri = []
     _trimite_inainte_de_b(m, "PORT=8080")
-    m.fals.critici["a"] = ["MODIFICARI\n- mai lucrează", "MODIFICARI\n- încă puțin"]
     m.fals.builderi["b"] = _consumator(apeluri)
     _trimite_la(monkeypatch, "b", "aprobat", "PORT=9090")
     m.scrie([A, B(max_iter=1)])
