@@ -683,3 +683,11 @@ def test_hash_hex_nu_ascunde_datele_reale_de_langa_el():
     text = f"{HASH_TELEFON} tel 0722 123 456, CNP 1960101123456\n{HASH_CNP}"
     assert sorted(g["fel"] for g in audit.gdpr(text, "x.md")) == ["CNP", "telefon"]
     assert [g["linie"] for g in audit.gdpr(text, "x.md")] == [1, 1]
+
+
+@pytest.mark.parametrize("prefix", ["0x", "id_", "sha_"])
+def test_hash_hex_cu_prefix_lipit_nu_e_date_personale(prefix):
+    """`0x<hash>` (jurnale, Ethereum) și `id_<hash>`: prefixul lipit nu împiedică recunoașterea hash-ului."""
+    import audit
+    assert not audit.gdpr(prefix + HASH_TELEFON, "x.md")
+    assert not audit.gdpr(prefix + HASH_CNP, "x.md")

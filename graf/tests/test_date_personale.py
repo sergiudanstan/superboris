@@ -457,3 +457,8 @@ def test_hash_hex_complet_nu_e_date_personale_nicaieri(text):
 
 def test_hash_hex_nu_ascunde_telefonul_sau_cnp_de_langa_el():
     assert sorted(tipuri(f"{HASH_TEL} sună la 0722 123 456 / CNP 1960101123456 {HASH_CNP}")) == ["CNP", "telefon"]
+
+
+@pytest.mark.parametrize("prefix", ["0x", "id_", "sha_"])
+def test_hash_hex_cu_prefix_lipit_nu_e_date_personale(prefix):
+    assert not tipuri(prefix + HASH_TEL) and not tipuri(prefix + HASH_CNP)
