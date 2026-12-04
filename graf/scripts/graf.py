@@ -844,8 +844,10 @@ def _fara_date(text):
 def date_personale(text):
     """[(tip, valoare mascată)] pentru CNP valid (control, dată, județ; și cu separatori), IBAN cu mod-97, email și
     telefon românesc. Valoarea apare doar mascată (primele 2 caractere și „…”): mesajul nu repetă datele."""
+    # un hash hex complet nu e nici CNP, nici telefon; se șterge din textul brut, înainte ca normalizarea să scoată
+    # caracterele invizibile: altfel un ZWSP dintre telefon și literele hex le lipea într-un singur „hash”
+    fara = _dp_normal(audit.fara_hashuri(text))
     text = _dp_normal(text)
-    fara = audit.fara_hashuri(text)  # un hash hex complet nu e nici CNP, nici telefon
     gasite = []
     for m in DP_CNP.finditer(fara):
         if cnp_valid(m[0]):
@@ -1802,6 +1804,15 @@ def lant_critic(noduri, durate):
     return max((drum(i) for i in noduri), default=(0.0, []))
 
 
+def numar_finit(x):
+    """`math.isfinite` care spune False și pentru un întreg prea mare ca float (10**400 dă OverflowError acolo, iar
+    bugetul îl înmulțește apoi cu 0.8): un buget peste domeniul float e o configurație invalidă, nu o excepție."""
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
+
+
 def configuratie_rulare(doc, gd):
     """Opțiunile comune pentru validare și execuție, fără a schimba mediul sau fișierele."""
     if not isinstance(doc, dict):
@@ -1819,7 +1830,10 @@ def configuratie_rulare(doc, gd):
     except ValueError:
         raise ValueError(f"rulare.memorie: {r.get('memorie')!r} (se acceptă proiect, global sau false)") from None
     c["dir"] = Path(os.path.expanduser(str(r.get("dir", gd.parent)))).resolve()
-    c["ws"] = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")
+    ws = r.get("workspace")  # o valoare explicită de alt tip nu cade tăcut pe mediu (`workspace: true` ajungea la herdr)
+    if ws is not None and not (isinstance(ws, str) and ws.strip()):
+        raise ValueError(f"rulare.workspace: {ws!r} (se acceptă numele spațiului herdr, ca text)")
+    c["ws"] = ws or os.environ.get("HERDR_WORKSPACE_ID")
     c["aprobare"] = r.get("aprobare", True)
     for k, implicit in (("rutare_adaptiva", False), ("verificare_obligatorie", False),
                         ("verificare_pe_gol", False), ("iesiri_stricte", True),
@@ -1837,7 +1851,9 @@ def configuratie_rulare(doc, gd):
             ("transport", "herdr", "SUPERBORIS_TRANSPORT", ("herdr", "orch")),
             ("izolare", "niciuna", None, ("auto", "niciuna")),
             ("aprobator", "utilizator", None, ("utilizator", "claude"))):
-        val = (r.get(k) or os.environ.get(mediu) or implicit) if mediu else r.get(k, implicit)
+        # o valoare scrisă în graf se judecă așa cum e: doar cheia lipsă (sau null) ia mediul ori implicitul;
+        # `observare: []` sau `canal: ""` treceau tăcut la implicit
+        val = r[k] if r.get(k) is not None else (os.environ.get(mediu) if mediu else None) or implicit
         if val not in admise:
             raise ValueError(f"rulare.{k}: {val!r} (se acceptă {' sau '.join(admise)})")
         c[k] = val
@@ -1850,7 +1866,7 @@ def configuratie_rulare(doc, gd):
     for k, tipuri, descriere in (("max_apeluri", (int,), "un întreg pozitiv"),
                                   ("max_minute_agent", (int, float), "un număr pozitiv")):
         val = c[k] = r.get(k)
-        if val is not None and not (type(val) in tipuri and val > 0 and math.isfinite(val)):
+        if val is not None and not (type(val) in tipuri and val > 0 and numar_finit(val)):
             raise ValueError(f"rulare.{k}: {val!r} (se acceptă {descriere})")
     c["max_taburi"] = r.get("max_taburi", 6)
     if type(c["max_taburi"]) is not int or c["max_taburi"] < 1:
@@ -1904,6 +1920,8 @@ class Rulare:
         # pornire și hash-ul ultimei stări scrise; o schimbare din afară se vede la următorul `salveaza`
         self.graf_octeti, self.h_stare, self.h_prev, self.stare_atinsa = self.gfile.read_bytes(), None, None, False
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+        if pornire_cli:  # graful din yaml, cu verificarea lui `valideaza`, înainte de orice folder creat sau arhivat
+            self.verifica_graf(noduri_din_lista(g.get("noduri")))
         self.configuratie_aprobare = amprenta(r)  # tot `rulare`, deci și `succes`: o stare finală schimbată cere „da” din nou
         # pasul 1 (0.6.0): starea finală, o propoziție măsurabilă scrisă de Claude și acceptată de om înainte de lucru
         self.succes = c["succes"]
@@ -4362,6 +4380,10 @@ class Rulare:
             for d in n.get("depinde_de", []):
                 if d not in noduri:
                     raise ValueError(f"nodul {i} depinde de nodul inexistent {d}")
+            # `cvorum` numără dependențele aprobate din listă: un nod scris de două ori se număra de două ori
+            if repetate := sorted({str(d) for d in n.get("depinde_de", []) if n["depinde_de"].count(d) > 1}):
+                raise ValueError(f"nodul {i}: dependență repetată în `depinde_de`: {', '.join(repetate)} "
+                                 "(fiecare nod o singură dată: `cvorum` numără noduri distincte)")
             for a in n.get("agenti", []):
                 if a not in self.cfg["agenti"]:
                     raise ValueError(f"nodul {i}: agent necunoscut {a}")
@@ -4735,6 +4757,34 @@ class Rulare:
                          "dacă sarcina chiar le schimbă.")
         return " ".join(parti)
 
+    def inventar_lucru(self, nid):
+        """Căile fișierelor din folderul de lucru al nodului, cu filtrele lui `scrieri_in_afara`. Ce exista la pornirea
+        nodului și lipsește înaintea porții a fost șters de builder: `scrieri_in_afara` vede doar fișierele rămase."""
+        w = self.dir_lucru(nid)
+        rez = set()
+        for radacina, foldere, fisiere in os.walk(w):
+            foldere[:] = [d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd]
+            for nume in fisiere:
+                p = Path(radacina) / nume
+                if nume != ".DS_Store" and not self.cache_sau_log(p, baza=w):
+                    rez.add(cale(p.relative_to(w)))
+        return rez
+
+    def iesiri_lipsa(self, n, h):
+        """Fișierele numite întreg în `iesiri` (regula auditului, `audit.iesiri_numite`) care lipsesc din `h`, hash-urile
+        ieșirilor văzute de poartă: o poartă verde care nu le privește nu aprobă nodul și nu eliberează avalul
+        (auditul o prindea abia la final, după ce nodurile dependente lucraseră)."""
+        vazute = {k.casefold() for k in h or {}}
+        # `iesiri_numite` judecă „folder” în folderul rulării; cu `izolare: auto`, un folder numit fără `/` există încă
+        # doar în copia nodului, unde a rulat poarta: acolo e folder, deci nu e un fișier lipsă
+        w = self.dir_lucru(n.get("id", "_"))
+        return [x for x in audit.iesiri_numite(self, n) if x.casefold() not in vazute and not (w / x).is_dir()]
+
+    @staticmethod
+    def mesaj_iesiri_lipsa(out, lipsa):
+        return ((out + "\n\n") if out else "") + ("Poarta a trecut, dar lipsesc ieșirile declarate: " + ", ".join(lipsa)
+                                                + ". Fiecare fișier numit în `iesiri` trebuie să existe înainte de aprobare.")
+
     def atribuire_nesigura(self, nid):
         """Motivul pentru care o scriere în afara `iesiri` în folderul comun nu se poate pune pe seama lui `nid`, sau
         None dacă e sigur al lui: niciun alt nod neizolat n-a rulat în folderul
@@ -5062,6 +5112,8 @@ class Rulare:
         pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
         if self.iesiri_stricte and self.pe_gol_activ:  # nici fișierele scrise atunci (vezi `din_verificare`)
             self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
+        # fișierele de la pornire (după copie și după poarta pe gol): o ștergere a builderului în afara `iesiri` (07S04)
+        inventar_start = self.inventar_lucru(nid) if self.iesiri_stricte and lista(n.get("iesiri")) else set()
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă
         runde_contract = 0
         while s["iter"] < n.get("max_iter", 4):
@@ -5144,6 +5196,8 @@ class Rulare:
                 cap = f"Comanda: `{n.get('verificare')}` (exit "  # după comandă: ea poate conține „(exit 1)”
                 cod_iesire = re.match(r"(-?\d+)\)", out[len(cap):]) if out.startswith(cap) else None
                 h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))  # ce a văzut poarta: aprobarea cere aceleași fișiere
+                if ok and (lipsa := self.iesiri_lipsa(n, h_poarta)):
+                    ok, out = False, self.mesaj_iesiri_lipsa(out, lipsa)
                 self.log(nid, "poarta", ok=ok, comanda=n.get("verificare"), durata=durata, iter=it,
                          exit=int(cod_iesire[1]) if cod_iesire else (0 if ok else None), iesiri=h_poarta)
                 if ok:  # verificarea automată: proprietăți formale și mutanți, înaintea criticilor
@@ -5171,6 +5225,8 @@ class Rulare:
                         else:  # cea mai bună variantă e readusă pe disc: poarta o rejudecă pe fișierele de acum
                             ok, out = self.verifica(n)
                             h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+                            if ok and (lipsa := self.iesiri_lipsa(n, h_poarta)):
+                                ok, out = False, self.mesaj_iesiri_lipsa(out, lipsa)
                             self.log(nid, "poarta", ok=ok, comanda=n.get("verificare"), iter=it, reverificare=True,
                                      exit=0 if ok else None, iesiri=h_poarta)
                             out += "\n\n" + text_m
@@ -5206,6 +5262,10 @@ class Rulare:
                 afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare,
                                               start_ts=start_ts, limita=None, ale_builderului=ale_builderului,
                                               referinta=referinta)
+                # `referinta` are toate fișierele de dinaintea porții: ce lipsește din ea, dar era la pornire, a fost șters
+                # de builder (ce șterge poarta nu se numără); atribuirea și respingerea rămân ale lui `judeca_afara`
+                afara += sorted(x for x in inventar_start - set(referinta)
+                                if x not in afara and not self.in_iesiri(x, lista(n.get("iesiri"))))
                 afara, respins, motiv = self.judeca_afara(nid, afara, copie)
                 afara = afara[:20]
                 respins_afara = None
@@ -5305,6 +5365,8 @@ class Rulare:
                 schimbate = sorted(k for k in set(h_acum) | set(h_poarta) if h_acum.get(k) != h_poarta.get(k))
                 ok2, out2 = self.verifica(n)
                 h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+                if ok2 and (lipsa := self.iesiri_lipsa(n, h_poarta)):
+                    ok2, out2 = False, self.mesaj_iesiri_lipsa(out2, lipsa)
                 self.log(nid, "poarta", ok=ok2, comanda=n.get("verificare"), iter=it, reverificare=True,
                          exit=0 if ok2 else None, iesiri=h_poarta)
                 if not ok2:
@@ -6747,6 +6809,8 @@ def plan_automat(sarcina, d, slug, fara_aprobare=False, sandbox_strict=False, pe
 def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
+    # înainte de orice scriere: `auto` creează `_graf/` și suprascrie `graf.yaml`, iar `run` ar refuza abia după
+    verifica_mediu_pornire(os.environ.get("HERDR_WORKSPACE_ID"))
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
@@ -7098,6 +7162,12 @@ def main(a):
             print(f"{t:9}", " → ".join(x for x in l if R.disponibil(x)))
         sys.exit(0)
     if cmd == "analiza" and len(a) == 2:
+        # înainte ca `graf_analiza` să scrie graful analizei: panoul herdr și configurația grafului principal
+        try:
+            doc = yaml.safe_load(citeste_text(Path(a[1]).expanduser()))
+            verifica_mediu_pornire(configuratie_rulare(doc, Path(a[1]).expanduser().resolve().parent)[1]["ws"])
+        except (OSError, ValueError, yaml.YAMLError) as e:
+            sys.exit(f"INVALID: {e}")
         g = graf_analiza(a[1])
         print(f"analiza: {g}", flush=True)
         R = Rulare(g)

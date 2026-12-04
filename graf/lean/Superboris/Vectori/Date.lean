@@ -10,11 +10,14 @@ import Superboris.DatePersonale
      "registru": {"AD": 24, ...},                           // registrul IBAN din model, identic cu `graf.DP_IBAN_LUNGIMI`
      "etichete": ["valid", "control", ...],                 // tabela de etichete; cazurile o indexează
      "cnp":  [[eticheta, "șir", valid], ...],               // valid: 1 sau 0
-     "iban": [[eticheta, "șir", valid, detect], ...]}       // valid, detect: 1, 0 sau -1 (necunoscut)
+     "iban": [[eticheta, "șir", valid, detect], ...],       // valid, detect: 1, 0 sau -1 (necunoscut)
+     "hash_etichete": ["plin", "31", ...],                  // etichetele secțiunii `hash` (separate de `etichete`)
+     "hash": [[eticheta, "intrare", "ieșire"], ...]}        // ieșire = `faraHashuri` pe intrare (ASCII, fără `"` și `\`)
   - cnp.valid: verdictul lui `cnpValid` pe șirul întreg. Testul cere ca `date_personale(șir)` să conțină un CNP exact
     când valid=1, iar pe șirurile de 13 cifre cu prima cifră 1-9 și ca `cnp_valid(șir) == valid`.
   - iban.valid: verdictul lui `ibanValid` (= `iban_valid` pe șir); -1 dacă șirul nu e doar alfanumeric ASCII
     (Python ar ridica ValueError, nu se testează).
+  - hash: intrarea și ieșirea modelului `faraHashuri` (`audit.fara_hashuri`); testul cere `fara_hashuri(intrare) == ieșire`.
   - iban.detect: verdictul lui `ibanDetect` (`date_personale` găsește un IBAN în șirul întreg); -1 dacă șirul nu e o
     potrivire întreagă a regexului (modelul nu spune nimic acolo).
 -/
@@ -288,6 +291,91 @@ def ibanCazuri : List Caz := Id.run do
     r := r.push ⟨"aleator", String.ofList (((List.range len).map fun j => alfabet.toList.getD (rnd 72 (i * 40 + j) 36) 'A'))⟩
   return r.toList
 
+/-! ## `faraHashuri`: intrări cu rulaje hex și ieșirea modelului -/
+
+/-- rulaj de `n` caractere hex (litere mici sau mari, după `maj`), determinist; prima cifră după `prima` (cifră sau literă) -/
+def hexRun (seed n : Nat) (maj : Bool) (prima : Char) : List Char :=
+  let alf := (if maj then "0123456789ABCDEF" else "0123456789abcdef").toList
+  prima :: (List.range (n - 1)).map fun j => alf.getD (rnd seed (n * 64 + j) 16) '0'
+
+def hashCazuri : List Caz := Id.run do
+  let mut r : Array Caz := #[]
+  let adauga (r : Array Caz) (t : String) (l : List Char) : Array Caz := r.push ⟨t, String.ofList l⟩
+  let h32 := hexRun 201 32 false 'a'
+  let h32c := hexRun 202 32 false '7'
+  let h40 := hexRun 203 40 false 'e'
+  let h64 := hexRun 204 64 false 'b'
+  -- 1. rulaje singure, la lungimi în jurul pragului 32, litere mici și mari, început cu literă sau cu cifră
+  for n in [1, 16, 30, 31, 32, 33, 34, 40, 64, 65, 128] do
+    for maj in [false, true] do
+      for prima in ['a', 'F', '7', '0'] do
+        r := adauga r "singur" (hexRun (300 + n) n maj prima)
+  -- 2. contexte: prefix x sufix, pe 31 / 32 / 64 de caractere (limită, minim, SHA-256)
+  let prefixe : List String := ["", "0x", "0X", "id_", "h: ", "sha256:", "x", "g", "z", "_", "-", "/", ".", "7/", "7.", "7-",
+    "a/", "07", "0xx", " 0x", "(", "[", "id-", "I_"]
+  let sufixe : List String := ["", "x", "g", "_", " ", ".", "-", "z9", "/2026", "0", "a", ")", "G", "_x", ".txt"]
+  for (n, i) in [31, 32, 64].zipIdx do
+    for (p, j) in prefixe.zipIdx do
+      for (sf, k) in sufixe.zipIdx do
+        let maj := (rnd 205 (i * 1000 + j * 20 + k) 3) == 0
+        let prima := ['a', '3', 'C', '0'].getD ((j + k) % 4) 'a'
+        r := adauga r s!"ctx{n}" (p.toList ++ hexRun (206 + i) n maj prima ++ sf.toList)
+  -- 3. telefon lipit de hex, telefon separat prin spațiu, număr cu an urmat de hex
+  let tel := "0722123456".toList
+  r := adauga r "tel_lipit" (tel ++ h32)
+  r := adauga r "tel_lipit" (tel ++ h40)
+  r := adauga r "tel_lipit" (tel ++ h32c)
+  r := adauga r "tel_spatiu" (tel ++ ' ' :: h32)
+  r := adauga r "tel_spatiu" (tel ++ ' ' :: h32c)
+  r := adauga r "tel_spatiu" (h32 ++ ' ' :: tel)
+  r := adauga r "tel_spatiu" (h40 ++ ", ".toList ++ tel ++ ".".toList)
+  r := adauga r "tel_dupa_hash" (h32c ++ "/".toList ++ tel)
+  r := adauga r "tel_anul" (tel ++ "/2026".toList ++ h32)
+  r := adauga r "tel_anul" (tel ++ "/2026".toList ++ h32c)
+  r := adauga r "tel_anul" (tel ++ "-2026".toList ++ h40)
+  r := adauga r "tel_anul" (tel ++ ".2026".toList ++ h40)
+  r := adauga r "tel_anul" (tel ++ "/2026".toList ++ " ".toList ++ h32)
+  r := adauga r "tel_anul" (tel ++ "/2026".toList ++ hexRun 207 28 false 'c')
+  r := adauga r "tel_anul" (tel ++ "/".toList ++ h32)
+  r := adauga r "tel_anul" (tel ++ "-".toList ++ h32)
+  r := adauga r "tel_anul" (tel ++ "/0x".toList ++ h32)
+  r := adauga r "tel_anul" (tel ++ "/0x".toList ++ h32c)
+  r := adauga r "tel_anul" ("+40 ".toList ++ tel ++ "/2026".toList ++ h40)
+  r := adauga r "tel_anul" (tel ++ "_2026".toList ++ h40)
+  r := adauga r "tel_anul" ("7/".toList ++ h32c)
+  r := adauga r "tel_anul" ("7//".toList ++ h32c)
+  r := adauga r "tel_anul" ("7/ ".toList ++ h32c)
+  r := adauga r "tel_anul" ("77/".toList ++ h32c)
+  r := adauga r "tel_anul" ("a7/".toList ++ h32c)
+  r := adauga r "tel_anul" ("7a/".toList ++ h32c)
+  r := adauga r "tel_anul" (".7/".toList ++ h32c)
+  -- 4. început și sfârșit de șir, mai multe hash-uri, vecini litere g-z
+  r := adauga r "capete" h32
+  r := adauga r "capete" h64
+  r := adauga r "capete" (h32 ++ " ".toList ++ h32)
+  r := adauga r "capete" (h32 ++ h32)
+  r := adauga r "capete" (h32 ++ "_".toList ++ h32c)
+  r := adauga r "capete" (h32 ++ "-".toList ++ h40 ++ ".".toList ++ h64)
+  r := adauga r "capete" ("0x".toList ++ h32 ++ " 0x".toList ++ h40)
+  r := adauga r "capete" ("0x0x".toList ++ h32)
+  r := adauga r "capete" ("0x".toList ++ hexRun 208 31 false 'a')
+  r := adauga r "capete" ("0x".toList ++ hexRun 209 30 false 'a' ++ "x".toList)
+  r := adauga r "capete" ("0x".toList)
+  r := adauga r "capete" ("".toList)
+  r := adauga r "capete" (" ".toList)
+  for c in "ghijklmnopqrstuvwxyzGHIJKLMNOPQRSTUVWXYZ".toList do
+    r := adauga r "litere_gz" (c :: h32)
+    r := adauga r "litere_gz" (h32 ++ [c])
+    r := adauga r "litere_gz" ('_' :: h32 ++ ['_', c])
+  -- 5. șiruri aleatoare dintr-un alfabet cu mult hex (hash-uri parțiale, separatori, litere g-z, cifre)
+  let alf := "0123456789abcdefABCDEF0123456789abcdef0123456789abcdef xX_-./gz,:;".toList
+  for i in List.range 120 do
+    let len := 20 + rnd 210 i 90
+    r := adauga r "aleator" ((List.range len).map fun j => alf.getD (rnd 211 (i * 128 + j) alf.length) 'a')
+  return r.toList
+
+def hashSir (c : Caz) : String := String.ofList (faraHashuri c.input.toList)
+
 /-- elimină cazurile cu același șir (păstrează primul) -/
 def fara_duplicate (l : List Caz) : List Caz := Id.run do
   let mut vazute : Array String := #[]
@@ -303,6 +391,7 @@ def b3 (b : Option Bool) : String := match b with | some true => "1" | some fals
 def main : IO Unit := do
   let cnp := fara_duplicate cnpCazuri
   let iban := fara_duplicate ibanCazuri
+  let hash := fara_duplicate hashCazuri
   -- bazele trebuie să fie valide în model
   for c in ibanBaze do
     unless ibanValidL c do
@@ -310,6 +399,9 @@ def main : IO Unit := do
       IO.Process.exit 1
   let etichete := ((cnp ++ iban).map (·.tag)).foldl (fun a t => if a.contains t then a else a.push t) (#[] : Array String)
   let idx (t : String) : Nat := (etichete.findIdx? (· == t)).getD 0
+  let hEtichete := hash.map (·.tag) |>.foldl (fun a t => if a.contains t then a else a.push t) (#[] : Array String)
+  let hIdx (t : String) : Nat := (hEtichete.findIdx? (· == t)).getD 0
+  let hashJ := hash.map fun c => s!"[{hIdx c.tag},\"{c.input}\",\"{hashSir c}\"]"
   let cnpJ := cnp.map fun c => s!"[{idx c.tag},\"{c.input}\",{b3 (some (cnpDetect c.input))}]"
   let ibanJ := iban.map fun c =>
     let valid : Option Bool := if alnumAscii c.input then some (ibanValid c.input) else none
@@ -319,4 +411,6 @@ def main : IO Unit := do
   IO.println ("\"registru\":{" ++ ",".intercalate (registru.map fun p => s!"\"{p.1}\":{p.2}") ++ "},")
   IO.println ("\"etichete\":[" ++ ",".intercalate (etichete.toList.map fun t => s!"\"{t}\"") ++ "],")
   IO.println ("\"cnp\":[\n" ++ ",\n".intercalate cnpJ ++ "\n],")
-  IO.println ("\"iban\":[\n" ++ ",\n".intercalate ibanJ ++ "\n]}")
+  IO.println ("\"iban\":[\n" ++ ",\n".intercalate ibanJ ++ "\n],")
+  IO.println ("\"hash_etichete\":[" ++ ",".intercalate (hEtichete.toList.map fun t => s!"\"{t}\"") ++ "],")
+  IO.println ("\"hash\":[\n" ++ ",\n".intercalate hashJ ++ "\n]}")
