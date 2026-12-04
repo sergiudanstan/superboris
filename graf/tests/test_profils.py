@@ -1,5 +1,8 @@
 """Alias profile enforcement and Rex isolation at the runner boundary."""
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import types
 
 import pytest
@@ -107,7 +110,7 @@ def test_rex_worker_uses_argv_and_gates_on_exit(tmp_path, monkeypatch):
     raw = 'A brief "with quotes" and $(echo ignored)'
     assert rex.send(key, raw) == "trimis"
     assert capture[0][0] == "run" and "--shell=none" in capture[0]
-    assert capture[0][-6:] == ("/fake/bin/agy", "--model", "gemini-4-neon-medium", "--print", "--", raw)
+    assert capture[0][-4:] == ("/fake/bin/agy", "--model", "gemini-4-neon-medium", f"--print={raw}")
     assert rex.status(key) == "done"
     rex.finish()
     assert capture[-1] == ("block", "close", "block:123")
@@ -141,3 +144,35 @@ def test_rex_analysis_graph_persists_profile(m, monkeypatch):
     assert run.transport == "rex"
     assert run.familie_profil == "agy"
     assert all(a.startswith("agy-") for n in run.noduri.values() for a in n.get("agenti", []))
+
+
+@pytest.mark.parametrize("prompt", [
+    "Citește fișierul cu spații și \"ghilimele\".",
+    "--literal-leading-dashes",
+    "linia întâi\nlinia a doua",
+])
+def test_agy_print_takes_a_single_literal_flag_value(monkeypatch, prompt):
+    monkeypatch.setattr(transport_rex.shutil, "which", lambda _: "/fake/bin/agy")
+    assert transport_rex.command("agy", ["--sandbox"], prompt) == [
+        "/fake/bin/agy", "--sandbox", f"--print={prompt}",
+    ]
+
+
+def test_installed_agy_parses_rex_print_argument_without_inference(tmp_path):
+    if not shutil.which("agy"):
+        pytest.skip("AGY CLI is not installed")
+    # Ask for an impossible local conversation in an empty HOME. This should
+    # fail AFTER argv parsing, BEFORE authenticating or calling a model.
+    missing = "superboris-no-such-local-conversation"
+    env = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path),
+           "XDG_CONFIG_HOME": str(tmp_path / "config"), "XDG_DATA_HOME": str(tmp_path / "data"),
+           "XDG_CACHE_HOME": str(tmp_path / "cache"), "PATH": os.defpath,
+           "HTTPS_PROXY": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1",
+           **{k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ}}
+    cmd = transport_rex.command("agy", [f"--conversation={missing}", "--print-timeout=100ms"],
+                                'Citește un fișier cu spații prietenos.')
+    result = subprocess.run(cmd, env=env, cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=10)
+    detail = (result.stdout + result.stderr).lower()
+    assert result.returncode != 0
+    assert "unexpected argument" not in detail and missing in detail and "not found" in detail, detail

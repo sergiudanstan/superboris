@@ -42,7 +42,8 @@ def command(kind, args, text):
     if kind == "codex":
         return [exe, *args, "exec", "--", text]
     if kind == "agy":
-        return [exe, *args, "--print", "--", text]
+        # AGY reads the prompt as the value of --print, never as a positional argument.
+        return [exe, *args, f"--print={text}"]
     raise RuntimeError(f"agent neacceptat de Rex: {kind}")
 
 
