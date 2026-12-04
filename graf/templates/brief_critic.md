@@ -22,9 +22,9 @@ Director: `{{DIR}}`.{{IZOLARE}} Conversația anterioară a fost ștearsă; judec
 
 ## Cum lucrezi
 0. Verificarea automată face parte din specificație, ca sarcina: nu cere nimic ce ar face-o să pice (de exemplu scoaterea a ce cer testele). Dacă ți se pare greșită, spune-o, fără să ceri builderului s-o încalce.
-1. Citește ieșirile și rulează ce se poate rula.{{PE_WINDOWS}} Nu judeca după nume sau rezumatul builderului.
+1. {{CUM_VERIFICI}} Nu judeca după nume sau rezumatul builderului.
 2. Ce ar trebui să fie adevărat ca lucrarea să fie corectă? Verifică fiecare presupunere.
-3. Caută ce lipsește, nu doar ce e greșit. Documentele și capturile le privești o singură dată, pe foi de contact (8 pagini pe imagine: `uv run --script ~/.claude/skills/graf/scripts/foi_contact.py <document.pdf> <director>`), și deschizi la rezoluție mare doar paginile cu probleme; în verdict numești paginile privite.
+3. Caută ce lipsește, nu doar ce e greșit. {{FOI_CONTACT}}
 4. **Afirmații și limite.** O afirmație globală din livrabil („complet”, „toate”, „fiecare”, „verificat”, „demonstrat”) are în lucrare verificarea care o acoperă întreagă; altfel ceri reformularea. Un livrabil pentru oameni (document, raport, analiză) spune ce nu s-a verificat, ce ipoteze are și ce e citat fără verificare. Lipsa lor înseamnă `MODIFICARI` doar când ar induce în eroare la folosirea reală; altfel o treci la observații.
 5. **Securitate (NIS2):** secrete în cod sau loguri, injecții, pachete nefixate sau neoficiale, date trimise în afară, privilegii inutile, controale dezactivate: oricare, introdusă de nod sau rămasă în ieșirile lui, înseamnă `MODIFICARI`, indiferent de proporționalitate. Ce nodul n-a adus și nu poate repara (fișiere ale altor noduri, unelte globale, setări ale mașinii) scrii la observații, cu riscul numit: o rezolvă nodul care a introdus-o sau criticul de sistem.
 
@@ -42,4 +42,4 @@ Rigoarea se potrivește cu mărimea și riscul sarcinii. Ceri doar ce ar face re
 ## Răspuns
 În `{{RASPUNS}}`: prima linie `APROBAT` sau `MODIFICARI`; la `MODIFICARI`, o listă scurtă, concretă (fișier, ce e greșit, de ce contează, ce se face), fără cereri cosmetice sau de gust.
 
-Apoi `echo GATA > {{GATA}}` și linia `GATA critic`.
+{{SEMN_GATA}}

@@ -4092,25 +4092,65 @@ class Rulare:
                             "variantă. Fă o singură schimbare nouă, cu o ipoteză falsificabilă, care poate îmbunătăți "
                             f"metrica; poarta trebuie să treacă în continuare.{nota_atinse}\n{tabel}")
 
+    def planner_doar_fisiere(self, n):
+        return n.get("tip") == "planner" and self.transport == "rex" and self.familie_profil == "agy"
+
+    def instructiuni_critic(self, n, gata, nid=None):
+        if self.planner_doar_fisiere(n):
+            return {
+                "CUM_VERIFICI": ("Citește planul și rezultatul verificării automate. Nu porni comenzi shell; "
+                                 "folosește doar instrumentele native pentru fișiere și scrie verdictul separat."),
+                "FOI_CONTACT": "Citește direct fișierele planului și citează dovezile găsite.",
+                "SEMN_GATA": (f"Cu instrumentul de scriere, creează `{cale(gata)}` cu un singur rând "
+                              "`GATA` și newline final, apoi scrie linia `GATA critic`."),
+            }
+        return {
+            "CUM_VERIFICI": "Citește ieșirile și rulează ce se poate rula." + self.pe_windows(nid),
+            "FOI_CONTACT": ("Documentele și capturile le privești o singură dată, pe foi de contact "
+                            "(8 pagini pe imagine: `uv run --script ~/.claude/skills/graf/scripts/foi_contact.py "
+                            "<document.pdf> <director>`), și deschizi la rezoluție mare doar paginile cu probleme; "
+                            "în verdict numești paginile privite."),
+            "SEMN_GATA": f"Apoi `echo GATA > {cale_cmd(gata)}` și linia `GATA critic`.",
+        }
+
     def scrie_brief(self, nid, it, nr, feedback):
         n = self.noduri[nid]
         dep = "\n".join(f"- `{d}`: {', '.join(self.noduri[d].get('iesiri', [])) or '(vezi folderul)'}"
                         for d in n.get("depinde_de", [])) or "(niciuna)"
         f = self.gd / "briefs" / f"{nid}.{nr}.md"
+        gata = self.semn(f"{nid}.{nr}")
+        planner = n.get("tip") == "planner"
+        doar_fisiere = self.planner_doar_fisiere(n)
+        fragment = self.gd / "graf_nou" / f"{nid}.yaml"
+        if doar_fisiere:
+            # agy --print nu poate cere aprobare pentru shell. Runner-ul păstrează și rulează aceleași porți.
+            instructiuni = ("Runner-ul rulează toate verificările după predare. "
+                            "Folosește doar instrumentele native de citire și scriere a fișierelor; "
+                            "nu porni comenzi shell pentru a verifica planul sau a semnala terminarea.")
+            validare_planner = "Predă fișierul YAML; runner-ul execută validarea și îți trimite eventualele erori."
+            semn_intrebare = f"Cu instrumentul de scriere, creează `{cale(gata)}` cu un singur rând `INTREABA` și newline final"
+            semn_gata = f"Cu instrumentul de scriere, creează `{cale(gata)}` cu un singur rând `GATA` și newline final"
+        else:
+            verificare_nod = n.get("verificare", "(o fac criticii)") + self.text_metrica(n)
+            instructiuni = (f"Runner-ul rulează automat: `{verificare_nod}`. Rulează-o și tu înainte de GATA."
+                            f"{self.pe_windows(nid)} Verificarea face parte din specificație: dacă un critic cere ceva "
+                            "ce o contrazice, ea are prioritate.")
+            validare_planner = (f"Înainte să termini, rulează `{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)} "
+                                f"valideaza {cale_cmd(fragment)}` și repară până scrie OK.")
+            semn_intrebare = f"Apoi rulează `echo INTREABA > {cale_cmd(gata)}`"
+            semn_gata = f"Rulează `echo GATA > {cale_cmd(gata)}`"
         scrie_pentru_agenti(f, self.sablon(
             "brief_builder.md", ID=nid, RULARE=self.nume, ITER=it, DIR=self.dir_lucru(nid), SARCINA=self.text_brief(n),
             IZOLARE=self.text_izolare(nid, "builder"),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             CANAL=self.text_canal(nid),
-            VERIFICARE=n.get("verificare", "(o fac criticii)") + self.text_metrica(n),
+            INSTRUCTIUNI_VERIFICARE=instructiuni, SEMN_INTREBARE=semn_intrebare, SEMN_GATA=semn_gata,
             FEEDBACK=curata(feedback) or "(prima iterație)",
-            ANALIZA=self.ref_analiza("builder"), PE_WINDOWS=self.pe_windows(nid),
+            ANALIZA=self.ref_analiza("builder"),
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
-            GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
-            PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=self.gd / "graf_nou" / f"{nid}.yaml",
-                                      VALIDEAZA=f"{comanda_exe(sys.executable)} {cale_cmd(SCRIPT)} valideaza "
-                                                f"{cale_cmd(self.gd / 'graf_nou' / (nid + '.yaml'))}")
-            if n.get("tip") == "planner" else ""))
+            INTREBARE=self.gd / "intrebari" / f"{nid}.md",
+            PLANNER_EXTRA=self.sablon("planner_extra.md", GRAF_NOU=fragment, VALIDARE_PLANNER=validare_planner)
+            if planner else ""))
         return f
 
     # ---------- dialog între agenți ----------
@@ -4222,9 +4262,9 @@ class Rulare:
                 BUILDER=builder, LISTA=lista_v,
                 PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
                 IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
-                VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
+                VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc,
                 ISTORIC=self.text_istoric(istoric), ANALIZA=self.ref_analiza("critic"),
-                REGULI=self.reguli("critic"), PE_WINDOWS=self.pe_windows(nid)))
+                REGULI=self.reguli("critic"), **self.instructiuni_critic(n, gc, nid)))
             rc.unlink(missing_ok=True)
             cai.append((k, persp, bc, rc, gc))
         if k_crit <= 1:
@@ -4340,10 +4380,10 @@ class Rulare:
             BUILDER=builder, LISTA=self.lista_verificare(f"{nid}.opinie{k}"),
             PERSPECTIVA=PERSPECTIVE[persp], SARCINA=self.text_brief(n),
             IESIRI=", ".join(n.get("iesiri", [])) or "(vezi folderul)", GRAF=self.context_graf(nid),
-            VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc, GATA=gc,
+            VERIFICARE=out or "(fără verificare automată)", RASPUNS=rc,
             # doar cele două respingeri, nu tot dosarul criticilor: o judecată independentă, nu o continuare
             ISTORIC="(cele două respingeri de judecat sunt mai jos)" + nota, ANALIZA=self.ref_analiza("critic"),
-            REGULI=self.reguli("critic"), PE_WINDOWS=self.pe_windows(nid)))
+            REGULI=self.reguli("critic"), **self.instructiuni_critic(n, gc, nid)))
         rc.unlink(missing_ok=True)
         try:
             cs = self.executa(f"{nid}~opinie{k}", n, "critic", bc, gc, exclude={builder, *ocupati},
@@ -5607,9 +5647,10 @@ class Rulare:
                 "niciuna se contopește cu vecinul. Planul servește starea finală (`rulare.succes` sau „## Starea finală” din "
                 "analiză): un nod care nu o apropie se scoate, iar lucrul de pe lista NU nu intră." + self.text_forma(),
                 SARCINA=sarcina, IESIRI=cale(fplan), GRAF=self.context_graf(""),
-                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc, GATA=gc,
+                VERIFICARE="(plan: fără verificare automată)", RASPUNS=rc,
                 ISTORIC=self.text_istoric(()), ANALIZA=self.ref_analiza("plan"),
-                REGULI=self.reguli("critic") + self.reguli_planner(), PE_WINDOWS=self.pe_windows()))
+                REGULI=self.reguli("critic") + self.reguli_planner(),
+                **self.instructiuni_critic({"tip": "planner"}, gc)))
             rc.unlink(missing_ok=True)
             # agenții se împart aici, în ordinea perspectivelor: „corectitudine” primește primul agent din lanț
             self.alege_in_grup(grup, f"_plan~critic{k}", {}, "critic", (), {"anthropic"})
