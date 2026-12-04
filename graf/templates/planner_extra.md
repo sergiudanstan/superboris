@@ -29,4 +29,4 @@ Gândește sistemic:
 - `critic: 2` doar la nodul de teste cu cel mai mare cost al greșelii; lățimea unui nivel ≤ `max_taburi`;
 - pune la final un nod `integrare` care rulează totul de la cap la coadă; doar el poate citi tot (`intrari` cu `.` sau `**` pe un nod cu dependenți e eroare).
 
-{{VALIDARE_PLANNER}} Fragmentul se verifică și înainte de critici (structură, `id`, ciclu, scriere comună între noduri paralele); eroarea ajunge la planner ca feedback, nu oprește rularea. Un avertisment „graf lanț” sau „poate fi împărțit” se rezolvă sau se justifică printr-un comentariu YAML lângă noduri (criticul îl citește).
+Înainte să termini, rulează `{{VALIDEAZA}}` și repară până scrie OK. Fragmentul se verifică și înainte de critici (structură, `id`, ciclu, scriere comună între noduri paralele); eroarea ajunge la planner ca feedback, nu oprește rularea. Un avertisment „graf lanț” sau „poate fi împărțit” se rezolvă sau se justifică printr-un comentariu YAML lângă noduri (criticul îl citește).

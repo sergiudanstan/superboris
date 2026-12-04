@@ -16,7 +16,7 @@ Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatoru
 {{IESIRI}}
 
 ## Cum se verifică
-{{INSTRUCTIUNI_VERIFICARE}}
+Runner-ul rulează automat: `{{VERIFICARE}}`. Rulează-o și tu înainte de GATA.{{PE_WINDOWS}} Verificarea face parte din specificație: dacă un critic cere ceva ce o contrazice, ea are prioritate.
 
 ## Observații de la iterația anterioară
 {{FEEDBACK}}
@@ -24,7 +24,7 @@ Director de lucru: `{{DIR}}`.{{IZOLARE}} Lucrezi singur: nu întrebi utilizatoru
 {{REGULI}}
 
 ## Dacă îți lipsește o informație
-Scrie întrebarea în `{{INTREBARE}}`. Prima linie e `CATRE: <rol sau agent>`: rolul e cod, critic sau continut; agentul e din `agenti.yaml` (claude-haiku, claude-sonnet, claude, claude-opus-high, claude-opus-xhigh). {{SEMN_INTREBARE}} și oprește-te: răspunsul vine ca mesaj nou.
+Scrie întrebarea în `{{INTREBARE}}`. Prima linie e `CATRE: <rol sau agent>`: rolul e cod, critic sau continut; agentul e din `agenti.yaml` (claude-haiku, claude-sonnet, claude, claude-opus-high, claude-opus-xhigh). Apoi rulează `echo INTREABA > {{GATA}}` și oprește-te: răspunsul vine ca mesaj nou.
 
 ## La final (obligatoriu)
-{{SEMN_GATA}}, apoi scrie linia `GATA {{ID}}`.
+Rulează `echo GATA > {{GATA}}`, apoi scrie linia `GATA {{ID}}`.
