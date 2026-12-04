@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-04
+
+Serves T5 in `docs/DECIZIE.md`: findings of the independent 100-scenario gate audit of 0.8.2 (`7faa81b`: 92 pass,
+8 fail) and of a Codex review of 0.8.0..0.8.2. Each fix comes with a test that failed on 0.8.2
+(`graf/tests/test_poarta_083.py`, `test_herdr_env.py`, `test_date_personale.py`); the audit's own cases now give
+98 pass, 2 fail (the two policy gaps below).
+
+### Fixed
+- **A missing declared output no longer passes the gate (audit 03E06).** A green gate that never looked at a file
+  named in `iesiri` approved the node and released its dependents; only the final audit noticed. The runner now
+  applies the audit's rule (`audit.iesiri_numite`) right after the gate, after a metric round and after the
+  post-gate re-check: a missing named output is a failed gate, with the files listed in the feedback.
+- **A repeated dependency is rejected (audit 01G10).** `depinde_de: [a, a, c]` counted `a` twice toward `cvorum`, so
+  a node could start with one approved parent of two. `verifica_graf` refuses it, for `valideaza`, `run`/`resume`,
+  planner fragments and Meta changes. `run` and `resume` now check the YAML graph before creating any folder, so a
+  structural error is `INVALID:` with nothing written, as with `valideaza`.
+- **A file deleted by the builder outside `iesiri` is caught (audit 07S04).** The strict-output scanner only walked
+  files still on disk. With `iesiri_stricte`, the files present at node start that are gone before the gate join the
+  out-of-contract list, and the existing attribution rule decides (no rejection when another node shared the folder).
+  A file removed by the gate command itself is not the builder's.
+- **Explicit invalid values are no longer replaced by the default (audit 02C10).** `canal`, `observare` and `transport`
+  fell back to the environment or default for any false-like value (`[]`, `""`, `false`); only a missing key (or
+  `null`) does now. `workspace` must be non-empty text: `workspace: true` passed the start-up check and `resume`
+  then cleared `_graf/wt/` (Codex review).
+- **Budgets beyond the float range are invalid, not a crash (audit 02C08/02C09).** `max_apeluri` or
+  `max_minute_agent` of `10**400` raised `OverflowError` from `run` and `resume`; all three commands now answer
+  `INVALID: rulare.<key>:`.
+- **`auto` and `analiza` check the herdr pane first (Codex review).** `auto` overwrote `_graf/graf.yaml` and
+  `analiza` wrote its graph before `run` refused outside herdr; both now refuse first, with nothing written.
+- **Personal data next to a hash (Codex review).** Hashes are blanked on the raw text, before normalization removes
+  invisible characters: a phone or CNP separated from a hex run by a zero-width space was merged into the "hash" and
+  missed. A hex run that starts with a digit right after `digit/`, `digit-` or `digit.` continues the number and is
+  not blanked, so `0722123456/2026<hex>` is again not a phone, as before 0.8.2. 0 false hits in 200,000 sha256.
+- The Lean model of the personal-data guard now covers the hash blanking (`faraHashuri`), with differential vectors.
+
+### Not changed (policy, per the audit)
+- A pre-existing output that already satisfies the gate is accepted without a new write (03E08); a non-text `brief`
+  is rendered as text (01G09).
+
 ## [0.8.2] - 2026-12-04
 
 Serves T5 in `docs/DECIZIE.md`: the personal-data detectors must not refuse a run, or flag a deliverable, for a hash.

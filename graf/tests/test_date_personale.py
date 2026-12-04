@@ -462,3 +462,19 @@ def test_hash_hex_nu_ascunde_telefonul_sau_cnp_de_langa_el():
 @pytest.mark.parametrize("prefix", ["0x", "id_", "sha_"])
 def test_hash_hex_cu_prefix_lipit_nu_e_date_personale(prefix):
     assert not tipuri(prefix + HASH_TEL) and not tipuri(prefix + HASH_CNP)
+
+
+@pytest.mark.parametrize("separator", ["​", "­", "‍"])
+@pytest.mark.parametrize("valoare,tip", [("0722123456", "telefon"), ("1960101123456", "CNP")])
+def test_date_separate_de_hex_prin_caracter_invizibil_raman_prinse(separator, valoare, tip):
+    """Revizia Codex a lui 0.8.2: normalizarea scotea caracterul invizibil înainte de ștergerea hash-urilor, deci
+    telefonul sau CNP-ul se lipea de literele hex și dispărea odată cu „hash-ul”. Hash-urile se șterg din textul brut."""
+    assert tip in tipuri(f"x {valoare}{separator}{'a' * 32} y"), (valoare, separator)
+
+
+def test_numar_cu_an_lipit_de_hex_ramane_ca_inainte_de_0_8_2():
+    """`0722123456/2026` nu e telefon (an după bară); cu un rest hex lipit de an, 0.8.2 ștergea „2026…” ca hash și
+    raporta telefonul. Un hash care începe cu cifră după `cifră/` sau `cifră-` continuă numărul, nu e token separat."""
+    assert "telefon" not in tipuri("0722123456/2026")
+    assert "telefon" not in tipuri("0722123456/2026" + "a" * 32)
+    assert "telefon" not in tipuri("0722123456-2026" + "b" * 40)
