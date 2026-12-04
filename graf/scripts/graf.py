@@ -1801,6 +1801,79 @@ def lant_critic(noduri, durate):
     return max((drum(i) for i in noduri), default=(0.0, []))
 
 
+def configuratie_rulare(doc, gd):
+    """Opțiunile comune pentru validare și execuție, fără a schimba mediul sau fișierele."""
+    if not isinstance(doc, dict):
+        raise ValueError("graful trebuie să fie un obiect YAML")
+    r = doc.get("rulare", {})
+    if not isinstance(r, dict):
+        raise ValueError("rulare: trebuie să fie un obiect YAML")
+    c = {}
+    succes = r.get("succes")
+    if succes is not None and not (isinstance(succes, str) and succes.strip()):
+        raise ValueError(f"rulare.succes: {succes!r} (se acceptă o propoziție măsurabilă)")
+    c["succes"] = (succes or "").strip()
+    try:
+        c["memorie_scope"] = competente.scope_memorie(r.get("memorie", "proiect"))
+    except ValueError:
+        raise ValueError(f"rulare.memorie: {r.get('memorie')!r} (se acceptă proiect, global sau false)") from None
+    c["dir"] = Path(os.path.expanduser(str(r.get("dir", gd.parent)))).resolve()
+    c["ws"] = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")
+    c["aprobare"] = r.get("aprobare", True)
+    for k, implicit in (("rutare_adaptiva", False), ("verificare_obligatorie", False),
+                        ("verificare_pe_gol", False), ("iesiri_stricte", True),
+                        ("aprobare", True), ("aprobare_meta", c["aprobare"])):
+        val = r.get(k, implicit)
+        if not isinstance(val, bool):
+            raise ValueError(f"rulare.{k}: {val!r} (se acceptă true sau false)")
+        c[k] = val
+    sandbox = c["sandbox"] = r.get("sandbox", True)
+    if not (isinstance(sandbox, bool) or sandbox == "strict"):
+        raise ValueError(f"rulare.sandbox: {sandbox!r} (se acceptă true, false sau strict)")
+    for k, implicit, mediu, admise in (
+            ("canal", "niciunul", "SUPERBORIS_CANAL", ("mqtt", "niciunul")),
+            ("observare", "niciuna", "SUPERBORIS_OBSERVARE", ("mqtt", "niciuna")),
+            ("transport", "herdr", "SUPERBORIS_TRANSPORT", ("herdr", "orch")),
+            ("izolare", "niciuna", None, ("auto", "niciuna")),
+            ("aprobator", "utilizator", None, ("utilizator", "claude"))):
+        val = (r.get(k) or os.environ.get(mediu) or implicit) if mediu else r.get(k, implicit)
+        if val not in admise:
+            raise ValueError(f"rulare.{k}: {val!r} (se acceptă {' sau '.join(admise)})")
+        c[k] = val
+    mv = c["memorie_vectoriala"] = r.get("memorie_vectoriala")
+    if mv is not None and not isinstance(mv, bool):
+        raise ValueError(f"rulare.memorie_vectoriala: {mv!r} (se acceptă true sau false)")
+    revizie = c["revizie_plan"] = r.get("revizie_plan", False)
+    if not (isinstance(revizie, bool) or revizie == "complet"):
+        raise ValueError(f"rulare.revizie_plan: {revizie!r} (se acceptă true, false sau complet)")
+    for k, tipuri, descriere in (("max_apeluri", (int,), "un întreg pozitiv"),
+                                  ("max_minute_agent", (int, float), "un număr pozitiv")):
+        val = c[k] = r.get(k)
+        if val is not None and not (type(val) in tipuri and val > 0 and math.isfinite(val)):
+            raise ValueError(f"rulare.{k}: {val!r} (se acceptă {descriere})")
+    c["max_taburi"] = r.get("max_taburi", 6)
+    if type(c["max_taburi"]) is not int or c["max_taburi"] < 1:
+        raise ValueError(f"rulare.max_taburi: {c['max_taburi']!r} (se acceptă un întreg pozitiv)")
+    unic = c["livrabil_unic"] = r.get("livrabil_unic", False)
+    if not (isinstance(unic, bool) or unic == "complet"):
+        raise ValueError(f"rulare.livrabil_unic: {unic!r} (se acceptă true, false sau complet)")
+    if unic == "complet" and not str(r.get("modul_complet_cerut") or "").strip():
+        raise ValueError("rulare.livrabil_unic: complet cere `modul_complet_cerut` (citatul utilizatorului care "
+                         "a cerut toate etapele); dispecerul nu îl poate alege singur")
+    c["permite_dp"] = permite_dp_din(r)
+    return r, c
+
+
+def verifica_mediu_pornire(workspace):
+    """Orice cale care pornește runner-ul trebuie să fie într-un panou herdr cu țintă clară."""
+    if os.environ.get("HERDR_ENV") != "1":
+        raise SystemExit("graf.py: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1). "
+                         "Pornește rularea dintr-un panou herdr.")
+    if not workspace:
+        raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
+                         "nici HERDR_WORKSPACE_ID în mediu.")
+
+
 class Rulare:
     sandbox = False  # și pentru obiectele construite fără __init__ (comanda `modele`)
     strict_refuzat = frozenset()
@@ -1811,7 +1884,7 @@ class Rulare:
     jurnal = None    # capătul lanțului din evenimente.jsonl ({linii, h}), citit de pe disc la primul `log`
     analiza_ok = None  # (mtime ANALIZA.md, problemele ei): verificarea analizei se face o dată pe versiune de fișier
 
-    def __init__(self, gfile, resume=False, descopera=True, reia=True):
+    def __init__(self, gfile, resume=False, descopera=True, reia=True, *, pornire_cli=False):
         """`reia=False` încarcă starea doar pentru citire (status, arata, valideaza): nimic nu se resetează."""
         self.gfile = Path(gfile).expanduser().resolve()
         self.gd = self.gfile.parent
@@ -1819,29 +1892,28 @@ class Rulare:
         self.analiza = self.gd.name == "analiza" and self.gd.parent.name == "_graf"
         self.notificari = not self.analiza
         g = yaml.safe_load(citeste_text(self.gfile))
+        r, c = configuratie_rulare(g, self.gd)
+        # Numai la încărcarea unei rulări: `valideaza` inspectează și șabloane mutate ulterior de bancă.
+        if c["sandbox"] and c["dir"] not in self.gd.parents:
+            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({c['dir']}). Din 0.3.0 "
+                             "sandbox-ul e pornit implicit: mută _graf în folderul rulării sau scrie `sandbox: false`")
+        if pornire_cli:
+            verifica_mediu_pornire(c["ws"])
         # fișierele runner-ului pe care un agent nu trebuie să le scrie (`scrieri_in_afara` sare `_graf/`): graful de la
         # pornire și hash-ul ultimei stări scrise; o schimbare din afară se vede la următorul `salveaza`
         self.graf_octeti, self.h_stare, self.h_prev, self.stare_atinsa = self.gfile.read_bytes(), None, None, False
         self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
-        r = g.get("rulare", {})
         self.configuratie_aprobare = amprenta(r)  # tot `rulare`, deci și `succes`: o stare finală schimbată cere „da” din nou
         # pasul 1 (0.6.0): starea finală, o propoziție măsurabilă scrisă de Claude și acceptată de om înainte de lucru
-        self.succes = r.get("succes")
-        if self.succes is not None and not (isinstance(self.succes, str) and self.succes.strip()):
-            raise ValueError(f"rulare.succes: {self.succes!r} (se acceptă o propoziție măsurabilă)")
-        self.succes = (self.succes or "").strip()
+        self.succes = c["succes"]
         self.nume = r.get("nume", self.gd.parent.name)
         self.competente = [str(x) for x in r.get("competente") or []]  # skill-urile din care e compusă rularea
         self.versiuni_competente = r.get("versiuni_competente") or {}
         # `proiect` (implicit, și `true`): memoria episodic citește doar folderul rulării.
         # `global`: și ~/Downloads (nume de clienți pot ajunge în alt proiect). `false`: oprită.
-        try:
-            self.memorie_scope = competente.scope_memorie(r.get("memorie", "proiect"))
-        except ValueError:
-            raise ValueError(f"rulare.memorie: {r.get('memorie')!r} (se acceptă proiect, global sau false)") from None
+        self.memorie_scope = c["memorie_scope"]
         self.memorie = self.memorie_scope is not None
-        self.dir = Path(os.path.expanduser(str(r.get("dir", self.gd.parent)))).resolve()
-        self.ws = r.get("workspace") or os.environ.get("HERDR_WORKSPACE_ID")  # workspace-ul sesiunii Claude
+        self.dir, self.ws = c["dir"], c["ws"]
         # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
         self.echipa_cfg = r.get("echipa", ["claude-sonnet", "claude"])
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
@@ -1851,44 +1923,30 @@ class Rulare:
         self.tab_inactiv = r.get("tab_inactiv", 600)
         # etapa 2 (docs/planuri/ORCHESTRARE_ADAPTIVA.md): lanțul builderilor după performanța demonstrată; opt-in
         # până când banca arată câștig. Profilul se calculează o dată, din jurnalele rulărilor (`graf.py metrici`).
-        self.rutare_adaptiva = r.get("rutare_adaptiva", False)
-        if not isinstance(self.rutare_adaptiva, bool):
-            raise ValueError(f"rulare.rutare_adaptiva: {self.rutare_adaptiva!r} (se acceptă true sau false)")
+        self.rutare_adaptiva = c["rutare_adaptiva"]
         self.profil, self.rutare_logata = None, set()
         self.timp_critic = r.get("timp_critic", 300)  # secunde după care un critic care încă lucrează e înlocuit; 0 = fără limită
         self.lenti = set()  # agenții opriți pentru lentoare în această rulare
         # true (implicit): agenții cu intrare în `sandbox` din agenti.yaml pornesc izolați; cei fără intrare
         # rămân, anunțați în jurnal. false: flagurile de auto-aprobare, fără izolare. strict: cei fără intrare nu pornesc.
-        self.sandbox = r.get("sandbox", True)
+        self.sandbox = c["sandbox"]
         self.sandbox_anuntat, self.sandbox_partial_anuntat, self.strict_anuntat = set(), set(), False
         self.strict_refuzat = set()
         # opt-in: orice nod de lucru are `verificare` sau `fara_verificare: "<motiv>"` (vezi `verifica_graf`)
         self.git_start = {}  # nod → SHA-ul HEAD de la pornirea lui (`urmarite_git`); doar în memorie
-        self.verificare_obligatorie = r.get("verificare_obligatorie", False)
-        if not isinstance(self.verificare_obligatorie, bool):
-            raise ValueError(f"rulare.verificare_obligatorie: {self.verificare_obligatorie!r} (se acceptă true sau false)")
+        self.verificare_obligatorie = c["verificare_obligatorie"]
         self.fara_verificare_anuntate = set()
-        if not (isinstance(self.sandbox, bool) or self.sandbox == "strict"):
-            raise ValueError(f"rulare.sandbox: {self.sandbox!r} (se acceptă true, false sau strict)")
-        if self.sandbox and self.dir not in self.gd.resolve().parents:
-            # agentul izolat scrie doar în folderul rulării, iar briefurile și fișierele `gata` stau în _graf
-            raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({self.dir}). Din 0.3.0 "
-                             "sandbox-ul e pornit implicit: mută _graf în folderul rulării sau scrie `sandbox: false`")
         # auto (implicit): un nod care poate rula deodată cu altul lucrează într-o copie proprie a folderului rulării
         # (`_graf/wt/<nod>/`, vezi `de_izolat`); niciuna: toate nodurile lucrează în folderul rulării, ca înainte
         # opt-in (revizia PR #38): tabul agentului rămâne în folderul rulării, iar gărzile (secrete, `protejat`,
         # scrieri în afara `iesiri`) se uită în copie; până la refacere, `auto` se cere explicit
-        self.izolare = r.get("izolare", "niciuna")
+        self.izolare = c["izolare"]
         # canalul agent ↔ agent prin MQTT (decizia utilizatorului, 02.12.2026): oprit implicit, deci banca și rulările
         # vechi rămân neschimbate; pornit, builderii care rulează deodată primesc în brief vecinii și comenzile
-        self.canal = r.get("canal") or os.environ.get("SUPERBORIS_CANAL") or "niciunul"
-        if self.canal not in ("mqtt", "niciunul"):
-            raise ValueError(f"rulare.canal: {self.canal!r} (se acceptă mqtt sau niciunul)")
+        self.canal = c["canal"]
         # observarea live (0.7.12): fiecare rând din jurnal pleacă și pe MQTT, după ce e scris pe disc (outbox), plus
         # starea nodurilor (retained) și prezența runner-ului (Last Will); oprită implicit, iar fără broker nu schimbă nimic
-        self.observare = r.get("observare") or os.environ.get("SUPERBORIS_OBSERVARE") or "niciuna"
-        if self.observare not in ("mqtt", "niciuna"):
-            raise ValueError(f"rulare.observare: {self.observare!r} (se acceptă mqtt sau niciuna)")
+        self.observare = c["observare"]
         self.oglinda = None
         if self.observare == "mqtt":
             import canal
@@ -1896,68 +1954,39 @@ class Rulare:
                                                    "graf": str(self.gfile), "pid": os.getpid()})
         # orch ca strat de transport (decizia utilizatorului din 03.12.2026, pasul 2): agenții Claude pornesc prin
         # API-ul pe socket al herdr (`transport_orch.py`); implicit rămâne CLI-ul herdr până măsoară banca
-        self.transport = r.get("transport") or os.environ.get("SUPERBORIS_TRANSPORT") or "herdr"
-        if self.transport not in ("herdr", "orch"):
-            raise ValueError(f"rulare.transport: {self.transport!r} (se acceptă herdr sau orch)")
+        self.transport = c["transport"]
         self._orch = None
         self.pornire_sec = {}  # tab -> secunde de la crearea tabului până la agentul gata (în evenimentul `start`)
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
-        mv = r.get("memorie_vectoriala")  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
-        if mv is not None and not isinstance(mv, bool):
-            raise ValueError(f"rulare.memorie_vectoriala: {mv!r} (se acceptă true sau false)")
+        mv = c["memorie_vectoriala"]  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
+        # și cu `reia=False`: `invata` și `extrage` caută în memorie (revizia PR #126)
         if mv is True:
             os.environ["SUPERBORIS_MEMORIE"] = "vectori"
         elif mv is False:  # false explicit oprește și o variabilă moștenită (revizia PR #112)
             os.environ.pop("SUPERBORIS_MEMORIE", None)
-        self.pe_gol_activ = r.get("verificare_pe_gol", False)
-        if not isinstance(self.pe_gol_activ, bool):
-            raise ValueError(f"rulare.verificare_pe_gol: {self.pe_gol_activ!r} (se acceptă true sau false)")
-        if self.izolare not in ("auto", "niciuna"):
-            raise ValueError(f"rulare.izolare: {self.izolare!r} (se acceptă auto sau niciuna)")
-        self.iesiri_stricte = r.get("iesiri_stricte", True)  # scrierea în afara `iesiri` respinge nodul; `false` o doar raportează
-        if not isinstance(self.iesiri_stricte, bool):
-            raise ValueError(f"rulare.iesiri_stricte: {self.iesiri_stricte!r} (se acceptă true sau false)")
-        self.aprobare = r.get("aprobare", True)  # lipsa cheii oprește pentru aprobare; testele o scriu explicit false
-        # schimbările Meta-Agentului care depășesc planul aprobat așteaptă omul; implicit ca aprobarea grafului
-        self.aprobare_meta = r.get("aprobare_meta", self.aprobare)
-        if not isinstance(self.aprobare_meta, bool):  # "false" ca șir e adevărat în Python: garda ar rămâne pornită pe tăcute
-            raise ValueError(f"rulare.aprobare_meta: {self.aprobare_meta!r} (se acceptă true sau false)")
+        self.pe_gol_activ = c["verificare_pe_gol"]
+        self.iesiri_stricte = c["iesiri_stricte"]
+        self.aprobare, self.aprobare_meta = c["aprobare"], c["aprobare_meta"]
         self.critic_final = r.get("critic_final", True)
         self.critic_final_oprit_explicit = r.get("critic_final") is False   # pentru avertismentul din audit (0.7.4)
         # cine aprobă planul la exit 3 (0.7.4): sub superboris, implicit Claude; jurnalul și auditul o spun ca atare
-        self.aprobator = r.get("aprobator", "utilizator")
-        if self.aprobator not in ("utilizator", "claude"):
-            raise ValueError(f"rulare.aprobator: {self.aprobator!r} (se acceptă utilizator sau claude)")
+        self.aprobator = c["aprobator"]
         # verificarea automată (v0.2.31): implicitele pe nod ale lui `formal` și `mutanti`, și agentul auditor
         self.automat = {k: r.get(k, True) for k in ("formal", "mutanti", "auditor")}
         self.mod_meta = r.get("meta", "la_probleme")          # mereu | la_probleme | niciodata
-        self.revizie_plan = r.get("revizie_plan", False)  # planul scris de Claude trece prin critici + Meta-Agent
-        # 0.6.0: `true` = un critic de plan (doi peste PRAG_PLAN_MARE noduri); `complet` = mereu doi
-        if self.revizie_plan not in (True, False, "complet"):
-            raise ValueError(f"rulare.revizie_plan: {self.revizie_plan!r} (se acceptă true, false sau complet)")
+        self.revizie_plan = c["revizie_plan"]
         self.max_meta = r.get("max_meta", 12)
         # bugetul rulării (opt-in): sarcini date agenților și minute de lucru ale lor, numărate pe pornire (un `resume`
         # pornește cu bugetul întreg); la 80% Meta trece pe `la_probleme`, la 100% nodurile care n-au pornit se blochează
-        self.max_apeluri = r.get("max_apeluri")
-        if self.max_apeluri is not None and not (type(self.max_apeluri) is int and self.max_apeluri > 0):
-            raise ValueError(f"rulare.max_apeluri: {self.max_apeluri!r} (se acceptă un întreg pozitiv)")
-        self.max_minute_agent = r.get("max_minute_agent")
-        if self.max_minute_agent is not None and not (type(self.max_minute_agent) in (int, float)
-                                                      and self.max_minute_agent > 0):
-            raise ValueError(f"rulare.max_minute_agent: {self.max_minute_agent!r} (se acceptă un număr pozitiv)")
+        self.max_apeluri, self.max_minute_agent = c["max_apeluri"], c["max_minute_agent"]
         self.apeluri, self.sec_agent, self.buget_80_dat, self.buget_epuizat = 0, 0.0, False, None
         # livrabil unic (0.4.1, cerut de utilizator pe 30.11.2026, nota 2: un document a consumat sesiunea de 5 h):
         # la un singur livrabil, revizia planului, Meta-Agentul la fiecare nod și criticul de sistem dublează
         # criticul nodului; opt-in, scris de Claude în `rulare` (garda din `valideaza` îl propune la ≤ 2 noduri)
         # calculat din ieșirile planului (`livrabile_de_produs`), nu ales de dispecer; `complet` (doar cu
         # `modul_complet_cerut`, citatul utilizatorului) păstrează toate etapele
-        self.livrabil_unic = r.get("livrabil_unic", False)
-        if not (isinstance(self.livrabil_unic, bool) or self.livrabil_unic == "complet"):
-            raise ValueError(f"rulare.livrabil_unic: {self.livrabil_unic!r} (se acceptă true, false sau complet)")
-        if self.livrabil_unic == "complet" and not str(r.get("modul_complet_cerut") or "").strip():
-            raise ValueError("rulare.livrabil_unic: complet cere `modul_complet_cerut` (citatul utilizatorului care "
-                             "a cerut toate etapele); dispecerul nu îl poate alege singur")
+        self.livrabil_unic = c["livrabil_unic"]
         self.livrabil_unic_schimbat = {}
         self.livrabil_unic_cerut = self.livrabil_unic
         self.oprit_strain = False  # alt proces a scris în jurnal în timpul rulării: un singur coordonator
@@ -1971,7 +2000,7 @@ class Rulare:
         # doar alocarea bugetului și aplicarea deciziei: turele agenților Meta rulează în paralel (cerut de utilizator,
         # 28.11.2026: „să fie în paralel, nu în serie”; patru verificări de rutină de 10–27 min stăteau la coadă)
         self.meta_lock = threading.Lock()
-        self.max_taburi = r.get("max_taburi", 6)
+        self.max_taburi = c["max_taburi"]
         self.sem = threading.Semaphore(self.max_taburi)
         self.lock = threading.RLock()
         for d in ("briefs", "gata", "log", "raspunsuri", "intrebari", "graf_nou", "meta"):
@@ -2110,7 +2139,7 @@ class Rulare:
         self.delte = []   # schimbările lui self.sa încă nesalvate: salveaza() le reaplică peste starea de pe disc
         self.invalid, self.nu_pornesc, self.pauza = set(), set(), False
         self.politica_cost(r.get("permite_api"))
-        self.permite_dp = permite_dp_din(r)
+        self.permite_dp = c["permite_dp"]
         self.context_rulare = str(r.get("context") or "")
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
         if descopera:
@@ -5819,13 +5848,7 @@ class Rulare:
 
     # ---------- planificatorul ----------
     def run(self):
-        # skill-ul oficial herdr: orice control începe cu HERDR_ENV=1; în afara unui panou herdr nu se atinge nimic
-        if os.environ.get("HERDR_ENV") != "1":
-            raise SystemExit("graf.py: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1). "
-                             "Pornește rularea dintr-un panou herdr.")
-        if not self.ws:
-            raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
-                             "nici HERDR_WORKSPACE_ID în mediu.")
+        verifica_mediu_pornire(self.ws)
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
         self.stare.pop("rezultat_final", None)
         if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
@@ -7265,13 +7288,12 @@ def main(a):
             if principal:
                 # graful principal, citit direct din yaml: validarea nu scrie nimic lângă el (`Rulare` ar crea
                 # briefs/, gata/, log/…); nodurile de la planner vin la rulare; plannerii sunt excepții
-                g = doc if isinstance(doc, dict) else {}
-                rul = g.get("rulare") or {}
-                dir_ = Path(os.path.expanduser(str(rul.get("dir", f.parent.parent)))).resolve()
-                din_yaml = noduri_din_lista(g.get("noduri"))
+                rul, c = configuratie_rulare(doc, f.parent)
+                dir_ = c["dir"]
+                din_yaml = noduri_din_lista(doc.get("noduri"))
                 R = Rulare.__new__(Rulare)
                 R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
-                R.verificare_obligatorie = rul.get("verificare_obligatorie", False) is True
+                R.verificare_obligatorie = c["verificare_obligatorie"]
                 R.dir, R.gd = dir_, f.parent   # pentru `iesiri_de_lucru`: ce e în `_graf` nu cere verificare
                 R.verifica_graf(din_yaml)
                 verifica_metrici(din_yaml)
@@ -7279,7 +7301,7 @@ def main(a):
                     print("OK: 0 noduri (nodurile vin de la planner)")
                     sys.exit(0)
                 r = probleme_paralelism(din_yaml, dir_, exceptii={i for i, n in din_yaml.items() if n.get("tip") == "planner"},
-                                        strict=True, max_taburi=rul.get("max_taburi", 6))
+                                        strict=True, max_taburi=c["max_taburi"])
                 fa = f.parent / "analiza" / "ANALIZA.md"  # cu un planner în graf, nodurile care acoperă cerințele încă nu există
                 p = probleme_plan(din_yaml, None if any(n.get("tip") == "planner" for n in din_yaml.values()) or not fa.is_file()
                                   else citeste_text(fa), dir_)
@@ -7337,7 +7359,8 @@ def main(a):
     if cmd not in ("arata", "run", "resume", "status") or len(a) != 2:
         sys.exit(__doc__)
     try:
-        R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"), reia=cmd in ("run", "resume"))
+        R = Rulare(a[1], resume=cmd != "run", descopera=cmd in ("run", "resume", "arata"),
+                   reia=cmd in ("run", "resume"), pornire_cli=cmd in ("run", "resume"))
     except ValueError as e:
         sys.exit(f"INVALID: {e}")
     if cmd == "arata":
