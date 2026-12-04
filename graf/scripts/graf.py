@@ -569,10 +569,29 @@ def acum():
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
-def sablon(nume, **v):
+def sablon(nume, *, agy_rex=False, **v):
     """Șablonul `nume` din templates/, cu marcajele {{X}} înlocuite într-o singură trecere: un marcaj
     apărut în textul unei valori (sarcină, feedback) rămâne neatins. Căile intră cu `/` (vezi `cale`)."""
     t = (SKILL / "templates" / nume).read_text(encoding="utf-8")
+    if agy_rex:
+        # Transform only the runner's trusted template, never text supplied as a brief or feedback.
+        # All deterministic validation still happens in the runner, after receiving the marker.
+        if "GATA" in v:
+            v["GATA_FISIER"] = cale(v["GATA"]) if isinstance(v["GATA"], Path) else v["GATA"]
+            t = re.sub(r"(?:[Rr]ulează )?`echo (GATA|INTREABA) > \{\{GATA\}\}`",
+                       lambda m: ("folosește instrumentul nativ de scriere pentru a crea `{{GATA_FISIER}}` "
+                                  f"cu un singur rând `{m[1]}` și newline final"), t)
+        if nume == "brief_builder.md":
+            t = t.replace("Runner-ul rulează automat: `{{VERIFICARE}}`. Rulează-o și tu înainte de GATA.{{PE_WINDOWS}}",
+                          "Runner-ul rulează toate verificările după predare. "
+                          "Nu porni comenzi shell pentru a repeta poarta sau a semnala terminarea.")
+        elif nume == "planner_extra.md":
+            t = t.replace("Înainte să termini, rulează `{{VALIDEAZA}}` și repară până scrie OK.",
+                          "Citește și scrie fișierele planului cu instrumentele native, fără comenzi shell. "
+                          "Predă fișierul YAML; runner-ul execută validarea și îți trimite eventualele erori.")
+        elif nume == "brief_critic.md":
+            t = t.replace("Citește ieșirile și rulează ce se poate rula.{{PE_WINDOWS}}",
+                          "Citește ieșirile și rezultatul verificării automate. Nu porni comenzi shell pentru a repeta poarta.")
     if isinstance(v.get("GATA"), Path):
         v["GATA"] = cale_cmd(v["GATA"])
     return re.sub(r"\{\{(\w+)\}\}", lambda m: (cale(v[m[1]]) if isinstance(v[m[1]], Path) else str(v[m[1]]))
@@ -3631,7 +3650,8 @@ class Rulare:
 
     # ---------- briefuri ----------
     def sablon(self, nume, **v):
-        return sablon(nume, **v)
+        return sablon(nume, agy_rex=(getattr(self, "transport", None) == "rex"
+                                     and getattr(self, "familie_profil", None) == "agy"), **v)
 
     def sarcina_cu_succes(self):
         """Sarcina rulării, cu starea finală acceptată (`rulare.succes`) când există: criticii planului, Meta-Agentul

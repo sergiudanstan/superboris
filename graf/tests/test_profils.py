@@ -176,3 +176,103 @@ def test_installed_agy_parses_rex_print_argument_without_inference(tmp_path):
     detail = (result.stdout + result.stderr).lower()
     assert result.returncode != 0
     assert "unexpected argument" not in detail and missing in detail and "not found" in detail, detail
+
+
+@pytest.mark.parametrize("profile,kind,file_only", [
+    ("superboris-agy-rex", "planner", True),
+    ("superboris-agy-rex", "mecanic", True),
+    ("superboris-agy", "planner", False),
+    ("superboris-claude-rex", "planner", False),
+    (None, "planner", False),
+])
+def test_planner_shell_free_brief_is_scoped(m, profile, kind, file_only):
+    gate = "test -s distinct-validator-probe"
+    m.scrie([dict(id="plan", tip=kind, brief="Write a plan.", verificare=gate,
+                  iesiri=["_graf/graf_nou/plan.yaml"])], profil=profile)
+    r = graf.Rulare(m.gfile, descopera=False)
+    b = r.scrie_brief("plan", 1, 1, "").read_text(encoding="utf-8")
+    n = r.noduri["plan"]
+    review = r.sablon("brief_critic.md", GATA=r.semn("plan~critic0.1"))
+    assert n["verificare"] == gate  # same runner-owned check
+    assert (gate not in b) == file_only
+    assert ("valideaza " not in b) == (file_only or kind != "planner")
+    assert ("echo GATA" not in b) == file_only
+    assert ("echo INTREABA" not in b) == file_only
+    assert ("echo GATA" not in review) == file_only
+    if file_only:
+        assert "newline final" in b and "nu porni comenzi shell" in b.lower()
+
+
+@pytest.mark.skipif(graf.WINDOWS, reason="gate uses a POSIX shell")
+@pytest.mark.parametrize("valid", [False, True])
+def test_headless_planner_runner_still_checks_plan_and_waits_for_approval(m, monkeypatch, valid):
+    import yaml
+    def no_herdr(*a, **k):
+        pytest.fail("Rex graph accessed Herdr")
+    monkeypatch.setattr(graf, "herdr", no_herdr)
+    monkeypatch.setattr(transport_rex, "preflight", lambda: None)
+    labels = {}
+    seen = []
+
+    class Rex:
+        def __init__(self, _): pass
+
+        def reserve(self, kind, args, label):
+            assert kind == "agy"
+            name = label.split(" · ", 1)[1]
+            key = "rex:" + name
+            labels[key] = name
+            return key, key
+
+        def send(self, key, text):
+            name = labels[key]
+            if name == "plan":
+                b = m.brief("plan.1.md")
+                fragment = [dict(id="output", tip="mecanic", brief="Write output", iesiri=["output.txt"],
+                                 verificare="test -s output.txt", critic=0)]
+                if not valid:
+                    fragment[0]["depinde_de"] = ["does_not_exist"]
+                (m.gd / "graf_nou" / "plan.yaml").write_text(yaml.safe_dump(fragment))
+            else:
+                assert name.startswith("plan~critic") and valid
+                idx = name.removeprefix("plan~critic")
+                b = m.brief(f"plan.critic{idx}.1.md")
+                (m.gd / "raspunsuri" / f"plan.critic{idx}.1.md").write_text("APROBAT\n")
+            assert "echo GATA" not in b
+            assert "nu porni comenzi shell" in b.lower()
+            (m.gd / "gata" / f"{name}.1.p1").write_text("GATA\n")
+            seen.append(name)
+            return "trimis"
+
+        def status(self, key): return "done"
+        def read(self, key): return ""
+        def close(self, key): pass
+        def finish(self): pass
+
+    monkeypatch.setattr(transport_rex, "TransportRex", Rex)
+    m.scrie([dict(id="plan", tip="planner", brief="Write a plan.", verificare="test -s _graf/graf_nou/plan.yaml",
+                  iesiri=["_graf/graf_nou/plan.yaml"], max_iter=1, escaladare=False)],
+            profil="superboris-agy-rex", aprobare=True)
+    assert m.cli("run", m.gfile) == (3 if valid else 2)
+    assert m.ev("poarta", nod="plan")[0]["ok"]  # valid YAML file exists; separate graph validation still runs
+    states = m.stare()["noduri"]
+    if valid:
+        assert states["plan"]["status"] == "aprobat" and states["output"]["status"] == "asteapta"
+        assert set(seen) == {"plan", "plan~critic0", "plan~critic1"}
+    else:
+        assert states["plan"]["status"] == "esuat" and "output" not in states
+        assert seen == ["plan"]
+
+
+@pytest.mark.parametrize("template", ["brief_builder.md", "brief_critic.md", "brief_raspuns.md",
+                                      "brief_meta.md", "brief_formal.md", "brief_audit.md", "brief_sistem.md"])
+def test_agy_rex_completion_marker_does_not_need_shell(m, template):
+    marker = m.gd / "gata" / "node.1.p1"
+    brief = graf.sablon(template, agy_rex=True, GATA=marker,
+                        SARCINA="Unrelated literal: `echo GATA > {{GATA}}`")
+    assert str(marker) in brief
+    assert "instrumentul nativ de scriere" in brief
+    assert "newline final" in brief
+    assert brief.count("echo GATA") == int("Unrelated literal:" in brief)
+    assert "echo INTREABA" not in brief
+    assert "echo GATA" in graf.sablon(template, GATA=marker)
