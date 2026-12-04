@@ -988,6 +988,49 @@ def scrie_graf_analiza(r, d, ad, noduri):
     return g
 
 
+def metrica_conf(n):
+    """Configurația `metrica` a unui nod (ratchet, după skill-ul supergem), validată și completată cu implicitele:
+    `comanda` (tipărește `metric: <număr>`), `directie` max|min, `runde` 1..50 (10), `stagnare` 1..runde (4) runde la
+    rând fără progres, `prag` ≥ 0 (0): îmbunătățirea minimă care contează. Cere `verificare`: metrica judecă doar
+    variante corecte. ValueError cu motivul."""
+    c = n.get("metrica")
+    if not isinstance(c, dict):
+        raise ValueError(f"nodul {n.get('id')}: `metrica` trebuie să fie un dicționar (comanda, directie, runde)")
+    if not str(n.get("verificare") or "").strip():
+        raise ValueError(f"nodul {n.get('id')}: `metrica` cere `verificare` (poarta de corectitudine)")
+    rez = {"comanda": str(c.get("comanda") or "").strip(), "directie": c.get("directie", "max"),
+           "runde": c.get("runde", 10), "prag": c.get("prag", 0)}
+    rez["stagnare"] = c.get("stagnare", min(4, rez["runde"]) if type(rez["runde"]) is int else 4)
+    if not rez["comanda"]:
+        raise ValueError(f"nodul {n.get('id')}: `metrica.comanda` lipsește")
+    if rez["directie"] not in ("max", "min"):
+        raise ValueError(f"nodul {n.get('id')}: `metrica.directie` e max sau min, nu {rez['directie']!r}")
+    if not (type(rez["runde"]) is int and 1 <= rez["runde"] <= 50):
+        raise ValueError(f"nodul {n.get('id')}: `metrica.runde` e un întreg între 1 și 50")
+    if not (type(rez["stagnare"]) is int and 1 <= rez["stagnare"] <= rez["runde"]):
+        raise ValueError(f"nodul {n.get('id')}: `metrica.stagnare` e un întreg între 1 și `runde`")
+    if not (type(rez["prag"]) in (int, float) and math.isfinite(rez["prag"]) and rez["prag"] >= 0):
+        raise ValueError(f"nodul {n.get('id')}: `metrica.prag` e un număr ≥ 0")
+    return rez
+
+
+def verifica_metrici(noduri):
+    for n in noduri.values():
+        if "metrica" in n:
+            metrica_conf(n)
+
+
+def ultima_metrica(text):
+    """Valoarea din ultima linie `metric: <număr>` a ieșirii (una tipărită mai devreme de program nu o înlocuiește
+    pe a evaluatorului, care scrie la final); None fără linie sau pentru o valoare care nu e finită."""
+    gasite = re.findall(r"^metric:\s*(\S+)\s*$", text or "", re.M)
+    try:
+        v = float(gasite[-1]) if gasite else None
+    except ValueError:
+        return None
+    return v if v is not None and math.isfinite(v) else None
+
+
 def amprenta(nod):
     """Amprenta definiției unui nod din graf.yaml (ca să se vadă dacă a fost editat între timp)."""
     return hashlib.sha1(json.dumps(nod, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
@@ -3529,7 +3572,7 @@ class Rulare:
 
     def plan_yaml(self, doar=None):
         """Nodurile așa cum le va rula runner-ul (după rescrierile Meta-Agentului), ca YAML."""
-        return yaml.safe_dump({i: {c: n[c] for c in self.CAMPURI_NOD if c in n} for i, n in self.noduri.items()
+        return yaml.safe_dump({i: {c: n[c] for c in self.CAMPURI_NOD + ("metrica",) if c in n} for i, n in self.noduri.items()
                                if doar is None or i in doar}, allow_unicode=True, sort_keys=False)
 
     def scrie_plan_efectiv(self):
@@ -3728,6 +3771,108 @@ class Rulare:
                 "întâi), nu din folderul în care a pornit tabul. După aprobare, în folderul rulării ajung doar ieșirile "
                 "așteptate; ce scrii în altă parte a copiei rămâne acolo.")
 
+    def text_metrica(self, n):
+        if not n.get("metrica"):
+            return ""
+        c = metrica_conf(n)
+        return (f"\n\nNod de optimizare: după ce poarta trece, runner-ul rulează `{c['comanda']}`, care tipărește "
+                f"`metric: <număr>` ({'mai mare' if c['directie'] == 'max' else 'mai mic'} e mai bine). Păstrează doar "
+                f"variantele strict mai bune și readuce ieșirile la cea mai bună după orice altă rundă; cel mult "
+                f"{c['runde']} runde, oprire după {c['stagnare']} runde la rând fără progres. La fiecare rundă fă o "
+                "singură schimbare, cu o ipoteză falsificabilă; nu atinge comanda metricii, poarta sau testele.")
+
+    def runda_metrica(self, nid, n, ok_poarta):
+        """O rundă a ratchet-ului (skill-ul supergem) după poartă. Starea și cea mai bună variantă stau în
+        `_graf/metrica/<nod>/`, deci și peste `resume`. Întoarce None (traseul obișnuit: încă nu există o variantă
+        bună și poarta a picat), ("continua", feedback), ("gata", rezumat) sau ("eroare", motiv)."""
+        try:
+            c = metrica_conf(n)
+        except ValueError as e:
+            return "eroare", str(e)
+        d = self.gd / "metrica" / nid
+        f = d / "stare.json"
+        st = json.loads(f.read_text(encoding="utf-8")) if f.exists() else \
+            {"runda": 0, "fara_progres": 0, "cea_mai_buna": None, "pornire": None, "terminat": False, "istoric": []}
+        if self.sandbox == "strict" and nid in self.stare.get("verificari_agent", {}):
+            return "eroare", (f"Sandbox strict: comanda metricii nodului `{nid}` e scrisă de un agent și nu rulează "
+                              "fără izolare verificabilă. Scrie nodul în graf.yaml (de om) sau rulează fără `sandbox: strict`.")
+        dl = Path(self.dir_lucru(nid))
+        out_m, val = "", None
+        if ok_poarta:
+            ok_m, out_m = self.verifica({**n, "verificare": c["comanda"]})
+            val = ultima_metrica(out_m) if ok_m else None
+        best = st["cea_mai_buna"]
+        if best is None and not ok_poarta:
+            return None
+        if best is None and val is None:
+            return "eroare", (f"## Metrica nu a dat un număr\nComanda metricii trebuie să tipărească o linie "
+                              f"`metric: <număr>` după ce poarta trece.\n{out_m}")
+
+        def mai_bun(v, ref):
+            return v > ref + c["prag"] if c["directie"] == "max" else v < ref - c["prag"]
+
+        def copiaza(sursa, tinta, sterge):
+            fis = sorted(self.fisiere_iesiri(sursa, n.get("iesiri")))
+            if sterge:  # revenirea: ieșirile apărute după cea mai bună variantă dispar, ca la `git reset --hard`
+                for rel in set(self.fisiere_iesiri(tinta, n.get("iesiri"))) - set(fis):
+                    (tinta / rel).unlink()
+            for rel in fis:
+                (tinta / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(sursa / rel, tinta / rel)
+
+        def salveaza_varianta():
+            if (d / "best").exists():
+                shutil.rmtree(d / "best")
+            (d / "best").mkdir(parents=True)
+            copiaza(dl, d / "best", False)
+
+        def readu():
+            copiaza(d / "best", dl, True)
+
+        def scrie_stare():
+            d.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+
+        if st["terminat"]:  # o cerere a criticului după terminare: acceptată doar dacă metrica nu scade
+            if val is not None and not mai_bun(best, val):
+                salveaza_varianta()
+                st["cea_mai_buna"] = val
+                scrie_stare()
+                self.log(nid, "metrica_dupa_gata", decizie="acceptat", valoare=val, cea_mai_buna=best)
+                return "gata", f"Metrica după modificare: {val:g} (cea mai bună înainte: {best:g})."
+            readu()
+            self.log(nid, "metrica_dupa_gata", decizie="anulat", valoare=val, cea_mai_buna=best)
+            return "eroare", (f"## Modificarea a fost anulată\nMetrica a ajuns la "
+                              f"{'(fără număr)' if val is None else format(val, 'g')}, sub cea mai bună variantă "
+                              f"({best:g}); ieșirile au fost readuse la ea. Rezolvă observația fără să scazi metrica.")
+        if val is not None and (best is None or mai_bun(val, best)):
+            salveaza_varianta()
+            st["cea_mai_buna"], st["fara_progres"], decizie = val, 0, "pastrat"
+            if st["pornire"] is None:
+                st["pornire"] = val
+        else:
+            readu()
+            st["fara_progres"] += 1
+            decizie = "cazut" if val is None else "respins"
+        st["runda"] += 1
+        st["istoric"].append({"runda": st["runda"], "valoare": val, "decizie": decizie})
+        st["terminat"] = st["runda"] >= c["runde"] or st["fara_progres"] >= c["stagnare"]
+        scrie_stare()
+        self.log(nid, "metrica_runda", runda=st["runda"], valoare=val, cea_mai_buna=st["cea_mai_buna"], decizie=decizie)
+        tabel = "\n".join(f"| {x['runda']} | {'—' if x['valoare'] is None else format(x['valoare'], 'g')} | {x['decizie']} |"
+                          for x in st["istoric"])
+        tabel = "| runda | metrica | decizie |\n|---|---|---|\n" + tabel
+        if st["terminat"]:
+            readu()
+            self.log(nid, "metrica_gata", runde=st["runda"], pornire=st["pornire"], cea_mai_buna=st["cea_mai_buna"])
+            return "gata", (f"## Metrica ({c['directie']}): {st['pornire']:g} → {st['cea_mai_buna']:g} în "
+                            f"{st['runda']} runde\nIeșirile sunt cea mai bună variantă.\n{tabel}")
+        return "continua", (f"## Metrica, runda {st['runda']} din {c['runde']}: {decizie}\n"
+                            f"Valoarea: {'(poarta sau metrica a picat)' if val is None else format(val, 'g')}; "
+                            f"cea mai bună: {st['cea_mai_buna']:g} ({c['directie']}). Ieșirile sunt acum cea mai bună "
+                            "variantă. Fă o singură schimbare nouă, cu o ipoteză falsificabilă, care poate îmbunătăți "
+                            f"metrica; poarta trebuie să treacă în continuare.\n{tabel}")
+
     def scrie_brief(self, nid, it, nr, feedback):
         n = self.noduri[nid]
         dep = "\n".join(f"- `{d}`: {', '.join(self.noduri[d].get('iesiri', [])) or '(vezi folderul)'}"
@@ -3738,7 +3883,8 @@ class Rulare:
             IZOLARE=self.text_izolare(nid, "builder"),
             DEPENDENTE=dep, IESIRI=", ".join(n.get("iesiri", [])) or "(conform sarcinii)", GRAF=self.context_graf(nid),
             CANAL=self.text_canal(nid),
-            VERIFICARE=n.get("verificare", "(o fac criticii)"), FEEDBACK=curata(feedback) or "(prima iterație)",
+            VERIFICARE=n.get("verificare", "(o fac criticii)") + self.text_metrica(n),
+            FEEDBACK=curata(feedback) or "(prima iterație)",
             ANALIZA=self.ref_analiza("builder"), PE_WINDOWS=self.pe_windows(nid),
             REGULI=self.reguli({"planner": "planner", "analiza": "analist"}.get(n.get("tip"), "builder")),
             GATA=self.semn(f"{nid}.{nr}"), INTREBARE=self.gd / "intrebari" / f"{nid}.md",
@@ -4164,6 +4310,7 @@ class Rulare:
             rez.append(n)
         self.verifica_graf(tot)
         self.verifica_contracte(tot)
+        verifica_metrici(tot)
         return rez
 
     def verifica_fragment(self, nid):
@@ -4889,6 +5036,24 @@ class Rulare:
                     noi, mesaj = self.verifica_fragment(nid)
                     if noi is None:
                         ok, fragment_respins = False, mesaj
+                if n.get("metrica") and not fragment_respins:
+                    rez = self.runda_metrica(nid, n, ok)
+                    if rez is not None:
+                        fel_m, text_m = rez
+                        if fel_m == "continua":  # o rundă a ratchet-ului: fără critic, fără escaladare, fără max_iter
+                            feedback = text_m
+                            istoric_b.append(f"### Iterația {it} ({ses[0]}): metrica\n" + intrare_istoric(text_m))
+                            with self.lock:
+                                s["iter"] -= 1
+                            continue
+                        if fel_m == "eroare":
+                            ok, out = False, text_m
+                        else:  # cea mai bună variantă e readusă pe disc: poarta o rejudecă pe fișierele de acum
+                            ok, out = self.verifica(n)
+                            h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))
+                            self.log(nid, "poarta", ok=ok, comanda=n.get("verificare"), iter=it, reverificare=True,
+                                     exit=0 if ok else None, iesiri=h_poarta)
+                            out += "\n\n" + text_m
             if not ok and (atinse or secrete):
                 fel = "protejat"
                 self.stat(ses[0], tip, "verificari_picate")
@@ -5947,6 +6112,7 @@ class Rulare:
     def run_o_data(self):
         self.verifica_graf(self.noduri)
         self.verifica_contracte(self.noduri)
+        verifica_metrici(self.noduri)
         self.anunta_fara_verificare()
         self.anunta_sandbox()
         if not self.echipa:
@@ -7016,6 +7182,7 @@ def main(a):
                 R.verificare_obligatorie = rul.get("verificare_obligatorie", False) is True
                 R.dir, R.gd = dir_, f.parent   # pentru `iesiri_de_lucru`: ce e în `_graf` nu cere verificare
                 R.verifica_graf(din_yaml)
+                verifica_metrici(din_yaml)
                 if not din_yaml:
                     print("OK: 0 noduri (nodurile vin de la planner)")
                     sys.exit(0)
