@@ -5,7 +5,7 @@
 # ///
 """Hook UserPromptSubmit: cuvântul magic „superboris”, scris de utilizator ca atare, activează metoda.
 
-Activează doar cuvântul gol. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale
+Activează cuvântul gol și cele șase aliasuri explicite de profil. Nu activează: o mențiune între ghilimele, backtick-uri sau paranteze, o cale
 (/…/superboris_demo), o formă cu sufix (superboris-ul, superboris.py), un bloc de cod sau un text generat
 de sistem (notificări de sarcini în fundal, rapoartele subagenților, memento-uri, conținut lipit). Aceeași regulă colorează cuvântul
 în câmpul de scriere (hooks/register.ts): ce e colorat activează, ce nu e colorat nu activează.
@@ -17,7 +17,7 @@ import sys
 import unicodedata
 
 # același tipar ca în hooks/register.ts (tests/test_hook.py le compară pe aceleași mesaje)
-TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[\\{‹])superboris(?![A-Za-z0-9_\-`'"“”’»)\]}›]|[./\\][A-Za-z0-9_])"""
+TIPAR = r"""(?<![A-Za-z0-9_/.~\-`'"„“”‘’«(\[\\{‹])superboris(?:-(?:claude|codex|agy)(?:-rex)?)?(?![A-Za-z0-9_\-`'"“”’»)\]}›]|[./\\][A-Za-z0-9_])"""
 COD = r"```[\s\S]*?```|`[^`\n]*`"
 BLOCURI = r"task-notification|agent-message|cross-session-message|system-reminder|pasted_content|local-command-[a-z-]+|command-[a-z-]+"
 # opțiunile se citesc doar din forme explicite; un flag mai lung (--auto-refresh) sau „fără oprire” din
@@ -177,14 +177,18 @@ def citeste(p):
     if not re.search("superboris", p, re.I) or "[SYSTEM NOTIFICATION - NOT USER INPUT]" in p:
         return None
     c = curata(p)
-    if not re.search(TIPAR, c, re.I):
+    triggers = list(re.finditer(TIPAR, c, re.I))
+    if not triggers:
         return None
+    profiles = sorted({m[0].lower() for m in triggers if m[0].lower() != "superboris"})
     f = fara_diacritice(c)
     auto, manual = re.search(FARA_APROBARE, f, re.I), re.search(APROBARE_MANUALA, f, re.I)
     nu, da = re.search(FARA_ANALIZA, f, re.I), re.search(CU_ANALIZA, f, re.I)
     rapid, complet = re.search(RAPID, f, re.I), re.search(COMPLET, f, re.I)
     # cerute amândouă („fără aprobare, cu aprobarea mea”): câștigă oprirea pentru om, iar expresia le arată pe amândouă
-    return {"aprobare": not auto or bool(manual),
+    return {**({"profil": profiles[0]} if len(profiles) == 1 else {}),
+            **({"conflict_profil": profiles} if len(profiles) > 1 else {}),
+            "aprobare": not auto or bool(manual),
             "din_aprobare": "; ".join(x[0].strip() for x in (auto, manual) if x) if auto else None,
             "aprobator": "utilizator" if manual else "claude", "din_aprobator": manual[0].strip() if manual else None,
             "analiza": "nu" if nu else "da" if da else "auto", "din_analiza": (nu or da)[0].strip() if nu or da else None,
@@ -197,6 +201,21 @@ def context(o, in_herdr=None):
     """`in_herdr`: sesiunea rulează într-un panou herdr (implicit din HERDR_ENV=1); doar atunci se cere skill-ul `herdr`."""
     if in_herdr is None:
         in_herdr = os.environ.get("HERDR_ENV") == "1"
+    if o.get("conflict_profil"):
+        return ("SUPERBORIS: utilizatorul a numit mai multe profiluri incompatibile: "
+                + ", ".join(o["conflict_profil"]) + ". Cere alegerea unui singur profil; nu porni nimic.")
+    if profil := o.get("profil"):
+        rex = profil.endswith("-rex")
+        flags = " --fara-aprobare" if not o["aprobare"] else ""
+        return (f"SUPERBORIS: profil explicit {profil}. Dacă mesajul cere execuție, pornește "
+                f"`uv run --script ~/.claude/skills/graf/scripts/graf.py {profil} <sarcină>{flags}`, "
+                "cu sarcina fără alias ca un singur argument. Nu folosi traseul direct sau subagenții "
+                "dispecerului: plannerul și fiecare rol trebuie să folosească profilul ales. "
+                f"Pentru un graf pregătit scrie `rulare.profil: {profil}` înainte de analiza, run ori resume. "
+                + ("Folosește exclusiv Rex, fără comenzi, taburi sau fallback Herdr. " if rex else
+                   "Încarcă skill-ul herdr înainte de pornire. Nu folosi Rex. ")
+                + "Păstrează aprobările cerute de utilizator și raportează erorile fără să schimbi profilul. "
+                  "Dacă mesajul doar discută metoda, nu porni nimic.")
     if not o["aprobare"]:
         aprobare = f"nu (din „{o['din_aprobare']}”)"
     elif o.get("aprobator") == "utilizator":

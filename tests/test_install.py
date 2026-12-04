@@ -348,3 +348,16 @@ def test_un_uv_care_nu_porneste_hook_ul_lasa_python3(tmp_path):
     r = instaleaza(tmp_path / "home", f"{bin_}{os.pathsep}{fara_uv()}")
     assert r.returncode == 0, r.stderr
     assert hookuri(tmp_path / "home") == [f"python3 {HOOK}", PROMPT[1]]
+
+
+def test_profile_aliases_install_in_all_present_clients(tmp_path):
+    (tmp_path / ".agents").mkdir()
+    (tmp_path / ".gemini").mkdir()
+    p = instaleaza(tmp_path)
+    assert p.returncode == 0, p.stderr
+    for target in (".claude/skills", ".agents/skills", ".gemini/config/skills"):
+        for family in ("claude", "codex", "agy"):
+            for suffix in ("", "-rex"):
+                alias = f"superboris-{family}{suffix}"
+                f = tmp_path / target / alias / "SKILL.md"
+                assert f.is_file() and f"name: {alias}\n" in f.read_text(encoding="utf-8")

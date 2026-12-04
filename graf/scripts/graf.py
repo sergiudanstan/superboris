@@ -938,7 +938,7 @@ def graf_analiza(gfile):
         sys.exit(f"analiza: {e}")
     if msg := refuz_date_personale(sarcina + "\n" + context, "analiza", permite=permite_dp):
         sys.exit(msg)
-    cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+    cfg = cfg_agenti(configuratie_rulare({"rulare": r}, gfile.parent)[1]["familie_profil"])
     lant = cfg["rutare"].get("analiza") or []
     if not lant:
         sys.exit("analiza: agenti.yaml nu are lanțul `rutare.analiza`")
@@ -985,7 +985,7 @@ def scrie_graf_analiza(r, d, ad, noduri):
               "revizie_plan": False, "critic_final": False, "meta": "niciodata", "auditor": False,
               "livrabil_unic": False,  # analiza e deja minimă: fără bugetul și propunerea livrabilului unic
               **{c: r[c] for c in ("workspace", "echipa", "max_taburi", "permite_api", "timeout_nod", "timp_critic", "sandbox",
-                                         "permite_date_personale") if c in r}}
+                                         "permite_date_personale", "profil", "transport") if c in r}}
     g = ad / "graf.yaml"
     g.write_text(yaml.safe_dump({"rulare": rulare, "noduri": noduri}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return g
@@ -1813,6 +1813,11 @@ def numar_finit(x):
         return False
 
 
+def cfg_agenti(profil=None):
+    from profil_rulare import configure
+    return configure(yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8")), profil)
+
+
 def configuratie_rulare(doc, gd):
     """Opțiunile comune pentru validare și execuție, fără a schimba mediul sau fișierele."""
     if not isinstance(doc, dict):
@@ -1848,15 +1853,26 @@ def configuratie_rulare(doc, gd):
     for k, implicit, mediu, admise in (
             ("canal", "niciunul", "SUPERBORIS_CANAL", ("mqtt", "niciunul")),
             ("observare", "niciuna", "SUPERBORIS_OBSERVARE", ("mqtt", "niciuna")),
-            ("transport", "herdr", "SUPERBORIS_TRANSPORT", ("herdr", "orch")),
+            ("transport", "herdr", "SUPERBORIS_TRANSPORT", ("herdr", "orch", "rex")),
             ("izolare", "niciuna", None, ("auto", "niciuna")),
             ("aprobator", "utilizator", None, ("utilizator", "claude"))):
         # o valoare scrisă în graf se judecă așa cum e: doar cheia lipsă (sau null) ia mediul ori implicitul;
         # `observare: []` sau `canal: ""` treceau tăcut la implicit
-        val = r[k] if r.get(k) is not None else (os.environ.get(mediu) if mediu else None) or implicit
+        val = r[k] if r.get(k) is not None else (os.environ.get(mediu) if mediu and
+                                                 not (k == "transport" and r.get("profil") is not None)
+                                                 else None) or implicit
         if val not in admise:
             raise ValueError(f"rulare.{k}: {val!r} (se acceptă {' sau '.join(admise)})")
         c[k] = val
+    c["familie_profil"] = None
+    if r.get("profil") is not None:
+        from profil_rulare import selection
+        c["familie_profil"], transport = selection(r["profil"])
+        if r.get("transport") not in (None, transport):
+            raise ValueError(f"rulare.transport: profilul {r['profil']} cere {transport}")
+        c["transport"] = transport  # explicit alias takes precedence over inherited transport
+    if c["transport"] == "rex" and c["familie_profil"] is None:
+        raise ValueError("rulare.transport: rex cere un rulare.profil *-rex explicit")
     mv = c["memorie_vectoriala"] = r.get("memorie_vectoriala")
     if mv is not None and not isinstance(mv, bool):
         raise ValueError(f"rulare.memorie_vectoriala: {mv!r} (se acceptă true sau false)")
@@ -1882,13 +1898,21 @@ def configuratie_rulare(doc, gd):
 
 
 def verifica_mediu_pornire(workspace):
-    """Orice cale care pornește runner-ul trebuie să fie într-un panou herdr cu țintă clară."""
+    """Calea tradițională herdr cere un panou cu țintă clară."""
     if os.environ.get("HERDR_ENV") != "1":
         raise SystemExit("graf.py: nu rulez în afara unui panou herdr (HERDR_ENV nu e 1). "
                          "Pornește rularea dintr-un panou herdr.")
     if not workspace:
         raise SystemExit("graf.py: lipsește spațiul herdr: nici `rulare.workspace` în graf.yaml, "
                          "nici HERDR_WORKSPACE_ID în mediu.")
+
+
+def verifica_transport(c):
+    if c["transport"] == "rex":
+        from transport_rex import preflight
+        preflight()
+    else:
+        verifica_mediu_pornire(c["ws"])
 
 
 class Rulare:
@@ -1915,11 +1939,12 @@ class Rulare:
             raise ValueError(f"rulare.sandbox: _graf ({self.gd}) trebuie să fie în folderul rulării ({c['dir']}). Din 0.3.0 "
                              "sandbox-ul e pornit implicit: mută _graf în folderul rulării sau scrie `sandbox: false`")
         if pornire_cli:
-            verifica_mediu_pornire(c["ws"])
+            verifica_transport(c)
         # fișierele runner-ului pe care un agent nu trebuie să le scrie (`scrieri_in_afara` sare `_graf/`): graful de la
         # pornire și hash-ul ultimei stări scrise; o schimbare din afară se vede la următorul `salveaza`
         self.graf_octeti, self.h_stare, self.h_prev, self.stare_atinsa = self.gfile.read_bytes(), None, None, False
-        self.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+        self.familie_profil = c["familie_profil"]
+        self.cfg = cfg_agenti(self.familie_profil)
         if pornire_cli:  # graful din yaml, cu verificarea lui `valideaza`, înainte de orice folder creat sau arhivat
             self.verifica_graf(noduri_din_lista(g.get("noduri")))
         self.configuratie_aprobare = amprenta(r)  # tot `rulare`, deci și `succes`: o stare finală schimbată cere „da” din nou
@@ -1934,7 +1959,9 @@ class Rulare:
         self.memorie = self.memorie_scope is not None
         self.dir, self.ws = c["dir"], c["ws"]
         # doar Claude (27.11.2026): taburile externe stăteau degeaba; un agent extern primește tab doar la nevoie
-        self.echipa_cfg = r.get("echipa", ["claude-sonnet", "claude"])
+        default_team = ["claude-sonnet", "claude"] if self.familie_profil in (None, "claude") else []
+        self.echipa_cfg = [] if c["transport"] == "rex" else [
+            a for a in r.get("echipa", default_team) if not self.familie_profil or a in self.cfg["agenti"]]
         self.echipa = {}   # agent -> {"pane", "tab", "ocupat": nod sau None}
         self.deschise = {}  # eticheta -> tab, pentru taburile deschise de această rulare
         self.timeout_nod = r.get("timeout_nod", 3600)
@@ -1974,7 +2001,7 @@ class Rulare:
         # orch ca strat de transport (decizia utilizatorului din 03.12.2026, pasul 2): agenții Claude pornesc prin
         # API-ul pe socket al herdr (`transport_orch.py`); implicit rămâne CLI-ul herdr până măsoară banca
         self.transport = c["transport"]
-        self._orch = None
+        self._orch, self._rex = None, None
         self.pornire_sec = {}  # tab -> secunde de la crearea tabului până la agentul gata (în evenimentul `start`)
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
@@ -2161,7 +2188,7 @@ class Rulare:
         self.permite_dp = c["permite_dp"]
         self.context_rulare = str(r.get("context") or "")
         self.descoperite = {"disponibile": {}, "invalide": [], "adaugate": []}
-        if descopera:
+        if descopera and self.familie_profil is None:
             self.descopera()
 
     # ---------- stare și jurnal ----------
@@ -2506,9 +2533,13 @@ class Rulare:
         return c.get("familie") or {"claude": "anthropic", "agy": "google", "gemini": "google",
                                     "codex": "openai", "grok": "xai", "vibe": "mistral"}.get(c["kind"], c["kind"])
 
+    def kind_permis(self, kind):
+        profil = getattr(self, "familie_profil", None)
+        return kind == profil if profil else kind in KINDS_PERMISE
+
     def disponibil(self, agent):
         p = self.sa.get(agent, {}).get("epuizat_pana")
-        return (agent in self.cfg["agenti"] and self.cfg["agenti"][agent]["kind"] in KINDS_PERMISE
+        return (agent in self.cfg["agenti"] and self.kind_permis(self.cfg["agenti"][agent]["kind"])
                 and agent not in self.invalid and agent not in self.nu_pornesc
                 and agent not in self.interzis_cost and not (p and p > acum())
                 and not (self.sandbox == "strict" and self.fara_sandbox(agent)))
@@ -2527,7 +2558,7 @@ class Rulare:
                                                         if c.get("plata", "abonament") not in ("abonament", "test")
                                                         and not (c.get("permis_explicit") and permite_api is None)}
         chei = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY",
-                "gemini": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY", "vibe": "MISTRAL_API_KEY"}
+                "gemini": "GEMINI_API_KEY", "agy": "GEMINI_API_KEY", "qwen": "DASHSCOPE_API_KEY", "vibe": "MISTRAL_API_KEY"}
         for kind, var in chei.items():
             if os.environ.get(var) and not permite_api:
                 self.interzis_cost |= {a for a, c in A.items() if c["kind"] == kind}
@@ -2605,13 +2636,19 @@ class Rulare:
         rularea five-bar din 02.12.2026 Sonnet penalizat a dus lucrul respins de Opus înapoi la Sonnet."""
         if tip not in metrici.BUILDERI or not respinsi:
             return set(respinsi)
-        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
+        memorat = self.sa.get("_rutare_meta", {}).get(tip) or []
+        if getattr(self, "familie_profil", None):
+            memorat = [a for a in memorat if a in self.cfg["agenti"]]
+        glob = memorat or self.cfg["rutare"].get(tip) or []
         scara = list(dict.fromkeys(lista(n.get("agenti")) + list(glob)))
         sus = max((scara.index(a) for a in respinsi if a in scara), default=0)
         return set(respinsi) | set(scara[:sus])
 
     def lant(self, n, tip):
-        glob = self.sa.get("_rutare_meta", {}).get(tip) or self.cfg["rutare"].get(tip) or []
+        memorat = self.sa.get("_rutare_meta", {}).get(tip) or []
+        if getattr(self, "familie_profil", None):
+            memorat = [a for a in memorat if a in self.cfg["agenti"]]
+        glob = memorat or self.cfg["rutare"].get(tip) or []
         pref = n.get("agenti") if tip not in ("critic", "rapid") else None
         if tip in TIPURI_DOAR_OPUS:  # nici din agenti.yaml, nici de la Meta (`_rutare_meta`), nici din nod
             glob = self.fara_sonnet(glob) or self.fara_sonnet(self.cfg["rutare"].get(tip) or [])
@@ -2752,6 +2789,19 @@ class Rulare:
             self._orch = transport_orch.TransportOrch(lambda s: time.sleep(s), client_orch())
         return self._orch
 
+    @property
+    def rex(self):
+        if self._rex is None:
+            from transport_rex import TransportRex
+            self._rex = TransportRex(self.dir)
+        return self._rex
+
+    def inchide_transport(self, tab):
+        if self.transport == "rex":
+            self.rex.close(tab)
+        else:
+            herdr("tab", "close", tab, check=False)
+
     def porneste(self, agent, eticheta):
         t_pornire = ceas_real()
         pane, tab = self._porneste(agent, eticheta)
@@ -2790,7 +2840,9 @@ class Rulare:
 
     def _porneste(self, agent, eticheta):
         a = self.cfg["agenti"][agent]
-        if a["kind"] not in KINDS_PERMISE:  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
+        if not self.kind_permis(a["kind"]):  # aceeași poartă și la rutare, și la lansare
+            if self.familie_profil:
+                raise RuntimeError(f"profilul permite doar {self.familie_profil}: {agent} ({a['kind']}) nu pornește")
             raise RuntimeError(f"doar Claude: {agent} ({a['kind']}) nu pornește")
         if self.fara_sandbox(agent):
             if self.sandbox == "strict":  # `disponibil` îl exclude deja; aici e ultima poartă înainte de lansare
@@ -2806,6 +2858,8 @@ class Rulare:
                 self.sandbox_partial_anuntat.add(agent)
             if nou:  # `os` e jail; `permisiuni` și `partial` pornesc, dar retro-ul nu le numește jail
                 self.log("_sandbox", "sandbox_partial", agent=agent, nivel=nivel)
+        if self.transport == "rex":
+            return self.rex.reserve(a["kind"], self.args_agent(agent), eticheta)
         if self.transport == "orch" and a["kind"] == "claude":
             return self._porneste_orch(agent, eticheta, lambda tab: nume_agent_herdr(eticheta, tab))
         t = herdr("tab", "create", "--workspace", self.ws, "--label", eticheta, "--cwd", str(self.dir), "--no-focus")
@@ -2869,7 +2923,7 @@ class Rulare:
                 if a["kind"] == "agy" and re.search(r"trust this folder", self.citeste(pane, agent), re.I):
                     raise RuntimeError(f"{agent} cere încredere în folder ({self.dir}), pe care trustedWorkspaces nu l-a acoperit")
         except Exception:
-            herdr("tab", "close", tab, check=False)
+            self.inchide_transport(tab)
             raise
         self.deschise[eticheta] = tab
         return pane, tab
@@ -2968,7 +3022,7 @@ class Rulare:
         if intrare:
             registru_echipe(lambda reg: reg.pop(intrare["tab"], None))
             # tabul e al runner-ului și nu mai are agent: scos din registru, nu l-ar mai închide nimeni (revizia PR #38)
-            herdr("tab", "close", intrare["tab"], check=False)
+            self.inchide_transport(intrare["tab"])
         self.log(nid, "tab_fara_agent", agent=agent, tab=intrare and intrare["tab"], err=str(e)[:200])
 
     def goleste_context(self, agent, pane, nid):
@@ -3034,7 +3088,7 @@ class Rulare:
                 self.echipa.pop(a)
         if de_echipa:
             registru_echipe(lambda reg: reg.pop(tab, None))
-        herdr("tab", "close", tab, check=False)
+        self.inchide_transport(tab)
         self.log(nid, "tab_inchis", agent=agent, tab=tab, motiv=motiv, de_echipa=bool(de_echipa))
 
     def inchide_taburi_inactive(self):
@@ -3055,7 +3109,7 @@ class Rulare:
                     de_inchis.append((a, self.echipa.pop(a)))
         for a, e in de_inchis:
             registru_echipe(lambda reg, tab=e["tab"]: reg.pop(tab, None))
-            herdr("tab", "close", e["tab"], check=False)
+            self.inchide_transport(e["tab"])
             self.log("_echipa", "tab_inactiv_inchis", agent=a, tab=e["tab"], secunde=int(acum_s - e["liber_de"]))
 
     def inchide_echipa(self):
@@ -3066,7 +3120,7 @@ class Rulare:
             echipa, self.echipa = dict(self.echipa), {}
         for a, e in echipa.items():
             registru_echipe(lambda reg: reg.pop(e["tab"], None))
-            herdr("tab", "close", e["tab"], check=False)
+            self.inchide_transport(e["tab"])
             self.log("_echipa", "echipa_inchisa", agent=a, tab=e["tab"])
 
     def elibereaza(self, tab, inchide=True):
@@ -3078,7 +3132,7 @@ class Rulare:
                     e["ocupat"] = None
                     return
         if inchide:
-            herdr("tab", "close", tab, check=False)
+            self.inchide_transport(tab)
 
     def incredere_agy(self):
         """Folderul rulării intră în trustedWorkspaces al lui agy, ca să nu mai întrebe
@@ -3124,6 +3178,8 @@ class Rulare:
     def agent_iesit(self, pane, agent):
         """True dacă agentul a ieșit din panou și a rămas doar shell-ul (văzut pe viu la agy și codex): tot ce i
         s-ar trimite ar fi executat de shell ca o comandă. Nu se aplică agenților de tip `shell` (teste)."""
+        if self.transport == "rex":
+            return self.rex.status(pane) == "inchis"
         if self.kind(agent) == "shell":
             return False
         try:
@@ -3140,6 +3196,8 @@ class Rulare:
     def trimite(self, pane, agent, text, tura=True):
         """`tura=False`: comanda nu pornește o tură (`/clear`, `/new`), deci nu se așteaptă activitate; cu `--wait`,
         herdr ar răspunde `agent_prompt_stalled` abia după 5 s (măsurat pe viu, 30.11.2026)."""
+        if self.transport == "rex":
+            return self.rex.send(pane, text)
         if self.agent_iesit(pane, agent):
             raise AgentIesit(f"agentul {agent} a ieșit din tabul lui ({pane})")
         if self.kind(agent) == "shell":
@@ -3195,6 +3253,8 @@ class Rulare:
         agenti.yaml (grok: Ctrl+C; opencode: Esc de două ori, trimise împreună). Întoarce False dacă agentul
         lucrează în continuare și după a doua încercare. La agenții fără stare în herdr (vibe) nu se
         poate ști: se consideră opriți."""
+        if self.transport == "rex":
+            return self.rex.stop(pane)
         taste = self.cfg["agenti"][agent].get("intrerupe", "esc")
         taste = [taste] if isinstance(taste, str) else list(taste)
         suprafata = "agent" if self.detectat(agent) else "pane"
@@ -3209,6 +3269,8 @@ class Rulare:
     def citeste(self, pane, agent=None):
         """Ecranul agentului. Agenții recunoscuți de herdr se citesc prin `agent read`, cu rândurile rupte
         lipite la loc; dacă agentul nu mai e în panou, se citește panoul."""
+        if self.transport == "rex":
+            return self.rex.read(pane)
         if agent and self.detectat(agent):
             try:
                 return herdr("agent", "read", pane, "--source", "recent-unwrapped", "--lines", "300", raw=True)
@@ -3219,6 +3281,8 @@ class Rulare:
     def status_pane(self, pane, agent=None):
         """Starea agentului din panou, după herdr (`agent get` pentru agenții recunoscuți). „inchis” când
         panoul nu mai există sau a rămas în el doar shell-ul."""
+        if self.transport == "rex":
+            return self.rex.status(pane)
         try:
             if agent and self.detectat(agent):
                 try:
@@ -3233,6 +3297,23 @@ class Rulare:
         return "inchis" if agent and st != "working" and self.agent_iesit(pane, agent) else st
 
     def asteapta(self, pane, agent, gata, baza, lent=None, a_lucrat=False, prompt=None, la_enter=None, nid=None):
+        if self.transport == "rex":
+            start = time.time()
+            while True:
+                sec = time.time() - start
+                st = self.rex.status(pane)
+                if st != "working":
+                    text = self.rex.read(pane)
+                    if len(QUOTA.findall(text)) > baza:
+                        return "epuizat", text
+                    if st == "done" and semn_gata_complet(gata):
+                        return "gata", sec
+                    return ("tacut" if st == "done" else "inchis"), text
+                if sec >= self.timeout_nod:
+                    return "timeout", self.rex.read(pane)
+                if lent and lent(sec):
+                    return "lent", self.rex.read(pane)
+                time.sleep(1)
         # transportul orch (pasul 3): starea vine pe evenimente; abonarea se închide la orice ieșire din așteptare
         urm = None
         if self.transport == "orch" and self.detectat(agent):
@@ -4274,7 +4355,7 @@ class Rulare:
                         tab["ocupat"] = None
             for eticheta, tab in list(self.deschise.items()):  # iar cel deschis doar pentru el se închide, ca la plan
                 if eticheta.endswith(f" · {nid}~opinie{k}"):
-                    herdr("tab", "close", tab, check=False)
+                    self.inchide_transport(tab)
             self.log(nid, "a_doua_opinie", iter=it, critic=None, contra=agent, verdict="eroare",
                      motiv=f"a doua opinie a căzut ({type(e).__name__}): obiecția rămâne, bucla merge ca înainte")
             return ok, r
@@ -5503,7 +5584,7 @@ class Rulare:
                 self.log(nid, "eroare", err=repr(e)[:300])
                 for eticheta, tab in list(self.deschise.items()):  # nici tabul deschis doar pentru el nu rămâne,
                     if eticheta.endswith(f" · {nid}"):             # cu agentul lucrând în gol
-                        herdr("tab", "close", tab, check=False)
+                        self.inchide_transport(tab)
 
         fire = []
         # acțiunea creează informație (0.6.0): un critic de plan ajunge la un plan mic; doi doar la `complet` sau la
@@ -5911,7 +5992,7 @@ class Rulare:
 
     # ---------- planificatorul ----------
     def run(self):
-        verifica_mediu_pornire(self.ws)
+        verifica_transport({"ws": self.ws, "transport": self.transport})
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
         self.stare.pop("rezultat_final", None)
         if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
@@ -5952,6 +6033,8 @@ class Rulare:
                 if cod != "reia":
                     return cod
         finally:
+            if self._rex is not None:
+                self._rex.finish()
             if self.oglinda:  # `offline` retained la orice ieșire; o oprire bruscă lasă Last Will să-l trimită
                 self.oglinda.inchide()
 
@@ -5959,6 +6042,8 @@ class Rulare:
         """Integrările herdr (hook-urile prin care agentul își raportează starea) învechite sau lipsă la agenții din
         agenti.yaml: starea `working`/`idle` pe care se sprijină runner-ul vine din ele. Se notează, nu se instalează:
         `herdr integration install` rescrie configurația agentului."""
+        if self.transport == "rex":
+            return
         try:
             text = herdr("integration", "status", raw=True, check=False, timeout=10) or ""
         except Exception:  # herdr lipsă sau blocat: pornirea cade oricum mai încolo, cu mesajul ei
@@ -5976,7 +6061,7 @@ class Rulare:
 
     def notifica(self, corp, sunet):
         """Anunțul herdr (colțul ecranului, cu sunet): rularea așteaptă omul sau s-a terminat. Nu oprește nimic."""
-        if not self.notificari:
+        if self.transport == "rex" or not self.notificari:
             return
         try:
             herdr("notification", "show", f"superboris: {self.nume}", "--body", corp, "--sound", sunet, check=False,
@@ -6293,7 +6378,7 @@ class Rulare:
         verifica_metrici(self.noduri)
         self.anunta_fara_verificare()
         self.anunta_sandbox()
-        if not self.echipa:
+        if self.transport != "rex" and not self.echipa:
             self.formeaza_echipa()
         if self.revizie_plan and not self.stare.get("plan_revizuit"):
             self.revizuieste_planul()
@@ -6806,20 +6891,32 @@ def plan_automat(sarcina, d, slug, fara_aprobare=False, sandbox_strict=False, pe
                      "brief": f"Sarcina utilizatorului:\n\n{sarcina}\n\nConstruiește graful de lucru pentru ea."}]}
 
 
-def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False):
+def auto(sarcina, dir_=None, fara_aprobare=False, *, sandbox_strict=False, permite_dp=False, profil=None):
     if msg := refuz_date_personale(sarcina, "auto", permite=permite_dp):
         sys.exit(msg)
     # înainte de orice scriere: `auto` creează `_graf/` și suprascrie `graf.yaml`, iar `run` ar refuza abia după
-    verifica_mediu_pornire(os.environ.get("HERDR_WORKSPACE_ID"))
+    if profil is None:
+        verifica_mediu_pornire(os.environ.get("HERDR_WORKSPACE_ID"))
+    else:
+        from profil_rulare import selection
+        _, transport = selection(profil)
+        verifica_transport({"ws": os.environ.get("HERDR_WORKSPACE_ID"), "transport": transport})
     slug = re.sub(r"[^a-z0-9]+", "_", sarcina.lower())[:40].strip("_") or "graf"
     d = Path(os.path.expanduser(dir_ or f"~/Downloads/{slug}")).resolve()
     gd = d / "_graf"
     gd.mkdir(parents=True, exist_ok=True)
     g = plan_automat(sarcina, d, slug, fara_aprobare, sandbox_strict, permite_dp)
-    (gd / "graf.yaml").write_text(yaml.safe_dump(g, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    R = Rulare(gd / "graf.yaml")
+    if profil:
+        g["rulare"]["profil"] = profil
+    f = gd / "graf.yaml"
+    try:
+        with f.open("x" if profil else "w", encoding="utf-8") as out:
+            yaml.safe_dump(g, out, allow_unicode=True, sort_keys=False)
+    except FileExistsError:
+        sys.exit(f"{profil}: există deja {f}; folosește resume sau alege alt folder")
+    R = Rulare(f, **({"pornire_cli": True} if profil else {}))
     R.stare["sarcina"] = sarcina
-    print(f"graf: {gd / 'graf.yaml'}", flush=True)
+    print(f"graf: {f}", flush=True)
     return R.run()
 
 
@@ -7127,12 +7224,15 @@ def main(a):
             sys.exit(cos.cli(a[1:], sys.modules[__name__]))
         except (ValueError, KeyError, TypeError, OSError, ImportError) as e:
             sys.exit(f"COS: {e}")
-    if cmd == "auto" and len(a) >= 2:
+    from profil_rulare import PROFILES
+    profil = cmd if cmd in PROFILES else None
+    if (cmd == "auto" or profil) and len(a) >= 2:
         pos = [x for x in a[1:] if not x.startswith("--")]
         if not pos or not pos[0].strip():  # doar opțiuni dădea IndexError; o sarcină goală pornea o rulare reală
             sys.exit("auto: lipsește sarcina (graf.py auto \"<sarcina>\" [folder] [--fara-aprobare])")
         sys.exit(auto(pos[0], pos[1] if len(pos) > 1 else None, "--fara-aprobare" in a,
-                      sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a))
+                      sandbox_strict="--sandbox=strict" in a, permite_dp="--permite-date-personale" in a,
+                      **({"profil": profil} if profil else {})))
     if cmd == "traseu":
         try:
             uz = "traseu: argumente: --livrabile N --module M --minute K [--mod M] [--analiza A], fiecare o dată"
@@ -7165,7 +7265,7 @@ def main(a):
         # înainte ca `graf_analiza` să scrie graful analizei: panoul herdr și configurația grafului principal
         try:
             doc = yaml.safe_load(citeste_text(Path(a[1]).expanduser()))
-            verifica_mediu_pornire(configuratie_rulare(doc, Path(a[1]).expanduser().resolve().parent)[1]["ws"])
+            verifica_transport(configuratie_rulare(doc, Path(a[1]).expanduser().resolve().parent)[1])
         except (OSError, ValueError, yaml.YAMLError) as e:
             sys.exit(f"INVALID: {e}")
         g = graf_analiza(a[1])
@@ -7363,7 +7463,7 @@ def main(a):
                 dir_ = c["dir"]
                 din_yaml = noduri_din_lista(doc.get("noduri"))
                 R = Rulare.__new__(Rulare)
-                R.cfg = yaml.safe_load((SKILL / "agenti.yaml").read_text(encoding="utf-8"))
+                R.cfg = cfg_agenti(c["familie_profil"])
                 R.verificare_obligatorie = c["verificare_obligatorie"]
                 R.dir, R.gd = dir_, f.parent   # pentru `iesiri_de_lucru`: ce e în `_graf` nu cere verificare
                 R.verifica_graf(din_yaml)
