@@ -341,6 +341,15 @@ def citeste_text(f):
     return t.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def semn_gata_complet(f):
+    """Un marcaj publicat prin redirecționare poate exista înainte de a avea o linie completă."""
+    try:
+        text = citeste_text(f)
+    except OSError:
+        return False
+    return text.endswith("\n") and bool(text.strip())
+
+
 def scrie_pentru_agenti(f, text):
     """Scrie un fișier pe care îl citește un agent (brief, notă de predare, plan). Pe Windows primește BOM: fără el,
     Get-Content din Windows PowerShell citește UTF-8 ca pagină de cod a sistemului și strică diacriticele (probat
@@ -3165,13 +3174,13 @@ class Rulare:
             # o schimbare de stare trezește bucla imediat.
             pas = 0  # secundele dormite în runda asta: o trezire pe eveniment o scurtează
             for _ in range(POLL):
-                if gata.exists():
+                if semn_gata_complet(gata):
                     return "gata", lucrat
                 if urm and urm.noi():
                     break
                 time.sleep(1)
                 pas += 1
-            if gata.exists():
+            if semn_gata_complet(gata):
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
             misca, primul = txt != prev, prev is None
@@ -3273,7 +3282,7 @@ class Rulare:
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,
                 produs=(), preluare_aceeasi_familie=False):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
-        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
+        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) la o linie completă în marcaj, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
         Un critic sau un analist care lucrează mai mult decât limita lui (`limita_timp`: se adaptează la viteza
         agenților rapizi) e oprit și predat primului agent liber din lanțul `rapid`; dacă nu e niciunul liber sau
@@ -3412,7 +3421,7 @@ class Rulare:
                 self.tine_minte_durata(agent, tip, limita)  # a lucrat cel puțin atât: istoricul îl arată lent
                 self.lenti.add(agent)
                 oprit = self.intrerupe(pane, agent)
-                if Path(gata).exists():  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
+                if semn_gata_complet(gata):  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
                     return sesiune
                 cu_limita = False
                 if not oprit:  # tura nu s-a oprit: predarea ar lăsa doi agenți pe aceeași critică, deci rămâne el

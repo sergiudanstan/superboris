@@ -50,7 +50,7 @@ def test_varful_scarii_respins_reincearca_cat_mai_are_iteratii(m):
         encoding="utf-8")
     m.fals.builderi["a"] = scrie(["nu trece", "TRECE"])
     m.scrie([nd("a", max_iter=4)])
-    m.run()
+    assert m.run() == 0  # reîncercarea trebuie să lase auditul complet, nu doar nodul aprobat
     assert [e["agent"] for e in m.ev("start", nod="a")] == ["tare"]
     assert m.ev("reincercare_varf", nod="a")
     assert m.stare()["noduri"]["a"]["status"] == "aprobat"
