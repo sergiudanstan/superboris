@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - Consolidate the validation, Windows hook, path-planning and handoff work on top of 0.7.13. Planner fragments are
   applied from the parsed nodes that passed validation, and each critic records the same pre-review output snapshot.
 - Handoffs show declared deliverables first. CLI and YAML names and the audit format are unchanged.
+- Inline-code checks reuse masked source text and avoid reparsing bare Python names; detection policy is unchanged.
 - Single-deliverable mode no longer suppresses plan review on graphs with more than two product nodes.
 
 ### Fixed

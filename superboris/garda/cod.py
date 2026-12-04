@@ -268,17 +268,16 @@ def _perl(cod, bl):
     return bool(_PL.search(bl)) or "`" in bl or _perl_open(cod, bl)
 
 
-def scrie_cod(cod: str, familie: str) -> bool:
-    fam = _FAM.get(str(familie).lower())
-    if fam is None:
-        return True  # familie necunoscută: la îndoială, True
-    if len(cod) > PLAFON:
-        return True
-    bl = _blank(cod, fam)
+def _scrie(cod, bl, fam):
     try:
         return {"python": _py, "node": _node, "ruby": _ruby, "perl": _perl}[fam](cod, bl)
     except _Unclosed:
         return True  # apel neînchis: la îndoială, True
+
+
+def scrie_cod(cod: str, familie: str) -> bool:
+    fam = _FAM.get(str(familie).lower())
+    return fam is None or len(cod) > PLAFON or _scrie(cod, _blank(cod, fam), fam)
 
 
 _STR = re.compile(r"""([rbufRBUF]{0,2})('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)(.*)""", re.S)
@@ -1027,27 +1026,24 @@ def tinte_cod(cod: str, familie: str) -> dict:
     if fam is None or len(cod) > PLAFON:
         r["incert"] = True
         return r
-    if not scrie_cod(cod, fam):
-        return r
     bl = _blank(cod, fam)
+    if not _scrie(cod, bl, fam):
+        return r
     c = _Ctx(cod, bl, fam)
     try:
         _RUN[fam](c)
     except _Unclosed:
         c.incert = True
-    c.cov.sort()
-    # reziduu: API de scriere recunoscut de scrie_cod dar neacoperit de un handler -> incert
-    # un import (`import subprocess`, `require('child_process')`) nu scrie nimic: doar apelurile contează
-    importuri = [m.span() for m in re.finditer(r"(?m)(?:^|;)[ \t]*(?:import|from)\b[^;\n]*|require\s*\([^)]*\)", bl)]
     if not c.incert:
-        for m in _BROAD[fam].finditer(bl):
-            if not c.acoperit(m.start()) and not any(a <= m.start() < b for a, b in importuri):
-                c.incert = True
-                break
-    potriviri = [m.start() for m in _BROAD[fam].finditer(bl)]
-    doar_importuri = potriviri and all(any(a <= p < b for a, b in importuri) for p in potriviri)
-    if not (c.tinte or c.comenzi or c.incert or doar_importuri):
-        c.incert = True
+        c.cov.sort()
+        # Reziduul recunoscut ca scriere, dar neacoperit de un handler, rămâne incert.
+        importuri = [m.span() for m in re.finditer(r"(?m)(?:^|;)[ \t]*(?:import|from)\b[^;\n]*|require\s*\([^)]*\)", bl)]
+        potriviri = [m.start() for m in _BROAD[fam].finditer(bl)]
+        in_import = lambda p: any(a <= p < b for a, b in importuri)
+        if any(not c.acoperit(p) and not in_import(p) for p in potriviri):
+            c.incert = True
+        elif not (c.tinte or c.comenzi or (potriviri and all(in_import(p) for p in potriviri))):
+            c.incert = True
     r["tinte"] = list(dict.fromkeys(c.tinte))
     r["comenzi"] = list(dict.fromkeys(c.comenzi))
     r["incert"] = c.incert
