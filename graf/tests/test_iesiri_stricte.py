@@ -78,6 +78,28 @@ def test_iesiri_stricte_necunoscut_e_refuzat(m):
         graf.Rulare(m.gfile, descopera=False)
 
 
+def test_artefactul_portii_se_recunoaste_si_fara_o_ora_noua(m, monkeypatch):
+    import os
+    from datetime import datetime
+
+    verifica = graf.Rulare.verifica
+
+    def poarta(self, n, *args, **kwargs):
+        ok, out = verifica(self, n, *args, **kwargs)
+        if n.get("id") == "a":
+            f = self.dir / "acoperire.xml"
+            f.write_text("acoperire", encoding="utf-8")
+            ora = datetime.fromisoformat(self.stare["noduri"]["a"]["start"]).timestamp()
+            os.utime(f, (ora, ora))  # aceeași oră ca la pornire, înainte de poartă
+        return ok, out
+
+    monkeypatch.setattr(graf.Rulare, "verifica", poarta)
+    m.scrie([nd("a")], izolare="niciuna", iesiri_stricte=True)
+    assert m.run() == 0
+    assert (m.dir / "acoperire.xml").is_file()
+    assert not m.ev("scriere_in_afara_respinsa", nod="a")
+
+
 def test_verificarea_care_scrie_artefacte_nu_e_vina_builderului(m):
     """Revizia PR #50: `scrieri_in_afara` rula după verificare, deci raportul scris de comanda de verificare
     (coverage, build) făcea respingere pe nedrept. Fișierul de după pornirea verificării nu se socotește."""

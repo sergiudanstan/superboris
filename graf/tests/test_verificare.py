@@ -2,6 +2,7 @@
 builderului și mutanți generați de runner pe ieșirile de cod. Fiecare test prinde un caz rău plauzibil:
 o proprietate încălcată, teste slabe cu mutanți supraviețuitori, proprietăți relaxate după aprobare."""
 import importlib
+import itertools
 import json
 import shutil
 import sys
@@ -255,16 +256,38 @@ def test_o_copie_esuata_a_unui_mutant_nu_doboara_nodul(m, monkeypatch):
     (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
     m.scrie(NODURI_TESTE)
     R = graf.Rulare(m.gfile, reia=False)
-    real, apeluri = shutil.copytree, []
+    real, nr = shutil.copytree, itertools.count(1)
 
-    def copie(*a, **k):                    # un fișier șters de alt nod în timpul copierii
-        apeluri.append(1)
-        if len(apeluri) == 2:   # prima copie e proba pe codul nemutat
-            raise shutil.Error([("x", "y", "fișierul a dispărut")])
+    def copie(*a, **k):   # 1 = proba nemutată, 2–5 = cei 4 mutanți în paralel, 6–7 = reluarea celor 2 picați, în serie
+        if next(nr) in (2, 3, 6):
+            raise OSError("disc plin")
         return real(*a, **k)
     monkeypatch.setattr(vf().shutil, "copytree", copie)
     r = vf().mutanti(R, R.noduri["teste_calc"])
-    assert r["nerulati"] == 1 and r["total"] == 3 and r["scor"] == 1.0
+    # 0.7.11: o copie eșuată se reia o dată, în serie; nerulat rămâne doar mutantul a cărui reluare pică și ea
+    assert next(nr) == 8 and r["nerulati"] == 1 and r["total"] == 3 and r["scor"] == 1.0
+
+
+def test_fisierul_sters_de_un_nod_paralel_in_timpul_copiei_nu_strica_copia(m, monkeypatch):
+    # Rularea path planning din 02.12.2026: un nod paralel își ștergea copiile de probă cât se făcea copia nemutată,
+    # copytree a picat pe FileNotFoundError și nodul a picat, deși testele lui omorau 37 din 40 de mutanți.
+    (m.dir / "calc.py").write_text(COD, encoding="utf-8")
+    (m.dir / "test_calc.py").write_text(TARE, encoding="utf-8")
+    m.scrie(NODURI_TESTE)
+    R = graf.Rulare(m.gfile, reia=False)
+    real = shutil.copytree
+
+    def copie(src, dst, ignore, **k):   # copytree listează folderul, apoi „alt nod” șterge fișierul înainte de copiere
+        victima = src / "proba.tmp"
+        victima.write_text("temporar\n", encoding="utf-8")
+
+        def sterge(d, nume):
+            victima.unlink(missing_ok=True)
+            return ignore(d, nume)
+        return real(src, dst, ignore=sterge, **k)
+    monkeypatch.setattr(vf().shutil, "copytree", copie)
+    r = vf().mutanti(R, R.noduri["teste_calc"])
+    assert not r["nemasurat"] and r["nerulati"] == 0 and r["total"] == 4
 
 
 def test_doar_flagurile_inerte_din_argumentele_cu_nume_nu_se_muta():
@@ -437,7 +460,7 @@ def test_copia_curata_esueaza_inaintea_mutantilor(m, monkeypatch):
         nonlocal apeluri
         apeluri += 1
         if apeluri == 1:
-            raise shutil.Error("copia curată a eșuat")
+            raise shutil.Error([(str(a[0]), str(a[1]), "Permission denied")])   # sursa există: nu e un fișier dispărut
         return copytree(*a, **kw)
 
     monkeypatch.setattr(vf().shutil, "copytree", copiaza)

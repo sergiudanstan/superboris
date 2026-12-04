@@ -283,6 +283,24 @@ def test_r3_meta_reia_plannerul_cu_acelasi_fragment_fara_eroare_de_duplicat(m):
     assert [n["id"] for n in st["noduri_extra"]].count("x") == 1
 
 
+def test_r3_aplica_fragmentul_parsat_o_singura_data(m, monkeypatch):
+    m.scrie([PLANNER])
+    R = graf.Rulare(m.gfile, descopera=False)
+    (m.gd / "graf_nou" / "plan.yaml").write_text(_fragment_text(*_frati("x.txt", "y.txt")), encoding="utf-8")
+    citea, citiri = R.fragment, []
+
+    def fragment(*args):
+        noduri = citea(*args)
+        citiri.append(noduri)
+        return noduri
+
+    monkeypatch.setattr(R, "fragment", fragment)
+    assert R.adauga_graf_nou("plan") is None
+    [validate] = citiri
+    assert {n["id"] for n in validate} == {"x", "y"}
+    assert all(R.noduri[n["id"]] is n for n in validate)
+
+
 def test_r3_nod_identic_se_sare_iar_cu_alta_definitie_e_eroare(m):
     m.scrie([PLANNER])
     R = graf.Rulare(m.gfile, descopera=False)
@@ -303,10 +321,11 @@ def test_r3_verifica_fragment_judeca_doar_perechile_cu_nodurile_noi(m):
     R = graf.Rulare(m.gfile, descopera=False)
     (m.gd / "graf_nou").mkdir(exist_ok=True)
     (m.gd / "graf_nou" / "plan.yaml").write_text(_fragment_text(*_frati("x.txt", "y.txt")), encoding="utf-8")
-    ok, mesaj = R.verifica_fragment("plan")
-    assert not ok and "scriu același fișier" in mesaj
+    noi, mesaj = R.verifica_fragment("plan")
+    assert noi is None and "scriu același fișier" in mesaj
     R.stare["noduri"]["vechi"]["status"] = "aprobat"
-    assert R.verifica_fragment("plan") == (True, "")
+    noi, mesaj = R.verifica_fragment("plan")
+    assert {n["id"] for n in noi} == {"x", "y"} and not mesaj
 
 
 def test_r3_verifica_fragment_citeste_nodurile_sub_lock(m):
@@ -339,7 +358,8 @@ def test_r3_verifica_fragment_citeste_nodurile_sub_lock(m):
             return super().get(*a)
 
     R.noduri = Pazit(R.noduri)
-    assert R.verifica_fragment("plan") == (True, "")
+    noi, mesaj = R.verifica_fragment("plan")
+    assert {n["id"] for n in noi} == {"x", "y"} and not mesaj
 
 
 # ---------- R4: id lipsă sau duplicat, folderul scris cu `/`, mesajul regulii 1 ----------

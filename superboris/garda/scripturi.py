@@ -5,6 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
+from .cai import expanda
 from .cod import scrie_cod, tinte_cod
 from .interpretor import _args_node, _scurte, e_interpretor
 
@@ -38,7 +39,7 @@ def _citeste(cale) -> str | None:
 
 
 def _cale(cwd, x) -> Path:
-    return Path(cwd, os.path.expanduser(x))
+    return Path(cwd, expanda(x))
 
 
 def _bash(cod, cwd, adancime, argumente=()) -> list[str]:

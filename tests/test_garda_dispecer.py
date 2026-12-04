@@ -38,9 +38,9 @@ def test_scrierea_in_porti_cat_lucreaza_analistul_e_refuzata(tmp_path):
     r = rulare(tmp_path)
     for inp in ({"tool_name": "Write", "tool_input": {"file_path": str(r / "porti" / "poarta_calc.py")}},
                 {"tool_name": "Edit", "tool_input": {"file_path": str(r / "porti/fixturi/ok/calc.py")}},
-                {"tool_name": "Bash", "tool_input": {"command": f"mkdir -p {r}/porti/fixturi"}},
+                {"tool_name": "Bash", "tool_input": {"command": f"mkdir -p {r.as_posix()}/porti/fixturi"}},
                 {"tool_name": "Bash", "tool_input": {"command": "echo x > porti/p.py"}, "cwd": str(r)},
-                {"tool_name": "Bash", "tool_input": {"command": f"cp a.py {r}/porti/a.py"}}):
+                {"tool_name": "Bash", "tool_input": {"command": f"cp a.py {r.as_posix()}/porti/a.py"}}):
         motiv = garda.decide(inp)
         assert motiv and "an_decizie" in motiv and "scratchpad" in motiv, inp
 
@@ -62,7 +62,7 @@ def test_ce_nu_atinge_folderul_rularii_ramane_liber(tmp_path, monkeypatch):
     for inp in ({"tool_name": "Write", "tool_input": {"file_path": str(r / "_graf" / "graf.yaml")}},      # _graf/ e al runner-ului și al dispecerului
                 {"tool_name": "Write", "tool_input": {"file_path": str(tmp_path.parent / "scratch" / "p.py")}},
                 {"tool_name": "Bash", "tool_input": {"command": "graf.py run _graf/graf.yaml 2>&1 | tail"}, "cwd": str(r)},
-                {"tool_name": "Bash", "tool_input": {"command": f"cat {r}/ANALIZA.md > /dev/null"}},
+                {"tool_name": "Bash", "tool_input": {"command": f"cat {r.as_posix()}/ANALIZA.md > /dev/null"}},
                 {"tool_name": "Bash", "tool_input": {"command": "echo 'nu închis"}}):                  # comandă neparsabilă: tace
         assert garda.decide(inp) is None, inp
     cmd = {"tool_name": "Write", "tool_input": {"file_path": str(r / "porti" / "p.py")}}
@@ -84,6 +84,31 @@ def test_hook_ca_proces_refuza_cu_json_pretool(tmp_path):
     assert p.returncode == 0 and p.stdout == ""                         # intrare stricată: nu blochează
 
 
+def test_hook_ca_proces_scrie_utf8_si_cu_pipe_in_cp1252(tmp_path):
+    """Pe Windows, stdout-ul unui pipe e în cp1252: motivul cu diacritice („ț”) făcea `print` să arunce, iar refuzul
+    nu ajungea la Claude Code. PYTHONIOENCODING=cp1252 reproduce situația pe orice sistem."""
+    r = rulare(tmp_path)
+    inp = {"tool_name": "Write", "tool_input": {"file_path": str(r / "porti" / "p.py")}, "cwd": str(r)}
+    p = subprocess.run([sys.executable, "-B", str(HOOK)], input=json.dumps(inp).encode(), capture_output=True,
+                       env={"PATH": "/usr/bin:/bin", "PYTHONIOENCODING": "cp1252"})
+    assert p.returncode == 0, p.stderr
+    o = json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]
+    assert o["permissionDecision"] == "deny" and "intenționată" in o["permissionDecisionReason"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="forma `/c/...` a lui Git Bash există doar pe Windows")
+def test_caile_git_bash_cu_litera_de_disc_sunt_recunoscute(tmp_path):
+    """În Git Bash, Claude Code scrie căile ca `/c/Users/...`: garda le citea ca `C:/c/Users/...` și le lăsa să treacă."""
+    r = rulare(tmp_path)
+    msys = "/" + r.drive[0].lower() + r.as_posix()[2:]
+    sub = msys[3:]   # calea fără `/c/`
+    for cmd in (f"mkdir -p {msys}/porti", f"cd {msys} && touch porti/p.py"):
+        assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
+    cmd = f"cd /{msys[1]} && mkdir -p {sub}/porti"   # `/c` singur e rădăcina discului, nu cwd-ul de pe disc
+    assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r.parent)}), cmd
+    assert garda.decide({"tool_name": "Write", "tool_input": {"file_path": f"{msys}/porti/p.py"}})
+
+
 def test_bash_numara_doar_tintele_reale(tmp_path):
     """Revizia PR #96: sursa lui cp, expresia lui sed -i, modul lui chmod și cuvintele din argumente nu sunt ținte."""
     r = rulare(tmp_path)
@@ -92,14 +117,14 @@ def test_bash_numara_doar_tintele_reale(tmp_path):
                 "rsync -a src/ /tmp/s/", "ln -s src/a.py /tmp/a.py"):   # mv-ul surselor: vezi testul de mai jos
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd
     for cmd in ("cp /tmp/a.py src/a.py", "sed -i 's/x/y/' src/a.py", "chmod +x src/a.sh", "rm -f src/a.py src/b.py",
-                f"cd /tmp && touch src2 ; mkdir -p {r}/src/x", "sudo cp /tmp/a src/a"):  # 0.7.2: după `cd`, ținta relativă e în /tmp
+                f"cd /tmp && touch src2 ; mkdir -p {r.as_posix()}/src/x", "sudo cp /tmp/a src/a"):  # 0.7.2: după `cd`, ținta relativă e în /tmp
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}), cmd
 
 
 def test_redirectionarile_cu_descriptor_nu_ascund_tinta(tmp_path):
     """Revizia a doua a PR-ului #96: `2>&1` nu face din `1` ținta comenzii și nu ascunde ținta reală."""
     r = rulare(tmp_path)
-    for cmd in (f"cp a.txt {r}/src/b 2>&1", f"mv /tmp/a {r}/src/a >&2", f"touch {r}/src/x 2>/dev/null"):
+    for cmd in (f"cp a.txt {r.as_posix()}/src/b 2>&1", f"mv /tmp/a {r.as_posix()}/src/a >&2", f"touch {r.as_posix()}/src/x 2>/dev/null"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}}), cmd
     for cmd in ("cp a /tmp/x 2>&1", "echo hi >&2", "ls 2>&1 | tail", "cat < src/a.py"):
         assert garda.decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(r)}) is None, cmd

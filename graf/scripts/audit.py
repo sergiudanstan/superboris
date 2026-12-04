@@ -46,7 +46,7 @@ except ImportError:  # Python 3.10: pyproject.toml rămâne necitit, semnalat
 FEL = {
     "start": "rutare", "preluare": "rutare", "preluare_claude": "rutare", "escaladare": "rutare", "predare": "rutare",
     "critic_aceeasi_familie": "rutare", "preluare_in_afara_listei": "rutare", "niciun_agent_disponibil": "rutare",
-    "fara_credite_api": "rutare",
+    "fara_credite_api": "rutare", "reincercare_varf": "rutare",
     "poarta": "verificare", "verificare_picata": "verificare", "feedback_ignorat": "verificare", "formal_trecut": "verificare",
     "formal_picat": "verificare", "mutanti_trecut": "verificare", "mutanti_sub_prag": "verificare",
     "secret_in_cod": "verificare", "fisiere_protejate_modificate": "verificare", "formal_inghetat": "verificare",
@@ -154,6 +154,12 @@ def motiv_rutare(R, n, lant, agent, exclude, fara_familii, lista=None, preluare=
             sarite.append(f"{a} oprit pentru lentoare")
         else:
             sarite.append(f"{a} ocupat de o sarcină paralelă")
+    # agenții de deasupra lui pe scara din agenti.yaml pe care penalizarea sau rutarea adaptivă i-a pus după el
+    scara = _g(R).lista(n.get("agenti")) + list(R.sa.get("_rutare_meta", {}).get(lant) or R.cfg["rutare"].get(lant) or [])
+    if lista is None and agent in scara:
+        sarite += [f"{a} coborât: penalizat (respins în peste jumătate din încercările recente pe {lant})"
+                   if R.penalizare(a, lant) else f"{a} coborât de rutarea adaptivă (profilul din jurnale)"
+                   for a in ordine[i + 1:] if a in scara[:scara.index(agent)]]
     t = f"poziția {i + 1} în lanțul {lant}"
     if lant == "rapid":
         t += " (înlocuiește un critic prea lent)"
@@ -179,6 +185,7 @@ def _intrare(e):
     if fel == "rutare":
         motiv = {"start": e.get("rutare"), "predare": e.get("motiv"),
                  "escaladare": e.get("de_la") and f"lucrare respinsă (verificare sau critic): urcă de la {e['de_la']}",
+                 "reincercare_varf": "lucrare respinsă; nu mai este disponibil un alt agent și nodul mai are încercări",
                  "preluare": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",
                  "preluare_claude": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",  # jurnale până la 0.3.0
                  "critic_aceeasi_familie": "politica.critic_alt_model: alt model din aceeași familie "
@@ -581,13 +588,21 @@ def _cnp_valid(s):
     return (1 if c == 10 else c) == int(s[12])
 
 
+_SHA256_METADATA = re.compile(r"(?m)^([ \t]*(?:jurnal|audit_sha|sha256):[ \t]*)([0-9a-fA-F]{64})(?=[ \t]*\r?$)")
+
+
+def fara_hash_metadate(text):
+    """În câmpurile de proveniență, un SHA-256 complet nu este un număr de telefon."""
+    return _SHA256_METADATA.sub(lambda m: m[1] + " " * len(m[2]), text)
+
+
 def gdpr(text, rel):
     """Date personale aparente: e-mail, telefon, CNP (IBAN nu e căutat). Doar euristic și local; nimic nu pleacă din
     mașină, iar rezultatul are valoarea mascată (primele 2 și ultimele 2 caractere), fișierul și linia."""
     def g(fel, m):  # valoarea brută nu iese din funcție: doar forma mascată, fișierul și linia
         return {"fisier": rel, "linie": text.count("\n", 0, m.start()) + 1, "fel": fel, "valoare": _masca(m[0])}
     rez = [g("e-mail", m) for m in EMAIL.finditer(text) if not EMAIL_REZERVAT.search(m[0])]
-    rez += [g("telefon", m) for m in TELEFON.finditer(text)]
+    rez += [g("telefon", m) for m in TELEFON.finditer(fara_hash_metadate(text))]
     rez += [g("CNP", m) for m in CNP.finditer(text) if _cnp_valid(m[0])]
     return rez
 
