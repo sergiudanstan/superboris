@@ -1802,6 +1802,15 @@ def lant_critic(noduri, durate):
     return max((drum(i) for i in noduri), default=(0.0, []))
 
 
+def numar_finit(x):
+    """`math.isfinite` care spune False și pentru un întreg prea mare ca float (10**400 dă OverflowError acolo, iar
+    bugetul îl înmulțește apoi cu 0.8): un buget peste domeniul float e o configurație invalidă, nu o excepție."""
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
+
+
 def configuratie_rulare(doc, gd):
     """Opțiunile comune pentru validare și execuție, fără a schimba mediul sau fișierele."""
     if not isinstance(doc, dict):
@@ -1850,7 +1859,7 @@ def configuratie_rulare(doc, gd):
     for k, tipuri, descriere in (("max_apeluri", (int,), "un întreg pozitiv"),
                                   ("max_minute_agent", (int, float), "un număr pozitiv")):
         val = c[k] = r.get(k)
-        if val is not None and not (type(val) in tipuri and val > 0 and math.isfinite(val)):
+        if val is not None and not (type(val) in tipuri and val > 0 and numar_finit(val)):
             raise ValueError(f"rulare.{k}: {val!r} (se acceptă {descriere})")
     c["max_taburi"] = r.get("max_taburi", 6)
     if type(c["max_taburi"]) is not int or c["max_taburi"] < 1:
