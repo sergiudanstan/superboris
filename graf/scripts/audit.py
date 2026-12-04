@@ -581,13 +581,21 @@ def _cnp_valid(s):
     return (1 if c == 10 else c) == int(s[12])
 
 
+_SHA256_METADATA = re.compile(r"(?m)^([ \t]*(?:jurnal|audit_sha|sha256):[ \t]*)([0-9a-fA-F]{64})(?=[ \t]*\r?$)")
+
+
+def fara_hash_metadate(text):
+    """În câmpurile de proveniență, un SHA-256 complet nu este un număr de telefon."""
+    return _SHA256_METADATA.sub(lambda m: m[1] + " " * len(m[2]), text)
+
+
 def gdpr(text, rel):
     """Date personale aparente: e-mail, telefon, CNP (IBAN nu e căutat). Doar euristic și local; nimic nu pleacă din
     mașină, iar rezultatul are valoarea mascată (primele 2 și ultimele 2 caractere), fișierul și linia."""
     def g(fel, m):  # valoarea brută nu iese din funcție: doar forma mascată, fișierul și linia
         return {"fisier": rel, "linie": text.count("\n", 0, m.start()) + 1, "fel": fel, "valoare": _masca(m[0])}
     rez = [g("e-mail", m) for m in EMAIL.finditer(text) if not EMAIL_REZERVAT.search(m[0])]
-    rez += [g("telefon", m) for m in TELEFON.finditer(text)]
+    rez += [g("telefon", m) for m in TELEFON.finditer(fara_hash_metadate(text))]
     rez += [g("CNP", m) for m in CNP.finditer(text) if _cnp_valid(m[0])]
     return rez
 

@@ -656,3 +656,10 @@ def test_criticul_din_aceeasi_familie_e_avertisment_cu_nume_iar_verdictul_efecti
     efectiv = [l for l in md.splitlines() if "| critic |" in l and "verdict efectiv" in l]
     aprobat = [l for l in md.splitlines() if "| critic |" in l and "a.critic0.1.md" in l]
     assert len(efectiv) == 1 and len(aprobat) == 1 and "verdict efectiv" not in aprobat[0]
+
+
+def test_hash_de_provenienta_nu_se_confunda_cu_telefonul_in_audit():
+    import audit
+    text = "provenienta:\n  jurnal: " + "c0722123456" + "a" * 53
+    assert not audit.gdpr(text, "skill.md")
+    assert [g["fel"] for g in audit.gdpr("jurnal: 0722123456", "skill.md")] == ["telefon"]

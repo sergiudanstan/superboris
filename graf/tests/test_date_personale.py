@@ -436,3 +436,9 @@ def test_mesajul_de_refuz_spune_cum_se_ocolesc_datele_personale_dar_nu_secretele
     assert "telefon" in msg and "permite_date_personale: true" in msg and "--permite-date-personale" in msg
     assert graf.refuz_date_personale("sună la 0722 123 456", "run", permite=True) is None
     assert graf.refuz_date_personale(f"cheie {SK}", "run", permite=True) is not None
+
+
+def test_hash_de_provenienta_nu_se_confunda_cu_telefonul():
+    text = "provenienta:\n  jurnal: " + "0312345678" + "ab" * 27
+    assert "telefon" not in tipuri(text)
+    assert "telefon" in tipuri("jurnal: 0312345678")
