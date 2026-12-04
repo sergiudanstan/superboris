@@ -72,7 +72,8 @@ flowchart TB
     PL --> CP["Critic de plan<br/>doi peste 6 noduri sau complet"]
     CP --> AP{"Aprobarea planului<br/>Claude sub superboris"}
     AP --> PF["Pornire: panou herdr + configurația rulare<br/>secrete și date personale scanate<br/>refuz = nimic schimbat pe disc"]
-    PF --> NA & NB
+    PF --> NA
+    PF -->|"în paralel; canal MQTT și<br/>contract_de_la, opționale"| NB
 
     subgraph NA["nod A"]
         BA["builder<br/>fără tokeni: preia alt Claude"] --> VA["poarta R<br/>formal, mutanți"]
@@ -85,7 +86,6 @@ flowchart TB
         BB["builder"] --> VB["poarta R"] --> KB["critic"]
         KB -.->|"respins: model mai puternic"| BB
     end
-    NA <-.->|"canal MQTT, contract_de_la<br/>(opționale)"| NB
 
     NA & NB -->|aprobate| NC["nod C: depinde de A și B"]
     NA & NB -.->|eșec| MN["Meta-Agent: adaptează din DA,<br/>nu adaugă din NU"]
