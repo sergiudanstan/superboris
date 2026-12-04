@@ -133,3 +133,77 @@ def test_planul_efectiv_arata_metrica(m):
 def test_meta_nu_poate_rescrie_metrica():
     assert "metrica" not in graf.Rulare.CAMPURI_NOD
     assert "metrica" not in graf.Rulare.CHEI_NOD_LIBER
+
+
+# ---- revizia independentă a PR #127 ----
+
+def test_metrica_cere_iesiri():
+    n = nd("a")
+    n["iesiri"] = []
+    with pytest.raises(ValueError, match="iesiri"):
+        graf.metrica_conf(n)
+
+
+def test_evaluatorul_atins_de_builder_e_readus_si_runda_cade(m):
+    (m.dir / "eval.sh").write_text("echo \"metric: $(head -n 1 out.txt)\"\n", encoding="utf-8")
+
+    def builder(ctx):
+        (ctx.dir / "out.txt").write_text(["3", "4", "5"][min(ctx.nr, 3) - 1] + "\n", encoding="utf-8")
+        if ctx.nr == 2:  # încearcă să-și umfle scorul
+            (ctx.dir / "eval.sh").write_text("echo 'metric: 999'\n", encoding="utf-8")
+    m.fals.builderi["a"] = builder
+    m.scrie([nd("a", metrica={"comanda": "sh eval.sh", "runde": 3}, escaladare=False)])
+    m.run()
+    assert decizii(m) == [("pastrat", 3.0), ("cazut", None), ("pastrat", 5.0)]
+    assert "999" not in (m.dir / "eval.sh").read_text(encoding="utf-8")
+    assert m.ev("metrica_evaluator_atins", nod="a")
+    assert "eval.sh" in m.brief("a.3.md")
+
+
+def test_evaluatorul_nu_poate_fi_iesire_a_nodului(m):
+    (m.dir / "eval.sh").write_text("echo 'metric: 1'\n", encoding="utf-8")
+    m.fals.builderi["a"] = scrie(["3"])
+    n = nd("a", metrica={"comanda": "sh eval.sh", "runde": 2}, max_iter=1, escaladare=False)
+    n["iesiri"] = ["out.txt", "eval.sh"]
+    m.scrie([n])
+    m.run()
+    assert m.stare()["noduri"]["a"]["status"] != "aprobat"
+    assert decizii(m) == []
+
+
+def test_dupa_terminare_pragul_nu_lasa_metrica_sa_scada(m):
+    m.fals.builderi["a"] = scrie(["5", "4", "6"])
+    m.fals.critici["a"] = ["MODIFICARI\n- comentariu\n"]
+    m.scrie([nd("a", metrica={"runde": 1, "prag": 2}, critic=1, max_iter=4, escaladare=False)])
+    m.run()
+    assert [e["decizie"] for e in m.ev("metrica_dupa_gata", nod="a")] == ["anulat", "acceptat"]
+    assert iesire(m) == "6"
+
+
+def test_definitia_schimbata_reporneste_rundele(m):
+    m.fals.builderi["a"] = scrie(["3", "5"])
+    m.scrie([nd("a", metrica={"runde": 2}, escaladare=False)])
+    m.run()
+    assert [e["runda"] for e in m.ev("metrica_runda", nod="a")] == [1, 2]
+    R = m.R
+    n = dict(R.noduri["a"], metrica={"comanda": METRICA, "directie": "max", "runde": 4})
+    assert R.runda_metrica("a", n, True)[0] == "continua"
+    assert m.ev("metrica_runda", nod="a")[-1]["runda"] == 1
+
+
+def test_instantaneele_planului_contin_metrica(m):
+    m.scrie([nd("a")])
+    R = graf.Rulare(m.gfile, resume=False, descopera=False)
+    assert "metrica" in R.plan_nod_cu_campuri()["a"]
+
+
+@pytest.mark.parametrize("cmd, prog", [
+    ("python3 eval.py --rapid", ["eval.py"]),
+    ("timeout 60 sh scripts/bench.sh", ["scripts/bench.sh"]),
+    ("LC_ALL=C ./eval && echo gata", ["./eval", "echo"]),
+    ("uv run python -I eval.py out.txt", ["eval.py"]),
+])
+def test_programele_executate_de_metrica(m, cmd, prog):
+    m.scrie([nd("a")])
+    R = graf.Rulare(m.gfile, resume=False, descopera=False)
+    assert R.programe_metrica({"comanda": cmd}) == prog

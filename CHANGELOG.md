@@ -14,7 +14,10 @@ All notable changes to this project are documented here. The format follows
   `_graf/metrica/<node>/`, any other round restores them, with no critic, no escalation and no `max_iter` spent
   between rounds. The critic judges the best variant at the end, and a critic-requested change that lowers the metric
   is reverted. Events: `metrica_runda`, `metrica_gata`, `metrica_dupa_gata`. Meta cannot rewrite `metrica`, and a new
-  node with it needs approval; `valideaza` rejects an invalid configuration.
+  node with it needs approval; `valideaza` rejects an invalid configuration (it needs `verificare` and `iesiri`).
+  The program the metric command runs cannot be a node output; other files it names are copied at the first round
+  and restored, with the round discarded, if the builder touches them (`metrica_evaluator_atins`). State is
+  written atomically, a changed node definition restarts the rounds, and plan snapshots and diffs show `metrica`.
 - Plan rule for numeric deliverables: the gate recomputes key values independently from a claims file and checks
   control cases kept outside the node's outputs.
 - Critic rule: global claims (complete, all, every, verified) need a check that covers them, and human-facing
