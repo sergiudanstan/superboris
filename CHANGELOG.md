@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
+### Added
+- Metric nodes (from the supergem skill): `metrica: {comanda, directie, runde, stagnare, prag}`. After the gate passes,
+  the metric command prints `metric: <number>`; strictly better rounds keep the outputs as the best variant in
+  `_graf/metrica/<node>/`, any other round restores them, with no critic, no escalation and no `max_iter` spent
+  between rounds. The critic judges the best variant at the end, and a critic-requested change that lowers the metric
+  is reverted. Events: `metrica_runda`, `metrica_gata`, `metrica_dupa_gata`. Meta cannot rewrite `metrica`, and a new
+  node with it needs approval; `valideaza` rejects an invalid configuration.
+- Plan rule for numeric deliverables: the gate recomputes key values independently from a claims file and checks
+  control cases kept outside the node's outputs.
+- Critic rule: global claims (complete, all, every, verified) need a check that covers them, and human-facing
+  deliverables state their limits.
+
 ## [0.7.14] - 2026-12-04
 
 ### Changed
