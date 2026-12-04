@@ -3593,19 +3593,9 @@ class Rulare:
     def paraleli(self, nid):
         """Nodurile care pot rula deodată cu `nid`: nici strămoși, nici urmași ai lui în graf."""
         with self.lock:
-            noduri = {i: list(n.get("depinde_de", [])) for i, n in self.noduri.items()}
-
-        def inchidere(start, vecini):
-            vazut, stiva = set(), [start]
-            while stiva:
-                for v in vecini(stiva.pop()):
-                    if v not in vazut:
-                        vazut.add(v)
-                        stiva.append(v)
-            return vazut
-        sus = inchidere(nid, lambda i: noduri.get(i, []))
-        jos = inchidere(nid, lambda i: [j for j, d in noduri.items() if i in d])
-        return [i for i in noduri if i != nid and i not in sus and i not in jos]
+            noduri = dict(self.noduri.items())
+        rude = inrudite(noduri, nid)
+        return [i for i in noduri if i != nid and i not in rude]
 
     def verifica_contracte(self, noduri):
         if erori := probleme_contract(noduri):
@@ -4158,9 +4148,8 @@ class Rulare:
         return rez
 
     def verifica_fragment(self, nid):
-        """`(ok, mesaj)` pentru fragmentul `graf_nou/<nid>.yaml`: structura (`fragment`) și regula 2 pe perechile care
-        ating nodurile noi. Plannerul nu rulează odată cu nodurile lui, iar nodurile aprobate nu mai rulează: perechile
-        cu ele nu se judecă (`valideaza` le judecă, deliberat). Orice excepție devine mesajul pentru planner."""
+        """Întoarce `(noduri_noi, "")` după validare, inclusiv `([], "")` dacă totul era deja aplicat.
+        La eșec întoarce `(None, mesaj)`. Verifică perechile cu nodurile noi, fără planner și nodurile deja aprobate."""
         f = self.gd / "graf_nou" / f"{nid}.yaml"
         try:
             with self.lock:
@@ -4168,13 +4157,13 @@ class Rulare:
                 for n in noi:   # brief-urile nodurilor noi pleacă la agenți ca cele din graf.yaml
                     if msg := refuz_date_personale(str(n.get("brief") or ""), "graf_nou", f"brief-ul nodului `{n['id']}`",
                                                    permite=self.permite_dp):
-                        return False, msg
+                        return None, msg
                 tot = {**self.noduri, **{n["id"]: n for n in noi}}
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} | {nid}
                 erori = siguranta_perechi(tot, self.dir, {n["id"] for n in noi}, gata)
         except Exception as e:
-            return False, f"{type(e).__name__}: {e}"
-        return (False, "paralelism: " + "; ".join(erori)) if erori else (True, "")
+            return None, f"{type(e).__name__}: {e}"
+        return (None, "paralelism: " + "; ".join(erori)) if erori else (noi, "")
 
     def adauga_graf_nou(self, nid):
         """Aplică fragmentul plannerului. Întoarce textul erorii dacă fragmentul nu mai e valid acum (Meta poate fi
@@ -4183,12 +4172,9 @@ class Rulare:
         if not f.exists():
             return None
         with self.lock:
-            ok, mesaj = self.verifica_fragment(nid)
-            if not ok:
-                return mesaj
-            noi = self.fragment(f, nid)
+            noi, mesaj = self.verifica_fragment(nid)
             if not noi:
-                return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
+                return mesaj or None  # eșec sau fragment deja aplicat
             for n in noi:
                 self.stare.setdefault("din_fragment", {})[n["id"]] = amprenta(n)  # definiția aplicată, pentru `fragment`
                 if n.get("verificare"):
@@ -4867,8 +4853,8 @@ class Rulare:
                     elif text_va:
                         out += ("\n\n" if out else "") + text_va
                 if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
-                    ok_fragment, mesaj = self.verifica_fragment(nid)
-                    if not ok_fragment:
+                    noi, mesaj = self.verifica_fragment(nid)
+                    if noi is None:
                         ok, fragment_respins = False, mesaj
             if not ok and (atinse or secrete):
                 fel = "protejat"
