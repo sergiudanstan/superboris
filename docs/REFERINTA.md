@@ -67,6 +67,10 @@ noduri:
 
 Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie `depinde_de` fără fișier consumat se admite doar prin resursă comună sau când al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor noduri); `graf.py valideaza` refuză restul. Un exemplu mai mare, cu noduri paralele: [graf/templates/graf_exemplu.yaml](../graf/templates/graf_exemplu.yaml).
 
+`graf.py valideaza <graf.yaml>` verifică planul fără să pornească agenți: întoarce 0 pentru un plan valid
+(chiar dacă are avertismente) și un cod nenul dacă e invalid. Când plannerul publică un fragment, runner-ul
+aplică exact nodurile pe care le-a verificat la momentul aplicării. Un fragment deja aplicat nu dublează nodurile.
+
 ### Câmpurile unui nod
 
 | Câmp | Rol | Implicit |
@@ -143,6 +147,10 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 - **Criticul e alt model.** Cu `politica.critic_alt_model: true` (implicit), după Sonnet critică Opus, iar auditul trece criticul din aceeași familie la avertismente; cu `false`, criticul vine din altă familie. Obiecția repetată a aceluiași critic primește a doua opinie de la alt critic. Dacă lanțul criticilor, fără builder, are structural mai puțini agenți decât cere `critic`, contează verdictele celor care au judecat; lipsa intră în jurnal (`critici_insuficienti`) și în avertismentele auditului. O lipsă trecătoare (cotă, excludere) sau niciun critic respinge nodul, ca înainte.
 - **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț (doar pentru primul agent al nodului: după o respingere, escaladarea urcă pe scara din `agenti.yaml`); un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă, euristică pe text; aprobări infirmate de alt critic; cel puțin 5 măsurate) coboară în lanțul criticilor și iese din penalizare prin verdicte cu temei; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
 - **Modele noi.** La pornire, runner-ul descoperă modelele disponibile și le pune singur în lanțuri după nume (`graf.py modele`).
+
+Nota `_graf/log/<nod>.preluare.<n>.md` pune întâi livrabilele declarate care au fost modificate, apoi celelalte
+fișiere de lucru, până la 50 în total. Include ultimele 80 de linii din terminal, ca context. Brieful nodului rămâne
+contractul: agentul verifică ce există pe disc și continuă de la prima dovadă lipsă.
 
 ## Verificare și audit
 

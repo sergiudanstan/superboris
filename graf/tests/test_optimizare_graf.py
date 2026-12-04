@@ -205,6 +205,17 @@ def test_nota_de_predare_ignora_folderele_excluse(m):
         assert rau not in nota
 
 
+def test_predarea_prioritizeaza_livrabilul_intr_un_director_aglomerat(m):
+    iesire = "_graf/analiza/raport.md"
+    m.scrie([dict(A, iesiri=[iesire], verificare="true")])
+    assert m.run() == 0
+    for i in range(60):
+        (m.dir / f"intermediar-{i:02}.txt").write_text("x", encoding="utf-8")
+    nota = m.R.scrie_preluare("a", "slab", "context", "epuizat").read_text(encoding="utf-8")
+    fisiere = [r for r in nota.splitlines() if r.startswith("- ")]
+    assert len(fisiere) == 50 and fisiere[0] == f"- {iesire}"
+
+
 # ---------- R4c: ieșirile declarate în afara `dir` și sub `_graf` ----------
 
 def test_iesirea_declarata_in_afara_dirului_ajunge_in_nota(m):
