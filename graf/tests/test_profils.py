@@ -1,0 +1,143 @@
+"""Alias profile enforcement and Rex isolation at the runner boundary."""
+from pathlib import Path
+import types
+
+import pytest
+
+import graf
+import profil_rulare
+import transport_rex
+
+
+@pytest.fixture(autouse=True)
+def production_profiles(m):
+    # The existing repository fixture uses fictitious agent kinds for unrelated tests.
+    m.skill.joinpath("agenti.yaml").write_bytes(
+        (Path(__file__).resolve().parents[1] / "agenti.yaml").read_bytes())
+
+
+@pytest.mark.parametrize("alias,choice", profil_rulare.PROFILES.items())
+def test_profile_config_selects_only_one_family(m, monkeypatch, alias, choice):
+    family, transport = choice
+    monkeypatch.setenv("SUPERBORIS_TRANSPORT", "orch")
+    m.scrie([], profil=alias)
+    run = graf.Rulare(m.gfile, descopera=False, reia=False)
+    assert run.transport == transport
+    assert {a["kind"] for a in run.cfg["agenti"].values()} == {family}
+    assert all(run.cfg["rutare"].values())
+    assert all(run.cfg["agenti"][a]["kind"] == family for a in run.lista_preluare("planner"))
+    if family == "agy":
+        assert {a["args"][1] for a in run.cfg["agenti"].values()} == {
+            f"gemini-4-neon-{v}" for v in ("low","medium","high","xhigh")}
+    if transport == "rex":
+        assert run.echipa_cfg == []
+    # A resumed run loads the same persisted choice.
+    assert graf.Rulare(m.gfile, resume=True, descopera=False, reia=False).transport == transport
+
+
+@pytest.mark.parametrize("profile,transport", [
+    ("superboris-codex-rex", "herdr"), ("superboris-claude", "rex"),
+    ("superboris-agy-rex-other", None), ([], None), (None, "rex"),
+])
+def test_bad_profiles_fail_closed(m, profile, transport):
+    m.scrie([], profil=profile, transport=transport)
+    assert "INVALID:" in m.cli("valideaza", m.gfile)
+    assert not (m.gd / "stare.json").exists()
+
+
+def test_rex_preflight_never_calls_herdr_or_writes_graph(tmp_path, monkeypatch):
+    def no_herdr(*a, **k):
+        pytest.fail("Rex alias accessed Herdr")
+    monkeypatch.setattr(graf, "herdr", no_herdr)
+    monkeypatch.setattr(transport_rex, "executable", lambda: "absent-rex")
+    d = tmp_path / "new"
+    with pytest.raises(SystemExit, match="Rex indisponibil"):
+        graf.auto("small test", str(d), profil="superboris-agy-rex")
+    assert not d.exists()
+
+
+@pytest.mark.parametrize("family", ["claude", "codex", "agy"])
+def test_real_runner_uses_only_rex_lifecycle(m, monkeypatch, family):
+    def no_herdr(*a, **k):
+        pytest.fail("Rex graph accessed Herdr")
+    monkeypatch.setattr(graf, "herdr", no_herdr)
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
+    monkeypatch.setattr(transport_rex, "preflight", lambda: None)
+    if family == "codex":
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    trace = []
+
+    class Rex:
+        def __init__(self, _): pass
+        def reserve(self, kind, args, label):
+            trace.append(("reserve", kind))
+            return "rex:control", "rex:control"
+        def send(self, key, text):
+            trace.append(("send", key))
+            (m.dir / "answer.txt").write_text("answer\n")
+            for f in (m.gd / "gata",):
+                (f / "a.1.p1").write_text("GATA\n")
+            return "trimis"
+        def status(self, key): return "done"
+        def read(self, key): return ""
+        def close(self, key): trace.append(("close", key))
+        def finish(self): trace.append(("finish", None))
+
+    monkeypatch.setattr(transport_rex, "TransportRex", Rex)
+    m.scrie([dict(id="a",tip="mecanic",brief="Answer a",iesiri=["answer.txt"],
+                  verificare="grep -qx answer answer.txt",critic=0,max_iter=1,escaladare=False)],
+            profil=f"superboris-{family}-rex")
+    assert m.cli("run", m.gfile) == 0
+    assert m.stare()["noduri"]["a"]["status"] == "aprobat"
+    assert trace == [("reserve", family), ("send", "rex:control"), ("close", "rex:control"), ("finish", None)]
+
+
+def test_rex_worker_uses_argv_and_gates_on_exit(tmp_path, monkeypatch):
+    capture = []
+    def cli(binary, *args):
+        capture.append(args)
+        return '{"block_ids":["block:123"],"window_id":"window:234"}'
+    monkeypatch.setattr(transport_rex, "executable", lambda: "rex")
+    monkeypatch.setattr(transport_rex, "call", cli)
+    monkeypatch.setattr(transport_rex.shutil, "which", lambda s: "/fake/bin/" + s)
+    monkeypatch.setattr(transport_rex.subprocess, "Popen", lambda *a, **k: types.SimpleNamespace(poll=lambda: 0))
+    rex = transport_rex.TransportRex(tmp_path)
+    key, _ = rex.reserve("agy", ["--model","gemini-4-neon-medium"], "task")
+    raw = 'A brief "with quotes" and $(echo ignored)'
+    assert rex.send(key, raw) == "trimis"
+    assert capture[0][0] == "run" and "--shell=none" in capture[0]
+    assert capture[0][-6:] == ("/fake/bin/agy", "--model", "gemini-4-neon-medium", "--print", "--", raw)
+    assert rex.status(key) == "done"
+    rex.finish()
+    assert capture[-1] == ("block", "close", "block:123")
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", "agy"])
+def test_herdr_launch_uses_selected_kind(m, monkeypatch, kind):
+    monkeypatch.setattr(transport_rex, "executable", lambda: pytest.fail("Herdr routed to Rex"))
+    calls = []
+    real = graf.herdr
+    def track(*args, **kwargs):
+        calls.append(args)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(graf, "herdr", track)
+    m.scrie([], profil=f"superboris-{kind}")
+    r = graf.Rulare(m.gfile, descopera=False)
+    agent = r.cfg["rutare"]["mecanic"][0]
+    pane, tab = r.porneste(agent, "profile-check")
+    r.elibereaza(tab)
+    started = next(a for a in calls if a[:2] == ("agent", "start"))
+    assert started[started.index("--kind") + 1] == kind
+    assert any(a[:2] == ("tab", "create") for a in calls)
+    if kind == "agy":
+        assert "gemini-4-neon-low" in started
+
+
+def test_rex_analysis_graph_persists_profile(m, monkeypatch):
+    m.scrie([], profil="superboris-agy-rex", sarcina="Raport de inventar", memorie=False)
+    f = graf.graf_analiza(m.gfile)
+    run = graf.Rulare(f, descopera=False, reia=False)
+    assert run.transport == "rex"
+    assert run.familie_profil == "agy"
+    assert all(a.startswith("agy-") for n in run.noduri.values() for a in n.get("agenti", []))
