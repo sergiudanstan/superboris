@@ -39,6 +39,8 @@ Serves T5 in `docs/DECIZIE.md`: findings of the independent 100-scenario gate au
   invisible characters: a phone or CNP separated from a hex run by a zero-width space was merged into the "hash" and
   missed. A hex run that starts with a digit right after `digit/`, `digit-` or `digit.` continues the number and is
   not blanked, so `0722123456/2026<hex>` is again not a phone, as before 0.8.2. 0 false hits in 200,000 sha256.
+  Known limit, the other way: a hash that starts with a digit right after `digit-` (`2026-12-04-<sha256>`) is not
+  blanked, so a phone- or CNP-like run inside it can still be reported (a false positive, never a miss).
 - The Lean model of the personal-data guard now covers the hash blanking (`faraHashuri`), with differential vectors.
 
 ### Not changed (policy, per the audit)

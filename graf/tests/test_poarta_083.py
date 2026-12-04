@@ -133,3 +133,20 @@ def test_iesirea_uitata_de_builder_pica_poarta_si_nodul_nu_se_aproba(m):
     m.scrie([nod(iesiri=["a.txt", "rezultat.txt"])])
     assert m.run() != 0 and statusuri(m)["a"] != "aprobat" and not m.ev("aprobat", nod="a")
     assert any("rezultat.txt" in str(e) for e in m.ev("verificare_picata")) or m.ev("poarta")
+
+
+@pytest.mark.parametrize("izolare", ("auto", "niciuna"))
+@pytest.mark.parametrize("gol", (False, True))
+def test_folder_numit_fara_bara_in_copia_nodului_nu_e_iesire_lipsa(m, izolare, gol):
+    """Revizia PR #130: cu `izolare: auto`, folderul există doar în copia nodului până la aprobare; regula auditului
+    îl căuta în folderul rulării, îl lua drept fișier și pica poarta unui nod corect."""
+    def build(ctx):
+        (ctx.dir / "out").mkdir()
+        if not gol:
+            (ctx.dir / "out" / "x.txt").write_text("1")
+    m.fals.builderi["a"] = build
+    m.scrie([nod(iesiri=["out"], verificare="test -d out"), nod("b", verificare="true", iesiri=["b.txt"])],
+            izolare=izolare, max_taburi=2)
+    m.fals.builderi["b"] = scrie("b.txt", "b")
+    m.run()
+    assert statusuri(m)["a"] == "aprobat", (statusuri(m), m.ev("poarta"))
