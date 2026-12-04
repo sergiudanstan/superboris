@@ -152,6 +152,10 @@ Nota `_graf/log/<nod>.preluare.<n>.md` pune întâi livrabilele declarate care a
 fișiere de lucru, până la 50 în total. Include ultimele 80 de linii din terminal, ca context. Brieful nodului rămâne
 contractul: agentul verifică ce există pe disc și continuă de la prima dovadă lipsă.
 
+Marcajul de final se scrie ca o linie terminată cu newline (de exemplu `echo GATA` sau `echo INTREABA`).
+Un fișier gol sau încă în curs de scriere nu este un semnal de final. Linia builderului rămâne verificată
+separat înainte de poartă.
+
 ## Verificare și audit
 
 | Garanție | Cum |

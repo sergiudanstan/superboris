@@ -185,6 +185,7 @@ def _intrare(e):
     if fel == "rutare":
         motiv = {"start": e.get("rutare"), "predare": e.get("motiv"),
                  "escaladare": e.get("de_la") and f"lucrare respinsă (verificare sau critic): urcă de la {e['de_la']}",
+                 "reincercare_varf": "lucrare respinsă; nu mai este disponibil un alt agent și nodul mai are încercări",
                  "preluare": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",
                  "preluare_claude": e.get("de_la") and f"{e['de_la']} a căzut ({e.get('motiv')})",  # jurnale până la 0.3.0
                  "critic_aceeasi_familie": "politica.critic_alt_model: alt model din aceeași familie "
