@@ -341,6 +341,15 @@ def citeste_text(f):
     return t.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def semn_gata_complet(f):
+    """Un marcaj publicat prin redirecționare poate exista înainte de a avea o linie completă."""
+    try:
+        text = citeste_text(f)
+    except OSError:
+        return False
+    return text.endswith("\n") and bool(text.strip())
+
+
 def scrie_pentru_agenti(f, text):
     """Scrie un fișier pe care îl citește un agent (brief, notă de predare, plan). Pe Windows primește BOM: fără el,
     Get-Content din Windows PowerShell citește UTF-8 ca pagină de cod a sistemului și strică diacriticele (probat
@@ -852,7 +861,7 @@ def date_personale(text):
         if grupe:
             gasite.append(("IBAN", m[0]))
     gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text) if email_valid(m[0])]
-    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(text))]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(audit.fara_hash_metadate(text)))]
     return [(t, v[:2] + "…") for t, v in gasite]
 
 
@@ -1536,6 +1545,7 @@ def concurenta(evenimente, ids):
             "medie": minute_nod / minute_activ if minute_activ else "-"}
 
 
+PRAG_NODURI_FARA_REVIZIE = 2  # `livrabil_unic` oprește revizia planului doar până la atâtea noduri de produs (0.7.11)
 PRAG_PLAN_MARE = 6  # peste atâtea noduri, revizia planului (`revizie_plan: true`) are doi critici, nu unul
 MINUTE_LIVRABIL_UNIC = 60  # bugetul implicit de minute de agent al unei rulări `livrabil_unic`
 TIPURI_DOAR_OPUS = ("planner", "analiza", "meta")  # scriu sau rescriu planul: niciodată Sonnet (02.12.2026)
@@ -1974,7 +1984,7 @@ class Rulare:
         else:
             self.livrabil_unic = False
         if self.livrabil_unic:
-            if self.revizie_plan:
+            if self.revizie_plan and len(livrabile_de_produs(self.noduri)) <= PRAG_NODURI_FARA_REVIZIE:  # planul mare se revizuiește
                 self.revizie_plan = self.livrabil_unic_schimbat["revizie_plan"] = False
             if self.mod_meta == "mereu":
                 self.mod_meta = self.livrabil_unic_schimbat["meta"] = "la_probleme"
@@ -3164,13 +3174,13 @@ class Rulare:
             # o schimbare de stare trezește bucla imediat.
             pas = 0  # secundele dormite în runda asta: o trezire pe eveniment o scurtează
             for _ in range(POLL):
-                if gata.exists():
+                if semn_gata_complet(gata):
                     return "gata", lucrat
                 if urm and urm.noi():
                     break
                 time.sleep(1)
                 pas += 1
-            if gata.exists():
+            if semn_gata_complet(gata):
                 return "gata", lucrat
             txt = self.citeste(pane, agent)
             misca, primul = txt != prev, prev is None
@@ -3249,30 +3259,30 @@ class Rulare:
                 yield Path(radacina) / nume
 
     def scrie_preluare(self, nid, agent, txt, motiv):
-        start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
-        # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
-        # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
+        """Arată întâi livrabilele deja atinse. Coada terminalului e context, nu o nouă sarcină."""
+        nod = nid.split("~", 1)[0]
+        start = dt.datetime.fromisoformat(self.stare["noduri"].get(nod, {}).get("start", acum())).timestamp()
         d = self.dir_lucru(nid)
-        iesiri = {os.path.normpath(d / i): None for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
-        mod = [cale(p.relative_to(d)) for p in self.fisiere_din_dir(d)
-               if os.path.normpath(p) not in iesiri and p.is_file() and p.stat().st_mtime >= start
-               and not self.cache_sau_log(p, baza=d)]
-        # ieșirile declarate se verifică direct: pot sta în afara dir (`../…`) sau în _graf, tăiat din traversare
-        mod += [cale(os.path.relpath(p, d)) for p in iesiri
-                if os.path.isfile(p) and os.stat(p).st_mtime >= start]
+        # Ieșirile explicite pot sta în afara directorului sau în _graf, deci nu depind de traversare.
+        iesiri = {os.path.normpath(d / i) for i in self.noduri.get(nod, {}).get("iesiri", [])}
+        mod = sorted(cale(os.path.relpath(p, d)) for p in iesiri if os.path.isfile(p) and os.stat(p).st_mtime >= start)
+        mod += sorted(cale(p.relative_to(d)) for p in self.fisiere_din_dir(d)
+                      if os.path.normpath(p) not in iesiri and not self.cache_sau_log(p, baza=d)
+                      and p.is_file() and p.stat().st_mtime >= start)
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
-        scrie_pentru_agenti(f, f"# PREIEI DE LA {agent} (motiv: {motiv})\n\nAgentul anterior s-a oprit înainte să termine. "
-                            f"Continuă de unde a rămas, nu reîncepe. Verifică întâi fișierele de mai jos.\n\n"
-                            f"## Fișiere modificate de la începutul nodului\n" + "\n".join(f"- {m}" for m in mod[:50]) +
-                            f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n")
+        scrie_pentru_agenti(f, f"# PREIEI DE LA {agent} (motiv: {motiv})\n\n"
+                            "Citește brieful nodului. Verifică ce există pe disc și continuă de la prima dovadă lipsă.\n\n"
+                            "## Fișiere modificate (livrabilele declarate mai întâi)\n" +
+                            "\n".join(f"- {m}" for m in mod[:50]) +
+                            f"\n\n## Terminalul precedent (context)\n```\n{coada}\n```\n")
         return f
 
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,
                 produs=(), preluare_aceeasi_familie=False):
         """Dă sarcina unui agent. La tokeni epuizați / blocaj / tăcere o predă următorului agent cu tokeni
-        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) când există fișierul gata, sau None.
+        (REGULA DE PREDARE). Întoarce sesiunea (agent, pane, tab) la o linie completă în marcaj, sau None.
         `grup`: vezi `alege_in_grup` (sarcini paralele care nu au voie pe același agent).
         Un critic sau un analist care lucrează mai mult decât limita lui (`limita_timp`: se adaptează la viteza
         agenților rapizi) e oprit și predat primului agent liber din lanțul `rapid`; dacă nu e niciunul liber sau
@@ -3411,7 +3421,7 @@ class Rulare:
                 self.tine_minte_durata(agent, tip, limita)  # a lucrat cel puțin atât: istoricul îl arată lent
                 self.lenti.add(agent)
                 oprit = self.intrerupe(pane, agent)
-                if Path(gata).exists():  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
+                if semn_gata_complet(gata):  # și-a terminat răspunsul chiar atunci: verdictul rămâne al lui
                     return sesiune
                 cu_limita = False
                 if not oprit:  # tura nu s-a oprit: predarea ar lăsa doi agenți pe aceeași critică, deci rămâne el
@@ -3467,9 +3477,9 @@ class Rulare:
             cheie = tuple(x.stat().st_mtime_ns if x.exists() else 0
                           for x in [f] + [f.parent / f"{l}.md" for l in LENTILE])
             if self.analiza_ok is None or self.analiza_ok[0] != cheie:
-                probleme = probleme_analiza_finala(citeste_text(f)) + probleme_limitari(f)
-                # forma 0.6.0 (cei patru pași) sau cea veche, a unei rulări reluate: textele de mai jos o urmează
-                self.analiza_ok = (cheie, probleme, not probleme_analiza(citeste_text(f), "sinteza"))
+                text = citeste_text(f)
+                probleme = probleme_analiza_finala(text) + probleme_limitari(f)
+                self.analiza_ok = (cheie, probleme, not probleme_analiza(text, "sinteza"))
                 if probleme:
                     self.log("_analiza", "analiza_omisa", fisier=str(f), probleme=probleme)
             if self.analiza_ok[1]:
@@ -3593,19 +3603,9 @@ class Rulare:
     def paraleli(self, nid):
         """Nodurile care pot rula deodată cu `nid`: nici strămoși, nici urmași ai lui în graf."""
         with self.lock:
-            noduri = {i: list(n.get("depinde_de", [])) for i, n in self.noduri.items()}
-
-        def inchidere(start, vecini):
-            vazut, stiva = set(), [start]
-            while stiva:
-                for v in vecini(stiva.pop()):
-                    if v not in vazut:
-                        vazut.add(v)
-                        stiva.append(v)
-            return vazut
-        sus = inchidere(nid, lambda i: noduri.get(i, []))
-        jos = inchidere(nid, lambda i: [j for j, d in noduri.items() if i in d])
-        return [i for i in noduri if i != nid and i not in sus and i not in jos]
+            noduri = dict(self.noduri.items())
+        rude = inrudite(noduri, nid)
+        return [i for i in noduri if i != nid and i not in rude]
 
     def verifica_contracte(self, noduri):
         if erori := probleme_contract(noduri):
@@ -3791,7 +3791,7 @@ class Rulare:
         niciuna: criticul e doar alt agent (alt model) decât builderul, de regulă Opus după Sonnet."""
         return set() if (self.cfg.get("politica") or {}).get("critic_alt_model") else set(familii)
 
-    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None, respinsi=()):
+    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None, respinsi=(), *, iesiri=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
         numele fișierelor. Întoarce (aprobat, feedback), cu secțiunile de feedback în ordinea criticilor.
@@ -3803,11 +3803,11 @@ class Rulare:
         niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”, în afară de cazul în
         care lanțul criticilor, fără builder, are structural mai puțini agenți decât `critic` (`critici_insuficienti`).
         `obiectii`: memoria gărzii de obiecție repetată, ținută de `nod` (vezi `obiectie_repetata`); `respinsi`:
-        builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
+        builderii respinși ai nodului, pe care a doua opinie nu-i poate primi.
+        `iesiri` este instantaneul calculat de nod înainte de trimiterea criticilor și verificat apoi la aprobare."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
-        h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if k_crit else None
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
             self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
                      motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
@@ -3904,7 +3904,7 @@ class Rulare:
                                                {*respinsi, *(x[0] for x in rez.values() if x)})
             self.log(nid, "critic_efectiv", critic=agent, perspectiva=persp, iter=it, nr=nr,
                      pornire=self.stare.get("porniri"), loc=j, total=len(date), ok=ok, a_doua_opinie=ok and not initial,
-                     iesiri=h_critic)
+                     iesiri=iesiri)
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
@@ -4060,6 +4060,15 @@ class Rulare:
         respinsi.add(ses[0])
         if self.stare["noduri"][nid]["iter"] >= n.get("max_iter", 4):
             return ses  # ultima iterație: tabul rămâne deschis pentru inspecție
+        tip = n.get("tip", "mecanic")
+        exclus, scara = self.sub_respinsi(n, tip, respinsi), self.lant(n, tip)
+        if (self.stare["noduri"][nid]["iter"] < len(scara) and self.disponibil(ses[0])
+                and not any(a not in exclus and self.disponibil(a) for a in scara)):
+            # vârful scării a fost respins, nu mai are pe cine să escaladeze, iar penalizarea a sărit agenți de dedesubt
+            # (de pildă Sonnet penalizat, Opus primul): își repară lucrarea în aceeași conversație până când nodul are
+            # cel puțin atâtea încercări câte agenți are lanțul, nu eșuează după una (rularea path planning, 02.12.2026)
+            self.log(nid, "reincercare_varf", agent=ses[0])
+            return ses
         self.elibereaza(ses[2])
         self.log(nid, "escaladare", de_la=ses[0])
         return None
@@ -4158,9 +4167,8 @@ class Rulare:
         return rez
 
     def verifica_fragment(self, nid):
-        """`(ok, mesaj)` pentru fragmentul `graf_nou/<nid>.yaml`: structura (`fragment`) și regula 2 pe perechile care
-        ating nodurile noi. Plannerul nu rulează odată cu nodurile lui, iar nodurile aprobate nu mai rulează: perechile
-        cu ele nu se judecă (`valideaza` le judecă, deliberat). Orice excepție devine mesajul pentru planner."""
+        """Întoarce `(noduri_noi, "")` după validare, inclusiv `([], "")` dacă totul era deja aplicat.
+        La eșec întoarce `(None, mesaj)`. Verifică perechile cu nodurile noi, fără planner și nodurile deja aprobate."""
         f = self.gd / "graf_nou" / f"{nid}.yaml"
         try:
             with self.lock:
@@ -4168,13 +4176,13 @@ class Rulare:
                 for n in noi:   # brief-urile nodurilor noi pleacă la agenți ca cele din graf.yaml
                     if msg := refuz_date_personale(str(n.get("brief") or ""), "graf_nou", f"brief-ul nodului `{n['id']}`",
                                                    permite=self.permite_dp):
-                        return False, msg
+                        return None, msg
                 tot = {**self.noduri, **{n["id"]: n for n in noi}}
                 gata = {i for i, s in self.stare["noduri"].items() if s.get("status") == "aprobat"} | {nid}
                 erori = siguranta_perechi(tot, self.dir, {n["id"] for n in noi}, gata)
         except Exception as e:
-            return False, f"{type(e).__name__}: {e}"
-        return (False, "paralelism: " + "; ".join(erori)) if erori else (True, "")
+            return None, f"{type(e).__name__}: {e}"
+        return (None, "paralelism: " + "; ".join(erori)) if erori else (noi, "")
 
     def adauga_graf_nou(self, nid):
         """Aplică fragmentul plannerului. Întoarce textul erorii dacă fragmentul nu mai e valid acum (Meta poate fi
@@ -4183,12 +4191,9 @@ class Rulare:
         if not f.exists():
             return None
         with self.lock:
-            ok, mesaj = self.verifica_fragment(nid)
-            if not ok:
-                return mesaj
-            noi = self.fragment(f, nid)
+            noi, mesaj = self.verifica_fragment(nid)
             if not noi:
-                return None  # totul era deja aplicat (planner reluat); fișierul rămâne: e ieșirea plannerului
+                return mesaj or None  # eșec sau fragment deja aplicat
             for n in noi:
                 self.stare.setdefault("din_fragment", {})[n["id"]] = amprenta(n)  # definiția aplicată, pentru `fragment`
                 if n.get("verificare"):
@@ -4321,7 +4326,8 @@ class Rulare:
     FARA_RAPORT = {"_graf", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".mypy_cache",
                    ".ruff_cache", ".lake"}  # .lake: cache-ul de build al lui lake (0.7.6)
 
-    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None):
+    def scrieri_in_afara(self, n, start_iso, pana=None, ignora=None, start_ts=None, limita=20, ale_builderului=None,
+                         referinta=None):
         """Fișierele modificate de la pornirea nodului în afara `iesiri` lui (cel mult 20).
         În folderul comun, o ieșire a altui nod se poate atribui acestuia doar în fereastra lui de execuție.
         Un nod fără `iesiri` nu are cu ce să fie comparat. `pana`: ora (timestamp) dinaintea
@@ -4330,7 +4336,8 @@ class Rulare:
         `start_ts`: ora exactă a pornirii; `start_iso` poate veni dintr-o stare veche, cu precizie de o secundă.
         `limita`: câte fișiere se întorc (`None` = toate).
         `ale_builderului`: fișierele găsite ca scrise de builder înaintea verificării; rămân ale lui chiar dacă
-        verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării."""
+        verificarea le rescrie (`black .`, `ruff --fix`): doar ce builderul n-a atins e artefactul verificării.
+        `referinta` surprinde fișierele înainte de poartă; după poartă compară schimbările, nu rezoluția ceasului."""
         iesiri = lista(n.get("iesiri"))
         if not iesiri:
             return []
@@ -4342,22 +4349,32 @@ class Rulare:
             foldere[:] = sorted(d for d in foldere if d not in self.FARA_RAPORT and Path(radacina, d) != self.gd)
             for nume in sorted(fisiere):
                 p = Path(radacina) / nume
+                if nume == ".DS_Store" or self.cache_sau_log(p, baza=w):
+                    continue
                 try:
-                    mt = p.stat().st_mtime
-                    modificat = nume != ".DS_Store" and not self.cache_sau_log(p, baza=w) and mt >= start
+                    st = p.stat()
                 except OSError:
                     continue
-                if modificat:
-                    rel = cale(p.relative_to(w))
+                rel, mt = cale(p.relative_to(w)), st.st_mtime
+                dupa_poarta = pana is not None and mt >= pana
+                semnatura = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+                if referinta is not None:
+                    if pana is None:
+                        referinta[rel] = semnatura
+                    else:
+                        dupa_poarta = referinta.get(rel) != semnatura
+                if mt >= start or (referinta is not None and dupa_poarta):
                     if ale_builderului is not None and rel in ale_builderului:
                         if not self.in_iesiri(rel, iesiri):
                             gasite.append(rel)
                         continue
-                    if ignora is not None and pana is not None and mt >= pana:
-                        ignora[rel] = mt
+                    if ignora is not None and dupa_poarta:
+                        ignora[rel] = semnatura if referinta is not None else mt
                         continue
-                    if ignora is not None and ignora.get(rel) == mt:
-                        continue
+                    if ignora is not None:
+                        memorat = ignora.get(rel)
+                        if memorat == (semnatura if isinstance(memorat, tuple) else mt):
+                            continue
                     if not self.in_iesiri(rel, iesiri):
                         candidate.append((rel, mt))
         ferestre = []
@@ -4848,13 +4865,15 @@ class Rulare:
             else:
                 inainte_de_verificare = dt.datetime.now().timestamp()
                 # ce a scris builderul rămâne al lui, chiar dacă verificarea rescrie fișierul (formatare, `--fix`)
-                ale_builderului = set(self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts, limita=None))
+                referinta = {}
+                ale_builderului = set(self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts,
+                                                          limita=None, referinta=referinta))
                 t0 = verificare.time.perf_counter()  # ceasul real: în teste `time` din acest modul e virtual
                 ok, out = self.verifica(n)
                 durata = round(verificare.time.perf_counter() - t0, 2)
                 if not ok:  # artefactele unei verificări picate se notează și ele: la iterația următoare nu sunt ale builderului
                     self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare, start_ts=start_ts,
-                                          ale_builderului=ale_builderului)
+                                          ale_builderului=ale_builderului, referinta=referinta)
                 cap = f"Comanda: `{n.get('verificare')}` (exit "  # după comandă: ea poate conține „(exit 1)”
                 cod_iesire = re.match(r"(-?\d+)\)", out[len(cap):]) if out.startswith(cap) else None
                 h_poarta = audit.hash_iesiri(self, n, self.dir_lucru(nid))  # ce a văzut poarta: aprobarea cere aceleași fișiere
@@ -4867,8 +4886,8 @@ class Rulare:
                     elif text_va:
                         out += ("\n\n" if out else "") + text_va
                 if ok and (self.gd / "graf_nou" / f"{nid}.yaml").exists():
-                    ok_fragment, mesaj = self.verifica_fragment(nid)
-                    if not ok_fragment:
+                    noi, mesaj = self.verifica_fragment(nid)
+                    if noi is None:
                         ok, fragment_respins = False, mesaj
             if not ok and (atinse or secrete):
                 fel = "protejat"
@@ -4900,7 +4919,8 @@ class Rulare:
             else:
                 # lista întreagă, plafonul de 20 doar la afișare: altfel 20 de fișiere readuse la HEAD ascund o scriere străină
                 afara = self.scrieri_in_afara(n, s["start"], inainte_de_verificare, din_verificare,
-                                              start_ts=start_ts, limita=None, ale_builderului=ale_builderului)
+                                              start_ts=start_ts, limita=None, ale_builderului=ale_builderului,
+                                              referinta=referinta)
                 afara, respins, motiv = self.judeca_afara(nid, afara, copie)
                 afara = afara[:20]
                 respins_afara = None
@@ -4930,7 +4950,8 @@ class Rulare:
                     cu_critic = bool(self.critici_efectivi(n))
                     h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if cu_critic else None
                     ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr,
-                                           obiectii if n.get("verificare") and not pe_gol else None, respinsi)
+                                           obiectii if n.get("verificare") and not pe_gol else None, respinsi,
+                                           iesiri=h_critic)
                     if not ok:
                         fel = "critic"
                         self.stat(ses[0], tip, "respins_de_critic")

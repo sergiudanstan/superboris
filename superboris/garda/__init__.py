@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from .cai import expanda
 from .bash import preproceseaza, tinte_bash, tinte_grup, tokeni
 from .cod import PLAFON, literali, scrie_cod, tinte_cod
 from .comenzi import tinte_comanda
@@ -64,7 +65,7 @@ def decide(inp, acum=None):
         tinte = tinte_bash(ti.get("command") or "", cwd)
     else:
         f = ti.get("file_path") or ti.get("notebook_path")
-        tinte = [str(Path(cwd, os.path.expanduser(f)))] if f else []
+        tinte = [str(Path(cwd, expanda(f)))] if f else []
     for t in tinte:
         r = radacina_rularii(t)
         nod = activa(r[0], acum) if r else None
@@ -77,6 +78,11 @@ def decide(inp, acum=None):
 
 
 def main():
+    for flux in (sys.stdin, sys.stdout):   # pe Windows un pipe e în pagina de cod a sistemului: motivul are diacritice
+        try:
+            flux.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
     try:
         inp = json.load(sys.stdin)
         motiv = decide(inp) if isinstance(inp, dict) else None

@@ -62,8 +62,11 @@ def test_codul_schimbat_sau_testele_punctuale_nu_sunt_repetari(repo, tmp_path):
 
 def test_cd_in_alt_repo_la_inceputul_comenzii_conteaza(repo, tmp_path):
     inv = tmp_path / "inv"
-    assert hook(bash(tmp_path, f"cd {repo} && {SUITA}"), inv) is None
-    assert hook(bash(tmp_path, f"cd {repo} && {SUITA}"), inv)["permissionDecision"] == "deny"
+    cale = repo.as_posix()   # în Bash, `C:\Users` fără ghilimele își pierde backslash-urile
+    if sys.platform == "win32":
+        cale = "/" + cale[0].lower() + cale[2:]   # forma Git Bash: `/c/Users/...`
+    assert hook(bash(tmp_path, f"cd {cale} && {SUITA}"), inv) is None
+    assert hook(bash(tmp_path, f"cd {cale} && {SUITA}"), inv)["permissionDecision"] == "deny"
 
 
 def test_a_doua_revizie_pe_acelasi_cod_e_oprita(repo, tmp_path):
@@ -129,3 +132,16 @@ def test_revizori_paraleli_cu_alt_scop_trec_iar_task_e_tot_agent(repo, tmp_path)
     assert hook(a, inv)["permissionDecision"] == "deny"
     c = dict(a, tool_input={"description": "Implementează", "prompt": "address review comments"})
     assert hook(c, inv) is None and hook(c, inv) is None                        # „review” doar în prompt
+
+
+def test_refuzul_ajunge_si_cu_pipe_in_cp1252(repo, tmp_path):
+    """Pe Windows (stdout cp1252, fără `fcntl`) hook-ul ieșea fără nimic: a doua suită trecea. PYTHONIOENCODING=cp1252
+    reproduce pagina de cod pe orice sistem."""
+    env = {**os.environ, "INVATARE_DIR": str(tmp_path / "inv"), "PYTHONIOENCODING": "cp1252"}
+    env.pop("INVATARE_OPRIT", None)
+    iesiri = [subprocess.run([sys.executable, "-B", str(DIR / "hook_repetare.py")],
+                             input=json.dumps(bash(repo, SUITA)).encode(), capture_output=True, env=env, timeout=30)
+              for _ in range(2)]
+    assert [p.returncode for p in iesiri] == [0, 0] and iesiri[0].stdout == b""
+    o = json.loads(iesiri[1].stdout.decode("utf-8"))["hookSpecificOutput"]
+    assert o["permissionDecision"] == "deny" and "același" in o["permissionDecisionReason"]

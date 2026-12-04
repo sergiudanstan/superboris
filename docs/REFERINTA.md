@@ -67,6 +67,10 @@ noduri:
 
 Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie `depinde_de` fără fișier consumat se admite doar prin resursă comună sau când al doilea nod scrie același fișier, în serie, după primul (fișierul apare în `iesiri` ale ambelor noduri); `graf.py valideaza` refuză restul. Un exemplu mai mare, cu noduri paralele: [graf/templates/graf_exemplu.yaml](../graf/templates/graf_exemplu.yaml).
 
+`graf.py valideaza <graf.yaml>` verifică planul fără să pornească agenți: întoarce 0 pentru un plan valid
+(chiar dacă are avertismente) și un cod nenul dacă e invalid. Când plannerul publică un fragment, runner-ul
+aplică exact nodurile pe care le-a verificat la momentul aplicării. Un fragment deja aplicat nu dublează nodurile.
+
 ### Câmpurile unui nod
 
 | Câmp | Rol | Implicit |
@@ -105,7 +109,7 @@ Cele două noduri merg în serie, pentru că `doc` citește `calc.py`. O muchie 
 | `tab_inactiv` | secunde după care un tab de echipă liber se închide (0 = niciodată); agentul primește un tab nou dacă mai ajunge la rând | 600 |
 | `rutare_adaptiva` | lanțul builderilor ordonat după performanța demonstrată (rata acceptată din jurnale, ponderată în timp, cu lanțul ca a priori și un bonus de explorare); sub 3 încercări decide lanțul; decizia apare în jurnal (`rutare_adaptiva`). Opt-in până când banca arată câștig; măsurătoarea: `graf.py metrici` | false |
 | `max_apeluri`, `max_minute_agent` | bugetul de apeluri și de minute de agent; `buget_80` și `buget_epuizat` în jurnal, „Buget și eficiență” în retro | fără buget |
-| `livrabil_unic` | un singur livrabil: fără revizia planului, Meta doar la probleme, fără critic de sistem, buget implicit de 60 de minute de agent; `valideaza` îl propune la ≤ 2 noduri. Din 0.6.7, un `false` scris peste un plan cu un singur livrabil de produs (testele, configurările de test și documentele metodei nu se numără) se suprascrie cu `true`; modul complet cere `complet` plus `modul_complet_cerut: "<citatul utilizatorului>"` | `false` |
+| `livrabil_unic` | un singur livrabil: fără revizia planului doar la cel mult 2 noduri de produs, Meta doar la probleme, fără critic de sistem, buget implicit de 60 de minute de agent; `valideaza` îl propune la ≤ 2 noduri. Din 0.6.7, un `false` scris peste un plan cu un singur livrabil de produs (testele, configurările de test și documentele metodei nu se numără) se suprascrie cu `true`; modul complet cere `complet` plus `modul_complet_cerut: "<citatul utilizatorului>"` | `false` |
 | `verificare_obligatorie` | fiecare nod are `verificare` sau `fara_verificare` cu motiv | `false` |
 | `iesiri_stricte` | scrierea în afara `iesiri` respinge nodul, nu doar notează; în folderul comun, doar când atribuirea e sigură | `true` |
 | `verificare_pe_gol` | verificarea rulează o dată înaintea builderului, ca să prindă porțile vide | `false` |
@@ -143,6 +147,14 @@ Lanțurile stau în [graf/agenti.yaml](../graf/agenti.yaml), câte unul pe tip d
 - **Criticul e alt model.** Cu `politica.critic_alt_model: true` (implicit), după Sonnet critică Opus, iar auditul trece criticul din aceeași familie la avertismente; cu `false`, criticul vine din altă familie. Obiecția repetată a aceluiași critic primește a doua opinie de la alt critic. Dacă lanțul criticilor, fără builder, are structural mai puțini agenți decât cere `critic`, contează verdictele celor care au judecat; lipsa intră în jurnal (`critici_insuficienti`) și în avertismentele auditului. O lipsă trecătoare (cotă, excludere) sau niciun critic respinge nodul, ca înainte.
 - **Strategie învățată.** Un agent respins în peste jumătate din ultimele încercări pe un tip coboară în lanț (doar pentru primul agent al nodului: după o respingere, escaladarea urcă pe scara din `agenti.yaml`); un critic cu peste jumătate din ultimele 10 verdicte fără temei (respingeri fără dovadă, euristică pe text; aprobări infirmate de alt critic; cel puțin 5 măsurate) coboară în lanțul criticilor și iese din penalizare prin verdicte cu temei; un critic mult mai lent decât colegii trece la urmă. Meta-Agentul poate reordona lanțurile (`rutare`), iar scoaterea unui agent din lanț cere aprobare.
 - **Modele noi.** La pornire, runner-ul descoperă modelele disponibile și le pune singur în lanțuri după nume (`graf.py modele`).
+
+Nota `_graf/log/<nod>.preluare.<n>.md` pune întâi livrabilele declarate care au fost modificate, apoi celelalte
+fișiere de lucru, până la 50 în total. Include ultimele 80 de linii din terminal, ca context. Brieful nodului rămâne
+contractul: agentul verifică ce există pe disc și continuă de la prima dovadă lipsă.
+
+Marcajul de final se scrie ca o linie terminată cu newline (de exemplu `echo GATA` sau `echo INTREABA`).
+Un fișier gol sau încă în curs de scriere nu este un semnal de final. Linia builderului rămâne verificată
+separat înainte de poartă.
 
 ## Verificare și audit
 

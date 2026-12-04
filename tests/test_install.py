@@ -196,6 +196,19 @@ def test_a_doua_rulare_cu_hook_urile_existente_nu_schimba_nimic_si_nu_face_copie
     assert sorted(c.glob("settings.json.bak-superboris-*")) == copii and len(copii) == 1
 
 
+@pytest.mark.skipif(not shutil.which("uv") or os.name == "nt", reason="cere wrapper-ul POSIX uv")
+def test_proba_uv_nu_depinde_de_scriitorul_dintr_un_pipe(tmp_path, monkeypatch):
+    startup = tmp_path / "bash-env"
+    startup.write_text(
+        "echo() { if [ \"$*\" = '{\"prompt\": \"\"}' ]; then return 141; fi; builtin echo \"$@\"; }\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BASH_ENV", str(startup))
+    home = tmp_path / "home"
+    assert instaleaza(home).returncode == 0
+    assert f"uv run --script {HOOK}" in hookuri(home)
+
+
 def test_un_hook_al_invatarii_deja_prezent_nu_se_dubleaza(tmp_path):
     c = tmp_path / ".claude"
     c.mkdir()

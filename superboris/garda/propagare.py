@@ -5,6 +5,7 @@ node/ruby/perl prin regex pe codul cu literalii mascați. Timp liniar în lungim
 Valorile multiple ale unei variabile (ramuri, reatribuiri) se întorc toate, separate prin `SEP` (\\x00)."""
 import ast
 import bisect
+import keyword
 import re
 import warnings
 
@@ -593,9 +594,13 @@ def constante(cod: str, familie: str, pos: int | None = None) -> dict[str, str]:
 
 def _eval(expr, env, familie):
     if familie == "python":
+        expr = expr.strip()
+        # Un nume ASCII are aceeași semantică precum ast.Name, fără reconstrucția arborelui la fiecare apel.
+        if expr.isascii() and expr.isidentifier() and not keyword.iskeyword(expr):
+            return _curat(env.get(expr, [None]))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            nod = ast.parse("(" + expr.strip() + "\n)", mode="eval").body
+            nod = ast.parse("(" + expr + "\n)", mode="eval").body
         return _curat(_pe(nod, env))
     return _curat(_ev(expr, env, familie))
 

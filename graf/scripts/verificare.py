@@ -586,7 +586,11 @@ def mutanti(R, n, cfg=None, durata=None):
         try:
             copie = tmp / "d"
             try:  # fără izolare, alt nod poate scrie (sau șterge) în folder chiar acum
-                shutil.copytree(w, copie, ignore=ignora, symlinks=True)
+                try:
+                    shutil.copytree(w, copie, ignore=ignora, symlinks=True)
+                except shutil.Error as e:  # un fișier șters de alt nod după listare e ca unul șters mai devreme
+                    if any(os.path.lexists(f) for f, _, _ in e.args[0]):  # (path planning, 02.12.2026)
+                        raise
                 if rel:
                     (copie / rel).write_text(src, encoding="utf-8")
             except (shutil.Error, OSError):
@@ -617,6 +621,9 @@ def mutanti(R, n, cfg=None, durata=None):
                             "depinde de ceva ce copia nu are (.git, căi absolute, fișiere din afară)")
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 2))) as ex:
         omorati = list(ex.map(unul, lista))
+    # o copie eșuată (alt nod scria în folder) se reia o dată, în serie: altfel scorul se calculează pe mai puțini
+    # mutanți decât planul crede (rularea path planning, 02.12.2026: `profile` a trecut pe 31 din 40)
+    omorati = [unul(m) if o is None else o for m, o in zip(lista, omorati, strict=True)]
     timeouturi = sum(o == "timeout" for o in omorati)
     nerulati = sum(o is None for o in omorati)
     total, ucisi = len(lista) - nerulati - timeouturi, sum(o is True for o in omorati)

@@ -93,7 +93,8 @@ done
 # `python3` din PATH (o versiune nouă din brew vine fără PyYAML). Fără uv rămâne `python3`.
 # uv trebuie și să pornească hook-ul (Python 3.10+ găsit sau descărcat), altfel hook-ul ar tăcea la fiecare prompt.
 PORNESTE="python3"
-if command -v uv >/dev/null 2>&1 && echo '{"prompt": ""}' | uv run --quiet --script "$REPO/superboris/superboris_hook.py" >/dev/null 2>&1; then
+# Fără pipe: o probă uv care se termină înainte de citire nu trebuie să facă fallback din cauza SIGPIPE.
+if command -v uv >/dev/null 2>&1 && uv run --quiet --script "$REPO/superboris/superboris_hook.py" >/dev/null 2>&1 <<< '{"prompt": ""}'; then
         PORNESTE="uv run --script"
 fi
 # Hook-urile învățării folosesc doar biblioteca standard: pornesc cu `python3` (~20 ms, fără uv); pe Windows, unde

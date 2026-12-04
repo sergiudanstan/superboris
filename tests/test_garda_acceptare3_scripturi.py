@@ -13,7 +13,7 @@ spec = importlib.util.spec_from_file_location("garda_dispecer", HOOK)
 garda = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(garda)
 
-GRAF_REPO = "/Users/sara/code/superboris-wt-garda99/graf/scripts/graf.py"
+GRAF_REPO = str(Path(__file__).resolve().parent.parent / "graf" / "scripts" / "graf.py")
 GRAF_INSTALAT = str(Path.home() / ".claude/skills/graf/scripts/graf.py")
 
 

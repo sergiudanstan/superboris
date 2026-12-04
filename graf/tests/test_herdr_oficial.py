@@ -247,14 +247,27 @@ def test_semn_gata_citit_inainte_de_interogarea_terminalului(m, monkeypatch):
     r = graf.Rulare(m.gfile)
     gata = r.semn("a.1")
     pauze = []
+    bucati = iter(["", "GAT", "GATA", "GATA\n"])
 
     def termina(secunde):
         pauze.append(secunde)
-        gata.touch()
+        gata.write_text(next(bucati), encoding="utf-8")
 
     monkeypatch.setattr(m.ceas, "sleep", termina)
     assert r.asteapta("pane", "slab", gata, 0) == ("gata", 0)
-    assert pauze == [1]
+    assert pauze == [1, 1, 1, 1]
     pauze.clear()
     assert r.asteapta("pane", "slab", gata, 0) == ("gata", 0)
     assert pauze == []
+
+
+
+def test_semn_gata_are_nevoie_de_o_linie_dar_accepta_utf16(tmp_path):
+    gata = tmp_path / "gata"
+    assert not graf.semn_gata_complet(gata)
+    gata.write_text("   \n", encoding="utf-16")
+    assert not graf.semn_gata_complet(gata)
+    gata.write_text("INTREABA", encoding="utf-16")
+    assert not graf.semn_gata_complet(gata)
+    gata.write_text("INTREABA\r\n", encoding="utf-16")
+    assert graf.semn_gata_complet(gata)
