@@ -108,14 +108,22 @@ def test_iesire_stricata_dupa_poarta_opreste_rularea(m):
     assert st["b"]["status"] == "blocat"
 
 
-def test_iesire_rescrisa_dar_corecta_se_reverifica_si_se_aproba(m):
+def test_iesire_rescrisa_dar_corecta_cere_un_verdict_nou(m):
+    def pastreaza(ctx):
+        if not (ctx.dir / "a.txt").exists():
+            trece(ctx)
+    m.fals.builderi["a"] = pastreaza
     critic_scrie(m, "TRECE\nrecompilat\n")
     m.scrie([nd_critic("a")])
     assert m.run() == 0
     [e] = m.ev("iesiri_schimbate_dupa_poarta")
     assert e["fisiere"] == ["a.txt"]
     poarta, aprobat = m.ev("poarta", nod="a")[-1], m.ev("aprobat", nod="a")[-1]
-    assert poarta.get("reverificare") and poarta["iesiri"] == aprobat["iesiri"]  # auditul vede aceleași fișiere
+    prima, ultima = m.ev("critic_efectiv", nod="a")
+    assert prima["iesiri"] != ultima["iesiri"]
+    assert m.ev("verdict_critic_invalidat", nod="a")
+    assert poarta["iesiri"] == ultima["iesiri"] == aprobat["iesiri"]
+    assert ultima["nr"] == aprobat["nr"] != prima["nr"]
 
 
 def test_fara_schimbare_dupa_poarta_nicio_reverificare(m):

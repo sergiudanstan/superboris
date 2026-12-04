@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- On resume, an approved node with changed or unverifiable declared inputs is revalidated; downstream approvals
+  are kept only when their evidence still matches.
+- Node critic verdicts are bound to the output hashes checked. Changed outputs cannot inherit the old verdict.
+- A required contract changed too late for automatic revalidation makes the audit incomplete. Resume revalidates
+  the consumer and its downstream nodes.
+
 ## [0.7.13] - 2026-12-03
 
 ### Added

@@ -91,3 +91,21 @@ def test_intrarea_externa_schimbata_reface_consumatorul(m):
     assert m.cli("resume", m.gfile) == 0
     assert len(m.ev("aprobat", nod="b")) == 2
     assert not m.ev("aprobare_pastrata", nod="b")
+
+
+def test_resume_cu_acelasi_plan_reverifica_intrarea_modificata_si_avalul(m):
+    spec = m.dir / "spec.md"
+    spec.write_text("v1\n", encoding="utf-8")
+    a = dict(A, intrari=["spec.md"])
+
+    def builder(ctx):
+        (ctx.dir / "a.txt").write_text((ctx.dir / "spec.md").read_text(encoding="utf-8"), encoding="utf-8")
+
+    m.fals.builderi["a"] = builder
+    m.scrie([a, B])
+    assert m.cli("run", m.gfile) == 0
+    spec.write_text("v2\n", encoding="utf-8")
+    assert m.cli("resume", m.gfile) == 0
+    assert (m.dir / "a.txt").read_text(encoding="utf-8") == "v2\n"
+    assert m.ev("intrari_reverificate", nod="a")
+    assert all(len(m.ev("aprobat", nod=nid)) == 2 for nid in ("a", "b"))
