@@ -3467,9 +3467,9 @@ class Rulare:
             cheie = tuple(x.stat().st_mtime_ns if x.exists() else 0
                           for x in [f] + [f.parent / f"{l}.md" for l in LENTILE])
             if self.analiza_ok is None or self.analiza_ok[0] != cheie:
-                probleme = probleme_analiza_finala(citeste_text(f)) + probleme_limitari(f)
-                # forma 0.6.0 (cei patru pași) sau cea veche, a unei rulări reluate: textele de mai jos o urmează
-                self.analiza_ok = (cheie, probleme, not probleme_analiza(citeste_text(f), "sinteza"))
+                text = citeste_text(f)
+                probleme = probleme_analiza_finala(text) + probleme_limitari(f)
+                self.analiza_ok = (cheie, probleme, not probleme_analiza(text, "sinteza"))
                 if probleme:
                     self.log("_analiza", "analiza_omisa", fisier=str(f), probleme=probleme)
             if self.analiza_ok[1]:
@@ -3781,7 +3781,7 @@ class Rulare:
         niciuna: criticul e doar alt agent (alt model) decât builderul, de regulă Opus după Sonnet."""
         return set() if (self.cfg.get("politica") or {}).get("critic_alt_model") else set(familii)
 
-    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None, respinsi=()):
+    def critici(self, nid, n, builder, it, out, istoric=(), nr=None, obiectii=None, respinsi=(), *, iesiri=None):
         """Critici din alte familii de model decât builderul (și decât ceilalți critici), cu perspective diferite.
         `istoric` = ce au cerut criticii la iterațiile anterioare ale nodului; `nr` = numărul încercării, pentru
         numele fișierelor. Întoarce (aprobat, feedback), cu secțiunile de feedback în ordinea criticilor.
@@ -3793,11 +3793,11 @@ class Rulare:
         niciodată o trecere pe tăcute. Dacă un critic nu primește agent: „Niciun critic disponibil”, în afară de cazul în
         care lanțul criticilor, fără builder, are structural mai puțini agenți decât `critic` (`critici_insuficienti`).
         `obiectii`: memoria gărzii de obiecție repetată, ținută de `nod` (vezi `obiectie_repetata`); `respinsi`:
-        builderii respinși ai nodului, pe care a doua opinie nu-i poate primi."""
+        builderii respinși ai nodului, pe care a doua opinie nu-i poate primi.
+        `iesiri` este instantaneul calculat de nod înainte de trimiterea criticilor și verificat apoi la aprobare."""
         nr = nr or it
         tip = n.get("tip", "mecanic")
         k_crit = self.critici_efectivi(n)  # aceeași funcție ca în garda Meta (la planner minimum doi)
-        h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if k_crit else None
         if not k_crit:  # auditul cere critic aprobat sau `critic: 0` declarat
             self.log(nid, "critic_0", iter=it, nr=nr, pornire=self.stare.get("porniri"),
                      motiv="declarat în nod" if "critic" in n else f"implicit la {tip} cu verificare")
@@ -3894,7 +3894,7 @@ class Rulare:
                                                {*respinsi, *(x[0] for x in rez.values() if x)})
             self.log(nid, "critic_efectiv", critic=agent, perspectiva=persp, iter=it, nr=nr,
                      pornire=self.stare.get("porniri"), loc=j, total=len(date), ok=ok, a_doua_opinie=ok and not initial,
-                     iesiri=h_critic)
+                     iesiri=iesiri)
             if not ok:
                 obs.append(f"## Criticul {agent} ({persp}) cere modificări\n{r}")
         return not obs, "\n\n".join(obs)
@@ -4916,7 +4916,8 @@ class Rulare:
                     cu_critic = bool(self.critici_efectivi(n))
                     h_critic = audit.hash_iesiri(self, n, self.dir_lucru(nid)) if cu_critic else None
                     ok, obs = self.critici(nid, n, ses[0], it, out, istoric, nr,
-                                           obiectii if n.get("verificare") and not pe_gol else None, respinsi)
+                                           obiectii if n.get("verificare") and not pe_gol else None, respinsi,
+                                           iesiri=h_critic)
                     if not ok:
                         fel = "critic"
                         self.stat(ses[0], tip, "respins_de_critic")
