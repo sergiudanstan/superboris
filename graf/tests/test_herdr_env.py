@@ -61,7 +61,9 @@ def test_cli_refuzul_pornirii_lasa_folderul_intact(m, monkeypatch, cmd, lipseste
 
 @pytest.mark.parametrize("cmd", ("valideaza", "run", "resume"))
 @pytest.mark.parametrize("cheie,valoare", (("sandbox", "typo"), ("verificare_obligatorie", "true"),
-                                          ("observare", "http"), ("max_taburi", 0)))
+                                          ("observare", "http"), ("max_taburi", 0), ("aprobare", "false"),
+                                          ("revizie_plan", "da"), ("memorie_vectoriala", "da"),
+                                          ("max_minute_agent", float("nan")), ("max_minute_agent", float("inf"))))
 def test_toate_intrarile_cli_refuza_aceeasi_configuratie_invalida(m, cmd, cheie, valoare):
     import graf
 
@@ -70,3 +72,16 @@ def test_toate_intrarile_cli_refuza_aceeasi_configuratie_invalida(m, cmd, cheie,
     with pytest.raises(SystemExit, match=rf"INVALID: rulare\.{cheie}:"):
         graf.main([cmd, str(m.gfile)])
     assert contine_fisiere(m.gfile.parent) == initial
+
+
+@pytest.mark.parametrize("valoare, asteptat", ((True, "vectori"), (False, None)))
+def test_comenzile_fara_reia_aplica_memoria_vectoriala_din_graf(m, monkeypatch, valoare, asteptat):
+    """`invata` și `extrage` construiesc rularea cu `reia=False` și caută în memorie: flagul grafului se aplică și lor
+    (revizia PR #126)."""
+    import graf
+
+    monkeypatch.setenv("SUPERBORIS_MEMORIE", "jaccard")
+    m.scrie([A], memorie_vectoriala=valoare)
+    graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
+    import os
+    assert os.environ.get("SUPERBORIS_MEMORIE") == asteptat

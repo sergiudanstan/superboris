@@ -1849,7 +1849,7 @@ def configuratie_rulare(doc, gd):
     for k, tipuri, descriere in (("max_apeluri", (int,), "un întreg pozitiv"),
                                   ("max_minute_agent", (int, float), "un număr pozitiv")):
         val = c[k] = r.get(k)
-        if val is not None and not (type(val) in tipuri and val > 0):
+        if val is not None and not (type(val) in tipuri and val > 0 and math.isfinite(val)):
             raise ValueError(f"rulare.{k}: {val!r} (se acceptă {descriere})")
     c["max_taburi"] = r.get("max_taburi", 6)
     if type(c["max_taburi"]) is not int or c["max_taburi"] < 1:
@@ -1960,9 +1960,10 @@ class Rulare:
         # memoria vectorială (aceeași decizie): episoadele, skill-urile și memoria negativă se caută și după sens
         # (embeddings Ollama în SQLite + sqlite-vec, `vectori.py`), nu doar după cuvinte comune; oprită implicit
         mv = c["memorie_vectoriala"]  # lipsă: rămâne ce spune mediul (SUPERBORIS_MEMORIE)
-        if reia and mv is True:
+        # și cu `reia=False`: `invata` și `extrage` caută în memorie (revizia PR #126)
+        if mv is True:
             os.environ["SUPERBORIS_MEMORIE"] = "vectori"
-        elif reia and mv is False:
+        elif mv is False:  # false explicit oprește și o variabilă moștenită (revizia PR #112)
             os.environ.pop("SUPERBORIS_MEMORIE", None)
         self.pe_gol_activ = c["verificare_pe_gol"]
         self.iesiri_stricte = c["iesiri_stricte"]

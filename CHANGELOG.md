@@ -13,8 +13,7 @@ All notable changes to this project are documented here. The format follows
   planner fragments and messages or deletes `_graf/wt/` (audit finding).
 - `valideaza`, `run` and `resume` share one configuration check (`configuratie_rulare`), so a value one command rejects
   is rejected by all three. `aprobare`, `max_taburi` and `revizie_plan` are now type-checked: `max_taburi: 0` used to
-  be accepted and left the runner waiting forever for a free slot. `status` and `arata` no longer change
-  `SUPERBORIS_MEMORIE`.
+  be accepted and left the runner waiting forever for a free slot; `max_minute_agent` rejects infinity.
 
 ## [0.8.0] - 2026-12-04
 
