@@ -91,7 +91,7 @@ flowchart TB
     NA & NB -.->|eșec| MN["Meta-Agent: adaptează din DA,<br/>nu adaugă din NU"]
     NC --> CS["Critic de sistem<br/>starea finală e atinsă?"]
     CS --> AU["Audit + responsabilitate<br/>exit 0 doar cu audit complet"] --> R(["Rezultat + REZUMAT.md<br/>verdictul față de starea finală"])
-    DIR --> R
+    DIR --> RD(["Rezultat + REZUMAT.md<br/>fără graf și fără audit de rulare"])
     R -.-> SK["reușită: skill candidat → validare<br/>→ promovare de tine → biblioteca/"]
     R -.-> NEG["eșec: ce trebuie să fie adevărat<br/>ca să nu se repete → memoria negativă"]
     NEG -.->|"rularea următoare, pasul ②"| MEM
