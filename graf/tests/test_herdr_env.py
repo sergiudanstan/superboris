@@ -85,3 +85,17 @@ def test_comenzile_fara_reia_aplica_memoria_vectoriala_din_graf(m, monkeypatch, 
     graf.Rulare(m.gfile, resume=True, descopera=False, reia=False)
     import os
     assert os.environ.get("SUPERBORIS_MEMORIE") == asteptat
+
+
+@pytest.mark.parametrize("cmd", ("valideaza", "run", "resume"))
+@pytest.mark.parametrize("cheie", ("max_apeluri", "max_minute_agent"))
+def test_bugetul_peste_domeniul_float_e_invalid_nu_overflowerror(m, cmd, cheie):
+    """Un întreg mai mare decât cel mai mare float (10**400) nu trebuie să scape ca OverflowError din `math.isfinite`
+    sau din `0.8 * limita`: e o configurație invalidă, raportată ca atare, cu folderul neatins."""
+    import graf
+
+    m.scrie([A], **{cheie: 10 ** 400})
+    initial = contine_fisiere(m.gfile.parent)
+    with pytest.raises(SystemExit, match=rf"INVALID: rulare\.{cheie}:"):
+        graf.main([cmd, str(m.gfile)])
+    assert contine_fisiere(m.gfile.parent) == initial

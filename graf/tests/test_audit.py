@@ -8,6 +8,8 @@ import stat
 
 import pytest
 
+import graf
+
 A = {"id": "a", "tip": "mecanic", "brief": "scrie a.txt", "iesiri": ["a.txt"], "verificare": "test -f a.txt"}
 
 
@@ -591,7 +593,11 @@ def test_aprobarea_legata_de_poarta_trece_pe_jurnalul_nemodificat(m):
     assert a["complet"], a["probleme"]
 
 
-def test_iesirea_declarata_lipsa_la_aprobare_face_auditul_incomplet(m):
+def test_iesirea_declarata_lipsa_la_aprobare_face_auditul_incomplet(m, monkeypatch):
+    # al doilea strat: din 0.8.3 runner-ul pică poarta la o ieșire lipsă (`iesiri_lipsa`, test_poarta_083.py); aici e
+    # oprit, ca într-un jurnal scris de o versiune mai veche, iar auditul trebuie să prindă singur aprobarea
+    monkeypatch.setattr(graf.Rulare, "iesiri_lipsa", lambda self, n, h: [])
+
     def builder(ctx):
         (ctx.dir / "a.txt").write_text("ok\n", encoding="utf-8")
 
@@ -625,7 +631,9 @@ def test_contributiile_din_afara_buclei_apar_la_livrabil(m):
     assert "lipsa.txt" in md and "nu e livrabil" in md                 # o intrare pe un fișier greșit nu dispare tăcut
 
 
-def test_auditul_cere_livrabilele_unui_nod_cu_prefix_subliniere(m):
+def test_auditul_cere_livrabilele_unui_nod_cu_prefix_subliniere(m, monkeypatch):
+    monkeypatch.setattr(graf.Rulare, "iesiri_lipsa", lambda self, n, h: [])  # auditul singur, ca mai sus
+
     def builder(ctx):
         (ctx.dir / "a.txt").write_text("ok\n", encoding="utf-8")
 
