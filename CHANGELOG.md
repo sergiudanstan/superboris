@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-04
+
+Serves T5 in `docs/DECIZIE.md`: the personal-data detectors must not refuse a run, or flag a deliverable, for a hash.
+
+### Fixed
+- A full hex hash (32 or more hex characters as a whole token: MD5, SHA-1, SHA-256) is no longer read as a phone
+  number **or a CNP** anywhere in the text. 0.8.0 blanked a SHA-256 only on a `jurnal:` / `audit_sha:` / `sha256:`
+  line and only for the phone pattern; in 200,000 sha256 values, `audit.gdpr` still flagged 141 phones and 9 CNPs in a
+  journal-style line (`"h": "<hash>"`), 9 CNPs in the provenance line itself, and `graf.date_personale` 23 phones and
+  5 CNPs for a hash written inline (a refused task or competence). Now 0 in all three, also with `0x` or `id_` glued
+  in front, and a real phone or CNP separated from a hash is still caught. `audit.fara_hash_metadate` became `audit.fara_hashuri`; the blanking keeps offsets, so
+  reported line numbers are unchanged. Supersedes the regex approach of the closed PR #111.
+- Known limit: a short hash (7–12 characters) that is ten digits starting `07` / `0[2378]` still reads as a phone.
+- Known limit: a phone or CNP glued with no separator to a run of hex letters that makes 32+ hex characters is read
+  as a hash and not reported.
+
 ## [0.8.1] - 2026-12-04
 
 ### Fixed
