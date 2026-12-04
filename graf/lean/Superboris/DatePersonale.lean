@@ -2,10 +2,13 @@
   Garda de date personale din `graf/scripts/graf.py` (`cnp_valid`, `iban_valid`, `date_personale`): modelul formal al CNP-ului
   și al IBAN-ului, cu teoremele lor. Doar Lean core, fără Mathlib; nicio axiomă nouă și niciun `native_decide` (calculele finite folosesc `decide +kernel`).
 
-  Ce acoperă: regulile de validare ale CNP-ului și mod-97 al IBAN-ului, ca funcții pe liste de cifre / caractere ASCII.
+  Ce acoperă: regulile de validare ale CNP-ului și mod-97 al IBAN-ului, ca funcții pe liste de cifre / caractere ASCII,
+  și `audit.fara_hashuri` (hash-urile hex de cel puțin 32 de caractere, înlocuite cu spații), model `faraHashuri` pe
+  intrare ASCII, cu teoremele că lungimea și pozițiile se păstrează și că fiecare caracter rămâne sau devine spațiu.
   Ce NU acoperă: telefonul și emailul (regexuri fără specificație formală), regexurile DP_CNP / DP_IBAN în general
   (sunt modelate doar ca formă a unui șir întreg, `ibanForma`) și cifrele Unicode (`\d` din Python le potrivește,
-  modelul e pe ASCII). Legătura dintre acest model și codul Python o dă DOAR testul diferențial
+  modelul e pe ASCII; la fel `\d` și `\w` din `fara_hashuri`: modelul le ia ASCII). Nu demonstrează că `fara_hashuri`
+  face pentru telefon sau CNP ce trebuie, doar că nu mută nimic și doar înlocuiește cu spații. Legătura dintre acest model și codul Python o dă DOAR testul diferențial
   `graf/tests/test_lean_date.py`, pe vectorii din `graf/lean/vectori/date.json`; nu e demonstrată.
 -/
 namespace Superboris
@@ -1141,6 +1144,94 @@ theorem densitate_fals_pozitive :
   rw [acceptate_val]
   unfold totalSiruri
   constructor <;> omega
+
+/-! ## `audit.fara_hashuri`: hash-urile hex complete, înlocuite cu spații
+
+Regexul Python: `(?<![^\W_])(?!(?<=\d[/.-])\d)(?:0[xX])?[0-9a-fA-F]{32,}(?![^\W_])`, înlocuit cu același număr de spații.
+Modelul e pe ASCII (`\d` = 0-9, `[^\W_]` = litere și cifre ASCII). `p2 p1` sunt cele două caractere dinaintea poziției
+curente din textul ORIGINAL (`'\x00'` la început: nu e nici cifră, nici alfanumeric); `k` = câte caractere ale unei
+potriviri mai trebuie înlocuite. Regexul nu se rescanează în interiorul unei potriviri, nici nu citește textul înlocuit. -/
+
+def cifraAscii (c : Char) : Bool := c.isDigit
+
+def hex (c : Char) : Bool := c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
+
+def sepNr (c : Char) : Bool := c == '/' || c == '.' || c == '-'
+
+/-- Lungimea potrivirii regexului la începutul lui `l` (0 = nicio potrivire). Backtracking-ul regexului: alungirea
+maximală a rulajului hex e singura care poate trece de `(?![^\W_])`, iar fără prefixul `0x` (care ar lăsa doar `0`) nu
+există altă cale. -/
+def lungimePotrivire (p2 p1 : Char) (l : List Char) : Nat :=
+  if alnum p1 then 0
+  else if cifraAscii (l.headD ' ') && sepNr p1 && cifraAscii p2 then 0
+  else
+    let (pre, r) : Nat × List Char :=
+      match l with
+      | '0' :: x :: r => if x == 'x' || x == 'X' then (2, r) else (0, l)
+      | _ => (0, l)
+    let n := (r.takeWhile hex).length
+    if 32 ≤ n && !alnum ((r.drop n).headD ' ') then pre + n else 0
+
+def faraHashuriAux : Nat → Char → Char → List Char → List Char
+  | _, _, _, [] => []
+  | k, p2, p1, c :: t =>
+    if 0 < k then ' ' :: faraHashuriAux (k - 1) p1 c t
+    else
+      let m := lungimePotrivire p2 p1 (c :: t)
+      if 0 < m then ' ' :: faraHashuriAux (m - 1) p1 c t
+      else c :: faraHashuriAux 0 p1 c t
+
+/-- `audit.fara_hashuri(text)`, pe liste de caractere ASCII. -/
+def faraHashuri (l : List Char) : List Char := faraHashuriAux 0 '\x00' '\x00' l
+
+/-- Fiecare caracter al ieșirii e cel de la aceeași poziție din intrare sau spațiu. -/
+def Pastrat (o c : Char) : Prop := o = c ∨ o = ' '
+
+/-- Listele au aceeași lungime și, pe poziții, `Pastrat` (relație proprie: `List.Forall₂` nu e în Lean core). -/
+def Aliniat : List Char → List Char → Prop
+  | [], [] => True
+  | o :: os, c :: cs => Pastrat o c ∧ Aliniat os cs
+  | _, _ => False
+
+theorem aliniat_length : ∀ {o c : List Char}, Aliniat o c → o.length = c.length
+  | [], [], _ => rfl
+  | _ :: os, _ :: cs, h => by simp [aliniat_length h.2]
+
+theorem aliniat_getElem : ∀ {o c : List Char} (h : Aliniat o c) (i : Nat) (hi : i < c.length),
+    Pastrat (o[i]'(by rw [aliniat_length h]; exact hi)) c[i]
+  | [], [], _, i, hi => by simp at hi
+  | _ :: os, _ :: cs, h, 0, _ => by simpa using h.1
+  | _ :: os, _ :: cs, h, i + 1, hi => by
+    simpa using aliniat_getElem h.2 i (by simpa using hi)
+
+theorem faraHashuriAux_aliniat (l : List Char) :
+    ∀ k p2 p1, Aliniat (faraHashuriAux k p2 p1 l) l := by
+  induction l with
+  | nil => intro k p2 p1; simp [faraHashuriAux, Aliniat]
+  | cons c t ih =>
+    intro k p2 p1
+    unfold faraHashuriAux
+    split
+    · exact ⟨Or.inr rfl, ih _ _ _⟩
+    · simp only []
+      split
+      · exact ⟨Or.inr rfl, ih _ _ _⟩
+      · exact ⟨Or.inl rfl, ih _ _ _⟩
+
+/-- Fiecare caracter al ieșirii e cel din intrare de pe aceeași poziție sau un spațiu (și cele două liste sunt
+de aceeași lungime). -/
+theorem faraHashuri_aliniat (l : List Char) : Aliniat (faraHashuri l) l :=
+  faraHashuriAux_aliniat l 0 '\x00' '\x00'
+
+/-- Lungimea se păstrează: pozițiile și numerele de linie din `audit.py` rămân aceleași. -/
+theorem faraHashuri_length (l : List Char) : (faraHashuri l).length = l.length :=
+  aliniat_length (faraHashuri_aliniat l)
+
+/-- Pozițional: `out[i] = in[i]` sau `out[i] = ' '`, pentru orice `i` din intrare. -/
+theorem faraHashuri_getElem (l : List Char) (i : Nat) (h : i < l.length) :
+    (faraHashuri l)[i]'(by rw [faraHashuri_length]; exact h) = l[i] ∨
+    (faraHashuri l)[i]'(by rw [faraHashuri_length]; exact h) = ' ' :=
+  aliniat_getElem (faraHashuri_aliniat l) i h
 
 end DatePersonale
 end Superboris

@@ -591,7 +591,9 @@ def _cnp_valid(s):
 # un hash hex complet (MD5, SHA-1, SHA-256: cel puțin 32 de caractere hex, ca token întreg) nu e telefon și nici CNP,
 # oriunde stă: în proveniență, în jurnal (`"h": …`), într-un livrabil, și cu `0x` sau `id_` lipit în față; un șir numai
 # de cifre nu ascundea nimic oricum. Limită: un telefon lipit direct de peste 20 de litere hex dispare odată cu „hash-ul”
-_HASH_HEX = re.compile(r"(?<![^\W_])(?:0[xX])?[0-9a-fA-F]{32,}(?![^\W_])")
+# un token care începe cu cifră imediat după `cifră/`, `cifră-` sau `cifră.` continuă un număr (`0722123456/2026…`,
+# unde anul după bară scoate numărul din telefoane), nu e un hash separat
+_HASH_HEX = re.compile(r"(?<![^\W_])(?!(?<=\d[/.-])\d)(?:0[xX])?[0-9a-fA-F]{32,}(?![^\W_])")
 
 
 def fara_hashuri(text):
