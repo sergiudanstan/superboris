@@ -180,7 +180,7 @@ def test_installed_agy_parses_rex_print_argument_without_inference(tmp_path):
 
 @pytest.mark.parametrize("profile,kind,file_only", [
     ("superboris-agy-rex", "planner", True),
-    ("superboris-agy-rex", "mecanic", False),
+    ("superboris-agy-rex", "mecanic", True),
     ("superboris-agy", "planner", False),
     ("superboris-claude-rex", "planner", False),
     (None, "planner", False),
@@ -192,15 +192,15 @@ def test_planner_shell_free_brief_is_scoped(m, profile, kind, file_only):
     r = graf.Rulare(m.gfile, descopera=False)
     b = r.scrie_brief("plan", 1, 1, "").read_text(encoding="utf-8")
     n = r.noduri["plan"]
-    review = r.instructiuni_critic(n, r.semn("plan~critic0.1"), "plan")
+    review = r.sablon("brief_critic.md", GATA=r.semn("plan~critic0.1"))
     assert n["verificare"] == gate  # same runner-owned check
     assert (gate not in b) == file_only
     assert ("valideaza " not in b) == (file_only or kind != "planner")
     assert ("echo GATA" not in b) == file_only
     assert ("echo INTREABA" not in b) == file_only
-    assert ("echo GATA" not in review["SEMN_GATA"]) == file_only
+    assert ("echo GATA" not in review) == file_only
     if file_only:
-        assert "newline final" in b and "nu porni comenzi shell" in b
+        assert "newline final" in b and "nu porni comenzi shell" in b.lower()
 
 
 @pytest.mark.skipif(graf.WINDOWS, reason="gate uses a POSIX shell")
@@ -262,3 +262,17 @@ def test_headless_planner_runner_still_checks_plan_and_waits_for_approval(m, mon
     else:
         assert states["plan"]["status"] == "esuat" and "output" not in states
         assert seen == ["plan"]
+
+
+@pytest.mark.parametrize("template", ["brief_builder.md", "brief_critic.md", "brief_raspuns.md",
+                                      "brief_meta.md", "brief_formal.md", "brief_audit.md", "brief_sistem.md"])
+def test_agy_rex_completion_marker_does_not_need_shell(m, template):
+    marker = m.gd / "gata" / "node.1.p1"
+    brief = graf.sablon(template, agy_rex=True, GATA=marker,
+                        SARCINA="Unrelated literal: `echo GATA > {{GATA}}`")
+    assert str(marker) in brief
+    assert "instrumentul nativ de scriere" in brief
+    assert "newline final" in brief
+    assert brief.count("echo GATA") == int("Unrelated literal:" in brief)
+    assert "echo INTREABA" not in brief
+    assert "echo GATA" in graf.sablon(template, GATA=marker)
