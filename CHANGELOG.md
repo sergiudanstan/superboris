@@ -6,7 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.14] - 2026-12-04
+
+### Changed
+- Consolidate the validation, Windows hook, path-planning and handoff work on top of 0.7.13. Planner fragments are
+  applied from the parsed nodes that passed validation, and each critic records the same pre-review output snapshot.
+- Handoffs show declared deliverables first. CLI and YAML names and the audit format are unchanged.
+- Single-deliverable mode no longer suppresses plan review on graphs with more than two product nodes.
+
 ### Fixed
+- PreToolUse hooks use a bounded file lock and UTF-8 streams on Windows and recognize Git Bash drive paths.
+- Tests use the runner in this repository. Complete SHA-256 values in provenance fields no longer trigger phone
+  false positives. Telephone matching elsewhere is unchanged.
+- Allow a bounded retry for an exhausted routing chain and for a failed mutant copy. Missing approved
+  files still fail the audit; a later node's output declaration is not evidence that it removed them.
+- Attribute gate-generated artifacts from a before/after snapshot, not from comparisons of wall-clock timestamps
+  alone. Preserve builder writes in the report even if the gate also modified those files.
+
 - On resume, an approved node with changed or unverifiable declared inputs is revalidated; downstream approvals
   are kept only when their evidence still matches.
 - Node critic verdicts are bound to the output hashes checked. Changed outputs cannot inherit the old verdict.
