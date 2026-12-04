@@ -224,3 +224,23 @@ def test_fara_aprobare_si_cu_aprobarea_mea_opreste_pentru_om():
 def test_without_my_approval_nu_opreste():
     o = hook.citeste("superboris do X without my approval")
     assert o["aprobare"] is False
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "agy"])
+@pytest.mark.parametrize("suffix", ["", "-rex"])
+def test_profile_hook_uses_exact_alias(provider, suffix):
+    alias = f"superboris-{provider}{suffix}"
+    opts = hook.citeste(f"{alias} scrie un raport")
+    assert opts["profil"] == alias
+    result = hook.context(opts, in_herdr=True)
+    assert f"graf.py {alias} <sarcină>" in result
+    assert (("exclusiv Rex" in result) if suffix else ("Încarcă skill-ul herdr" in result))
+    for example in (f"`{alias}` scrie", f"/tmp/{alias} scrie", f"({alias}) scrie",
+                    f"{alias}-extra scrie", f"{alias}.py scrie"):
+        assert hook.citeste(example) is None
+
+
+def test_conflicting_profile_aliases_dont_start_work():
+    opts = hook.citeste("superboris-claude sau superboris-agy-rex scrie un raport")
+    assert "profil" not in opts
+    assert "nu porni nimic" in hook.context(opts)

@@ -197,3 +197,37 @@ Reguli NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`
 ## Referință
 
 Detaliile care nu se citesc la prima folosire stau în [docs/REFERINTA.md](docs/REFERINTA.md): `/clear` între sarcini, competențele pas cu pas, câmpurile nodurilor și opțiunile `rulare:`, agenții și rutarea, verificarea și auditul, măsurarea, ce rămâne pe disc, comenzile, Windows și dezvoltarea. Decizia despre direcția repo-ului, scrisă în cei patru pași: [docs/DECIZIE.md](docs/DECIZIE.md).
+
+### Alegi familia și transportul din numele skill-ului
+
+După `bash install.sh`, pornește o sesiune nouă în client. Scrie, de exemplu,
+`superboris-agy-rex pregătește un raport de inventar` ca mesaj de lucru, sau invocă
+explicit skill-ul (în Claude Code / Antigravity: `/superboris-agy-rex`; în Codex: `$superboris-agy-rex`).
+
+| În Herdr | Exclusiv în Rex | Familie |
+|---|---|---|
+| `superboris-claude` | `superboris-claude-rex` | Claude |
+| `superboris-codex` | `superboris-codex-rex` | Codex, modelul configurat în CLI |
+| `superboris-agy` | `superboris-agy-rex` | Antigravity CLI, Gemini 4 Neon |
+
+Instalatorul adaugă și aliasurile în locațiile Codex și Antigravity existente. Pe un sistem nou,
+`SUPERBORIS_INSTALL_EXTRA_SKILLS=1 bash install.sh` le creează explicit.
+
+Aliasul fixează transportul și familia tuturor **agenților runner-ului**, inclusiv
+plannerul, analiștii, criticii și înlocuitorii. Nu schimbă modelul conversației din
+care ai pornit comanda. În Herdr, pornește dintr-un panou Herdr. Pentru Rex, pornește
+serverul Rex local și asigură-te că `rex` este în PATH (pe macOS găsim și CLI-ul
+inclus în Rex Server). Rex execută fiecare tură într-un bloc propriu cu CLI-ul local;
+nu apelează Herdr, tmux sau alt multiplexer. Lipsa serverului/agentului ori o eroare
+nu schimbă profilul. CLI-ul agentului trebuie instalat și autentificat.
+
+Merge și direct din terminal, fără un client de chat:
+
+```sh
+uv run --script ~/.claude/skills/graf/scripts/graf.py superboris-codex-rex "sarcina" "/cale/folder-nou"
+```
+
+Pentru un graf existent, setează `rulare.profil: superboris-codex-rex` (sau aliasul
+ales). Analiza derivată și un `resume` citesc profilul din graf, fără să depindă de
+variabilele sesiunii. La oprirea de aprobare, verifică planul și continuă cu
+`graf.py resume /cale/_graf/graf.yaml`. `superboris` fără sufix păstrează traseul vechi.
