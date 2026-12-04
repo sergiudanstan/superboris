@@ -3249,24 +3249,24 @@ class Rulare:
                 yield Path(radacina) / nume
 
     def scrie_preluare(self, nid, agent, txt, motiv):
-        start = dt.datetime.fromisoformat(self.stare["noduri"].get(nid.split("~")[0], {}).get("start", acum())).timestamp()
-        # fără cache compilat, loguri de consolă ale rulării și _graf; dar ieșirile declarate ale nodului (analizele stau
-        # în _graf/analiza) sunt chiar produsul lui și se listează mereu, dacă există și sunt modificate în nod
+        """Arată întâi livrabilele deja atinse. Coada terminalului e context, nu o nouă sarcină."""
+        nod = nid.split("~", 1)[0]
+        start = dt.datetime.fromisoformat(self.stare["noduri"].get(nod, {}).get("start", acum())).timestamp()
         d = self.dir_lucru(nid)
-        iesiri = {os.path.normpath(d / i): None for i in self.noduri.get(nid.split("~")[0], {}).get("iesiri", [])}
-        mod = [cale(p.relative_to(d)) for p in self.fisiere_din_dir(d)
-               if os.path.normpath(p) not in iesiri and p.is_file() and p.stat().st_mtime >= start
-               and not self.cache_sau_log(p, baza=d)]
-        # ieșirile declarate se verifică direct: pot sta în afara dir (`../…`) sau în _graf, tăiat din traversare
-        mod += [cale(os.path.relpath(p, d)) for p in iesiri
-                if os.path.isfile(p) and os.stat(p).st_mtime >= start]
+        # Ieșirile explicite pot sta în afara directorului sau în _graf, deci nu depind de traversare.
+        iesiri = {os.path.normpath(d / i) for i in self.noduri.get(nod, {}).get("iesiri", [])}
+        mod = sorted(cale(os.path.relpath(p, d)) for p in iesiri if os.path.isfile(p) and os.stat(p).st_mtime >= start)
+        mod += sorted(cale(p.relative_to(d)) for p in self.fisiere_din_dir(d)
+                      if os.path.normpath(p) not in iesiri and not self.cache_sau_log(p, baza=d)
+                      and p.is_file() and p.stat().st_mtime >= start)
         k = len(self.stare["predari"]) + 1
         f = self.gd / "log" / f"{nid}.preluare.{k}.md"
         coada = "\n".join(curata(txt).splitlines()[-80:])
-        scrie_pentru_agenti(f, f"# PREIEI DE LA {agent} (motiv: {motiv})\n\nAgentul anterior s-a oprit înainte să termine. "
-                            f"Continuă de unde a rămas, nu reîncepe. Verifică întâi fișierele de mai jos.\n\n"
-                            f"## Fișiere modificate de la începutul nodului\n" + "\n".join(f"- {m}" for m in mod[:50]) +
-                            f"\n\n## Ultimele linii din terminalul lui\n```\n{coada}\n```\n")
+        scrie_pentru_agenti(f, f"# PREIEI DE LA {agent} (motiv: {motiv})\n\n"
+                            "Citește brieful nodului. Verifică ce există pe disc și continuă de la prima dovadă lipsă.\n\n"
+                            "## Fișiere modificate (livrabilele declarate mai întâi)\n" +
+                            "\n".join(f"- {m}" for m in mod[:50]) +
+                            f"\n\n## Terminalul precedent (context)\n```\n{coada}\n```\n")
         return f
 
     def executa(self, nid, n, tip, brief, gata, sesiune=None, mesaj=None, exclude=(), fara_familii=(), grup=None,

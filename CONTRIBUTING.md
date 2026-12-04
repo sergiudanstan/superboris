@@ -32,6 +32,19 @@ interpreter that has PyYAML. Without it, the analysis tests fail with exit code 
 - Workflow actions are pinned to a full commit SHA with the version in a comment.
 - Subscriptions only, no new paid APIs (see "Politică" in the README).
 
+## Review and handoff
+
+- **Simplify before adding:** prefer less runtime code and one source per decision. Keep checks at input,
+  authorization, persistence and concurrent execution boundaries. Drop an internal check only when its
+  invariant is enforced on every path. Keep tests that cover distinct failures.
+- **Commit in reviewable steps:** each commit should make one testable change. Keep behavior-preserving
+  cleanup separate from contract changes, and use the smallest tests that demonstrate each invariant.
+- **Treat CLI, YAML and audit data as contracts:** for a change, state the inputs, defaults, errors, exit
+  codes and compatibility impact in [the reference](docs/REFERINTA.md). Don't add a flag for a refactor.
+- **Hand off evidence, not the transcript:** name the task and commit, list what's done and what's left,
+  link the relevant files, give the exact verification command and its result, and name the first next
+  step. State what wasn't run. Keep credentials and unrelated output out of the note.
+
 ## Releases
 
 A release is a PR that bumps `plugin.json` and moves `[Unreleased]` in the changelog to a dated
