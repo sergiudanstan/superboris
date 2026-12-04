@@ -442,3 +442,18 @@ def test_hash_de_provenienta_nu_se_confunda_cu_telefonul():
     text = "provenienta:\n  jurnal: " + "0312345678" + "ab" * 27
     assert "telefon" not in tipuri(text)
     assert "telefon" in tipuri("jurnal: 0312345678")
+
+
+# sha256(str(k)) reale care, scrise în text (nu în `jurnal:`), treceau drept telefon și CNP valid
+HASH_TEL = "0258177156a9969969739bb1fd01f8fa55490e292db9888db4517cc9ea742f7e"
+HASH_CNP = "a0eccd16d37ee6033c6f1090518264167f29a2f8430b7409314025d3f97cae88"
+
+
+@pytest.mark.parametrize("text", [f"commit {HASH_TEL} ok", f"sha256={HASH_CNP}", f'{{"h": "{HASH_CNP}"}}',
+                                  f"jurnal: {HASH_CNP}", f"md5 {HASH_TEL[:32]}"])
+def test_hash_hex_complet_nu_e_date_personale_nicaieri(text):
+    assert not tipuri(text), text
+
+
+def test_hash_hex_nu_ascunde_telefonul_sau_cnp_de_langa_el():
+    assert sorted(tipuri(f"{HASH_TEL} sună la 0722 123 456 / CNP 1960101123456 {HASH_CNP}")) == ["CNP", "telefon"]
