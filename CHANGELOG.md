@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - PreToolUse hooks use a bounded file lock and UTF-8 streams on Windows and recognize Git Bash drive paths.
+- The installer no longer falls back from uv because a successful probe closed stdin early.
 - Tests use the runner in this repository. Complete SHA-256 values in provenance fields no longer trigger phone
   false positives. Telephone matching elsewhere is unchanged.
 - Allow a bounded retry for an exhausted routing chain and for a failed mutant copy. Missing approved
