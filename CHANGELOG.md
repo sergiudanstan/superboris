@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-04
+
 Serves T5 in `docs/DECIZIE.md`: the personal-data detectors must not refuse a run, or flag a deliverable, for a hash.
 
 ### Fixed
@@ -17,6 +19,15 @@ Serves T5 in `docs/DECIZIE.md`: the personal-data detectors must not refuse a ru
   a hash is still caught. `audit.fara_hash_metadate` became `audit.fara_hashuri`; the blanking keeps offsets, so
   reported line numbers are unchanged. Supersedes the regex approach of the closed PR #111.
 - Known limit: a short hash (7–12 characters) that is ten digits starting `07` / `0[2378]` still reads as a phone.
+
+## [0.8.1] - 2026-12-04
+
+### Fixed
+- `run` and `resume` check the herdr pane and workspace before any disk effect: a refused start no longer archives
+  planner fragments and messages or deletes `_graf/wt/` (audit finding).
+- `valideaza`, `run` and `resume` share one configuration check (`configuratie_rulare`), so a value one command rejects
+  is rejected by all three. `aprobare`, `max_taburi` and `revizie_plan` are now type-checked: `max_taburi: 0` used to
+  be accepted and left the runner waiting forever for a free slot; `max_minute_agent` rejects infinity.
 
 ## [0.8.0] - 2026-12-04
 

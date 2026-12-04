@@ -4,9 +4,10 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea consolidată este **0.7.14**
-(`superboris/.claude-plugin/plugin.json`). Reunește verificările de reluare, simplificările runner-ului, corecțiile
-pentru Windows și lecțiile de planificare. Modificările sunt în [CHANGELOG.md](CHANGELOG.md), iar contractul CLI și YAML
+**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea curentă este **0.8.2**
+(`superboris/.claude-plugin/plugin.json`): un hash hex complet nu mai trece drept telefon sau CNP în detectoarele de
+date personale. Înainte, 0.8.1: `run` și `resume` verifică panoul herdr înainte de orice efect pe disc, iar cele trei
+comenzi împart aceeași verificare a configurației; 0.8.0: nodurile cu metrică (după skill-ul supergem). Modificările sunt în [CHANGELOG.md](CHANGELOG.md), iar contractul CLI și YAML
 este în [docs/REFERINTA.md](docs/REFERINTA.md). [Studiul de optimizare 0.7.6](docs/masuratori/optimizare_0.7.6.md)
 și [recenzia externă](docs/REPOSITORY_REVIEW.md) sunt referințe istorice. Direcția COS și proiecția 2027–2029 sunt
 în [docs/planuri/](docs/planuri/README.md), nu rezultate măsurate ale acestei versiuni.
