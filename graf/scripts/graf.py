@@ -852,7 +852,7 @@ def date_personale(text):
         if grupe:
             gasite.append(("IBAN", m[0]))
     gasite += [("email", m[0]) for m in DP_EMAIL.finditer(text) if email_valid(m[0])]
-    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(text))]
+    gasite += [("telefon", m[0]) for m in DP_TEL.finditer(_fara_date(audit.fara_hash_metadate(text)))]
     return [(t, v[:2] + "…") for t, v in gasite]
 
 
