@@ -27,6 +27,10 @@ signal killed the whole pytest process (exit 143).
 - **One Rex transport per run, even with parallel nodes.** The lazy `rex` property had no lock: two nodes starting
   in the same second (seen live on 05.12.2026, `text_f1` and `text_f2`) each built a `TransportRex`, the second
   replaced the first, and the turn reserved in the lost one failed with `KeyError` at `send`.
+- **No `/clear` turn on Rex.** Between tasks the runner sent `/clear` through the Rex transport, which started it as
+  a new `claude --print` turn, and the brief sent right after failed with `tura Rex încă lucrează` (seen live on
+  05.12.2026 when `integrare` was retried). On Rex every turn is a fresh process, so the tab is closed instead and
+  the next task gets a new one.
 - **Event `_graf: oprit_semnal`** with `agenti_inchisi` and `neinchise`; agents left open become an audit warning.
 
 ## [0.8.3] - 2026-12-04

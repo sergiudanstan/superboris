@@ -3088,7 +3088,9 @@ class Rulare:
         următoare naște altul. Nu atinge memoria persistentă (`stare_agenti.json`, episoade,
         bibliotecă, note): aia se acumulează și adaptează rutarea următoare."""
         cmd = self.cfg["agenti"][agent].get("reset")
-        if not cmd:
+        if not cmd or self.transport == "rex":
+            # pe Rex fiecare tură e un proces nou: `/clear` ar pleca drept tură, iar brief-ul de după ar găsi tura
+            # încă lucrând (05.12.2026); golirea e un bloc nou, deci tabul se închide
             return False
         # Agentul trebuie să-și fi terminat tura („'/new' is disabled while a task is in progress”).
         herdr("agent", "wait", pane, "--timeout", "120000", check=False)
