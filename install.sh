@@ -43,7 +43,7 @@ if os.path.exists(f):
             d = json.load(fisier)
         if not isinstance(d, dict) or not isinstance(d.get("hooks", {}), dict):
             raise ValueError("hooks")
-        for ev in ("UserPromptSubmit", "Stop", "SessionStart"):
+        for ev in ("UserPromptSubmit", "Stop", "SessionStart", "PreToolUse"):
             lst = d.get("hooks", {}).get(ev, [])
             if not isinstance(lst, list):
                 raise ValueError(ev)
@@ -86,7 +86,12 @@ instaleaza_skill() {
 
 aliasuri=(superboris-{claude,codex,agy}{,-rex})
 locatii=("$CLAUDE/skills")
-[ ! -d "$HOME/.agents" ] && [ "${SUPERBORIS_INSTALL_EXTRA_SKILLS:-0}" != 1 ] || locatii+=("$HOME/.agents/skills")
+H="$CLAUDE/skills/herdr"
+# Dacă herdr are nevoie de ~/.agents/skills, instalează aliasurile acolo de la prima rulare.
+if [ -d "$HOME/.agents" ] || [ "${SUPERBORIS_INSTALL_EXTRA_SKILLS:-0}" = 1 ] ||
+        { command -v herdr >/dev/null 2>&1 && [ ! -e "$H" ] && [ ! -L "$H" ]; }; then
+        locatii+=("$HOME/.agents/skills")
+fi
 [ ! -d "$HOME/.gemini" ] && [ "${SUPERBORIS_INSTALL_EXTRA_SKILLS:-0}" != 1 ] || locatii+=("$HOME/.gemini/config/skills")
 
 # Verifică toate destinațiile înainte să creeze vreo legătură.
@@ -193,7 +198,6 @@ PYS
 # skill-ul oficial herdr, etalonul runner-ului: scris de `herdr --skill` în ~/.agents/skills/herdr și legat în
 # ~/.claude/skills, ca Claude să-l încarce înainte de rulare. Un skill herdr deja instalat nu e atins.
 if command -v herdr >/dev/null 2>&1; then
-        H="$CLAUDE/skills/herdr"
         if [ -e "$H" ] || [ -L "$H" ]; then
                 echo "ok:     $H"
         else
