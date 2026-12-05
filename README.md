@@ -125,6 +125,8 @@ Guvernanța e **built-in**: e în runner, deterministă, și nu depinde de bună
 
 Gărzile `verificare_obligatorie`, `iesiri_stricte`, `aprobare_meta` și detectorul de date personale au modele în Lean, cu teoreme demonstrate, iar testele diferențiale cer ca `graf.py` să dea verdictele modelului ([graf/lean/](graf/lean/)). Logica tranzițiilor, a `cvorum` și a lanțului jurnalului e demonstrată separat, în [lean/](lean/README.md).
 
+Tranzițiile au și un [model Bend](bend/README.md): cinci legi în `LAWS.bend`, dovezi în `PROOF.bend`, tabel generat din Python și test diferențial pe toate cele 36 de perechi de stări. Nu schimbă runner-ul și nu demonstrează codul Python; `bend PROOF.bend` este poarta înainte de commit. Bend este opțional pentru folosire și pentru suita Python: fără el se verifică sincronizarea tabelului, iar demonstrațiile sunt sărite.
+
 ## Competențe
 
 Experiența rulărilor se păstrează în afara chatului: memoria episodică (rulările asemănătoare ajung la analist), memoria negativă (metodele eșuate, cu condițiile ca să nu se repete), biblioteca de skill-uri (`biblioteca/`, validate determinist și promovate doar de un om, cu `graf.py promoveaza`) și rutarea adaptivă între skill-uri (`cos.py`, experiment activ). Pașii, comenzile și garanțiile: [docs/REFERINTA.md](docs/REFERINTA.md#competențe-memorie-și-bibliotecă-de-skill-uri).
