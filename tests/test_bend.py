@@ -36,13 +36,14 @@ def test_bend_generat_corespunde_codului():
 
 def test_bend_generatorul_vede_schimbarea(tmp_path, monkeypatch):
     gen = generator()
-    sursa = gen.GRAF.read_text(encoding="utf-8")
-    vechi = '"asteapta": {"ruleaza", "blocat", "esuat"}'
-    assert sursa.count(vechi) == 1
     copie = tmp_path / "graf.py"
-    copie.write_text(sursa.replace(vechi, '"asteapta": {"ruleaza", "blocat", "esuat", "aprobat"}'), encoding="utf-8")
+    copie.write_text('TRANZITII = {"asteapta": {"ruleaza", "blocat"}}\n', encoding="utf-8")
     monkeypatch.setattr(gen, "GRAF", copie)
-    assert gen.text() != (RADACINA / "bend" / "generat.bend").read_text(encoding="utf-8")
+    vechi = gen.text()
+    copie.write_text('TRANZITII = {"asteapta": {"blocat", "ruleaza"}}\n', encoding="utf-8")
+    assert gen.text() == vechi  # ordinea setului nu schimbă modelul
+    copie.write_text('TRANZITII = {"asteapta": {"blocat", "ruleaza", "aprobat"}}\n', encoding="utf-8")
+    assert gen.text() != vechi
     assert "case Asteapta{} Aprobat{}:" in gen.text()
 
 
@@ -89,6 +90,14 @@ def test_bend_modelul_calculeaza_ca_runnerul():
             assert rulare.stare["noduri"]["x"]["status"] == (nou if permis else vechi)
 
 
+@pytest.fixture
+def copie_bend(tmp_path):
+    for nume in ("LAWS.bend", "PROOF.bend"):
+        shutil.copy2(RADACINA / nume, tmp_path / nume)
+    shutil.copytree(RADACINA / "bend", tmp_path / "bend", ignore=shutil.ignore_patterns("__pycache__"))
+    return tmp_path
+
+
 @pytest.mark.parametrize("fisier,vechi,nou", [
     ("bend/generat.bend", "    case Asteapta{} Blocat{}:\n      True{}",
      "    case Asteapta{} Blocat{}:\n      True{}\n    case Asteapta{} Aprobat{}:\n      True{}"),
@@ -97,14 +106,30 @@ def test_bend_modelul_calculeaza_ca_runnerul():
     ("PROOF.bend", DOVADA_RELUARE, ""),
 ], ids=["aprobare-fara-rulare", "fara-reluare", "fara-identitate", "lege-deschisa"])
 @cere_bend
-def test_bend_perturbarea_strica_demonstratia(tmp_path, fisier, vechi, nou):
-    for nume in ("LAWS.bend", "PROOF.bend"):
-        shutil.copy2(RADACINA / nume, tmp_path / nume)
-    shutil.copytree(RADACINA / "bend", tmp_path / "bend", ignore=shutil.ignore_patterns("__pycache__"))
+def test_bend_perturbarea_strica_demonstratia(copie_bend, fisier, vechi, nou):
+    tmp_path = copie_bend
     f = tmp_path / fisier
     text = f.read_text(encoding="utf-8")
     assert text.count(vechi) == 1
     f.write_text(text.replace(vechi, nou), encoding="utf-8")
     r = verifica("PROOF.bend", cwd=tmp_path)
     assert not dovezi_valide(r), r.stdout + r.stderr
+    assert "SOME PROOFS FAIL" in r.stdout + r.stderr, r.stdout + r.stderr
+
+
+@cere_bend
+def test_bend_un_rand_fals_nu_poate_masca_predicatul(copie_bend):
+    tabel = copie_bend / "bend" / "generat.bend"
+    sursa = tabel.read_text(encoding="utf-8")
+    muchie = "    case Ruleaza{} Esuat{}:\n      True{}\n"
+    assert sursa.count(muchie) == 1
+    tabel.write_text(sursa.replace(muchie, ""), encoding="utf-8")
+    # Modelul falsifică rândurile după specificație, ascunzând predicatul greșit de vectori.
+    specificatie = (copie_bend / "LAWS.bend").read_text(encoding="utf-8")
+    rand_fals = specificatie.split("def specificatie", 1)[1].split("\nlaw tabel:", 1)[0]
+    model = copie_bend / "bend" / "tranzitii.bend"
+    text = model.read_text(encoding="utf-8")
+    model.write_text(text.split("def rand", 1)[0] + "def rand" + rand_fals, encoding="utf-8")
+    r = verifica("PROOF.bend", cwd=copie_bend)
+    assert not dovezi_valide(r), "Un rand fals a ascuns permis(ruleaza, esuat) = False"
     assert "SOME PROOFS FAIL" in r.stdout + r.stderr, r.stdout + r.stderr

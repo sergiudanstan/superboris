@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 - An optional Bend model of the six node states, explicitly approved by the user on 2026-12-05
   (`docs/DECIZIE.md`, YES list). Root `LAWS.bend` fixes the transition matrix, restart, identity and allowed
   approval/coordination predecessors; `PROOF.bend` proves all five laws. The transition table is generated from
-  Python, all 36 pairs are compared with `Rulare.trece`, and four mutations must break the proof gate. Independent
+  Python, all 36 pairs are compared with `Rulare.trece`, and five mutations must break the proof gate, including a faulty row builder masking a predicate error. A direct
+  matrix certificate checks `permis` independently of that builder. Independent
   vector calculations use parallel calls. The Python runner and existing Lean models are unchanged; proofs are
   about the Bend model, not the Python implementation. See `bend/README.md` for the pre-commit gate and the
   optional BendTT kernel check.
