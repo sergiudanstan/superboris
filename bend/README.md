@@ -7,7 +7,8 @@ modelele Lean. Cere Bend 2.0.40 (versiunea verificată) și Python 3.10+ pentru 
 
 - `../LAWS.bend`: specificația fixată, **nu** se generează din implementare. Schimbarea unei legi cere acordul
   omului, nu se folosește ca să facă o dovadă stricată să treacă.
-- `../PROOF.bend`: demonstrațiile celor cinci legi, prin analiza exhaustivă a celor șase stări.
+- `../PROOF.bend`: demonstrațiile celor cinci legi, prin analiza exhaustivă a celor șase stări, și certificatul
+  `tabel_direct` despre toate cele 36 de apeluri `permis`, independent de constructorul de rânduri.
 - `generat.bend`: stările, egalitatea și muchiile din `TRANZITII`, citite cu AST din `graf/scripts/graf.py`, fără
   importul runner-ului. Generatorul nu atinge legile sau dovezile.
 - `tranzitii.bend`: condiția lui `Rulare.trece`: identitate, reluare în `asteapta` sau muchie din tabel.
@@ -29,7 +30,8 @@ Dovezile sunt despre **model**, nu despre întreg codul Python. Testul diferenț
 exact toate perechile celor șase stări ale unui nod existent. Nu acoperă stări necunoscute, noduri șterse, câmpurile
 auxiliare, jurnalul sau concurența. Nu sunt demonstrații despre drumuri de lungime arbitrară ori despre ultima
 reluare: acelea rămân în `lean/Superboris/Tranzitii.lean`. Mutanții din teste trebuie să strice demonstrațiile:
-`asteapta → aprobat` adăugată, reluare eliminată, identitate eliminată, o lege lăsată fără dovadă.
+`asteapta → aprobat` adăugată, reluare eliminată, identitate eliminată, o lege lăsată fără dovadă, un predicat greșit
+ascuns de un constructor de rânduri falsificat.
 
 ## Comenzi (din rădăcina repo-ului)
 
