@@ -2827,6 +2827,9 @@ class Rulare:
         return self._rex
 
     def inchide_transport(self, tab):
+        with self.lock:  # `deschise` ține doar taburile încă deschise: la SIGTERM nu se închide un id refolosit de altcineva
+            for e in [e for e, t in self.deschise.items() if t == tab]:
+                self.deschise.pop(e)
         if self.transport == "rex":
             self.rex.close(tab)
         else:
@@ -2837,6 +2840,23 @@ class Rulare:
         pane, tab = self._porneste(agent, eticheta)
         self.pornire_sec[tab] = round(ceas_real() - t_pornire, 2)
         return pane, tab
+
+    def inchide_la_semnal(self):
+        """La SIGTERM/SIGHUP pe transportul herdr: tabul e un terminal separat, nu un copil al runner-ului, deci agentul
+        din el ar lucra mai departe pentru o rulare moartă. Se închid taburile nodurilor și taburile de echipă ocupate;
+        cele de echipă libere rămân pentru reluare (registrul le dă rulării următoare). Întoarce câte s-au închis."""
+        with self.lock:
+            echipa = {e["tab"]: a for a, e in self.echipa.items()}
+            de_inchis = {t for t in self.deschise.values() if t not in echipa}
+            for t, a in echipa.items():
+                if self.echipa[a].get("ocupat") is not None:
+                    self.echipa.pop(a)
+                    de_inchis.add(t)
+        for t in de_inchis:
+            if t in echipa:
+                registru_echipe(lambda reg, t=t: reg.pop(t, None))
+            self.inchide_transport(t)
+        return len(de_inchis)
 
     def _porneste_orch(self, agent, eticheta, nume_agent):
         """`rulare.transport: orch`, doar pentru Claude: tabul primește INVATARE_OPRIT prin `env` (fără linia tastată
@@ -6025,6 +6045,7 @@ class Rulare:
     def run(self):
         verifica_transport({"ws": self.ws, "transport": self.transport})
         self.stare.pop("final", None)  # o rulare reluată e activă: `graf.py semneaza` așteaptă noul final
+        self.stare.pop("oprit", None)  # la fel pentru garda dispecerului (`superboris/garda`, `activa`)
         self.stare.pop("rezultat_final", None)
         if msg := refuz_date_personale(f"{self.stare.get('sarcina') or ''}\n{self.context_rulare}", "run",
                                        permite=self.permite_dp):
@@ -6058,16 +6079,44 @@ class Rulare:
             self.log("_iesiri", "iesiri_stricte_oprit")
         self.verifica_integrari()
         self.scrie_plan_efectiv()
+        # `kill -TERM` (oprirea din SKILL.md) termina procesul fără `finally`: blocurile Rex și taburile herdr rămâneau
+        # deschise cu agentul lucrând, iar `stare.json` cu nodul `ruleaza` ținea garda dispecerului pe folder (BUG
+        # 05.12.2026). Semnalul devine SystemExit, deci curățarea de mai jos rulează. SIGINT rămâne al lui `trap '' INT`.
+        primit, vechi = [], {}
+
+        def la_semnal(nr, _cadru):
+            primit.append(nr)
+            raise SystemExit(128 + nr)
+        if threading.current_thread() is threading.main_thread():
+            for sg in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+                if sg is not None:
+                    vechi[sg] = signal.signal(sg, la_semnal)
         try:
             while True:
                 cod = self.run_o_data()
                 if cod != "reia":
                     return cod
         finally:
+            for sg in vechi:  # un al doilea semnal nu mai întrerupe curățarea
+                signal.signal(sg, lambda *_: None)
+            inchise = ramase = 0
+            if primit and self.transport != "rex":
+                inchise = self.inchide_la_semnal()
             if self._rex is not None:
-                self._rex.finish()
+                inainte = len(self._rex.turns) if isinstance(getattr(self._rex, "turns", None), dict) else 0
+                self._rex.finish()  # `close` păstrează în `turns` blocul pe care Rex nu l-a putut închide
+                ramase = len(self._rex.turns) if isinstance(getattr(self._rex, "turns", None), dict) else 0
+                inchise += inainte - ramase
+            if primit:
+                nume = signal.Signals(primit[0]).name
+                with self.lock:
+                    self.stare["oprit"] = {"semnal": nume, "t": acum()}  # garda dispecerului nu mai vede un nod activ
+                    self.salveaza()
+                self.log("_graf", "oprit_semnal", semnal=nume, agenti_inchisi=inchise, neinchise=ramase)
             if self.oglinda:  # `offline` retained la orice ieșire; o oprire bruscă lasă Last Will să-l trimită
                 self.oglinda.inchide()
+            for sg, h in vechi.items():
+                signal.signal(sg, h)
 
     def verifica_integrari(self):
         """Integrările herdr (hook-urile prin care agentul își raportează starea) învechite sau lipsă la agenții din

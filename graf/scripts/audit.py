@@ -53,7 +53,7 @@ FEL = {
     "formal_scris": "verificare", "formal_fara_agent": "verificare", "formal_dezghetat": "verificare",
     "mutanti_sariti": "verificare", "mutanti_fara_cod": "verificare", "mutanti_nemasurati": "verificare",
     "formal_fara_proprietati": "verificare",
-    "audit_eroare": "esec", "buget_80": "esec", "buget_epuizat": "esec",
+    "audit_eroare": "esec", "buget_80": "esec", "buget_epuizat": "esec", "oprit_semnal": "esec",
     "critic_aprobat": "critic", "critic_modificari": "critic", "critic_0": "critic",
     "critic_efectiv": "critic", "a_doua_opinie": "critic", "critici_insuficienti": "critic",
     "meta_decizie": "meta", "meta_plan": "meta", "meta_decizie_invalida": "meta",
@@ -258,6 +258,11 @@ def construieste(R):
         avertismente.append("aprobarea planului a dat-o Claude (dispecerul), nu un om: `rulare.aprobator: claude`")
     if any(e["ev"] == "meta_aprobata_de_dispecer" for _, e in alese):
         avertismente.append("o schimbare a Meta-Agentului peste planul aprobat a aprobat-o Claude (dispecerul), nu un om")
+    # oprire prin semnal: un agent rămas neînchis poate lucra și consuma cotă pentru rularea moartă (BUG 05.12.2026)
+    neinchise = sum(int(e.get("neinchise") or 0) for _, e in alese if e["ev"] == "oprit_semnal")
+    if neinchise:
+        avertismente.append(f"la oprirea prin semnal, {neinchise} agenți n-au putut fi închiși: pot lucra încă în "
+                            "taburile lor (`rex block ls` / `herdr tab list`)")
     # 0.7.7: o aprobare restabilită la `resume` fără agent (dependențele reaprobate cu aceleași ieșiri)
     pastrate = sorted({e["nod"] for _, e in alese if e["ev"] == "aprobare_pastrata"})
     if pastrate:

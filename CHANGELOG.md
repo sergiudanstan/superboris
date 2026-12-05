@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-05
+
+Serves T5 in `docs/DECIZIE.md`: the documented stop (`kill -TERM`, `graf/SKILL.md` step 2) left work running after
+the runner died. Seen live on 05.12.2026 with `superboris-claude-rex`: two orphaned Opus xhigh planners kept writing
+into abandoned run folders and consuming quota. Tests in `graf/tests/test_oprire_semnal.py`; before the fix the
+signal killed the whole pytest process (exit 143).
+
+### Fixed
+- **SIGTERM/SIGHUP now run the cleanup.** Python's default action ended the process without `finally`, so
+  `TransportRex.finish()` never closed the Rex blocks and the agents in them kept working. `run()` now turns the
+  signal into `SystemExit(128 + n)` (main thread only; SIGINT stays with `trap '' INT`), ignores a second signal
+  during cleanup and restores the previous handlers.
+- **Herdr tabs are closed on a signal too.** The tabs of running nodes and busy team tabs are closed; idle team tabs
+  stay for the resume. `inchide_transport` removes a closed tab from `deschise` under the lock, so a reused herdr
+  tab id is never closed by mistake.
+- **A stopped run no longer holds the dispatcher guard.** The runner writes `oprit: {semnal, t}` to `stare.json`
+  (not `final`, which bench, competences and the basket read as the end of a run); `garda.activa` skips it and
+  `run()` clears it on resume.
+- **Event `_graf: oprit_semnal`** with `agenti_inchisi` and `neinchise`; agents left open become an audit warning.
+
 ## [0.8.3] - 2026-12-04
 
 Serves T5 in `docs/DECIZIE.md`: findings of the independent 100-scenario gate audit of 0.8.2 (`7faa81b`: 92 pass,

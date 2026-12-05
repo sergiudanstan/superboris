@@ -1,0 +1,122 @@
+"""SIGTERM pe runner (05.12.2026, BUG `superboris_bug_SIGTERM_agenti_orfani`): `kill -TERM` termina procesul fără
+să ruleze `finally`, deci blocurile Rex rămâneau deschise cu plannerul lucrând și consumând cotă, iar `stare.json`
+rămânea cu nodul `ruleaza`, deci garda dispecerului bloca folderul rulării moarte până expira PROASPAT."""
+import importlib.util
+import os
+import signal
+from pathlib import Path
+
+import pytest
+
+import graf
+import transport_rex
+
+HOOK = Path(__file__).resolve().parents[2] / "superboris" / "garda_dispecer.py"
+spec = importlib.util.spec_from_file_location("garda_dispecer", HOOK)
+garda = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(garda)
+
+
+@pytest.fixture(autouse=True)
+def production_profiles(m):
+    m.skill.joinpath("agenti.yaml").write_bytes(
+        (Path(__file__).resolve().parents[1] / "agenti.yaml").read_bytes())
+
+
+@pytest.mark.parametrize("semnal", [signal.SIGTERM, signal.SIGHUP])
+def test_semnalul_inchide_agentii_rex_si_marcheaza_starea(m, monkeypatch, semnal):
+    monkeypatch.setattr(graf, "herdr", lambda *a, **k: pytest.fail("Rex graph accessed Herdr"))
+    monkeypatch.setattr(transport_rex, "preflight", lambda: None)
+    trace, inainte = [], signal.getsignal(semnal)
+
+    class Rex:
+        def __init__(self, _): pass
+        def reserve(self, kind, args, label):
+            trace.append("reserve")
+            return "rex:k1", "rex:k1"
+        def send(self, key, text):
+            trace.append("send")
+            if trace.count("send") == 1:  # o dată: firul daemon al nodului trăiește în procesul pytest și după oprire
+                os.kill(os.getpid(), semnal)  # procesul runner-ului primește semnalul cât agentul lucrează
+            return "trimis"
+        def status(self, key): return "working"
+        def read(self, key): return ""
+        def close(self, key): trace.append("close")
+        def finish(self): trace.append("finish")
+
+    monkeypatch.setattr(transport_rex, "TransportRex", Rex)
+    m.scrie([dict(id="a", tip="mecanic", brief="Answer a", iesiri=["answer.txt"],
+                  verificare="true", critic=0, max_iter=1, escaladare=False)], profil="superboris-claude-rex")
+    assert m.cli("run", m.gfile) == 128 + semnal
+    assert trace[-1] == "finish"                                        # blocurile Rex se închid
+    st = m.stare()
+    assert st["oprit"]["semnal"] == signal.Signals(semnal).name
+    assert garda.activa(m.dir) is None                                  # folderul nu mai e blocat de gardă
+    assert '"oprit_semnal"' in (m.gd / "log" / "evenimente.jsonl").read_text(encoding="utf-8")
+    assert signal.getsignal(semnal) == inainte                          # handlerul procesului e restaurat
+
+
+def test_resume_scoate_marcajul_de_oprire(m, monkeypatch):
+    # rularea reluată e din nou activă pentru gardă (un fir daemon al rulării oprite ar rescrie starea în același proces
+    # pytest, deci aici marcajul e pus pe disc, ca după un runner mort)
+    monkeypatch.setattr(graf, "herdr", lambda *a, **k: pytest.fail("Rex graph accessed Herdr"))
+    monkeypatch.setattr(transport_rex, "preflight", lambda: None)
+
+    class Rex:
+        def __init__(self, _): pass
+        def reserve(self, kind, args, label): return "rex:k1", "rex:k1"
+        def send(self, key, text):
+            (m.dir / "answer.txt").write_text("answer\n")
+            (m.gd / "gata" / "a.1.p1").write_text("GATA\n")
+            return "trimis"
+        def status(self, key): return "done"
+        def read(self, key): return ""
+        def close(self, key): pass
+        def finish(self): pass
+
+    monkeypatch.setattr(transport_rex, "TransportRex", Rex)
+    m.scrie([dict(id="a", tip="mecanic", brief="Answer a", iesiri=["answer.txt"],
+                  verificare="grep -qx answer answer.txt", critic=0, max_iter=1, escaladare=False)],
+            profil="superboris-claude-rex")
+    graf.Rulare(m.gfile, descopera=False, reia=False).salveaza()
+    st = m.stare()
+    st["oprit"] = {"semnal": "SIGTERM", "t": "2026-12-05T12:00:00"}
+    (m.gd / "stare.json").write_text(__import__("json").dumps(st), encoding="utf-8")
+    assert m.cli("resume", m.gfile) == 0
+    assert "oprit" not in m.stare()
+
+
+def test_garda_ignora_rularea_oprita_de_semnal(tmp_path):
+    import json
+    (tmp_path / "_graf").mkdir()
+    st = {"noduri": {"plan": {"status": "ruleaza"}}}
+    (tmp_path / "_graf" / "stare.json").write_text(json.dumps(st))
+    assert garda.activa(tmp_path) == "plan"                             # controlul: fără marcaj, nodul e activ
+    st["oprit"] = {"semnal": "SIGTERM", "t": "2026-12-05T12:00:00"}
+    (tmp_path / "_graf" / "stare.json").write_text(json.dumps(st))
+    assert garda.activa(tmp_path) is None
+
+
+def test_herdr_la_semnal_inchide_doar_taburile_ramase(m, monkeypatch):
+    inchise = []
+    monkeypatch.setattr(graf, "herdr", lambda *a, **k: inchise.append(a[2]) if a[:2] == ("tab", "close") else None)
+    m.scrie([dict(id="a", tip="mecanic", brief="x", iesiri=["x.txt"], verificare="true", critic=0)])
+    R = graf.Rulare(m.gfile, descopera=False, reia=False)
+    assert R.transport != "rex"
+    R.deschise.update({"claude · a": "t1", "claude-opus · b": "t2", "claude-sonnet · c": "t3"})
+    R.inchide_transport("t2")                       # închis normal: un id herdr refolosit nu se mai atinge la semnal
+    R.echipa.update({"claude-haiku": {"pane": "p4", "tab": "t4", "ocupat": "a"},
+                     "claude-sonnet": {"pane": "p5", "tab": "t5", "ocupat": None}})
+    assert inchise == ["t2"] and set(R.deschise.values()) == {"t1", "t3"}
+    assert R.inchide_la_semnal() == 3
+    assert sorted(inchise[1:]) == ["t1", "t3", "t4"]  # nodurile + echipa ocupată; echipa liberă rămâne pentru reluare
+    assert list(R.echipa) == ["claude-sonnet"]
+
+
+def test_auditul_avertizeaza_agentii_neinchisi_la_semnal(m):
+    import audit
+    m.scrie([dict(id="a", tip="mecanic", brief="x", iesiri=["x.txt"], verificare="true", critic=0)])
+    R = graf.Rulare(m.gfile, descopera=False, reia=False)
+    R.log("_graf", "pornire", audit=1)
+    R.log("_graf", "oprit_semnal", semnal="SIGTERM", agenti_inchisi=0, neinchise=2)
+    assert any("2 agenți n-au putut fi închiși" in a for a in audit.construieste(R)["avertismente"])
