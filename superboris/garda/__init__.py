@@ -38,7 +38,7 @@ def activa(radacina, acum=None):
             ceas = max([f.stat().st_mtime] + [m.stat().st_mtime for m in (f.parent / "log").glob("evenimente.jsonl")])
         except (OSError, ValueError):
             continue
-        if not isinstance(d, dict) or d.get("final") or acum - ceas > PROASPAT:
+        if not isinstance(d, dict) or d.get("final") or d.get("oprit") or acum - ceas > PROASPAT:
             continue
         for nid, n in (d.get("noduri") or {}).items():
             if isinstance(n, dict) and n.get("status") in ACTIVE:
