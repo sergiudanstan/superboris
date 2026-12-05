@@ -1201,13 +1201,31 @@ def lista(x):
     return [str(i).strip() for i in x if i is not None and str(i).strip()]
 
 
+def _dependenti_directi(dep):
+    invers = {}
+    for i, parinti in dep.items():
+        for d in parinti:
+            invers.setdefault(d, []).append(i)
+    return invers
+
+
+def _inchidere(surse, muchii):
+    vazute = set()
+    stiva = list(surse)
+    while stiva:
+        for i in muchii.get(stiva.pop(), ()):
+            if i not in vazute:
+                vazute.add(i)
+                stiva.append(i)
+    return vazute
+
+
 def consumatori(noduri, surse):
     """Descendenții tranzitivi ai surselor, inclusiv prin noduri încă neaprobate."""
-    gasite, front = set(surse), set(surse)
-    while front:
-        front = {i for i, n in noduri.items() if i not in gasite and front & set(lista(n.get("depinde_de")))}
-        gasite.update(front)
-    return gasite - surse
+    if not surse:
+        return set()
+    dep = {i: lista(n.get("depinde_de")) for i, n in noduri.items()}
+    return _inchidere(surse, _dependenti_directi(dep)) - surse
 
 
 def noduri_din_lista(noduri):
@@ -1360,7 +1378,9 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
         return nivel[i]
     for i in nd:
         niv(i)
-    latime = [sum(1 for v in nivel.values() if v == k) for k in range(1, max(nivel.values(), default=0) + 1)]
+    pe_nivel = Counter(nivel.values())
+    latime = [pe_nivel[k] for k in range(1, max(pe_nivel, default=0) + 1)]
+    dependenti_directi = _dependenti_directi({i: c["dep"] for i, c in campuri.items()})
 
     # regula 1: muchia are un fișier sau o resursă
     analiza = bool(nd) and all(n.get("tip") == "analiza" for n in nd.values())
@@ -1369,7 +1389,7 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
         if not vazut(i):
             continue
         c = campuri[i]
-        if any(_acopera_tot(x) for x in c["intrari"]) and any(i in campuri[j]["dep"] for j in nd):
+        if any(_acopera_tot(x) for x in c["intrari"]) and i in dependenti_directi:
             E.append(f"nodul {i} are `intrari` care acoperă tot, dar alte noduri depind de el: doar un nod final "
                      "(integrarea) poate citi tot")
         deps = [d for d in c["dep"] if d not in exceptii]
@@ -1401,13 +1421,12 @@ def probleme_paralelism(noduri, dir, noi=None, exceptii=(), strict=False, max_ta
     libere = [(i, d) for i in nd for d in campuri[i]["dep"] if d not in exceptii
               and not (ating(campuri[i]["iesiri"], campuri[d]["iesiri"]) or comun(i, d))]
     de_lucru = [i for i in nd if i not in exceptii]  # plannerul exceptat nu face parte din lanț
-    lat_lucru = [sum(1 for i in de_lucru if nivel[i] == k) for k in range(1, len(latime) + 1)]
-    if len(de_lucru) >= 3 and lat_lucru and max(lat_lucru) == 1 and libere:
+    if len(de_lucru) >= 3 and len({nivel[i] for i in de_lucru}) == len(de_lucru) and libere:
         W.append(f"graf lanț: {len(de_lucru)} noduri, lățimea 1 pe fiecare nivel: ce nu depinde de fapt de altceva poate "
                  "rula în paralel (cu iesiri disjuncte; cu `izolare: auto`, fiecare în copia lui); împarte nodurile sau scrie de ce lanțul e "
                  "necesar (decizii.md sau un comentariu în fragment)")
     for t in nd:
-        dependenti = [j for j in nd if t in campuri[j]["dep"]]
+        dependenti = list(dict.fromkeys(dependenti_directi.get(t, ())))
         for k, a in enumerate(dependenti):
             for b in dependenti[k + 1:]:
                 if ordonate(a, b) or not vazut(t, a, b):
@@ -1486,15 +1505,7 @@ def inrudite(noduri, nid):
     """Strămoșii și urmașii lui `nid` după `depinde_de` (nodurile care NU pot rula deodată cu el)."""
     dep = {str(i): [str(d) for d in lista(n.get("depinde_de"))] for i, n in noduri.items() if isinstance(n, dict)}
 
-    def inchidere(vecini):
-        vazut, stiva = set(), [nid]
-        while stiva:
-            for v in vecini(stiva.pop()):
-                if v not in vazut:
-                    vazut.add(v)
-                    stiva.append(v)
-        return vazut
-    return inchidere(lambda i: dep.get(i, [])) | inchidere(lambda i: [j for j, d in dep.items() if i in d])
+    return _inchidere((nid,), dep) | _inchidere((nid,), _dependenti_directi(dep))
 
 
 def probleme_contract(noduri):
