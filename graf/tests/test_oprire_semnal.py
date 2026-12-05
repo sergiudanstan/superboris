@@ -149,3 +149,16 @@ def test_transportul_rex_e_unul_singur_la_noduri_paralele(m, monkeypatch):
     for f in fire:
         f.join()
     assert len(create) == 1 and all(v is create[0] for v in vazute)
+
+
+def test_rex_nu_trimite_clear_intre_sarcini(m, monkeypatch):
+    # 05.12.2026 23:48: la reîncercarea lui `integrare`, `/clear` a plecat ca tură Rex (un `claude --print` nou), iar
+    # brief-ul trimis imediat după a dat `RuntimeError('tura Rex încă lucrează')`. Pe Rex fiecare tură pornește un
+    # proces nou: golirea înseamnă un bloc nou, deci tabul se închide și sarcina următoare primește altul.
+    monkeypatch.setattr(graf, "herdr", lambda *a, **k: pytest.fail("Rex graph accessed Herdr"))
+    m.scrie([dict(id="a", tip="mecanic", brief="x", iesiri=["x.txt"], verificare="true", critic=0)],
+            profil="superboris-claude-rex")
+    R = graf.Rulare(m.gfile, descopera=False, reia=False)
+    assert R.transport == "rex"
+    monkeypatch.setattr(R, "trimite", lambda *a, **k: pytest.fail("/clear trimis ca tură Rex"))
+    assert R.goleste_context("claude", "rex:k1", "a") is False
