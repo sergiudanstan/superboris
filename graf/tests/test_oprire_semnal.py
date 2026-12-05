@@ -4,6 +4,7 @@ rămânea cu nodul `ruleaza`, deci garda dispecerului bloca folderul rulării mo
 import importlib.util
 import os
 import signal
+import threading
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ def production_profiles(m):
 def test_semnalul_inchide_agentii_rex_si_marcheaza_starea(m, monkeypatch, semnal):
     monkeypatch.setattr(graf, "herdr", lambda *a, **k: pytest.fail("Rex graph accessed Herdr"))
     monkeypatch.setattr(transport_rex, "preflight", lambda: None)
-    trace, inainte = [], signal.getsignal(semnal)
+    trace, inainte, fire_inainte = [], signal.getsignal(semnal), set(threading.enumerate())
 
     class Rex:
         def __init__(self, _): pass
@@ -39,7 +40,7 @@ def test_semnalul_inchide_agentii_rex_si_marcheaza_starea(m, monkeypatch, semnal
             if trace.count("send") == 1:  # o dată: firul daemon al nodului trăiește în procesul pytest și după oprire
                 os.kill(os.getpid(), semnal)  # procesul runner-ului primește semnalul cât agentul lucrează
             return "trimis"
-        def status(self, key): return "working"
+        def status(self, key): return "inchis" if "finish" in trace else "working"
         def read(self, key): return ""
         def close(self, key): trace.append("close")
         def finish(self): trace.append("finish")
@@ -47,8 +48,13 @@ def test_semnalul_inchide_agentii_rex_si_marcheaza_starea(m, monkeypatch, semnal
     monkeypatch.setattr(transport_rex, "TransportRex", Rex)
     m.scrie([dict(id="a", tip="mecanic", brief="Answer a", iesiri=["answer.txt"],
                   verificare="true", critic=0, max_iter=1, escaladare=False)], profil="superboris-claude-rex")
-    assert m.cli("run", m.gfile) == 128 + semnal
-    assert trace[-1] == "finish"                                        # blocurile Rex se închid
+    try:
+        cod = m.cli("run", m.gfile)
+    finally:  # firul nodului e daemon: într-un proces real moare la ieșire, în pytest l-ar strica pe testul următor
+        for f in set(threading.enumerate()) - fire_inainte:
+            f.join(timeout=10)
+    assert cod == 128 + semnal
+    assert "finish" in trace                                            # blocurile Rex se închid
     st = m.stare()
     assert st["oprit"]["semnal"] == signal.Signals(semnal).name
     assert garda.activa(m.dir) is None                                  # folderul nu mai e blocat de gardă
@@ -120,3 +126,26 @@ def test_auditul_avertizeaza_agentii_neinchisi_la_semnal(m):
     R.log("_graf", "pornire", audit=1)
     R.log("_graf", "oprit_semnal", semnal="SIGTERM", agenti_inchisi=0, neinchise=2)
     assert any("2 agenți n-au putut fi închiși" in a for a in audit.construieste(R)["avertismente"])
+
+
+def test_transportul_rex_e_unul_singur_la_noduri_paralele(m, monkeypatch):
+    # 05.12.2026 18:15: text_f1 și text_f2 au pornit în aceeași secundă, fiecare și-a creat un TransportRex, al doilea
+    # l-a suprascris pe primul, iar tura rezervată în cel pierdut a dat KeyError la `send`
+    import time as _t
+    create = []
+
+    class Rex:
+        def __init__(self, _):
+            create.append(self)
+            _t.sleep(0.05)  # constructorul real face un TemporaryDirectory: fereastra în care al doilea fir intră
+    monkeypatch.setattr(transport_rex, "TransportRex", Rex)
+    m.scrie([dict(id="a", tip="mecanic", brief="x", iesiri=["x.txt"], verificare="true", critic=0)],
+            profil="superboris-claude-rex")
+    R = graf.Rulare(m.gfile, descopera=False, reia=False)
+    vazute = []
+    fire = [threading.Thread(target=lambda: vazute.append(R.rex)) for _ in range(4)]
+    for f in fire:
+        f.start()
+    for f in fire:
+        f.join()
+    assert len(create) == 1 and all(v is create[0] for v in vazute)

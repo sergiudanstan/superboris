@@ -2822,8 +2822,10 @@ class Rulare:
     @property
     def rex(self):
         if self._rex is None:
-            from transport_rex import TransportRex
-            self._rex = TransportRex(self.dir)
+            with self.lock:  # noduri paralele: fără lock, fiecare fir își făcea transportul și unul pierdea tura (05.12.2026)
+                if self._rex is None:
+                    from transport_rex import TransportRex
+                    self._rex = TransportRex(self.dir)
         return self._rex
 
     def inchide_transport(self, tab):
