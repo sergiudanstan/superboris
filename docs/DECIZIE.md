@@ -38,6 +38,7 @@ Problema reală: până azi nicio măsurătoare nu arată că superboris bate un
 | **impact mic** | curățenia documentelor (0.6.1) | împărțirea lui `graf.py`, contopirea arborilor de teste și a proiectelor Lean |
 
 ### DA
+- Modelul Bend al tranzițiilor (decizia utilizatorului din 05.12.2026): `LAWS.bend`, `PROOF.bend` și test diferențial pe toate cele 36 de perechi, fără rescrierea runner-ului Python sau înlocuirea modelelor Lean. Criteriu: legile trec, o tranziție nesigură le strică, iar suita existentă nu regresează.
 - T1: tabela de scor și încheierea A/B-ului din 01.12.2026.
 - T2: un `/test-ab` pe `delta_py` cu 0.6.x, ca să se vadă timpul până la primul builder.
 - T4: campania pe bancă, în loturi, cu ablații; după 12 rânduri, dacă superboris nu conduce la rata de trecere, se revine la pasul 1 cu datele.
