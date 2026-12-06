@@ -363,8 +363,10 @@ def formal(R, n):
         # lăsat de builder nu se încarcă); `random`, hypothesis și z3 se încarcă înainte, din mediu, apoi folderul
         # de lucru vine primul (un livrabil `calendar.py` e cel testat, nu modulul standard)
         marcaj = uuid.uuid4().hex
+        # mediul porții, fără venv-ul runner-ului: un `uv run --with …` din proprietate găsea altfel Python-ul
+        # runner-ului prin VIRTUAL_ENV și PATH (05.12.2026: 3.15, fără roți pentru pymupdf); runner-ul e numit prin cale
         r = _ruleaza([sys.executable, "-I", "-B", "-X", "utf8", "-c", RULEAZA_PROP, str(f), str(w)], w,
-                     env={**os.environ, "GRAF_MARCAJ": marcaj})
+                     env={**_g(R).mediu_fara_venv(), "GRAF_MARCAJ": marcaj})
         if r.returncode or marcaj not in r.stdout:
             ok = False
             picate.append(f.name)
