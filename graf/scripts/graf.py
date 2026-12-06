@@ -2736,14 +2736,16 @@ class Rulare:
     def marcheaza_epuizat(self, agent, txt, implicit=5 * 3600):
         """Agentul e ocolit până la ora de reset citită din mesaj; fără oră în mesaj, `implicit` secunde."""
         linii = txt.splitlines()
-        m = [l for l in linii if QUOTA.search(l)]
-        # ecranul rupe fraza pe rânduri: ora de reset poate sta pe rândul de după mesaj (codex, 27.11.2026)
-        urmat = " ".join(l + " " + (linii[i + 1] if i + 1 < len(linii) else "") for i, l in enumerate(linii) if QUOTA.search(l))
+        i = next((i for i in range(len(linii) - 1, -1, -1) if QUOTA.search(linii[i])), None)
+        mesaj = linii[i] if i is not None else ""
+        # Ora poate continua pe rândul următor, dar promptul Codex începe alt mesaj.
+        continuare = linii[i + 1].lstrip() if i is not None and i + 1 < len(linii) else ""
+        urmat = " ".join((mesaj + " " + ("" if continuare.startswith("›") else continuare)).split())
         sec = 0
-        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", " ".join(m)[-200:], re.I):
+        for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", mesaj[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
         pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
-        ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
+        ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", urmat, re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
         if ora and not sec:
             h, mi = int(ora[1]) % 12 if ora[3] else int(ora[1]), int(ora[2])
             h += 12 if (ora[3] or "").upper() == "PM" else 0
@@ -2753,7 +2755,7 @@ class Rulare:
             except ValueError:
                 pass
         zi = ([None] + list(re.finditer(r"resets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?"
-                       r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b", " ".join(m), re.I)))[-1]  # claude: „resets Nov 25 at 12pm”, „resets 3am”
+                       r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b", mesaj, re.I)))[-1]  # claude: „resets Nov 25 at 12pm”, „resets 3am”
         if zi and not sec and not ora:
             acum_ = dt.datetime.now()
             c = acum_.replace(hour=int(zi[3]) % 12 + (12 if zi[5].lower() == "pm" else 0), minute=int(zi[4] or 0),
@@ -2782,12 +2784,12 @@ class Rulare:
         cota = self.cfg["agenti"].get(agent, {}).get("cota")  # agenții de pe același abonament au o singură cotă
         # specifică modelului doar forma „Opus limit” / „limit for Opus”; un model pomenit altfel („try Opus later”) nu
         if cota == "claude" and re.search(r"\b(opus|sonnet|haiku)(\s+[\d.]+)?\s+(usage\s+)?limit\b|\blimit\s+(for|on)\s+"
-                                          r"(claude\s+)?(opus|sonnet|haiku)\b", " ".join(m), re.I):
+                                          r"(claude\s+)?(opus|sonnet|haiku)\b", mesaj, re.I):
             cota = None  # limita pe model nu e a contului: doar agentul care a primit mesajul
         grup = [agent] + [a for a, c in self.cfg["agenti"].items() if cota and a != agent and c.get("cota") == cota]
         with self.lock:
             for a in grup:
-                self.noteaza("epuizat", a, pana.isoformat(timespec="seconds"), (m[-1].strip() if m else "")[:200])
+                self.noteaza("epuizat", a, pana.isoformat(timespec="seconds"), mesaj.strip()[:200])
 
     def kind(self, agent):
         return self.cfg["agenti"][agent]["kind"]

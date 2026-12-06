@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-06
+
+Serves T5 in `docs/DECIZIE.md`; observed during the live FabKit M1 run.
+
+### Fixed
+- Read Codex's time-only quota reset from the continuation line of the terminal message, instead of keeping an older time or using the default delay.
+- Ask generated plans that require direct observation to check primary evidence and prove the same gate rejects a well-formed report with no evidence. The runner still executes the gate supplied by the plan.
+
 ## [0.8.5] - 2026-12-06
 
 Serves T5 in `docs/DECIZIE.md`. Seen live on 05.12.2026 (II.2 justification run): the gate passed with
