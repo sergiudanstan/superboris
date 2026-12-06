@@ -4,13 +4,13 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea curentă este **0.8.3**
+**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea curentă este **0.8.4**
 (`superboris/.claude-plugin/plugin.json`): reparațiile auditului de 100 de scenarii al porților (o ieșire declarată
 lipsă pică poarta, o dependență repetată e refuzată, o ștergere în afara `iesiri` e prinsă, valorile explicite
 invalide nu mai cad pe implicit) și ale reviziei Codex. Înainte: 0.8.2, un hash hex complet nu mai trece drept telefon
 sau CNP în detectoarele de date personale; 0.8.1, `run` și `resume` verifică panoul herdr înainte de orice efect pe
 disc, iar cele trei comenzi împart aceeași verificare a configurației; 0.8.0, nodurile cu metrică (după skill-ul
-supergem). Diagrama de la [Cum decurge o rulare](#cum-decurge-o-rulare) arată starea 0.8.3. Modificările sunt în [CHANGELOG.md](CHANGELOG.md), iar contractul CLI și YAML
+supergem). Diagrama de la [Cum decurge o rulare](#cum-decurge-o-rulare) arată starea 0.8.4. Modificările sunt în [CHANGELOG.md](CHANGELOG.md), iar contractul CLI și YAML
 este în [docs/REFERINTA.md](docs/REFERINTA.md). [Studiul de optimizare 0.7.6](docs/masuratori/optimizare_0.7.6.md)
 și [recenzia externă](docs/REPOSITORY_REVIEW.md) sunt referințe istorice. Direcția COS și proiecția 2027–2029 sunt
 în [docs/planuri/](docs/planuri/README.md), nu rezultate măsurate ale acestei versiuni.
@@ -179,7 +179,7 @@ Runner-ul pornește doar într-un panou herdr (`HERDR_ENV=1`); altfel refuză, c
 - **Memorie vectorială (opțional, din 0.7.9).** Cu `rulare.memorie_vectoriala: true`, rulările anterioare, skill-urile și memoria negativă se găsesc și când sarcina e spusă cu alte cuvinte (embeddings locale Ollama, SQLite + sqlite-vec); fără Ollama, memoria rămâne pe cuvinte comune. Cache-ul de vectori are cheia lui orch (model, tip, text), deci `SUPERBORIS_VECTOR_DB=~/.orch/state.db` împarte embeddings-urile cu orch. Oprită implicit.
 - **Aprobarea.** La exit 3, planul e în `_graf/graf_propus.md` și în `plan_efectiv.yaml`. Aprobi cu `resume`; ca să schimbi ceva, editezi `_graf/graf.yaml` (editarea ta câștigă peste rescrierile Meta-Agentului) și apoi dai `resume`.
 - **Când un nod eșuează.** După `max_iter` încercări, nodul ajunge la Meta-Agent, care îl poate reprograma; altfel devine `esuat` (cu `cauza` în stare și în retro), nodurile din aval devin `blocat`, rularea iese cu 2.
-- **Oprire și reluare.** Runner-ul pornit de Claude nu răspunde la Ctrl+C; se oprește cu `kill -TERM`. La `resume`, nodurile aprobate rămân aprobate. O coadă a jurnalului tăiată între porniri rămâne dovedită (`jurnal_rupt`) și face auditul incomplet.
+- **Oprire și reluare.** Runner-ul pornit de Claude nu răspunde la Ctrl+C; se oprește cu `kill -TERM`. Din 0.8.4, la SIGTERM sau SIGHUP închide blocurile Rex și taburile herdr ale agenților care lucrau (taburile de echipă libere rămân pentru reluare), scrie `oprit` în `stare.json`, ca garda dispecerului să nu mai blocheze folderul, și jurnalizează `oprit_semnal`; un agent rămas neînchis apare la avertismentele auditului. La `resume`, nodurile aprobate rămân aprobate. O coadă a jurnalului tăiată între porniri rămâne dovedită (`jurnal_rupt`) și face auditul incomplet.
 
 ## Politică
 
