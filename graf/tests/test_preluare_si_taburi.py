@@ -52,6 +52,18 @@ def test_ora_de_reset_scrisa_ca_data_absoluta_pe_doua_randuri(m):
     assert R.sa["slab"]["epuizat_pana"] == f"{AN}-11-29T11:34:00"   # anul viitor: testul nu expiră (revizia PR #38)
 
 
+def test_ora_codex_de_reset_fara_data_pe_randul_urmator(m):
+    m.scrie([A])
+    R = graf.Rulare(m.gfile, reia=False)
+    ecran = ("■ You’ve hit your usage limit. Try again at 6:00 PM.\n"
+             "altă activitate\n"
+             "■ You’ve hit your usage limit. Upgrade to Pro, visit settings to purchase\n"
+             "more credits or try again at 8:57 PM.\n"
+             "› Ask Codex to do anything\n")
+    R.marcheaza_epuizat("slab", ecran)
+    assert R.sa["slab"]["epuizat_pana"].endswith("T20:57:00")
+
+
 @pytest.mark.parametrize("forma", ["Dec 2, {an} at 3:00 PM", "Dec 2nd {an}, 3:00 PM", "Dec 2nd, {an} 3:00 PM"])
 def test_variantele_datei_absolute_de_reset(m, forma):
     m.scrie([A])

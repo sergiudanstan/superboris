@@ -2743,7 +2743,7 @@ class Rulare:
         for nr, u in re.findall(r"(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", " ".join(m)[-200:], re.I):
             sec += int(nr) * {"d": 86400, "h": 3600, "m": 60}[u[0].lower()]
         pana = dt.datetime.now() + dt.timedelta(seconds=sec or implicit)
-        ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", " ".join(m), re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
+        ora = ([None] + list(re.finditer(r"(?:reset\w*|try again) at (\d{1,2}):(\d{2})\s*([AP]M)?", urmat, re.I)))[-1]  # „They reset at 2:48 AM”, codex: „try again at 9:35 PM”
         if ora and not sec:
             h, mi = int(ora[1]) % 12 if ora[3] else int(ora[1]), int(ora[2])
             h += 12 if (ora[3] or "").upper() == "PM" else 0
