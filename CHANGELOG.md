@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-05
+
+Serves T5 in `docs/DECIZIE.md`: the documented stop (`kill -TERM`, `graf/SKILL.md` step 2) left work running after
+the runner died. Seen live on 05.12.2026 with `superboris-claude-rex`: two orphaned Opus xhigh planners kept writing
+into abandoned run folders and consuming quota. Tests in `graf/tests/test_oprire_semnal.py`; before the fix the
+signal killed the whole pytest process (exit 143).
+
 ### Added
 - An optional Bend model of the six node states, explicitly approved by the user on 2026-12-05
   (`docs/DECIZIE.md`, YES list). Root `LAWS.bend` fixes the transition matrix, restart, identity and allowed
@@ -15,6 +22,26 @@ All notable changes to this project are documented here. The format follows
   vector calculations use parallel calls. The Python runner and existing Lean models are unchanged; proofs are
   about the Bend model, not the Python implementation. See `bend/README.md` for the pre-commit gate and the
   optional BendTT kernel check.
+
+### Fixed
+- **SIGTERM/SIGHUP now run the cleanup.** Python's default action ended the process without `finally`, so
+  `TransportRex.finish()` never closed the Rex blocks and the agents in them kept working. `run()` now turns the
+  signal into `SystemExit(128 + n)` (main thread only; SIGINT stays with `trap '' INT`), ignores a second signal
+  during cleanup and restores the previous handlers.
+- **Herdr tabs are closed on a signal too.** The tabs of running nodes and busy team tabs are closed; idle team tabs
+  stay for the resume. `inchide_transport` removes a closed tab from `deschise` under the lock, so a reused herdr
+  tab id is never closed by mistake.
+- **A stopped run no longer holds the dispatcher guard.** The runner writes `oprit: {semnal, t}` to `stare.json`
+  (not `final`, which bench, competences and the basket read as the end of a run); `garda.activa` skips it and
+  `run()` clears it on resume.
+- **One Rex transport per run, even with parallel nodes.** The lazy `rex` property had no lock: two nodes starting
+  in the same second (seen live on 05.12.2026, `text_f1` and `text_f2`) each built a `TransportRex`, the second
+  replaced the first, and the turn reserved in the lost one failed with `KeyError` at `send`.
+- **No `/clear` turn on Rex.** Between tasks the runner sent `/clear` through the Rex transport, which started it as
+  a new `claude --print` turn, and the brief sent right after failed with `tura Rex încă lucrează` (seen live on
+  05.12.2026 when `integrare` was retried). On Rex every turn is a fresh process, so the tab is closed instead and
+  the next task gets a new one.
+- **Event `_graf: oprit_semnal`** with `agenti_inchisi` and `neinchise`; agents left open become an audit warning.
 
 ## [0.8.3] - 2026-12-04
 
