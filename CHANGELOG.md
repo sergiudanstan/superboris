@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-06
+
+Serves T5 in `docs/DECIZIE.md`. Seen live on 05.12.2026 (II.2 justification run): the gate passed with
+`uv run --with pymupdf==2.2`, but the formal property test running the same command failed, so the node was
+rejected for an environment fault, not for its work.
+
+### Fixed
+- **Property tests run in the gate's environment.** `verificare.formal` started them with the runner's own
+  `os.environ`, so a `uv run` inside a property found the runner's ephemeral venv (Python 3.15, no wheels for the
+  package) through `VIRTUAL_ENV` and `PATH`. They now get `mediu_fara_venv()`, like the gate; the runner itself is
+  still called by absolute path. Test: `test_proprietatile_ruleaza_fara_venv_ul_runnerului`.
+
 ## [0.8.4] - 2026-12-05
 
 Serves T5 in `docs/DECIZIE.md`: the documented stop (`kill -TERM`, `graf/SKILL.md` step 2) left work running after
