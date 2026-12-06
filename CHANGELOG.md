@@ -13,6 +13,16 @@ the runner died. Seen live on 05.12.2026 with `superboris-claude-rex`: two orpha
 into abandoned run folders and consuming quota. Tests in `graf/tests/test_oprire_semnal.py`; before the fix the
 signal killed the whole pytest process (exit 143).
 
+### Added
+- An optional Bend model of the six node states, explicitly approved by the user on 2026-12-05
+  (`docs/DECIZIE.md`, YES list). Root `LAWS.bend` fixes the transition matrix, restart, identity and allowed
+  approval/coordination predecessors; `PROOF.bend` proves all five laws. The transition table is generated from
+  Python, all 36 pairs are compared with `Rulare.trece`, and five mutations must break the proof gate, including a faulty row builder masking a predicate error. A direct
+  matrix certificate checks `permis` independently of that builder. Independent
+  vector calculations use parallel calls. The Python runner and existing Lean models are unchanged; proofs are
+  about the Bend model, not the Python implementation. See `bend/README.md` for the pre-commit gate and the
+  optional BendTT kernel check.
+
 ### Fixed
 - **SIGTERM/SIGHUP now run the cleanup.** Python's default action ended the process without `finally`, so
   `TransportRex.finish()` never closed the Rex blocks and the agents in them kept working. `run()` now turns the

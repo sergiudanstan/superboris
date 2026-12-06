@@ -125,6 +125,8 @@ Guvernanța e **built-in**: e în runner, deterministă, și nu depinde de bună
 
 Gărzile `verificare_obligatorie`, `iesiri_stricte`, `aprobare_meta` și detectorul de date personale au modele în Lean, cu teoreme demonstrate, iar testele diferențiale cer ca `graf.py` să dea verdictele modelului ([graf/lean/](graf/lean/)). Logica tranzițiilor, a `cvorum` și a lanțului jurnalului e demonstrată separat, în [lean/](lean/README.md).
 
+Tranzițiile au și un [model Bend](bend/README.md): cinci legi în `LAWS.bend`, dovezi în `PROOF.bend`, tabel generat din Python și test diferențial pe toate cele 36 de perechi de stări. Nu schimbă runner-ul și nu demonstrează codul Python; `bend PROOF.bend` este poarta înainte de commit. Bend este opțional pentru folosire și pentru suita Python: fără el se verifică sincronizarea tabelului, iar demonstrațiile sunt sărite.
+
 ## Competențe
 
 Experiența rulărilor se păstrează în afara chatului: memoria episodică (rulările asemănătoare ajung la analist), memoria negativă (metodele eșuate, cu condițiile ca să nu se repete), biblioteca de skill-uri (`biblioteca/`, validate determinist și promovate doar de un om, cu `graf.py promoveaza`) și rutarea adaptivă între skill-uri (`cos.py`, experiment activ). Pașii, comenzile și garanțiile: [docs/REFERINTA.md](docs/REFERINTA.md#competențe-memorie-și-bibliotecă-de-skill-uri).
@@ -140,7 +142,7 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 ~/code/superboris/install.sh
 ```
 
-`install.sh` leagă `graf`, `superboris` și `invatare` în `~/.claude/skills`, adaugă în `~/.claude/settings.json` hook-ul cuvântului magic, hook-urile învățării și garda dispecerului (`superboris/garda_dispecer.py`, din 0.6.7; codul e în pachetul `superboris/garda/`: Bash, comenzi, `xargs`, git, variabile shell, scripturi, `make`/`npm` și constantele din codul inline) (după o copie `settings.json.bak-superboris-<dată>`) și, dacă herdr e instalat, scrie skill-ul lui oficial cu `herdr --skill`. Se poate rula de oricâte ori: nu șterge nimic, nu suprascrie o legătură existentă și aduce la zi doar comanda hook-urilor scrise de el. La final tipărește regulile de adăugat în `permissions.allow` (`Bash(herdr *)` și comanda runner-ului).
+`install.sh` leagă `graf`, `superboris` și `invatare` în `~/.claude/skills`, adaugă în `~/.claude/settings.json` hook-ul cuvântului magic, hook-urile învățării și garda dispecerului (`superboris/garda_dispecer.py`, din 0.6.7; codul e în pachetul `superboris/garda/`: Bash, comenzi, `xargs`, git, variabile shell, scripturi, `make`/`npm` și constantele din codul inline) (după o copie `settings.json.bak-superboris-<dată>`) și, dacă herdr e instalat, scrie skill-ul lui oficial cu `herdr --skill`. Dacă un eveniment de hook pe care îl modifică (inclusiv `PreToolUse`) are o structură invalidă, instalatorul se oprește înainte să creeze legături sau să scrie setările. Se poate rula de oricâte ori: nu șterge nimic, nu suprascrie o legătură existentă și aduce la zi doar comanda hook-urilor scrise de el. La final tipărește regulile de adăugat în `permissions.allow` (`Bash(herdr *)` și comanda runner-ului).
 
 Hook-urile învățării sunt globale; hook-ul `Stop` poate cere, la sfârșitul unei ture, un scurt „retro de învățare” (se oprește cu `INVATARE_OPRIT=1` sau cu fișierul `~/.claude/invatare/oprit`). Modul care colorează cuvântul `superboris` e pluginul din `superboris/` și se adaugă din Claude Code cu `/plugin`; fără el metoda merge la fel. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723.
 
@@ -210,8 +212,8 @@ explicit skill-ul (în Claude Code / Antigravity: `/superboris-agy-rex`; în Cod
 | `superboris-codex` | `superboris-codex-rex` | Codex, modelul configurat în CLI |
 | `superboris-agy` | `superboris-agy-rex` | Antigravity CLI, Gemini 4 Neon |
 
-Instalatorul adaugă și aliasurile în locațiile Codex și Antigravity existente. Pe un sistem nou,
-`SUPERBORIS_INSTALL_EXTRA_SKILLS=1 bash install.sh` le creează explicit.
+Instalatorul adaugă și aliasurile în locațiile Codex și Antigravity existente. Dacă pregătește `~/.agents/skills` pentru skill-ul oficial herdr, instalează acolo și cele șase aliasuri din prima rulare.
+`SUPERBORIS_INSTALL_EXTRA_SKILLS=1 bash install.sh` creează explicit ambele locații.
 
 Aliasul fixează transportul și familia tuturor **agenților runner-ului**, inclusiv
 plannerul, analiștii, criticii și înlocuitorii. Nu schimbă modelul conversației din
