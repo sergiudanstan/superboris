@@ -859,3 +859,30 @@ def test_proprietatile_care_nu_s_ar_rula_sunt_respinse(tmp_path, corp):
     else:                                                            # înainte: exit 0 cu marcaj, deci „trecută”
         assert r.returncode == 3 and "nesuportată" in r.stdout and tok not in r.stdout, r.stdout + r.stderr
 
+
+
+def test_proprietatile_ruleaza_fara_venv_ul_runnerului(m, monkeypatch, tmp_path):
+    """05.12.2026 23:48: un test de proprietăți care pornea `uv run --with pymupdf==2.2` a găsit venv-ul efemer al
+    runner-ului (Python 3.15, fără roți pentru pachet) prin VIRTUAL_ENV și PATH, deși poarta, pornită cu
+    `mediu_fara_venv`, trecuse cu aceeași comandă. Proprietățile primesc același mediu ca poarta."""
+    venv = tmp_path / "venv_runner"
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "baza"))
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
+    fara_unelte(monkeypatch)
+    prop = (f"import os\nV = {str(venv)!r}\n"
+            "assert os.environ.get('VIRTUAL_ENV') != V, 'VIRTUAL_ENV al runner-ului'\n"
+            "assert os.path.join(V, 'bin') not in os.environ['PATH'].split(os.pathsep), 'bin-ul runner-ului în PATH'\n")
+
+    def formal_mediu(ctx):
+        if ctx.fel == "formal":
+            d = ctx.gd / "formal" / ctx.nod
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "proprietati.md").write_text("- mediul proprietăților nu e venv-ul runner-ului\n", encoding="utf-8")
+            (d / "test_prop_mediu.py").write_text(prop, encoding="utf-8")
+    m.fals.builderi["calc"] = builder_calc(CALC_BUN)
+    m.fals.dupa_prompt = formal_mediu
+    m.scrie([NOD_CALC], formal=True)
+    assert m.run() == 0
+    assert m.ev("formal_trecut", nod="calc") and not m.ev("formal_picat", nod="calc")
