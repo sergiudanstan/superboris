@@ -166,11 +166,17 @@ def episoade(sarcina, exclude=None, k=3, radacini=None, note=None):
             if not text or sim < PRAG_ASEMANARE:
                 continue
             noduri = s.get("noduri") or {}
-            esuate = {i: n.get("cauza") or "?" for i, n in noduri.items() if n.get("status") in ("esuat", "blocat")}
+            esuate_rad = {i: n.get("cauza") or "?" for i, n in noduri.items()
+                          if n.get("status") == "esuat" or (n.get("status") == "blocat" and n.get("cauza") != "blocat_amonte")}
+            blocati = [i for i, n in noduri.items() if n.get("status") == "blocat" and n.get("cauza") == "blocat_amonte"]
+            esuate = esuate_rad if esuate_rad else {i: n.get("cauza") or "?" for i, n in noduri.items()
+                                                    if n.get("status") in ("esuat", "blocat")}
             retro = _text(gd / "retro.md")
+            jurnal_h = str((s.get("jurnal") or {}).get("h") or "")[:12] if isinstance(s.get("jurnal"), dict) else ""
             gasite.append((sim, gd, {
                 "sarcina": text, "aprobate": sum(n.get("status") == "aprobat" for n in noduri.values()),
-                "noduri": len(noduri), "esuate": esuate, "final": s.get("final"),
+                "noduri": len(noduri), "esuate": esuate, "blocati_aval": len(blocati) if esuate_rad else 0,
+                "final": s.get("final"), "jurnal_h": jurnal_h,
                 "feedback_ignorat": sectiune(retro, "Feedback ignorat"),
                 "nota": note_pe_dir.get(str(gd.parent.resolve()))}))
         except Exception:
@@ -214,17 +220,24 @@ def text_episoade(eps, g):
         B = [f"\n### `{_rand(fara_acasa(gd.parent), 200)}` (asemănare {sim:.2f})", f"- Sarcina: {_rand(e['sarcina'])}",
              f"- Rezultat: {e['aprobate']}/{e['noduri']} noduri aprobate" + ("" if e["final"] else ", rulare neîncheiată")]
         if e["esuate"]:
-            B.append("- Eșuate, cu cauza: " + _rand(", ".join(f"`{i}` ({c})" for i, c in sorted(e["esuate"].items()))))
+            extra_bl = f" (+{e['blocati_aval']} blocate aval)" if e.get("blocati_aval") else ""
+            B.append("- Eșuate, cu cauza: " + _rand(", ".join(f"`{i}` ({c})" for i, c in sorted(e["esuate"].items())))
+                     + extra_bl)
         if e["feedback_ignorat"] and "niciunul" not in e["feedback_ignorat"]:
             B.append("- Feedback ignorat: " + _rand(e["feedback_ignorat"].replace("\n", "; ")))
         if e["nota"]:
             B.append(f"- Nota utilizatorului: {_rand(e['nota'].get('nota'), 3)}/5, „{_rand(e['nota'].get('fraza', ''), 200)}”")
+        if e.get("jurnal_h"):
+            B.append(f"- Jurnal L2: `{_rand(e['jurnal_h'], 16)}` (`_graf/retro.md`, `_graf/log/evenimente.jsonl`)")
         if g.refuz_date_personale("\n".join(B), "memorie", "memoria episodică"):
             omise += 1
             continue
         L += B
     if omise:
         L.append(f"\n- {omise} rulări asemănătoare omise: conțin secrete sau date personale.")
+    if len(L) > 2:
+        L.append("\n- Căutare L2 (detalii verbatim din critici, porți, evenimente): "
+                 "`graf.py istoric cauta \"<termen>\"` / `graf.py istoric citeste <run_id> <sursa>`.")
     return "\n".join(L) + "\n"
 
 
@@ -968,11 +981,81 @@ def text_lizibilitate(L):
 
 
 # ---------- învățare: memorie negativă structurată + consolidare (direcția COS) ----------
+def _extrage_obiectii(text, k=2):
+    """Primele `k` obiecții dintr-un răspuns de critic neaprobat: întâi punctele `-`/`*`, altfel prima linie utilă
+    de după verdict (MODIFICARI / RESPINS), ca o respingere fără listă să nu se piardă."""
+    if text.lstrip().upper().startswith("APROBAT"):
+        return []
+    puncte = [m[1] for m in re.finditer(r"(?m)^\s*[-*]\s+(.+\S)", text)][:k]
+    if puncte:
+        return [_rand(x, 300) for x in puncte]
+    linii = [l.strip() for l in text.splitlines() if l.strip()]
+    util = [l for l in linii if not re.fullmatch(r"#*\s*(?:MODIFICARI|RESPINS)\b[:.\s-]*", l, re.I)]
+    return [_rand(x, 300) for x in util[:k]]
+
+
+def _critic_respins(R, i, plan, k=2):
+    """(condiții, sursă_relativă) pentru nodul `i`: obiecțiile ultimului critic care l-a respins, cu pointer spre
+    fișierul L2 din `_graf/raspunsuri/`; fără critic respins, comanda de verificare a nodului."""
+    gd = getattr(R, "gd", None)
+    d = Path(gd) / "raspunsuri" if gd else None
+    def ora(f):  # un răspuns șters între glob și stat nu oprește reflecția
+        try:
+            return f.stat().st_mtime
+        except OSError:
+            return 0.0
+    raspunsuri = sorted(d.glob(f"{glob.escape(i)}.critic*.md"), key=ora) if d and d.is_dir() else []
+    for f in reversed(raspunsuri):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        puncte = _extrage_obiectii(text, k=k)
+        if puncte:
+            return puncte, f"_graf/raspunsuri/{f.name}"
+    v = plan.get("verificare")
+    return ([_rand(f"`{v}` iese cu 0", 300)] if v else []), None
+
+
+def conditii_rulare(R, k=3):
+    """Când toate nodurile au trecut, dar rularea a fost respinsă la nivel global: extrage cauza concretă, condițiile
+    și pointerul L2 din criticul de sistem (`_graf/raspunsuri/_sistem*.md`) sau din `_graf/audit.json`."""
+    gd = getattr(R, "gd", None)
+    if gd:
+        gd = Path(gd)
+        d = gd / "raspunsuri"
+        if d.is_dir():
+            def ora(f):
+                try:
+                    return f.stat().st_mtime
+                except OSError:
+                    return 0.0
+            cands = []
+            if (d / "_sistem.md").is_file():
+                cands.append(d / "_sistem.md")
+            cands += sorted((f for f in d.glob("_sistem.*.md") if f.is_file()), key=ora, reverse=True)
+            for f in cands:
+                try:
+                    text = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                puncte = _extrage_obiectii(text, k=k)
+                if puncte:
+                    return "criticul de sistem a respins rularea", puncte, f"_graf/raspunsuri/{f.name}"
+        au = _json(gd / "audit.json", None)
+        if isinstance(au, dict) and au.get("complet") is False:
+            probleme = [_rand(p, 300) for p in (au.get("probleme") or []) if str(p).strip()][:k]
+            if probleme:
+                return "auditul rulării e incomplet", probleme, "_graf/audit.json"
+    return "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea", [], None
+
+
 def reflectie(R):
     """Experiența structurată a unei rulări, din faptele stării (nu din interpretarea unui model): nodurile
-    aprobate cu metoda și verificarea lor, cele eșuate cu metoda și cauza, în contextul sarcinii și cu proveniență."""
+    aprobate cu metoda și verificarea lor, cele eșuate (cauzele-rădăcină, fără zgomotul `blocat_amonte` când există
+    noduri eșuate) cu metoda, cauza, condițiile și pointerul L2, în contextul sarcinii și cu proveniență."""
     noduri = R.stare.get("noduri") or {}
-    pozitive, esuate = [], []
+    pozitive, esuate_rad, blocati_aval = [], [], []
     for i, s in noduri.items():
         if i.startswith("_") or not isinstance(s, dict):
             continue
@@ -981,36 +1064,33 @@ def reflectie(R):
         if s.get("status") == "aprobat":
             pozitive.append({"id": i, "metoda": metoda, "verificare": _rand(plan.get("verificare") or "", 200)})
         elif s.get("status") in ("esuat", "blocat"):
-            esuate.append({"id": i, "metoda": metoda, "cauza": _rand(s.get("cauza") or "?", 300),
-                           "conditii": conditii_nerepetare(R, i, plan)})
-    return {"sarcina": _rand(R.stare.get("sarcina") or "", 400), "final": R.stare.get("final"),
-            "pozitive": pozitive, "negative": esuate,
-            "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir),
-                            "jurnal": (R.stare.get("jurnal") or {}).get("h")}}
+            cauza = _rand(s.get("cauza") or "?", 300)
+            cond, sursa = _critic_respins(R, i, plan)
+            item = {"id": i, "metoda": metoda, "cauza": cauza, "conditii": cond}
+            if sursa:
+                item["sursa"] = sursa
+            if s.get("status") == "blocat" and cauza == "blocat_amonte":
+                blocati_aval.append(item)
+            else:
+                esuate_rad.append(item)
+    if esuate_rad:
+        esuate = esuate_rad
+        bl_ids = sorted(x["id"] for x in blocati_aval)
+    else:
+        esuate, bl_ids = blocati_aval, []
+    ref = {"sarcina": _rand(R.stare.get("sarcina") or "", 400), "final": R.stare.get("final"),
+           "pozitive": pozitive, "negative": esuate,
+           "provenienta": {"rulare": R.nume, "dir": fara_acasa(R.dir),
+                           "jurnal": (R.stare.get("jurnal") or {}).get("h")}}
+    if bl_ids:
+        ref["blocati_aval"] = bl_ids
+    return ref
 
 
 def conditii_nerepetare(R, i, plan, k=2):
     """„Ce trebuie să fie adevărat ca să nu se repete” (0.6.0), din fapte, nu din interpretare: primele obiecții ale
     ultimului critic care a respins nodul; fără critic, verificarea nodului care trebuia să iasă cu 0."""
-    d = Path(getattr(R, "gd", "") or ".") / "raspunsuri"
-    def ora(f):  # un răspuns șters între glob și stat nu oprește reflecția
-        try:
-            return f.stat().st_mtime
-        except OSError:
-            return 0.0
-    raspunsuri = sorted(d.glob(f"{glob.escape(i)}.critic*.md"), key=ora) if d.is_dir() else []
-    for f in reversed(raspunsuri):
-        try:
-            text = f.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if text.lstrip().upper().startswith("APROBAT"):
-            continue
-        puncte = [m[1] for m in re.finditer(r"(?m)^\s*[-*]\s+(.+\S)", text)][:k]
-        if puncte:
-            return [_rand(x, 200) for x in puncte]
-    v = plan.get("verificare")
-    return [_rand(f"`{v}` iese cu 0", 200)] if v else []
+    return _critic_respins(R, i, plan, k=k)[0]
 
 
 def negative_fisier():
@@ -1092,10 +1172,13 @@ def text_negative(neg, g):
         B = [f"\n### `{_rand(fara_acasa((x.get('provenienta') or {}).get('dir', '?')), 200)}` (asemănare {sim:.2f})",
              f"- Sarcina: {_rand(x.get('sarcina', ''))}"]
         for n in x["negative"]:
-            B.append(f"- `{n.get('id')}`: {_rand(n.get('metoda', ''))} — cauza: {_rand(n.get('cauza', ''))}")
+            sursa = f" [sursă: `{_rand(n['sursa'], 120)}`]" if n.get("sursa") else ""
+            B.append(f"- `{n.get('id')}`: {_rand(n.get('metoda', ''))} — cauza: {_rand(n.get('cauza', ''))}{sursa}")
             if isinstance(n.get("conditii"), list) and n["conditii"]:
                 B.append("  - ce trebuie să fie adevărat ca să nu se repete: "
-                         + "; ".join(_rand(c, 200) for c in n["conditii"][:2]))
+                         + "; ".join(_rand(c, 300) for c in n["conditii"][:3]))
+        if isinstance(x.get("blocati_aval"), list) and x["blocati_aval"]:
+            B.append(f"- Blocate aval ({len(x['blocati_aval'])}): " + _rand(", ".join(x["blocati_aval"]), 200))
         if g.refuz_date_personale("\n".join(B), "memorie", "memoria negativă"):
             omise += 1
             continue
@@ -1124,8 +1207,13 @@ def invata(R, g, automat=False, aprobata=None):
     ref = reflectie(R)
     if not reusita(R.stare) or aprobata is False:
         if not ref["negative"]:  # nodurile au trecut, rularea nu: cauza e la nivelul rulării
-            ref["negative"] = [{"id": "_rulare", "metoda": "rularea întreagă",
-                                "cauza": "nodurile au trecut, dar criticul de sistem sau auditul au respins rularea"}]
+            cauza_r, cond_r, sursa_r = conditii_rulare(R)
+            item_r = {"id": "_rulare", "metoda": "rularea întreagă", "cauza": cauza_r}
+            if cond_r:
+                item_r["conditii"] = cond_r
+            if sursa_r:
+                item_r["sursa"] = sursa_r
+            ref["negative"] = [item_r]
         # Numai competențele din care provine nodul eșuat devin ținte de revizie.
         # O dependență blocată sau o potrivire lexicală nu atribuie cauza unui skill.
         for n in ref["negative"]:

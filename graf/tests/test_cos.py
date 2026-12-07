@@ -195,3 +195,33 @@ def test_edited_graph_cannot_supply_skill_credit(history, m):
     assert m.run() == 0
     with cos.connect(history) as db:
         assert db.execute("SELECT COUNT(*) FROM experience").fetchone()[0] == 2
+
+
+def test_lossless_experience_log_fts5_search_and_l1_l2_inspect(history, m, bib, capsys):
+    with cos.connect(history) as db:
+        assert db.execute("SELECT COUNT(*) FROM experience_log").fetchone()[0] == 2
+        hits = cos.cauta(db, "warehouse")
+        assert len(hits) == 2 and all(h["raw_task"] and h["run_dir"] for h in hits)
+        ins = cos.inspect_routing(db, "warehouse stock")
+        assert ins["skill"] is None and ins["incert"] is True
+        assert ins["l1_candidati"] and len(ins["l2_experienta"]) == 2
+
+    # CLI cauta + inspect
+    assert m.cli("cos", "--db", history, "cauta", "warehouse") == 0
+    out_c = json.loads(capsys.readouterr().out)
+    assert len(out_c["rezultate"]) == 2
+    assert m.cli("cos", "--db", history, "inspect", "warehouse stock") == 0
+    out_i = json.loads(capsys.readouterr().out)
+    assert out_i["incert"] is True and out_i["l2_experienta"]
+
+    # Fallback planner primește indiciile L1/L2 când L0 se abține dar există experiență FTS5
+    from pathlib import Path
+    from types import SimpleNamespace
+    plan = bib / "fallback_l2/_graf/graf.yaml"
+    runtime = SimpleNamespace(refuz_date_personale=graf.refuz_date_personale,
+                              plan_automat=graf.plan_automat,
+                              Rulare=lambda path: SimpleNamespace(run=lambda: 3))
+    assert cos.cli(["--db", str(history), "solve", "warehouse stock", "--dir", str(plan.parent.parent),
+                    "--max-calls", "5"], runtime) == 3
+    g = yaml.safe_load(plan.read_text())
+    assert "Indicii L1/L2" in g["noduri"][0]["brief"] and "scrie-a" in g["noduri"][0]["brief"]
