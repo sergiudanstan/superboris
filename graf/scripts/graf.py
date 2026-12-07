@@ -40,6 +40,8 @@
   graf.py responsabilitate <graf.yaml>   documentul de responsabilitate (exit 0 doar cu audit complet și semnătură)
   graf.py lant <graf.yaml>       lanțul de hash-uri din log/evenimente.jsonl e întreg (exit 0) sau rupt (exit 1)
   graf.py memorie "<sarcina>"    rulările anterioare asemănătoare și skill-urile validate potrivite
+  graf.py istoric lista|cauta|citeste|sql|reindex ...  căutare L1/L2 (FTS5 + SQL read-only) în rulările trecute
+  graf.py jurnal descrie|cauta|citeste|sql <graf.yaml> ...  căutare read-only (FTS5 + SQL) în jurnalul rulării curente
   graf.py urmareste <graf.yaml> [--durata N]  evenimentele rulării live de pe MQTT (rulare.observare: mqtt), cu lanțul verificat
   graf.py competenta <graf.yaml> <nume>   extrage din rularea reușită un skill candidat (_graf/competente/<nume>/)
   graf.py invata <graf.yaml>             învață din rularea încheiată: memorie negativă la eșec, propunere de skill la reușită nouă
@@ -7402,6 +7404,18 @@ def main(a):
               or "memorie: nicio rulare anterioară asemănătoare în folderul curent "
                  "(implicit doar proiectul; SUPERBORIS_RULARI, sau memorie: global într-o rulare, pentru ~/Downloads)")
         sys.exit(0)
+    if cmd == "istoric":
+        import memorie_log
+        try:
+            sys.exit(memorie_log.cli_istoric(a[1:], g=sys.modules[__name__], note=SKILL / "note_rulari.jsonl"))
+        except (ValueError, OSError) as e:
+            sys.exit(f"istoric: {e}")
+    if cmd == "jurnal":
+        import memorie_log
+        try:
+            sys.exit(memorie_log.cli_jurnal(a[1:], g=sys.modules[__name__]))
+        except (ValueError, OSError) as e:
+            sys.exit(f"jurnal: {e}")
     if cmd == "competenta" and len(a) == 3:
         try:
             d = competente.extrage(Rulare(a[1], resume=True, descopera=False, reia=False), a[2])

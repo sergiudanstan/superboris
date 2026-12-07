@@ -24,6 +24,7 @@ Director de lucru: `{{DIR}}` (îl poți citi).{{PE_WINDOWS}}
 ```
 {{EVENIMENTE}}
 ```
+(Aici apar ultimele 40 de linii; pentru evenimente mai vechi, obiecții ale criticilor sau mesaje de canal din această rulare, poți interoga read-only `graf.py jurnal descrie|cauta|citeste|sql {{DIR}}/_graf/graf.yaml`.)
 
 ## Agenți disponibili, pe tip (slab → puternic)
 {{AGENTI}}
