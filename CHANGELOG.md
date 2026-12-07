@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Serves T4, T5, and adaptive routing (`cos.py`) in `docs/DECIZIE.md` (applying the L0/L1/L2 derived-view memory pattern over immutable event logs).
+
+### Added
+- **Stdlib SQLite FTS5 + read-only SQL memory index (`graf/scripts/memorie_log.py`)**:
+  - `graf.py istoric lista|cauta|citeste|sql|reindex` indexes past `_graf/` runs (`ANALIZA.md`, `retro.md`, `raspunsuri/*.md`, `audit.md`, `mesaje.jsonl`, `evenimente.jsonl`, `REZUMAT.md`, `negative.jsonl`, `biblioteca.json`) into a rebuildable derived cache outside the repo (`~/.claude/superboris/memorie.db` / `SUPERBORIS_MEMORIE_DB`). Supports diacritic-normalized FTS5 (`unicode61 remove_diacritics 2`), punctuation-safe query fallback, strict read-only SQL (`mode=ro`, `PRAGMA query_only`, read-only authorizer, VM step cap), secret/PII filtering at index and read time, symlink/path-traversal refusal, and in-memory per-project SQL isolation (`--proiect`).
+  - `graf.py jurnal descrie|cauta|citeste|sql <graf.yaml>` queries the current run's full `evenimente.jsonl`, `raspunsuri/*.md`, and `mesaje.jsonl` strictly in-memory (zero disk writes inside `_graf/`), letting the Meta-Agent inspect beyond its inline 40-event tail.
+- **Lossless raw experience & L1/L2 inspection in `graf/scripts/cos.py`**: companion `experience_log` + `experience_fts` tables preserve `raw_task`, `run_dir`, `jurnal_hash`, and `failure_cause` without altering the 9-column `experience` table; new `graf.py cos cauta` and `inspect` commands plus L1/L2 scent fallback on planner briefs when L0 routing abstains.
+- **L2 FTS5 search and L0 cache audit in `invatare/invatare.py`**: `invatare.py cauta "<query>" [--toate]` searches full lesson text, violation evidence, mechanisms, and retired lessons in `registru.jsonl`; `invatare.py l0` measures hot-cache token footprint and lists level >= 2 redundant / efficient eviction candidates.
+
+### Changed
+- **Higher-scent L1 negative and episodic memory (`graf/scripts/competente.py`)**: `reflectie()` and `episoade()` filter cascaded `blocat_amonte` noise when root failures exist (summarized in `blocati_aval`), `invata()` extracts concrete system-critic (`_sistem*.md`) objections or `audit.json` problems with L2 file pointers (`sursa`) instead of generic rejection strings, and analyst/planner/Meta-Agent templates expose bounded read-only L2 query commands.
+- **Decision sheet (`docs/DECIZIE.md`)**: added L1/L2 FTS5/SQL ablation path under YES and explicitly placed background LLM "dreaming" prose-wiki daemons under NO for frontier models.
+
 ## [0.8.6] - 2026-12-06
 
 Serves T5 in `docs/DECIZIE.md`; observed during the live FabKit M1 run.

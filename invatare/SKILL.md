@@ -68,7 +68,7 @@ Procedura e cea din `/curata-reguli`: **inventarul cerințelor** (ce impune fiec
 
 - `INV stare [--json]`: lecții pe status, sesiuni, precizia pe marker (utile / false / nimic), efectul fiecărei escaladări (încălcările înainte și după, pe sesiuni) și **propunerile automate**: o lecție `invatare` când precizia unui marker scade sub 30% (cel puțin 5 retro-uri) sau o reparație când o escaladare are efect ≤ 0 după 5 sesiuni.
 - Propunerile automate le tratezi ca orice propunere: le spui utilizatorului, nu le aplici din oficiu.
-- `INV lectii [--json]`, `INV importa [--scrie]` (implicit doar raportează ce ar importa din `~/CLAUDE.md`, memoriile de tip feedback și `reguli_*.md`), `INV sesiune ID --cwd …` (folosit de hook-ul SessionStart).
+- `INV lectii [--json]`, `INV cauta "<termen>" [--toate] [--json]` (căutare FTS5 în tot registrul L2: text, dovezi, mecanisme și, cu `--toate`, lecțiile retrase din cache-ul L0), `INV l0 [--json]` (auditul cache-ului fierbinte L0: tokeni și lecțiile redundante/eficiente de evacuat în L2), `INV importa [--scrie]` (implicit doar raportează ce ar importa din `~/CLAUDE.md`, memoriile de tip feedback și `reguli_*.md`), `INV sesiune ID --cwd …` (folosit de hook-ul SessionStart).
 
 Secțiunea următoare ține lecțiile despre procedura însăși (`INV adauga --unde invatare …`); fiecare rând poartă ancora `<!-- Lnn -->`, pe care nu o editezi de mână.
 

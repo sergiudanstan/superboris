@@ -12,6 +12,7 @@ import json
 import os
 import random
 import re
+import sqlite3
 import sys
 import time
 import unicodedata
@@ -1011,6 +1012,82 @@ def curata(claude_md=None):
     return out
 
 
+# ---------------------------------------------------------------- căutare L2 (FTS5) și audit L0
+
+def _fts_tok(db):
+    try:
+        db.execute("CREATE VIRTUAL TABLE temp._inv_fts_probe USING fts5(x, tokenize='unicode61 remove_diacritics 2')")
+        db.execute("DROP TABLE temp._inv_fts_probe")
+        return "unicode61 remove_diacritics 2"
+    except sqlite3.OperationalError:
+        return "unicode61"
+
+
+def cauta(query, limit=10, toate=False):
+    """Căutare FTS5 în tot registrul L2 (`registru.jsonl`: textul lecțiilor, dovezile încălcărilor, mecanismele și
+    motivele de retragere). Implicit doar lecțiile active; cu `toate=True`, include și cele retrase din cache-ul L0."""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    limit = max(1, min(int(limit), 100))
+    L = lectii()
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    try:
+        tok = _fts_tok(db)
+        db.execute(f"CREATE VIRTUAL TABLE l2 USING fts5("
+                   f"id UNINDEXED, status UNINDEXED, nivel UNINDEXED, unde UNINDEXED, text, tokenize='{tok}')")
+        for i, l in L.items():
+            if not toate and l["status"] == "retras":
+                continue
+            parti = [l["text"], l.get("mecanism") or "", l.get("motiv_retragere") or ""]
+            parti += [d.get("dovada") or "" for d in l.get("dovezi") or []]
+            blob = " ".join(p for p in parti if p)
+            db.execute("INSERT INTO l2 VALUES(?,?,?,?,?)", (i, l["status"], l["nivel"], l["unde"], blob))
+        sql = ("SELECT id, status, nivel, unde, snippet(l2, 4, '«', '»', '…', 20) AS fragment, bm25(l2) AS rang "
+               "FROM l2 WHERE l2 MATCH ? ORDER BY rang LIMIT ?")
+        try:
+            rows = db.execute(sql, (q, limit)).fetchall()
+        except sqlite3.OperationalError:
+            termeni = [t.replace('"', "") for t in re.findall(r"[^\s\"'()*:^]+", q) if t.replace('"', "")]
+            simplu = " ".join(f'"{t}"' for t in termeni)
+            if not simplu:
+                return []
+            try:
+                rows = db.execute(sql, (simplu, limit)).fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [{"id": r["id"], "status": r["status"], "nivel": r["nivel"], "unde": r["unde"],
+                 "text": L[r["id"]]["text"], "incalcari": L[r["id"]]["incalcari"],
+                 "fragment": r["fragment"], "rang": round(float(r["rang"]), 4)} for r in rows]
+    finally:
+        db.close()
+
+
+def audit_l0(claude_md=None, memorie=None, reguli=None):
+    """Auditul cache-ului fierbinte L0 (`#lessons`, `reguli_*.md`, memoriile feedback): măsoară amprenta în tokeni
+    și indică lecțiile care pot fi evacuate din L0 (impuse deja la nivel ≥ 2 sau eficiente), rămânând căutabile în L2
+    cu `invatare.py cauta --toate`."""
+    surse = _surse(claude_md, memorie, reguli, cu_securitate=False)
+    pe_dest = {}
+    for s in surse:
+        k = s["unde"]
+        pe_dest.setdefault(k, {"randuri": 0, "tokeni": 0})
+        pe_dest[k]["randuri"] += 1
+        pe_dest[k]["tokeni"] += (len(s["text"]) + 3) // 4
+    cand = curata(claude_md=claude_md)
+    de_evacuat = [c for c in cand if c["tip"] in ("redundant", "eficienta")]
+    dubluri = [c for c in cand if c["tip"] == "pereche"]
+    return {
+        "total_randuri_l0": sum(x["randuri"] for x in pe_dest.values()),
+        "total_tokeni_l0": sum(x["tokeni"] for x in pe_dest.values()),
+        "pe_destinatie": pe_dest,
+        "de_evacuat_din_l0": de_evacuat,
+        "dubluri_l0": dubluri,
+        "nota": "Lecțiile retrase din L0 rămân integral în registrul L2 (`invatare.py cauta --toate`).",
+    }
+
+
 # ---------------------------------------------------------------- CLI
 
 def _arg_parser():
@@ -1025,6 +1102,9 @@ def _arg_parser():
     sp("director")
     sp("lectii", ("--json", {"action": "store_true"}))
     sp("potriveste", ("text", {}), ("--top", {"type": int, "default": 3}))
+    sp("cauta", ("query", {}), ("--limit", {"type": int, "default": 10}),
+       ("--toate", {"action": "store_true"}), ("--json", {"action": "store_true"}))
+    sp("l0", ("--claude-md", {}), ("--memorie", {}), ("--reguli", {}), ("--json", {"action": "store_true"}))
     sp("adauga", ("--text", {"required": True}), ("--unde", {"required": True}),
            ("--tip", {"required": True, "choices": TIPURI}), ("--sursa", {"required": True}),
            ("--nou", {"action": "store_true"}), ("--memorie", {}), ("--skill", {}), ("--claude-md", {}),
@@ -1065,6 +1145,23 @@ def main(argv=None):
         elif a.cmd == "potriveste":
             for i, j, t in potriveste(a.text, a.top):
                 print(f"{i}\t{j:.2f}\t{t[:120]}")
+        elif a.cmd == "cauta":
+            rez = cauta(a.query, a.limit, a.toate)
+            if a.json:
+                _json(rez)
+            else:
+                for r in rez:
+                    print(f"{r['id']}\t{r['status']}\tn{r['nivel']}\t{r['unde']}\t{r['fragment']}")
+        elif a.cmd == "l0":
+            rez = audit_l0(a.claude_md, a.memorie, a.reguli)
+            if a.json:
+                _json(rez)
+            else:
+                print(f"L0 cache: {rez['total_randuri_l0']} rânduri (~{rez['total_tokeni_l0']} tokeni), "
+                      f"{len(rez['de_evacuat_din_l0'])} de evacuat în L2, {len(rez['dubluri_l0'])} dubluri")
+                for c in rez["de_evacuat_din_l0"]:
+                    det = c.get("mecanism") or f"{c.get('sesiuni')} sesiuni fără încălcări"
+                    print(f"- {c['tip']} {c['id']}: {det}")
         elif a.cmd == "adauga":
             id = adauga(a.text, a.unde, a.tip, a.sursa, a.nou, a.memorie, a.skill, a.claude_md, a.doar_registru,
                         a.fisier, sesiune=a.sesiune)
