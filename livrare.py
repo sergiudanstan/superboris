@@ -264,8 +264,11 @@ def main(a):
     baza = sh("gh", "pr", "view", str(pr["number"]), "--json", "baseRefName", "--jq", ".baseRefName")
     if baza != "main":
         sys.exit(f"PR #{pr['number']} țintește {baza or 'o bază lipsă'}, nu main")
-    # doar commit-ul revizuit: dacă ramura s-a mișcat între verificări și merge, GitHub refuză
-    sh("gh", "pr", "merge", str(pr["number"]), "--merge", "--match-head-commit", pr["headRefOid"])
+    # squash: `main` cere commituri semnate, iar GitHub semnează commit-ul de squash; prin API, pentru că `gh pr merge`
+    # refuză uneori cu „base branch policy prohibits” deși verificările sunt verzi. `sha` = doar commit-ul revizuit:
+    # dacă ramura s-a mișcat între verificări și merge, GitHub refuză
+    sh("gh", "api", "-X", "PUT", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}/merge", "-f", "merge_method=squash",
+       "-f", f"sha={pr['headRefOid']}")
     incheie(pr["number"], ramura, tinta)
 
 

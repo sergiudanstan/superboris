@@ -664,7 +664,9 @@ def test_tc_perf(fam, cod):
     t = time.perf_counter()
     r = garda.tinte_cod(cod, fam)
     dt = time.perf_counter() - t
-    assert dt < 0.2, dt  # ținta 50 ms; marjă pentru încărcarea mașinii
+    # liniar: ~56 ms local pentru cazul cel mai greu, ~0,22 s pe mașinile GitHub (de ~4× mai lente, 18.12.2026);
+    # o creștere pătratică la mărimea asta ar lua secunde, deci pragul de 1 s o prinde și nu pică din cauza mașinii
+    assert dt < 1.0, dt
     assert isinstance(r["incert"], bool)
 
 
