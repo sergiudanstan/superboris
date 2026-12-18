@@ -4,7 +4,7 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea curentă este **0.8.6**
+**Stare:** repo privat, în folosire de autor, fără licență (proprietar). Versiunea curentă este **0.8.7**
 (`superboris/.claude-plugin/plugin.json`): reparațiile auditului de 100 de scenarii al porților (o ieșire declarată
 lipsă pică poarta, o dependență repetată e refuzată, o ștergere în afara `iesiri` e prinsă, valorile explicite
 invalide nu mai cad pe implicit) și ale reviziei Codex. Înainte: 0.8.2, un hash hex complet nu mai trece drept telefon
