@@ -148,7 +148,7 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 
 Hook-urile învățării sunt globale; hook-ul `Stop` poate cere, la sfârșitul unei ture, un scurt „retro de învățare” (se oprește cu `INVATARE_OPRIT=1` sau cu fișierul `~/.claude/invatare/oprit`). Modul care colorează cuvântul `superboris` e pluginul din `superboris/` și se adaugă din Claude Code cu `/plugin`; fără el metoda merge la fel. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723.
 
-Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare pică intenționat, `meta: niciodata` și `max_iter: 2`: nodul trebuie să eșueze, nodurile care depind de el să fie `blocat`, iar rularea să iasă cu 2.
+Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare pică intenționat, `meta: niciodata` și `max_iter: 2`: nodul trebuie să eșueze, nodurile care depind de el să fie `blocat`, iar rularea să iasă cu 2. Pentru asta există și proba rapidă cu consum minim de tokeni [graf/proba_smoke/](graf/proba_smoke/README.md) (`--dry-run`, `--fara-critic`, `--cu-metrica`, `--test-esec`, `--test-trisor`).
 
 ## Folosire
 
