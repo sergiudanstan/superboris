@@ -1,6 +1,6 @@
 # superboris — pentru agenții care lucrează în acest repo
 
-Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superboris/` (cuvântul magic) și `invatare/` (învățarea recursivă). Repo-ul e **privat** și așa rămâne.
+Trei skill-uri Claude Code: `graf/` (runner-ul `graf/scripts/graf.py`), `superboris/` (cuvântul magic) și `invatare/` (învățarea recursivă). Repo-ul e **public** din 18.12.2026 (licență MIT): în git nu intră secrete, date personale sau ieșiri de rulări.
 
 ## Starea finală
 
