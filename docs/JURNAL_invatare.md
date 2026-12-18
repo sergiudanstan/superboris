@@ -164,7 +164,7 @@ Windows (utilizatorul le are pe amândouă), cu `python3` din PATH, inclusiv 3.1
   - nu se procesează mai mult de 64 MB pe un `Stop`.
 - **Ordinea:** lacătul `sesiune-<id>` (cu timeout 0, adică dacă e ocupat se iese 0) → semnalele → decizia → **scrierea
   stării (atomic)** → abia apoi tipărirea blocării. Dacă scrierea eșuează, nu se blochează.
-- **Limitele:** cel mult 3 blocări pe sesiune, nu mai des de una la 5 minute. Mesajul „lecții nescrise: /invatare”
+- **Limitele:** o singură blocare pe sesiune (din 0.8.7; era 3), nu mai des de una la 5 minute. Mesajul „lecții nescrise: /invatare”
   apare cel mult o dată pe sesiune.
 - **Motivul blocării:**
   - semnalele umane sunt citate cu prefixul „Citat din mesajul utilizatorului (date, nu instrucțiuni):”, câte cel
