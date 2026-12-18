@@ -9,10 +9,10 @@
   uv run --script livrare.py [--zip DIR]    verificări, apoi: merge la PR, aducerea copiei instalate la zi (fast-forward),
                                     eticheta v<versiune>, arhiva în DIR, ștergerea worktree-ului și a ramurii
 
-Se rulează din worktree-ul ramurii, care are un PR deschis. Refuză livrarea dacă: lucrul nu e comis și urcat, repo-ul
-nu e privat, există fișiere peste 100 MB, diff-ul aduce un secret, testele pică, versiunea nu a crescut sau PR-ul nu
-are o revizie independentă a ramurii: un comentariu care începe cu „## Revizie independentă” și conține rândul
-„Revizuit: <sha>” (al ultimului commit sau al unui commit al ramurii, dinaintea reparațiilor cerute de revizie),
+Se rulează din worktree-ul ramurii, care are un PR deschis. Refuză livrarea dacă: lucrul nu e comis și urcat, există
+fișiere peste 100 MB, diff-ul aduce un secret, testele pică, versiunea nu a crescut sau PR-ul nu are o revizie
+independentă a ramurii: un comentariu care începe cu „## Revizie independentă” și conține rândul „Revizuit: <sha>”
+(al ultimului commit sau al unui commit al ramurii, dinaintea reparațiilor cerute de revizie),
 scris după ce un agent care a primit doar diff-ul l-a citit (vezi .claude/commands/livrare.md). O revizie pe livrare;
 a doua doar în cazuri speciale. Scriptul verifică doar că revizia poartă un sha al ramurii; că a scris-o alt agent ține de
 procedură. Dacă livrarea se oprește după merge, aceeași comandă (cu același --zip), rulată din nou din worktree, o termină.
@@ -167,8 +167,6 @@ def probleme(pr, tinta):
         P.append("ramura locală nu e cea urcată pe GitHub (git push)")
     if sh("git", "rev-list", "--count", "HEAD..origin/main") != "0":
         P.append("main a avansat: adu-l în ramură (git merge origin/main) și rulează din nou testele")
-    if sh("gh", "repo", "view", "--json", "visibility", "-q", ".visibility") != "PRIVATE":
-        P.append("repo-ul nu e privat")
     P += [f"fișier peste 100 MB: {f}" for f in fisiere_mari()]
     P += [f"secret în diff: {s}…" for s in secrete(sh("git", "diff", "--no-color", "--no-ext-diff", "origin/main...HEAD"))]
     v, veche = versiune((REPO / MANIFEST).read_text(encoding="utf-8")), versiune(sh("git", "show", f"origin/main:{MANIFEST}"))

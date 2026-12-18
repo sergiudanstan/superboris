@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.8] - 2026-12-18
+
+The repository is public from 18.12.2026, under the MIT license, after a secret scan of the whole history
+(gitleaks and pattern searches over every branch, tag and pull request ref: no real key, token or password).
+
+### Changed
+- `livrare.py` no longer refuses a delivery because the repository is public.
+
+### Added
+- MIT `LICENSE`, CodeQL and OpenSSF Scorecard workflows; `CI` is enabled again.
+
 ## [0.8.7] - 2026-12-18
 
 Serves the user's decision of 18.12.2026 (cost per session) in `docs/DECIZIE.md`.
