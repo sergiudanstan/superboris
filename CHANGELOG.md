@@ -13,6 +13,8 @@ Since 0.8.8, `main` requires signed commits, so a merge commit that brings the b
 ### Fixed
 - `livrare.py` merges by squash through the GitHub API, still bound to the reviewed head commit (`sha`). GitHub signs the
   squash commit. `gh pr merge --merge` was refused with "the base branch policy prohibits the merge" (PR #144).
+- `test_tc_perf` allows 1 s instead of 0.2 s: the parse is linear (about 56 ms locally for the heaviest case), but
+  GitHub runners took 0.22 s, so the now-required CI check failed on runner speed. A quadratic parse would still take seconds.
 
 ## [0.8.8] - 2026-12-18
 
