@@ -35,7 +35,6 @@ class Fals:
             "git branch --show-current": "rev", "inst:git branch --show-current": "main",
             "gh pr view --json number,state,isDraft,comments,headRefOid,baseRefName": json.dumps(pr),
             "git rev-parse HEAD": SHA, "git rev-list --count HEAD..origin/main": "0",
-            "gh repo view --json visibility -q .visibility": "PRIVATE",
             "git diff --no-color --no-ext-diff origin/main...HEAD": "+++ b/x.py\n+x = 1",
             f"git show origin/main:{MAN}": '{"version": "0.2.39"}',
             "git rev-parse --path-format=absolute --git-common-dir": str(inst / ".git"),
@@ -178,12 +177,12 @@ def test_un_pr_care_nu_e_draft_nu_e_marcat_gata(f):
 
 def test_toate_problemele_se_spun_odata_si_nimic_nu_se_imbina(f, tmp_path):
     f.r.update({"git status --porcelain": " M x.py", "git rev-parse HEAD": "b" * 40,
-                "git rev-list --count HEAD..origin/main": "2", "gh repo view --json visibility -q .visibility": "PUBLIC",
+                "git rev-list --count HEAD..origin/main": "2",
                 "git diff --no-color --no-ext-diff origin/main...HEAD": "+cheie = 'sk-ant-" + "a" * 30 + "'",
                 f"git show origin/main:{MAN}": '{"version": "0.2.40"}', "git tag -l v0.2.40": "v0.2.40",
                 STATUS_INST: "?? nou", PYTEST: (1, "1 failed")})
     msg = iesire([])
-    for x in ("NU se livrează", "schimbări necomise", "nu e cea urcată", "main a avansat", "nu e privat",
+    for x in ("NU se livrează", "schimbări necomise", "nu e cea urcată", "main a avansat",
               "secret în diff", "versiunea nu a crescut", "eticheta v0.2.40 există", "revizie independentă",
               "copia instalată", "testele pică"):
         assert x in msg, x
@@ -257,3 +256,11 @@ def test_dupa_merge_fara_commit_de_merge_sau_cu_eticheta_straina_se_opreste(f):
     assert "inst:git push -q origin v0.2.40" not in f.trimise
     f.r[STATUS_INST] = " M x"
     assert "PR-ul e îmbinat, dar copia instalată" in iesire([])
+
+
+def test_un_repo_public_se_livreaza(f, capsys):
+    """Repo-ul e public din 18.12.2026: vizibilitatea nu mai e un motiv de refuz și nici nu se mai cere."""
+    f.r["gh repo view --json visibility -q .visibility"] = "PUBLIC"
+    livrare.main(["--proba"])
+    assert "gata de livrare" in capsys.readouterr().out
+    assert not [c for c in f.trimise if c.startswith("gh repo view")]

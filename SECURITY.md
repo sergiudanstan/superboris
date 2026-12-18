@@ -11,8 +11,8 @@ Only the latest release receives fixes; there are no backports.
 
 ## Reporting a vulnerability
 
-This repository is private. **Do not open an issue.** Report privately to the owner through GitHub
-(a private security advisory on this repository, or a direct message to
+**Do not open a public issue.** Report privately to the owner through GitHub (a private security
+advisory on this repository, under Security → Report a vulnerability, or a direct message to
 [@sergiudanstan](https://github.com/sergiudanstan)). No public e-mail address is published.
 
 Targets, best effort from a single maintainer and not an SLA: acknowledgement within 3 business
@@ -33,6 +33,6 @@ The runner scans node outputs for secrets, and the briefs carry security rules
 (`graf/templates/reguli_securitate.md`). Context sent to analysts reaches models outside the
 machine: keep secrets and personal data out of tasks.
 
-CI runs the tests, `pip-audit` on the hash-pinned lock and `zizmor` on the workflows. Actions are
-pinned to commit SHAs. Artifact attestations are not available for private repositories on the
-GitHub Free plan and are not produced.
+CI runs the tests, `pip-audit` on the hash-pinned lock and `zizmor` on the workflows; CodeQL and
+OpenSSF Scorecard run on every push to `main`. Actions are pinned to commit SHAs. Releases are published
+by `livrare.py`, not by a workflow, so they carry no artifact attestation.

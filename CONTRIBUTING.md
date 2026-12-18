@@ -1,9 +1,9 @@
 # Contributing
 
-This is a private, single-maintainer repository. Changes come through a branch and a pull request;
-nothing is pushed to `main` directly. Branch protection is not available for private repositories on
-the GitHub Free plan, so this rule is kept by the process (`livrare.py` merges only a reviewed PR),
-not enforced by GitHub.
+This is a public, single-maintainer repository under the [MIT license](LICENSE). Changes come through a
+branch and a pull request; nothing is pushed to `main` directly. Branch protection enforces it: the CI
+checks must pass, commits on `main` are signed, and force-push is refused. `livrare.py` merges only a
+reviewed PR.
 
 **Security problems do not belong in issues or PRs.** Follow [SECURITY.md](SECURITY.md).
 
@@ -53,9 +53,8 @@ from 0.6.8, publishes the GitHub release itself: the notes are the version's cha
 asset is the `--zip` archive. A release that already exists is left alone, so a rerun is harmless.
 Tags are never moved or deleted.
 
-While GitHub Actions cannot start on this account (billing), the `CI` and `Release` workflows are
-disabled (`gh workflow enable CI && gh workflow enable Release` turns them back on), so
-`release.yml` does not run. If `Release` is enabled again, it races `livrare.py` for the same tag and
+Since the repository became public (18.12.2026), `CI` runs again, with CodeQL and OpenSSF Scorecard.
+`Release` stays disabled, because `livrare.py` publishes the release: if `Release` is enabled, it races `livrare.py` for the same tag and
 one of the two finds the release already there. Releases 0.5.11–0.6.7 were added on 01.12.2026 from
 the archives `livrare.py --zip` had written (byte-identical to `git archive` of each tag). Several
 older tags have no release (see the end of [CHANGELOG.md](CHANGELOG.md)).
