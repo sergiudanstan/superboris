@@ -151,7 +151,7 @@ def test_proba_nu_schimba_nimic_si_spune_ca_e_gata(f, capsys):
     livrare.main(["--proba"])
     out = capsys.readouterr().out
     assert "gata de livrare: PR #7" in out and "draft" in out and "teste: 9 passed" in out
-    assert not [c for c in f.trimise if c.startswith(("gh pr merge", "gh pr ready", "git push", "git tag v"))]
+    assert not [c for c in f.trimise if c.startswith(("gh api -X PUT", "gh pr ready", "git push", "git tag v"))]
     assert "git fetch -q origin" in f.trimise and PYTEST in f.trimise
 
 
@@ -159,7 +159,7 @@ def test_livrarea_imbina_eticheteaza_arhiveaza_si_sterge_worktree_ul(f, tmp_path
     z = tmp_path / "livr"
     livrare.main(["--zip", str(z)])
     t = f.trimise
-    ordine = ["gh pr ready 7", f"gh pr merge 7 --merge --match-head-commit {SHA}", "inst:git pull -q --ff-only",
+    ordine = ["gh pr ready 7", f"gh api -X PUT repos/{{owner}}/{{repo}}/pulls/7/merge -f merge_method=squash -f sha={SHA}", "inst:git pull -q --ff-only",
               f"inst:git tag v0.2.40 {MERGE}", "inst:git push -q origin v0.2.40",
               f"inst:git archive --format=zip --prefix=superboris/ -o {z.resolve() / 'superboris-v0.2.40.zip'} v0.2.40",
               f"inst:git worktree remove {f.wt}", "inst:git branch -d rev", "inst:git push -q origin --delete rev"]
@@ -172,7 +172,7 @@ def test_livrarea_imbina_eticheteaza_arhiveaza_si_sterge_worktree_ul(f, tmp_path
 def test_un_pr_care_nu_e_draft_nu_e_marcat_gata(f):
     pr(f, isDraft=False)
     livrare.main([])
-    assert "gh pr ready 7" not in f.trimise and f"gh pr merge 7 --merge --match-head-commit {SHA}" in f.trimise
+    assert "gh pr ready 7" not in f.trimise and f"gh api -X PUT repos/{{owner}}/{{repo}}/pulls/7/merge -f merge_method=squash -f sha={SHA}" in f.trimise
 
 
 def test_toate_problemele_se_spun_odata_si_nimic_nu_se_imbina(f, tmp_path):
@@ -186,7 +186,7 @@ def test_toate_problemele_se_spun_odata_si_nimic_nu_se_imbina(f, tmp_path):
               "secret în diff", "versiunea nu a crescut", "eticheta v0.2.40 există", "revizie independentă",
               "copia instalată", "testele pică"):
         assert x in msg, x
-    assert not [c for c in f.trimise if c.startswith("gh pr merge")]
+    assert not [c for c in f.trimise if "/merge" in c]
 
 
 def test_copia_instalata_cu_commituri_neurcate_sau_chiar_ea_e_refuzata(f):
@@ -218,14 +218,14 @@ def test_un_pr_inchis_nu_se_livreaza(f):
 def test_un_pr_cu_alta_baza_nu_se_imbina(f):
     pr(f, baseRefName="develop")
     assert "nu main" in iesire([])
-    assert not [c for c in f.trimise if c.startswith("gh pr merge")]
+    assert not [c for c in f.trimise if "/merge" in c]
 
 
 def test_un_pr_cu_baza_schimbata_in_timpul_testelor_nu_se_imbina(f):
     f.r["gh pr view 7 --json baseRefName --jq .baseRefName"] = "develop"
     assert "nu main" in iesire([])
     assert PYTEST in f.trimise
-    assert not [c for c in f.trimise if c.startswith("gh pr merge")]
+    assert not [c for c in f.trimise if "/merge" in c]
 
 
 def test_argumentele_gresite_si_ajutorul(f, capsys):
@@ -242,7 +242,7 @@ def test_un_pr_deja_imbinat_doar_termina_livrarea(f, capsys):
     livrare.main([])
     out = capsys.readouterr().out
     assert "e deja îmbinat" in out and "ramura locală rev a rămas" in out
-    assert not [c for c in f.trimise if c.startswith(("gh pr merge", "inst:git tag v"))]
+    assert not [c for c in f.trimise if c.startswith(("gh api -X PUT", "inst:git tag v"))]
     assert "inst:git push -q origin v0.2.40" in f.trimise and PYTEST not in f.trimise
 
 

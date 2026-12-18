@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-18
+
+Since 0.8.8, `main` requires signed commits, so a merge commit that brings the branch's unsigned commits is refused.
+
+### Fixed
+- `livrare.py` merges by squash through the GitHub API, still bound to the reviewed head commit (`sha`). GitHub signs the
+  squash commit. `gh pr merge --merge` was refused with "the base branch policy prohibits the merge" (PR #144).
+
 ## [0.8.8] - 2026-12-18
 
 The repository is public from 18.12.2026, under the MIT license, after a secret scan of the whole history
