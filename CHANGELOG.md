@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-18
+
+Serves the user's decision of 18.12.2026 (cost per session) in `docs/DECIZIE.md`.
+
+### Changed
+- The learning `Stop` hook blocks at most once per session for a retro turn (was 3). Each retro turn rereads the
+  whole session context; in the last 60 sessions there were 15 such turns. Later signals still wait in `in_asteptare`.
+
 ## [0.8.6] - 2026-12-06
 
 Serves T5 in `docs/DECIZIE.md`; observed during the live FabKit M1 run.

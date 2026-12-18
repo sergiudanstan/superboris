@@ -359,7 +359,7 @@ def test_lacat_ocupat_iese_fara_nimic(tr):
 
 # ---------------------------------------------------------------- limitele
 
-def test_limite_3_pe_sesiune_la_5_minute_mesaj_o_data(tr, monkeypatch):
+def test_limite_1_pe_sesiune_la_5_minute_mesaj_o_data(tr, monkeypatch):
     t = [time.time()]
     monkeypatch.setattr(I, "acum", lambda: __import__("datetime").datetime.fromtimestamp(
         t[0], __import__("datetime").timezone.utc))
@@ -372,13 +372,10 @@ def test_limite_3_pe_sesiune_la_5_minute_mesaj_o_data(tr, monkeypatch):
     scrie(tr, [uman("nu așa trei")], "a")
     assert stop(tr) is None  # mesajul o singură dată
     assert len(stare()["in_asteptare"]) == 2  # semnalele nu se pierd
-    for i in (4, 5):
-        t[0] += 301
-        scrie(tr, [uman(f"nu așa nr {i}")], "a")
-        assert blocheaza(stop(tr))
     t[0] += 301
-    scrie(tr, [uman("nu așa nr 6")], "a")
-    assert stop(tr) is None and stare()["blocari"] == 3
+    scrie(tr, [uman("nu așa nr 4")], "a")
+    assert stop(tr) is None and stare()["blocari"] == 1  # o singură tură de retro pe sesiune
+    assert len(stare()["in_asteptare"]) == 3
 
 
 # ---------------------------------------------------------------- excluderi

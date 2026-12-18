@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hook `Stop` pentru învățare: caută în transcript corecturi ale utilizatorului, refuzuri și greșeli proprii.
 
-Nu judecă și nu apelează modele: blochează cel mult de 3 ori pe sesiune cu o tură de retro (vezi
+Nu judecă și nu apelează modele: blochează cel mult o dată pe sesiune cu o tură de retro (vezi
 `invatare/SKILL.md`), iar semnalele mai slabe merg în coada `in_asteptare`, predată de `hook_prompt.py`.
 Orice eroare, orice excepție și orice durată peste 3 s dau ieșire 0 fără nimic (nu stricăm niciodată o sesiune).
 Specificația: docs/JURNAL_invatare.md, V2. Doar biblioteca standard.
@@ -23,8 +23,8 @@ import invatare as I  # noqa: E402
 LIMITA_S = 3.0               # alarma internă
 SCAN_LIMITA_S = 2.0          # scanarea se oprește după ultima linie încheiată în această limită; offsetul se salvează
 POTRIVIRI_MAX = 20           # „greșeala mea” etc.: potriviri numărate pe un bloc de text al asistentului
-BLOCARI_MAX = 3              # pe sesiune
-PAUZA_BLOCARE_S = 300        # nu mai des de una la 5 minute
+BLOCARI_MAX = 1              # pe sesiune: fiecare tură de retro recitește tot contextul
+PAUZA_BLOCARE_S = 300        # nu mai des de una la 5 minute; contează doar cu BLOCARI_MAX > 1
 MSG_MAX = 600                # caractere: peste ele mesajul nu se analizează (text lipit, nu corectură)
 SLAB_MAX = 200               # „gresit”/„wrong” doar în mesaje scurte
 CITAT_MAX = 160
