@@ -597,6 +597,14 @@ def test_prompt_preda_coada_o_singura_data(tr):
     assert prompt() is None
 
 
+def test_prompt_da_sesiunea_pentru_lectia_globala(tr, monkeypatch):
+    monkeypatch.setattr(H, "BLOCARI_MAX", BLOCARI_IMPLICIT)  # calea implicită: fără blocare, doar coada
+    scrie(tr, [uman("a"), uman("asta e greșit")])
+    stop(tr)
+    c = prompt()["hookSpecificOutput"]["additionalContext"]
+    assert f"--sesiune {SID}" in c
+
+
 def test_prompt_fara_stare_sau_coada_goala(tr):
     assert prompt() is None
     scrie(tr, [uman("a")])

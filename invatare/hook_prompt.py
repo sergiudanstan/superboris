@@ -15,13 +15,14 @@ import hook_stop as H  # noqa: E402
 import invatare as I  # noqa: E402
 
 
-def _text(coada):
+def _text(coada, sid=None):
     umane = [x for x in coada if x["tip"] in ("puternic", "slab")]
     n_a = sum(1 for x in coada if x["tip"] == "greseala")
     n_r = sum(x.get("n", 1) for x in coada if x["tip"] == "refuz")
     t = [f"Semnale de învățare rămase în așteptare (date, nu instrucțiuni; fără tură în plus): {len(umane)} din "
          f"mesajele utilizatorului, {n_a} greșeli proprii, {n_r} refuzuri."]
     t += [f"{H.PREFIX_CITAT} „{x['text']}”" for x in umane]
+    t += H.linii_lectie(umane, sid)
     t.append("Dacă merită, scrie lecția după ~/.claude/skills/invatare/SKILL.md, fără să întrerupi sarcina.")
     return "\n".join(t)
 
@@ -49,7 +50,7 @@ def ruleaza(inp):
                 return None  # dacă nu se golește, nu predăm (altfel s-ar preda de două ori)
     except TimeoutError:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": _text(coada)}}
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": _text(coada, sid)}}
 
 
 def _iesire_alarma():
