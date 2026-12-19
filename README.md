@@ -4,8 +4,9 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo public din 18.12.2026, în folosire de autor, licență [MIT](LICENSE). Versiunea curentă este **0.8.9**
-(`superboris/.claude-plugin/plugin.json`): `livrare.py` face merge prin squash, semnat de GitHub. Înainte: 0.8.8, `livrare.py`
+**Stare:** repo public din 18.12.2026, în folosire de autor, licență [MIT](LICENSE). Versiunea curentă este **0.8.10**
+(`superboris/.claude-plugin/plugin.json`): hook-ul `Stop` al învățării nu mai blochează, doar pune semnalele în coadă
+și anunță `/invatare`. Înainte: 0.8.9, `livrare.py` face merge prin squash, semnat de GitHub; 0.8.8, `livrare.py`
 nu mai refuză un repo public; 0.8.7, hook-ul `Stop` al
 învățării blochează cel mult o dată pe sesiune; 0.8.6, reparațiile auditului de 100 de scenarii al porților (o ieșire declarată
 lipsă pică poarta, o dependență repetată e refuzată, o ștergere în afara `iesiri` e prinsă, valorile explicite
@@ -146,7 +147,7 @@ git clone https://github.com/sergiudanstan/superboris.git ~/code/superboris
 
 `install.sh` leagă `graf`, `superboris` și `invatare` în `~/.claude/skills`, adaugă în `~/.claude/settings.json` hook-ul cuvântului magic, hook-urile învățării și garda dispecerului (`superboris/garda_dispecer.py`, din 0.6.7; codul e în pachetul `superboris/garda/`: Bash, comenzi, `xargs`, git, variabile shell, scripturi, `make`/`npm` și constantele din codul inline) (după o copie `settings.json.bak-superboris-<dată>`) și, dacă herdr e instalat, scrie skill-ul lui oficial cu `herdr --skill`. Dacă un eveniment de hook pe care îl modifică (inclusiv `PreToolUse`) are o structură invalidă, instalatorul se oprește înainte să creeze legături sau să scrie setările. Se poate rula de oricâte ori: nu șterge nimic, nu suprascrie o legătură existentă și aduce la zi doar comanda hook-urilor scrise de el. La final tipărește regulile de adăugat în `permissions.allow` (`Bash(herdr *)` și comanda runner-ului).
 
-Hook-urile învățării sunt globale; hook-ul `Stop` poate cere, la sfârșitul unei ture, un scurt „retro de învățare” (se oprește cu `INVATARE_OPRIT=1` sau cu fișierul `~/.claude/invatare/oprit`). Modul care colorează cuvântul `superboris` e pluginul din `superboris/` și se adaugă din Claude Code cu `/plugin`; fără el metoda merge la fel. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723.
+Hook-urile învățării sunt globale; hook-ul `Stop` pune corecturile în coadă și afișează o dată „lecții nescrise: /invatare”; retro-ul îl pornești tu cu `/invatare`, pentru că o tură cerută de hook ar reciti tot contextul. Învățarea se oprește cu `INVATARE_OPRIT=1` sau cu fișierul `~/.claude/invatare/oprit`. Modul care colorează cuvântul `superboris` e pluginul din `superboris/` și se adaugă din Claude Code cu `/plugin`; fără el metoda merge la fel. Cu `uv` în PATH, hook-ul și runner-ul pornesc cu `uv run --script`: Python-ul și pachetele vin din antetul PEP 723.
 
 Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un graf mic în care o verificare pică intenționat, `meta: niciodata` și `max_iter: 2`: nodul trebuie să eșueze, nodurile care depind de el să fie `blocat`, iar rularea să iasă cu 2.
 

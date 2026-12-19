@@ -17,12 +17,15 @@ import hook_start as HS  # noqa: E402
 import hook_stop as H  # noqa: E402
 import invatare as I  # noqa: E402
 
+BLOCARI_IMPLICIT = H.BLOCARI_MAX  # citit înainte ca fixture-ul să-l schimbe
+
 TRANSCRIPT_REAL = Path.home() / ".claude/projects/-Users-sara/5103c6c6-2fb8-4770-93ac-933dad13f941.jsonl"
 SID = "s1"
 
 
 @pytest.fixture(autouse=True)
 def mediu(tmp_path, monkeypatch):
+    monkeypatch.setattr(H, "BLOCARI_MAX", 1)  # testele de mai jos verifică retro-ul cerut; implicitul e 0
     monkeypatch.setenv("INVATARE_DIR", str(tmp_path / "inv"))
     monkeypatch.delenv("INVATARE_OPRIT", raising=False)
     monkeypatch.delenv("INVATARE_SESIUNE", raising=False)
@@ -443,13 +446,24 @@ def test_timeout_intern_de_3_secunde(mediu):
     assert (r.returncode, r.stdout) == (0, "") and 2.5 < time.time() - t0 < 10
 
 
+def test_implicit_corectura_nu_blocheaza_doar_coada_si_mesaj(tr, monkeypatch):
+    # fiecare blocare e o tură în plus care recitește tot contextul: implicit, retro-ul îl pornește omul cu /invatare
+    monkeypatch.setattr(H, "BLOCARI_MAX", BLOCARI_IMPLICIT)
+    scrie(tr, [uman("a"), uman("nu așa, altfel")])
+    assert stop(tr) == {"systemMessage": "lecții nescrise: /invatare"}
+    s = stare()
+    assert s["blocari"] == 0 and [x["tip"] for x in s["in_asteptare"]] == ["puternic"]
+    scrie(tr, [uman("ai uitat testele")], "a")
+    assert stop(tr) is None and len(stare()["in_asteptare"]) == 2  # mesajul o singură dată, semnalele rămân
+
+
 def test_main_tipareste_blocarea(tr, mediu):
     scrie(tr, [uman("a"), uman("nu așa")])
     inp = json.dumps({"session_id": SID, "transcript_path": str(tr), "cwd": "/x"})
-    r = _subproces(_cu_patch("pass"), inp, {"INVATARE_DIR": str(mediu / "inv")})
+    r = _subproces(_cu_patch("H.BLOCARI_MAX = 1"), inp, {"INVATARE_DIR": str(mediu / "inv")})
     assert r.returncode == 0 and json.loads(r.stdout)["decision"] == "block"
     # a doua rulare: starea scrisă, nimic nou
-    r = _subproces(_cu_patch("pass"), inp, {"INVATARE_DIR": str(mediu / "inv")})
+    r = _subproces(_cu_patch("H.BLOCARI_MAX = 1"), inp, {"INVATARE_DIR": str(mediu / "inv")})
     assert (r.returncode, r.stdout) == (0, "")
 
 
@@ -581,6 +595,14 @@ def test_prompt_preda_coada_o_singura_data(tr):
     assert H.PREFIX_CITAT in c and "asta e greșit" in c and "1 greșeli proprii" in c and "1 refuzuri" in c
     assert stare()["in_asteptare"] == []
     assert prompt() is None
+
+
+def test_prompt_da_sesiunea_pentru_lectia_globala(tr, monkeypatch):
+    monkeypatch.setattr(H, "BLOCARI_MAX", BLOCARI_IMPLICIT)  # calea implicită: fără blocare, doar coada
+    scrie(tr, [uman("a"), uman("asta e greșit")])
+    stop(tr)
+    c = prompt()["hookSpecificOutput"]["additionalContext"]
+    assert f"--sesiune {SID}" in c
 
 
 def test_prompt_fara_stare_sau_coada_goala(tr):

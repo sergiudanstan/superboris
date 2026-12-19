@@ -23,7 +23,8 @@ import invatare as I  # noqa: E402
 LIMITA_S = 3.0               # alarma internă
 SCAN_LIMITA_S = 2.0          # scanarea se oprește după ultima linie încheiată în această limită; offsetul se salvează
 POTRIVIRI_MAX = 20           # „greșeala mea” etc.: potriviri numărate pe un bloc de text al asistentului
-BLOCARI_MAX = 1              # pe sesiune: fiecare tură de retro recitește tot contextul
+BLOCARI_MAX = 0              # pe sesiune: fiecare tură de retro recitește tot contextul, deci implicit
+                             # nu se blochează; semnalele intră în coadă, omul pornește retro-ul cu /invatare
 PAUZA_BLOCARE_S = 300        # nu mai des de una la 5 minute; contează doar cu BLOCARI_MAX > 1
 MSG_MAX = 600                # caractere: peste ele mesajul nu se analizează (text lipit, nu corectură)
 SLAB_MAX = 200               # „gresit”/„wrong” doar în mesaje scurte
@@ -381,7 +382,14 @@ def _motiv(noi, coada, sid=None):
              f"proprii, {n_r} refuzuri (acestea două, doar numărate)."]
     for x in umane:
         linii.append(f"{PREFIX_CITAT} „{_citat(x['text'])}”")
-    cand = []
+    linii += linii_lectie(umane, sid)
+    linii.append(INSTRUCTIUNE)
+    return "\n".join(linii)
+
+
+def linii_lectie(umane, sid):
+    """≤ 3 lecții candidate și id-ul sesiunii cerut de `adauga --unde global`; comune blocării și cozii."""
+    linii, cand = [], []
     for x in umane:
         for i, _j, _t in I.potriveste(x["text"], 3):
             if i not in cand:
@@ -391,8 +399,7 @@ def _motiv(noi, coada, sid=None):
     if sid and umane:
         linii.append(f"Sesiunea: {sid}. Fiecare corectură poate da o singură lecție în ~/CLAUDE.md, în "
                      f"{I.CORECTURA_ORE} ore: `invatare.py adauga --unde global --tip corectura --sesiune {sid} …`.")
-    linii.append(INSTRUCTIUNE)
-    return "\n".join(linii)
+    return linii
 
 
 def decide(stare, ev, acum_ts, sid=None):

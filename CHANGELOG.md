@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.10] - 2026-12-19
+
+### Changed
+- The learning `Stop` hook no longer blocks (`BLOCARI_MAX = 0`). Each block was an extra turn that re-read the whole
+  context. Corrections still go to the queue, the hook shows "lecții nescrise: /invatare" once, and the retro runs when
+  the user types `/invatare`. The blocking path is still tested with `BLOCARI_MAX = 1`.
+
 ## [0.8.9] - 2026-12-18
 
 Since 0.8.8, `main` requires signed commits, so a merge commit that brings the branch's unsigned commits is refused.

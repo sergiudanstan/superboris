@@ -94,10 +94,10 @@ def test_bug_surogat_izolat_opreste_hookul_stop(mediu):
     inp = json.dumps({"session_id": SID, "transcript_path": str(tr), "cwd": str(mediu)})
     r = hook("hook_stop.py", inp, mediu)
     assert r.returncode == 0
-    assert r.stdout.strip(), "hook-ul Stop a ieșit fără blocare: starea cu surogatul nu s-a putut scrie"
-    assert json.loads(r.stdout)["decision"] == "block"
+    assert r.stdout.strip(), "hook-ul Stop a ieșit fără mesaj: starea cu surogatul nu s-a putut scrie"
+    assert json.loads(r.stdout) == {"systemMessage": "lecții nescrise: /invatare"}
     s = json.loads((mediu / "inv" / "sesiuni" / f"{SID}.json").read_text(encoding="utf-8"))
-    assert s["offset"] == tr.stat().st_size and s["blocari"] == 1
+    assert s["offset"] == tr.stat().st_size and len(s["in_asteptare"]) == 1
 
 
 def test_bug_cross_session_neinchis_e_patratic():
