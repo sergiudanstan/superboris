@@ -10,9 +10,9 @@
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
 
-**Stare:** repo public din 18.12.2026, în folosire de autor, licență [MIT](LICENSE). Versiunea curentă este **0.8.10**
-(`superboris/.claude-plugin/plugin.json`): hook-ul `Stop` al învățării nu mai blochează, doar pune semnalele în coadă
-și anunță `/invatare`. Înainte: 0.8.9, `livrare.py` face merge prin squash, semnat de GitHub; 0.8.8, `livrare.py`
+**Stare:** repo public din 18.12.2026, în folosire de autor, licență [MIT](LICENSE). Versiunea curentă este **0.8.11**
+(`superboris/.claude-plugin/plugin.json`): documentație corectată și teste de regresie reproductibile, cu corpus sintetic și jurnale recente. Înainte: 0.8.10, hook-ul `Stop` al învățării nu mai blochează, doar pune semnalele în coadă
+și anunță `/invatare`; 0.8.9, `livrare.py` face merge prin squash, semnat de GitHub; 0.8.8, `livrare.py`
 nu mai refuză un repo public; 0.8.7, hook-ul `Stop` al
 învățării blochează cel mult o dată pe sesiune; 0.8.6, reparațiile auditului de 100 de scenarii al porților (o ieșire declarată
 lipsă pică poarta, o dependență repetată e refuzată, o ștergere în afara `iesiri` e prinsă, valorile explicite
