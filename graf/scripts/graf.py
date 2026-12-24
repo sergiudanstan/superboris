@@ -5246,10 +5246,16 @@ class Rulare:
             self.reseteaza_izolarea(nid)
         din_verificare = {}  # fișiere scrise de comanda de verificare: nu sunt ale builderului
         # înaintea instantaneului: ce scrie verificarea pe gol într-un fișier protejat nu e pus pe seama builderului
+        referinta_pe_gol = {}
+        urmareste_pe_gol = self.iesiri_stricte and self.pe_gol_activ
+        if urmareste_pe_gol:
+            self.scrieri_in_afara(n, s["start"], None, din_verificare, start_ts=start_ts,
+                                  referinta=referinta_pe_gol)
         inainte_pe_gol = dt.datetime.now().timestamp()
         pe_gol = self.verificare_pe_gol(nid, n)  # o verificare care trece și fără ieșiri: criticii judecă ei
-        if self.iesiri_stricte and self.pe_gol_activ:  # nici fișierele scrise atunci (vezi `din_verificare`)
-            self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts)
+        if urmareste_pe_gol:  # compară înainte/după, la fel ca poarta normală (mtime poate fi rotunjit)
+            self.scrieri_in_afara(n, s["start"], inainte_pe_gol, din_verificare, start_ts=start_ts,
+                                  referinta=referinta_pe_gol)
         # fișierele de la pornire (după copie și după poarta pe gol): o ștergere a builderului în afara `iesiri` (07S04)
         inventar_start = self.inventar_lucru(nid) if self.iesiri_stricte and lista(n.get("iesiri")) else set()
         protejate = self.instantaneu(n)  # testele de acceptare: builderul nu are voie să le atingă

@@ -3,6 +3,7 @@
 Cu `rulare.rutare_adaptiva: true`, lanțul unui builder se ordonează după scor: rata acceptată ponderată în timp,
 netezită cu un a priori din poziția în lanț (puțin încercat = decide lanțul), plus un bonus mic de explorare.
 Implicit, lanțul rămâne cel fix."""
+import datetime as dt
 import json
 
 import graf
@@ -61,14 +62,18 @@ def test_runner_scrie_modelul_in_tura(m):
 def test_profilul_se_calculeaza_din_jurnale_la_prima_rutare(m, tmp_path, monkeypatch):
     """Văzut pe viu (01.12.2026): cu profilul necalculat, prima rutare cădea (parametrul `competente` ascundea modulul).
     Calea reală: profilul vine din jurnalele din SUPERBORIS_RULARI, cu competențele nodului."""
+    # Jurnal recent: scorul ponderat scade în timp; data calendaristică fixă făcea testul să expire.
+    acum = dt.datetime.now()
+    tura = (acum - dt.timedelta(minutes=2)).isoformat(timespec="seconds")
+    aprobat = (acum - dt.timedelta(minutes=1)).isoformat(timespec="seconds")
     rul = tmp_path / "rulari" / "r" / "_graf" / "log"
     rul.mkdir(parents=True)
     rul.joinpath("evenimente.jsonl").write_text("".join(json.dumps(e) + "\n" for e in (
-        [{"t": "2026-11-30T10:00:00", "nod": f"n{i}", "ev": "tura", "agent": "slab", "tip": "mecanic", "sec": 9,
+        [{"t": tura, "nod": f"n{i}", "ev": "tura", "agent": "slab", "tip": "mecanic", "sec": 9,
           "competente": ["c"]} for i in range(5)]
-        + [{"t": "2026-11-30T10:00:00", "nod": f"m{i}", "ev": "tura", "agent": "mediu", "tip": "mecanic", "sec": 9,
+        + [{"t": tura, "nod": f"m{i}", "ev": "tura", "agent": "mediu", "tip": "mecanic", "sec": 9,
             "competente": ["c"]} for i in range(5)]
-        + [{"t": "2026-11-30T10:01:00", "nod": f"m{i}", "ev": "aprobat", "agent": "mediu"} for i in range(5)])),
+        + [{"t": aprobat, "nod": f"m{i}", "ev": "aprobat", "agent": "mediu"} for i in range(5)])),
         encoding="utf-8")
     monkeypatch.setenv("SUPERBORIS_RULARI", str(tmp_path / "rulari"))
     m.scrie([{**A, "competente": ["c"]}], rutare_adaptiva=True)
