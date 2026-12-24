@@ -9,11 +9,12 @@ All notable changes to this project are documented here. The format follows
 ## [0.8.11] - 2026-12-24
 
 ### Fixed
+- Pre-build verification artifacts are tracked using before/after file signatures, preventing false strict-output rejections when the filesystem timestamp is rounded. Builder rewrites of those artifacts still trigger rejection.
 - Adaptive-routing regression fixture uses recent timestamps instead of a fixed date that decays over time.
 - Learning regression tests use a synthetic corpus rather than reading personal configuration or memory files.
 - README reflects the current approval and sandbox defaults and documents reproducible offline testing.
 
-No changes to the execution engine or provider transports.
+No changes to provider transports.
 
 ## [0.8.10] - 2026-12-19
 

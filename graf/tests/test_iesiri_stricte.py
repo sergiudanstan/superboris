@@ -179,6 +179,41 @@ def test_ce_scrie_verificarea_pe_gol_nu_e_vina_builderului(m):
     assert not m.ev("scriere_in_afara_respinsa") and not m.ev("scriere_in_afara_iesirilor")
 
 
+def test_artefactul_portii_pe_gol_cu_mtime_rotunjit(m, monkeypatch):
+    import os
+    from datetime import datetime
+
+    verifica = graf.Rulare.verifica
+
+    def poarta(self, n, *args, **kwargs):
+        ok, out = verifica(self, n, *args, **kwargs)
+        f = self.dir / "lipsa.txt"
+        if f.exists() and not (self.dir / "a.txt").exists():
+            ora = datetime.fromisoformat(self.stare["noduri"]["a"]["start"]).timestamp()
+            os.utime(f, (ora, ora))  # ceasul sistemului de fișiere poate rămâne înaintea porții
+        return ok, out
+
+    monkeypatch.setattr(graf.Rulare, "verifica", poarta)
+    m.scrie([nd("a", verificare="test -f a.txt || touch lipsa.txt; test -f a.txt")], izolare="niciuna",
+            iesiri_stricte=True, verificare_pe_gol=True)
+    assert m.run() == 0
+    assert (m.dir / "lipsa.txt").is_file()
+    assert not m.ev("scriere_in_afara_respinsa", nod="a")
+
+
+def test_builderul_care_rescrie_artefactul_portii_pe_gol_e_respins(m):
+    m.scrie([nd("a", max_iter=1, verificare="test -f a.txt || touch lipsa.txt; test -f a.txt")],
+            izolare="niciuna", iesiri_stricte=True, verificare_pe_gol=True)
+
+    def builder(ctx):
+        (ctx.dir / "a.txt").write_text("a\n", encoding="utf-8")
+        (ctx.dir / "lipsa.txt").write_text("modificat de builder", encoding="utf-8")
+
+    m.fals.builderi["a"] = builder
+    assert m.run() == 2
+    assert m.ev("scriere_in_afara_respinsa", nod="a")[0]["fisiere"] == ["lipsa.txt"]
+
+
 def test_iesiri_stricte_respinge_scrierea_in_iesirea_unui_urmas_nepornit(m):
     m.scrie([nd("a", max_iter=1), nd("b", depinde_de=["a"])], izolare="niciuna", iesiri_stricte=True)
 
