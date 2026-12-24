@@ -17,8 +17,6 @@ RADACINA = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RADACINA / "invatare"))
 import invatare as I  # noqa: E402
 
-CLAUDE_MD_REAL = Path.home() / "CLAUDE.md"
-MEMORIE_REALA = Path.home() / ".claude" / "projects" / "-Users-sara" / "memory"
 SABLOANE = RADACINA / "graf" / "templates"
 # copie fixă a regulilor învățate de la 26.11.2026: testele cu perechi anume nu depind de contopirile ulterioare
 REGULI_FIXE = RADACINA / "tests" / "date" / "reguli"
@@ -671,25 +669,27 @@ def test_curata_informeaza_cand_lessons_depaseste_10(tmp_path):
     assert I.curata(claude_md=f) == [{"tip": "informare", "randuri_lessons": 11, "maxim": 10}]
 
 
-# ------------------------------------------------------------------ corpusul real (I1, I2)
+# ------------------------------------------------------------------ corpusul sintetic (I1, I2)
 
 @pytest.fixture
-def real(tmp_path):
-    """Copii în tmp ale fișierelor reale ale utilizatorului; testul se sare unde ele nu există."""
-    if not CLAUDE_MD_REAL.is_file() or not MEMORIE_REALA.is_dir():
-        pytest.skip("corpusul real al utilizatorului lipsește pe această mașină")
-    d = tmp_path / "real"
+def corpus_test(tmp_path):
+    """Corpus sintetic reproductibil; nu citește documentele sau memoria utilizatorului."""
+    d = tmp_path / "corpus"
     (d / "mem").mkdir(parents=True)
     (d / "templates").mkdir()
-    shutil.copy(CLAUDE_MD_REAL, d / "CLAUDE.md")
-    for p in MEMORIE_REALA.glob("*.md"):
-        shutil.copy(p, d / "mem" / p.name)
+    (d / "CLAUDE.md").write_text(CLAUDE_MD.replace("prima lecție veche despre fișiere", "prima lecție veche despre fișiere și markerul #lessons"), encoding="utf-8")
+    (d / "mem" / "fara-plati-online.md").write_text(
+        '---\nname: fara-plati-online\n'
+        'description: Claude nu face nicio plată pe internet, nu introduce date de card, nu cumpără și nu face upgrade de plan; regula se aplică și agenților orchestrați.\n'
+        'metadata:\n  type: feedback\n---\n', encoding="utf-8")
+    (d / "mem" / "non-feedback.md").write_text(
+        '---\nname: exemplu\ndescription: Date sintetice de proiect\nmetadata:\n  type: project\n---\n', encoding="utf-8")
     for p in REGULI_FIXE.glob("reguli_*.md"):
         shutil.copy(p, d / "templates" / p.name)
     return d
 
 
-def numara_real(d):
+def numara_corpus(d):
     """Câte lecții are corpusul copiat, cu aceleași criterii ca importul: rândurile „- ” de sub linia exactă #lessons,
     memoriile de tip feedback, regulile învățate (fără securitate) și regulile de securitate."""
     rand = (d / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
@@ -711,72 +711,68 @@ def _snapshot(d):
     return {str(p.relative_to(d)): sha(p) for p in sorted(d.rglob("*")) if p.is_file()}
 
 
-def test_importa_dry_run_10_12_si_reguli_fara_securitate_fara_sa_scrie(real):
-    inainte = _snapshot(real)
-    g = I.importa(claude_md=real / "CLAUDE.md", memorie=real / "mem", reguli=real / "templates")
+def test_importa_dry_run_10_12_si_reguli_fara_securitate_fara_sa_scrie(corpus_test):
+    inainte = _snapshot(corpus_test)
+    g = I.importa(claude_md=corpus_test / "CLAUDE.md", memorie=corpus_test / "mem", reguli=corpus_test / "templates")
     pe = {}
     for x in g:
         pe[x["unde"].split(":")[0]] = pe.get(x["unde"].split(":")[0], 0) + 1
-    n_global, n_mem, n_reguli, _ = numara_real(real)
+    n_global, n_mem, n_reguli, _ = numara_corpus(corpus_test)
     assert n_global and n_mem and n_reguli == 17                         # copia fixă a regulilor are 17
     assert pe == {"global": n_global, "memorie": n_mem, "superboris": n_reguli}
     assert all(x["de_importat"] for x in g) and not any("securitate" in x["fisier"] for x in g)
-    assert I.evenimente() == [] and _snapshot(real) == inainte           # dry-run: nici registru, nici fișiere
+    assert I.evenimente() == [] and _snapshot(corpus_test) == inainte           # dry-run: nici registru, nici fișiere
 
 
-def test_importa_scrie_o_singura_data_si_nu_schimba_fisierele(real):
-    inainte = _snapshot(real)
-    a = dict(claude_md=real / "CLAUDE.md", memorie=real / "mem", reguli=real / "templates")
+def test_importa_scrie_o_singura_data_si_nu_schimba_fisierele(corpus_test):
+    inainte = _snapshot(corpus_test)
+    a = dict(claude_md=corpus_test / "CLAUDE.md", memorie=corpus_test / "mem", reguli=corpus_test / "templates")
     g = I.importa(scrie=True, **a)
     ids = [x["id"] for x in g]
-    n_global, n_mem, n_reg, _ = numara_real(real)
+    n_global, n_mem, n_reg, _ = numara_corpus(corpus_test)
     total = n_global + n_mem + n_reg
     assert len(ids) == len(set(ids)) == total
     L = I.lectii()
     assert len(L) == total and all(l["tip"] == "importat" and l["nivel"] == 1 and l["status"] == "activ" for l in L.values())
-    assert _snapshot(real) == inainte
-    # lecția 1 conține șirul „#lessons” în text, dar importul n-a luat-o drept antet
+    assert _snapshot(corpus_test) == inainte
     assert sum(1 for l in L.values() if l["unde"] == "global") == n_global
     # a doua rulare: nimic nou
     assert not any(x["de_importat"] for x in I.importa(scrie=True, **a)) and len(I.lectii()) == total
 
 
-def test_importa_perturbare_o_linie_noua_si_una_modificata_apar(real):
-    a = dict(claude_md=real / "CLAUDE.md", memorie=real / "mem", reguli=real / "templates")
+def test_importa_perturbare_o_linie_noua_si_una_modificata_apar(corpus_test):
+    a = dict(claude_md=corpus_test / "CLAUDE.md", memorie=corpus_test / "mem", reguli=corpus_test / "templates")
     I.importa(scrie=True, **a)
-    f = real / "CLAUDE.md"
+    f = corpus_test / "CLAUDE.md"
     t = f.read_text(encoding="utf-8")
-    ultim = [l for l in t.splitlines() if l.startswith("- ")][-1]
+    # Adaugă în secțiunea #lessons, nu după următorul antet.
+    ultim = "- a doua lecție veche despre teste"
     f.write_text(t.replace(ultim, ultim + "\n- Rând nou adăugat după import, despre altceva.", 1), encoding="utf-8")
     g = I.importa(**a)
     nou = [x for x in g if x["de_importat"]]
     assert [x["text"] for x in nou] == ["Rând nou adăugat după import, despre altceva."]
 
 
-def test_importa_leaga_prin_hash_o_lectie_adaugata_cu_ancora(real):
-    f = real / "CLAUDE.md"
+def test_importa_leaga_prin_hash_o_lectie_adaugata_cu_ancora(corpus_test):
+    f = corpus_test / "CLAUDE.md"
     id = I.adauga("Lecție nouă adăugată prin sistem, cu ancoră.", "global", "corectura", "t", claude_md=f)
-    g = I.importa(claude_md=f, memorie=real / "mem", reguli=real / "templates")
+    g = I.importa(claude_md=f, memorie=corpus_test / "mem", reguli=corpus_test / "templates")
     mine = [x for x in g if x["text"].startswith("Lecție nouă adăugată")]
     assert len(mine) == 1 and mine[0]["de_importat"] is False           # ancora nu schimbă hash-ul
     assert I.lectii()[id]["hash"] == mine[0]["hash"]
 
 
-def test_memoriile_importate_au_hash_pe_description(real):
-    if not (real / "mem" / "fara-plati-online.md").is_file():
-        pytest.skip("memoria „fără plăți” nu există pe această mașină")
-    g = I.importa(claude_md=real / "CLAUDE.md", memorie=real / "mem", reguli=real / "templates")
+def test_memoriile_importate_au_hash_pe_description(corpus_test):
+    g = I.importa(claude_md=corpus_test / "CLAUDE.md", memorie=corpus_test / "mem", reguli=corpus_test / "templates")
     m = [x for x in g if x["unde"] == "memorie" and x["fisier"].endswith("fara-plati-online.md")][0]
-    desc = re.search(r"^description: (.*)$", (real / "mem" / "fara-plati-online.md").read_text(encoding="utf-8"), re.M)
+    desc = re.search(r"^description: (.*)$", (corpus_test / "mem" / "fara-plati-online.md").read_text(encoding="utf-8"), re.M)
     assert m["hash"] == I.hash_text(desc.group(1))
 
 
-def test_corpusul_real_are_48_de_texte_si_dubla_fara_plati_apare_candidata(real):
-    corp = I.corpus_fisiere(real / "CLAUDE.md", real / "mem", real / "templates")
-    n_global, n_mem, n_reg, n_sec = numara_real(real)
+def test_corpusul_sintetic_are_numarul_corect_de_texte_si_dubla_fara_plati_apare_candidata(corpus_test):
+    corp = I.corpus_fisiere(corpus_test / "CLAUDE.md", corpus_test / "mem", corpus_test / "templates")
+    n_global, n_mem, n_reg, n_sec = numara_corpus(corpus_test)
     assert len(corp) == n_global + n_mem + n_reg + n_sec                 # cu reguli_securitate
-    if "fara-plati-online.md" not in dict(corp):
-        pytest.skip("memoria „fără plăți” nu există pe această mașină")
     ids = dict(corp)
     m = ids["fara-plati-online.md"]
     r = I.potriveste(m, top=3, corpus=[(i, t) for i, t in corp if i != "fara-plati-online.md"])
@@ -784,8 +780,8 @@ def test_corpusul_real_are_48_de_texte_si_dubla_fara_plati_apare_candidata(real)
     assert "plată" in r[0][2]
 
 
-def test_perechile_inrudite_din_corpusul_real_sunt_candidate(real):
-    corp = I.corpus_fisiere(real / "CLAUDE.md", real / "mem", real / "templates")
+def test_perechile_inrudite_din_corpusul_sintetic_sunt_candidate(corpus_test):
+    corp = I.corpus_fisiere(corpus_test / "CLAUDE.md", corpus_test / "mem", corpus_test / "templates")
     ids = dict(corp)
     r = I.potriveste(ids["reguli_planner.md#2"], top=3, corpus=[(i, t) for i, t in corp if i != "reguli_planner.md#2"])
     assert r and r[0][0] == "reguli_planner.md#12"
@@ -795,9 +791,9 @@ def test_perechile_inrudite_din_corpusul_real_sunt_candidate(real):
     assert I.potriveste("Plan de zbor pentru o rachetă cu trei trepte", corpus=corp) == []
 
 
-def test_pe_corpusul_importat_adauga_refuza_dubla_fara_plati(real, tmp_path):
-    I.importa(scrie=True, claude_md=real / "CLAUDE.md", memorie=real / "mem", reguli=real / "templates")
-    cmcopie = real / "CLAUDE.md"
+def test_pe_corpusul_importat_adauga_refuza_dubla_fara_plati(corpus_test, tmp_path):
+    I.importa(scrie=True, claude_md=corpus_test / "CLAUDE.md", memorie=corpus_test / "mem", reguli=corpus_test / "templates")
+    cmcopie = corpus_test / "CLAUDE.md"
     before = sha(cmcopie)
     with pytest.raises(I.Dublura):                                        # aceeași memorie, repetată ca lecție
         I.adauga("Claude nu face nicio plată pe internet, nu introduce date de card, nu cumpără și nu face upgrade "
