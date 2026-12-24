@@ -1,5 +1,11 @@
 # superboris
 
+[![CI](https://github.com/sergiudanstan/superboris/actions/workflows/ci.yml/badge.svg)](https://github.com/sergiudanstan/superboris/actions/workflows/ci.yml) [![CodeQL](https://github.com/sergiudanstan/superboris/actions/workflows/codeql.yml/badge.svg)](https://github.com/sergiudanstan/superboris/actions/workflows/codeql.yml) [![Latest release](https://img.shields.io/github/v/release/sergiudanstan/superboris)](https://github.com/sergiudanstan/superboris/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Graph-based multi-agent orchestration for Claude, Codex and AGY, with deterministic gates and auditable execution.**
+
+[Install](#instalare) · [Choose model and transport](#alegi-familia-și-transportul-din-numele-skill-ului) · [Offline tests](#testare-locală) · [Security](SECURITY.md) · [Releases](https://github.com/sergiudanstan/superboris/releases)
+
 > **In English, briefly:** Claude Code skills that run a task as a graph of LLM agents in herdr terminal tabs, and that keep what they learn as a library of validated, model-independent skills. Between tasks the runner sends `/clear` so the next task does not pay for the previous one; an agent with no such command is killed and born again. Within a task the chat stays, so the prompt cache stays warm. Episodic memory, the skill library and agent statistics accumulate across those deaths. Every run follows four decision steps: begin with the end (a measurable success sentence the human accepts), what must be true (requirements with executable gates), the investment (nodes, agent minutes, quota) and impact vs effort with a YES list and a larger NO list. One decision analyst writes them (three lenses on request, with episodic and negative memory), Claude writes the plan from the YES list, and the runner executes independent nodes in parallel, each as a loop of builder → deterministic check → critic from another model → escalation to a stronger model. Every node state change goes through a fixed transition table, the event log is a hash chain, approval is bound to the gate that checked the same bytes, and a run exits 0 only with a complete decision audit. A small task (one deliverable, at most 2 modules and 45 agent minutes) takes a direct route instead: plan, one builder, the gate. Before anything touches disk, `run` and `resume` check the herdr pane and the whole `rulare:` configuration, and the task and every brief are scanned for secrets and personal data. A node with a `metrica` keeps a round only when the measured number improves (ratchet), and the critic judges the best variant. A successful run can be distilled into a skill candidate, validated deterministically, promoted only by a named human, composed into new runs and measured per skill. CHANGELOG, CONTRIBUTING and SECURITY are in English; the rest of the documentation is in Romanian.
 
 **Teza.** Orchestratorul ideal nu e cel care controlează cel mai strict agenții, ci cel care maximizează inteligența colectivă a sistemului, păstrând garanții verificabile de siguranță, cost și responsabilitate. Competențele sunt persistente, agenții sunt efemeri: valoarea sistemului e patrimoniul de competențe validate pe care l-a acumulat, nu modelul folosit sau numărul de agenți. Modelele se înlocuiesc, agenții se recreează; biblioteca de skill-uri și experiența rulărilor rămân.
@@ -136,7 +142,7 @@ Experiența rulărilor se păstrează în afara chatului: memoria episodică (ru
 
 ## Instalare
 
-> **Înainte de prima rulare:** implicit, agenții lucrează fără sandbox și fără confirmări, pe abonamentele tale. Citește [De știut înainte de folosire](#de-știut-înainte-de-folosire).
+> **Înainte de prima rulare:** configurația implicită activează `sandbox: true` și `aprobare: true`. Sandbox-ul Claude este un mod de permisiuni, nu izolare la nivel de kernel; agenții folosesc cota abonamentelor configurate. Citește [De știut înainte de folosire](#de-știut-înainte-de-folosire).
 
 Cerințe: Claude Code, herdr, [uv](https://docs.astral.sh/uv/) (sau Python 3.10+ cu PyYAML) și, opțional, agenții externi pe care vrei să-i folosești, instalați și autentificați pe abonamentele tale (cei care lipsesc sunt săriți). Lean 4 (`lake`) e opțional: fără el, testele care reconstruiesc modelele sunt sărite.
 
@@ -159,7 +165,7 @@ Prima rulare pe o mașină nouă merită făcută într-un repo de probă, cu un
 |---|---|
 | `superboris <sarcina>` sau `/superboris <sarcina>` | traseul se alege după mărimea sarcinii (`graf.py traseu`, din 0.7.0): **direct** la un livrabil de cel mult 2 module și 45 de minute (planul scris de Opus 5.5, un builder, poarta executabilă, fără graf), altfel **complet**: analiză (dacă sarcina o merită), plan, revizie, o oprire pentru aprobare, execuție |
 | `superboris complet <sarcina>` (sau `--complet`, „în mod complet”) | traseul complet, fără alegere automată |
-| `superboris auto <sarcina>` (sau `… fără aprobare`, `--auto`) | la fel, fără nicio oprire |
+| `superboris auto <sarcina>` (sau `--auto`) | traseu automat; aprobarea rămâne activă. Folosește explicit `fără aprobare` sau `--fara-aprobare` numai dacă dorești să o dezactivezi. |
 | `superboris rapid <sarcina>` (sau `--rapid`, „în mod rapid”) | analiza scrisă de Claude, cel mult 3 noduri, fără revizia planului și fără critic de sistem; pentru sarcinile cu un singur livrabil (vezi `superboris/SKILL.md`, „Modul rapid”) |
 | `… cu analiză` / `… fără analiză` | forțează sau sare analiza |
 | `/graf <sarcina>` | metoda, fără cuvântul magic |
@@ -199,6 +205,21 @@ Reguli NIS2 și GDPR în toate briefurile (`graf/templates/reguli_securitate.md`
 - **`/clear` între sarcini, nu în mijlocul lor.** O sesiune lungă re-trimite sarcina veche la fiecare tură. Cache-ul face prefixul ieftin, nu gratuit, și expiră (cam o oră pe abonament, cam cinci minute pe API). După pauză, transcriptul vechi se citește la preț întreg. `/clear` rupe cache-ul o dată, pe un brief mic. În sarcină nu se schimbă modelul și nici efortul: alegerea stă în lanț, înainte de tab. Toți agenții Claude din `agenti.yaml` au `/clear`; agenții shell de test, fără `reset`, au tabul închis între sarcini.
 - **Cota Claude se consumă repede.** Cu lanțurile „Claude întâi”, fiecare critic și fiecare intervenție Meta vin din abonamentul tău; `meta: la_probleme`, `livrabil_unic: true` la un singur livrabil (din 0.6.7 impus de cod: testele și documentele metodei nu se numără ca livrabile) și bugetele (`max_apeluri`, `max_minute_agent`) le țin în frâu. Un singur coordonator scrie în jurnal și în ieșiri: altfel rularea se oprește (`scriitor_strain`); o ieșire schimbată după poartă se reverifică înainte de aprobare. La fel, dacă un agent scrie în `_graf/stare.json` sau în `graf.yaml`, runner-ul le reface, nu mai pornește noduri noi și iese cu 2 (`stare_runner_modificata`); planul se schimbă după ce rularea s-a oprit.
 - **Testele automate rulează cu agenți simulați.** Integrarea reală se vede doar într-o rulare pe viu; rezultatul se citește de un om înainte de folosire, iar un skill se promovează doar după ce l-a văzut un om.
+
+## Testare locală
+
+Suita de regresie folosește agenți simulați, fără apeluri LLM reale. Din rădăcina unui checkout separat, cu Python 3.13 și Node.js disponibile:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r .github/requirements-ci.lock
+python -B -m pytest
+python .github/scripts/check_versions.py
+bash -n install.sh
+```
+
+Lean și Bend sunt opționale; verificările lor pot fi sărite dacă instrumentele nu sunt disponibile. Testarea simulată nu confirmă disponibilitatea modelelor, autentificarea sau comportamentul terminalelor pe o mașină reală.
 
 ## Referință
 
